@@ -764,9 +764,14 @@ export interface SessionReport extends SessionSummary {
 }
 
 export const getMe = () => apiGet<Me>("/me");
-export const getMatches = (offset = 0) => apiGet<MatchList>(`/matches?limit=30&offset=${offset}`);
+/** The matches list's page size. The list reads one more, to know whether an older page exists. */
+export const MATCH_LIST_PAGE = 30;
+/** The sessions list's page size, read the same way. */
+export const SESSION_LIST_PAGE = 20;
+export const getMatches = (offset = 0) =>
+  apiGet<MatchList>(`/matches?limit=${MATCH_LIST_PAGE + 1}&offset=${offset}`);
 export const getSessions = (offset = 0) =>
-  apiGet<SessionList>(`/sessions?limit=20&offset=${offset}`);
+  apiGet<SessionList>(`/sessions?limit=${SESSION_LIST_PAGE + 1}&offset=${offset}`);
 export const getSession = (id: string) =>
   apiGet<SessionReport>(`/sessions/${encodeURIComponent(id)}`);
 export const getMatch = (id: string) => apiGet<MatchDetail>(`/matches/${encodeURIComponent(id)}`);
@@ -832,11 +837,12 @@ export const findTeam = (slug: string) =>
 export const findTeamInvitations = (slug: string) =>
   apiGetOptional<TeamInvitation[]>(`/teams/${encodeURIComponent(slug)}/invitations`);
 export const getAdminTeams = () => apiGet<AdminTeam[]>("/admin/teams");
-/** Matches on a team's pages, read in pages of `TEAM_MATCH_PAGE`. */
+/** Matches on a team's pages, read in pages of `TEAM_MATCH_PAGE` (plus one, to know whether an
+ * older page exists). */
 export const TEAM_MATCH_PAGE = 20;
 export const getTeamMatches = (slug: string, offset = 0) =>
   apiGet<TeamMatchList>(
-    `/teams/${encodeURIComponent(slug)}/matches?limit=${TEAM_MATCH_PAGE}&offset=${offset}`,
+    `/teams/${encodeURIComponent(slug)}/matches?limit=${TEAM_MATCH_PAGE + 1}&offset=${offset}`,
   );
 export const getTeamMatch = (slug: string, id: string) =>
   apiGet<TeamMatchDetail>(`/teams/${encodeURIComponent(slug)}/matches/${encodeURIComponent(id)}`);

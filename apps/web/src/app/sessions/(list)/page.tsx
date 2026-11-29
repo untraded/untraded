@@ -1,19 +1,15 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
+import { Pager } from "@/components/pager";
 import { SessionRow, SessionRowsHeader } from "@/components/session-row";
-import { buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
-import { getSessions } from "@/lib/api";
-import { cn } from "@/lib/cn";
+import { getSessions, SESSION_LIST_PAGE } from "@/lib/api";
 import { byWeek, localDate, monday, shortDay } from "@/lib/format";
-
-const PAGE = 20;
+import { offsetParam, pageOf } from "@/lib/paging";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("sessions"))("title") };
@@ -25,9 +21,10 @@ export default async function Sessions({
 }: {
   searchParams: Promise<{ offset?: string }>;
 }) {
-  const offset = Math.max(0, Number((await searchParams).offset ?? 0) || 0);
+  const offset = offsetParam((await searchParams).offset);
   const list = await getSessions(offset);
   if (!list) redirect("/");
+  const page = pageOf(list.items, offset, SESSION_LIST_PAGE);
   const t = await getTranslations("sessions");
   const locale = (await getLocale()) as Locale;
   const timeZone = await getTimeZone();
@@ -41,19 +38,18 @@ export default async function Sessions({
       : start === lastWeek
         ? t("lastWeek")
         : t("weekOf", { date: shortDay(`${start}T12:00:00Z`, locale, "UTC") });
-  const pager = "h-8 gap-1.5 text-[0.8125rem]";
   return (
     <section className="flex flex-col gap-4">
       <header>
         <h1 className="text-2xl font-semibold md:text-[1.75rem]">{t("title")}</h1>
         <p className="mt-0.5 text-sm text-muted-foreground">{t("lead")}</p>
       </header>
-      {list.items.length === 0 && (
+      {page.items.length === 0 && (
         <p className="rounded-lg border border-border bg-card px-3.5 py-3 text-sm text-muted-foreground">
-          {t("empty")}
+          {page.beyond ? t("noMore") : t("empty")}
         </p>
       )}
-      {byWeek(list.items, timeZone).map((week) => {
+      {byWeek(page.items, timeZone).map((week) => {
         const total = (key: "wins" | "losses" | "ties") =>
           week.items.reduce((sum, s) => sum + s[key], 0);
         const summary = t("weekSummary", {
@@ -86,35 +82,16 @@ export default async function Sessions({
           </Panel>
         );
       })}
-      {(offset > 0 || list.items.length === PAGE) && (
-        <nav className="flex items-center justify-between gap-3">
-          {offset > 0 ? (
-            <Link
-              href={`/sessions?offset=${Math.max(0, offset - PAGE)}`}
-              className={cn(buttonVariants({ variant: "outline" }), pager)}
-            >
-              <ChevronLeft aria-hidden="true" className="size-4" />
-              {t("newer")}
-            </Link>
-          ) : (
-            <span />
-          )}
-          <span className="text-[0.8125rem] text-muted-foreground">
-            {t("pageOf", { from: offset + 1, to: offset + list.items.length })}
-          </span>
-          {list.items.length === PAGE ? (
-            <Link
-              href={`/sessions?offset=${offset + PAGE}`}
-              className={cn(buttonVariants({ variant: "outline" }), pager)}
-            >
-              {t("older")}
-              <ChevronRight aria-hidden="true" className="size-4" />
-            </Link>
-          ) : (
-            <span />
-          )}
-        </nav>
-      )}
+      <Pager
+        page={page}
+        base="/sessions"
+        offset={offset}
+        size={SESSION_LIST_PAGE}
+        label={t("pages")}
+        newer={t("newer")}
+        older={t("older")}
+        range={page.range && t("pageOf", page.range)}
+      />
     </section>
   );
 }

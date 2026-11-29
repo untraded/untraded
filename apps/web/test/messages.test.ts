@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
+import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 import english from "../messages/en.json";
 import french from "../messages/fr.json";
@@ -28,5 +29,21 @@ describe("messages", () => {
 
   it("take the same parameters in both languages", () => {
     for (const [key, args] of en) expect({ key, args: fr.get(key) }).toEqual({ key, args });
+  });
+});
+
+describe("advice.costLong", () => {
+  const fr = createTranslator({ locale: "fr", messages: french, namespace: "advice" });
+  const en = createTranslator({ locale: "en", messages: english, namespace: "advice" });
+
+  it("agrees the lost rounds with their number in French", () => {
+    expect(fr("costLong", { touched: 3, lost: 1 })).toBe("3 rounds touchés, dont 1 perdu");
+    expect(fr("costLong", { touched: 1, lost: 0 })).toBe("1 round touché, dont 0 perdu");
+    expect(fr("costLong", { touched: 5, lost: 2 })).toBe("5 rounds touchés, dont 2 perdus");
+  });
+
+  it("reads the same in English whatever the count", () => {
+    expect(en("costLong", { touched: 1, lost: 1 })).toBe("1 round affected, 1 lost");
+    expect(en("costLong", { touched: 4, lost: 2 })).toBe("4 rounds affected, 2 lost");
   });
 });

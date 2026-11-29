@@ -128,15 +128,15 @@
     "empty": "Aucun envoi pour l'instant.",
     "states": {
       "processing": "Analyse en cours",
-      "ready": "Prêt",
-      "refused": "Refusé",
+      "ready": "Prête",
+      "refused": "Refusée",
       "failed": "Échec"
     },
     "openMatch": "Ouvrir le match",
     "mapUnknown": "Carte pas encore connue",
-    "received": "envoyée {date}",
-    "receivedBy": "envoyée {date} par {name}",
-    "receivedFormer": "envoyée {date} par un ancien membre",
+    "received": "envoyée le {date}",
+    "receivedBy": "envoyée le {date} par {name}",
+    "receivedFormer": "envoyée le {date} par un ancien membre",
     "reasons": {
       "not_a_demo": "Ce fichier n'est pas une démo CS2.",
       "corrupt": "La démo est abîmée ou incomplète : télécharge-la à nouveau, puis renvoie-la.",
@@ -450,7 +450,7 @@
     "withdrawFailed": "Ton accord n'a pas pu être retiré : rien n'a changé. Réessaie dans un instant."
   },
   "home": {
-    "title": "Tes matchs CS2, analysés à découvert",
+    "title": "Tes matchs CS2, analysés en toute transparence",
     "lead": "Untraded récupère tes matchs Premier, parse les démos et montre ce qui compte, avec des formules publiques.",
     "signIn": "Se connecter avec Steam",
     "beta": "La bêta est sur invitation.",
@@ -458,8 +458,8 @@
     "failed": "Steam n'a pas pu confirmer la connexion. Réessaie.",
     "erased": "Ton compte est fermé et tes données sont en cours de suppression. Merci d'avoir testé Untraded.",
     "requestInvite": "Demander une invitation",
-    "requestLead": "L'équipe voit ta demande avec ton compte Steam, rien d'autre. Reconnecte-toi une fois invité.",
-    "requested": "Ta demande est enregistrée. Reconnecte-toi une fois que l'équipe t'a invité.",
+    "requestLead": "Les administrateurs voient ta demande avec ton compte Steam, rien d'autre. Reconnecte-toi une fois invité.",
+    "requested": "Ta demande est enregistrée. Reconnecte-toi une fois que les administrateurs t'ont invité.",
     "requestExpired": "La demande a expiré. Reconnecte-toi avec Steam, puis redemande.",
     "discord": "Les nouvelles et les invitations, sur notre serveur Discord.",
     "discordLink": "Rejoindre le Discord"
@@ -568,7 +568,9 @@
     "pageOf": "Matchs {from} à {to}",
     "urating": "Untraded Rating",
     "uratingShort": "UR",
-    "beta": "bêta"
+    "beta": "bêta",
+    "noMore": "Plus aucun match.",
+    "pages": "Pages de matchs"
   },
   "result": {
     "win": "Victoire",
@@ -763,8 +765,8 @@
     "levelReference": "Pas encore assez d'historique perso : comparé aux joueurs Premier de {low} à {high} de rating ({matches} matchs-joueurs, anonymes).",
     "recordLong": "{wins, plural, one {# victoire} other {# victoires}}, {losses, plural, one {# défaite} other {# défaites}}{ties, plural, =0 {} one {, # nul} other {, # nuls}}",
     "referenceLabel": "Référence : {reference}.",
-    "refLevel": "Joueurs Premier de {low} à {high}",
-    "refSelf": "Tes {matches, plural, one {# match} other {# matchs}} des 30 derniers jours",
+    "refLevel": "joueurs Premier de {low} à {high}",
+    "refSelf": "tes {matches, plural, one {# match} other {# matchs}} des 30 derniers jours",
     "noReferenceTitle": "Pas encore de référence",
     "noReference": "pas de référence",
     "keyFigures": "Chiffres clés",
@@ -826,7 +828,9 @@
     },
     "figures": {
       "untraded": "Morts non tradées par round"
-    }
+    },
+    "noMore": "Plus aucune session.",
+    "pages": "Pages de sessions"
   },
   "families": {
     "base": "Bases",
@@ -913,7 +917,7 @@
         "team_flashes": {
           "coach": "Tes flashs ont aveuglé tes coéquipiers {events} fois. Annonce-les et lance-les au-delà de tes coéquipiers.",
           "analyst": "{events} coéquipiers flashés : {session} par round, contre {reference}.",
-          "label": "Flashs sur tes alliés"
+          "label": "Flashs sur tes coéquipiers"
         },
         "self_flashes": {
           "coach": "{events} fois, ta propre flash t'a touché. Lance-la plus loin et tourne-toi avant qu'elle éclate.",
@@ -927,8 +931,8 @@
         },
         "he_team_hits": {
           "coach": "{events} de tes HE ont blessé un coéquipier. Regarde où est ton équipe avant de lancer.",
-          "analyst": "{events} HE sur tes alliés : {session} par round, contre {reference}.",
-          "label": "HE sur tes alliés"
+          "analyst": "{events} HE sur tes coéquipiers : {session} par round, contre {reference}.",
+          "label": "HE sur tes coéquipiers"
         },
         "unused_grenades": {
           "coach": "{events} rounds avec des grenades que tu n'as jamais lancées. Lance-les avant le duel : sur ton corps, elles n'aident personne.",
@@ -938,8 +942,8 @@
       },
       "pos": {
         "recurring_death_spot": {
-          "coach": "Tu meurs souvent sans trade à {zone} sur {map} ({side}) : {events} fois cette session. Change de position ou de timing.",
-          "analyst": "{zone}, {map} ({side}) : {events} morts non tradées cette session, {history} sur la période.",
+          "coach": "Tu meurs souvent sans trade au même endroit ({zone}) sur {map} ({side}) : {events} fois cette session. Change de position ou de timing.",
+          "analyst": "{events} morts non tradées cette session au même endroit ({zone}, {map}, {side}), {history} sur la période.",
           "label": "Spot de mort récurrent"
         }
       }
@@ -948,22 +952,24 @@
     "followTitle": "Tes dernières priorités",
     "followReference": "référence {reference}",
     "followMissing": "pas mesuré sur cette session",
-    "costLong": "{touched, plural, one {# round touché} other {# rounds touchés}}, dont {lost} perdus",
+    "costLong": "{touched, plural, one {# round touché} other {# rounds touchés}}, dont {lost, plural, one {# perdu} other {# perdus}}",
     "stripTitle": "{map}, {score}, rounds 1 à {rounds}",
-    "stripLegend": "plein = gagné, encadré = à revoir, trait du bas = côté",
+    "stripLegend": "plein = gagné, trait du bas = ton côté, encadré = à revoir",
     "roundLabel": "Round {round}, {side}, {result}",
     "won": "gagné",
     "lost": "perdu",
     "roundCommand": "Round {round}, {side} : dans CS2, ouvre la démo, puis",
     "copyCommand": "Copier {command}",
     "copied": "Copié",
-    "helpful": "Ce conseil t'aide ?",
+    "helpful": "Cette priorité t'aide ?",
     "noReference": "Les priorités arrivent dès que tu as une référence.",
     "roundLabelSide": "Round {round}, {side}",
     "roundCommandMany": "Round {round}, {side} : {count} moments à revoir. Dans CS2, ouvre la démo, puis",
     "moment": "Moment {index} sur {count}",
     "stripUnavailable": "{map}, match indisponible : les rounds seuls",
-    "view2d": "Revoir en 2D"
+    "view2d": "Revoir en 2D",
+    "bombsite": "site {site}",
+    "helpfulFinding": "Ce constat t'aide ?"
   },
   "actions": {
     "kinds": {
@@ -1406,8 +1412,8 @@
     "copied": "Copié",
     "canvas": "Vue de dessus du round {round} : positions des joueurs, grenades et bombe",
     "loading": "Chargement du round…",
-    "missing": "Ce round n'a pas de replay : le match a été analysé avant le viewer, ou son replay n'a pas pu être créé.",
-    "failed": "Le replay n'a pas pu être chargé. Réessaie dans un instant.",
+    "missing": "Ce round n'a pas de vue 2D : le match a été analysé avant le viewer 2D, ou sa vue 2D n'a pas pu être créée.",
+    "failed": "Le round n'a pas pu être chargé. Réessaie dans un instant.",
     "noGraphics": "Ce navigateur ne peut pas afficher le viewer : il lui faut WebGL.",
     "play": "Lecture",
     "pause": "Pause",
@@ -1426,7 +1432,7 @@
     "kills": "Kills",
     "noKills": "Aucun kill pour l'instant.",
     "headshot": "tête",
-    "world": "le monde",
+    "world": "le décor",
     "knife": "Couteau",
     "c4": "C4",
     "keys": "Espace : lecture ou pause. Flèches : ±1 s, avec Maj : ±5 s.",
@@ -1469,7 +1475,8 @@
     "invite": "Demander une invitation",
     "settings": "Dans la démo, le consentement, les codes et l'effacement sont désactivés : les données sont en lecture seule.",
     "uploadText": "Avec un compte, tu envoies ici tes démos FACEIT, ESEA et de scrims ; elles sont analysées comme tes matchs Premier.",
-    "uploadAvailable": "Disponible une fois inscrit"
+    "uploadAvailable": "Disponible une fois inscrit",
+    "teamUploadText": "Avec une équipe, ses membres envoient ici ses scrims et ses matchs FACEIT ou ESEA ; ils comptent pour l'équipe seule."
   },
   "landing": {
     "title": "Le coach CS2 qui prouve ce qu'il dit.",
@@ -1497,7 +1504,7 @@
     "how": {
       "title": "Comment ça marche",
       "premier": "Premier, tout seul",
-      "premierText": "Tu donnes tes codes de partage Steam une fois : tes matchs Premier arrivent seuls après chaque partie.",
+      "premierText": "Tu donnes une fois tes deux codes Steam, celui d'authentification et celui de partage : tes matchs Premier arrivent seuls après chaque match.",
       "upload": "FACEIT, ESEA et scrims",
       "uploadText": "Tu envoies la démo depuis le site. Pour FACEIT, la date du match est reprise automatiquement.",
       "session": "Après chaque session",
@@ -1517,7 +1524,7 @@
       "free": "C'est payant ?",
       "freeAnswer": "La bêta est sur invitation et gratuite. Une version hébergée payante viendra plus tard ; le code restera ouvert.",
       "modes": "Quels modes ?",
-      "modesAnswer": "Premier, FACEIT, ESEA et les scrims. Pas le Compétitif ni le Wingman.",
+      "modesAnswer": "Premier, FACEIT, ESEA et les scrims. Ni le Compétitif ni le Wingman.",
       "faceit": "Comment ça marche avec FACEIT ?",
       "faceitAnswer": "Tu télécharges la démo depuis la page du match FACEIT et tu l'envoies sur le site. La date du match est reprise de FACEIT.",
       "cheat": "Est-ce que ça touche au jeu ?",
@@ -1528,7 +1535,7 @@
       "selfhostAnswer": "Oui : tout le code est sur GitHub, avec un fichier Docker Compose et un guide."
     },
     "end": {
-      "title": "Essaie sur des vrais matchs",
+      "title": "Essaie sur de vrais matchs",
       "text": "La démo montre un compte complet, sans inscription : rapports, matchs, viewer, progression et formules."
     },
     "footer": "Untraded, analyseur et coach CS2 open source."
@@ -1552,7 +1559,7 @@
     "rosterLead": "Un match compte pour l'équipe quand trois joueurs du roster l'ont joué du même côté.",
     "membersCount": "{count, plural, one {# membre} other {# membres}}",
     "you": "toi",
-    "joined": "Arrivée le {date}",
+    "joined": "Membre depuis le {date}",
     "role": "Rôle",
     "apply": "Appliquer",
     "roleOf": "Rôle de {name}",
@@ -1595,7 +1602,7 @@
     "handOverConfirm": "Faire de ce membre le propriétaire ? Seul ce membre pourra te la rendre.",
     "handOverYes": "Oui, passer la main",
     "handOverNobody": "Aucun autre membre à qui passer la main pour l'instant.",
-    "readOnly": "La démo publique est en lecture seule : rien ne peut être changé ici.",
+    "readOnly": "La démo publique est en lecture seule : rien ne peut être modifié ici.",
     "done": {
       "role": "Rôle changé.",
       "removed": "Membre retiré.",
@@ -1609,7 +1616,7 @@
       "last_owner": "L'équipe doit garder un propriétaire : passe la main d'abord.",
       "not_a_member": "Cette personne n'est pas membre de l'équipe.",
       "team_not_found": "Cette équipe n'existe pas, ou tu n'en es pas membre.",
-      "read_only": "La démo publique est en lecture seule.",
+      "read_only": "La démo publique est en lecture seule : rien ne peut être modifié ici.",
       "max_uses": "Choisis entre 1 et 20 usages.",
       "invitation_invalid": "Ce lien ne marche plus : il a expiré, servi jusqu'au bout ou été révoqué.",
       "already_member": "Tu es déjà membre de cette équipe.",
@@ -1670,7 +1677,7 @@
   "teamReview": {
     "title": "Review",
     "pageTitle": "Review",
-    "lead": "Ouvre un round pour lire les commentaires de l'équipe, ajouter le tien, le taguer ou le mettre dans une playlist. Seule ton équipe lit sa review.",
+    "lead": "Ouvre un round pour lire les commentaires de l'équipe, ajouter le tien, le taguer ou le mettre dans une playlist. Seule ton équipe voit tout cela.",
     "summary": "{comments, plural, one {# commentaire} other {# commentaires}} · {tagged, plural, one {# round tagué} other {# rounds tagués}}",
     "unavailable": "La review de ce match par l'équipe n'a pas pu être chargée. Recharge la page pour réessayer.",
     "round": "Round {round}",
@@ -1680,7 +1687,7 @@
     "lostShort": "Perdu",
     "comments": "{count, plural, one {# commentaire} other {# commentaires}}",
     "commentsOf": "Commentaires du round {round}",
-    "viewer": "Ouvrir le round dans le viewer 2D",
+    "viewer": "Revoir en 2D",
     "inPlaylists": "Dans :",
     "noComment": "Pas encore de commentaire sur ce round.",
     "addComment": "Ton commentaire",
@@ -1703,7 +1710,7 @@
     "deleteQuestion": "Supprimer ce commentaire ?",
     "deleteConfirm": "Supprimer",
     "cancel": "Annuler",
-    "pageLead": "Les playlists de rounds de l'équipe : ceux à revoir ensemble, dans l'ordre que vous choisissez. Chaque round s'ouvre dans le viewer 2D, ou avec ses commentaires sur la page du match.",
+    "pageLead": "Les playlists de rounds de l'équipe : ceux à revoir ensemble, dans l'ordre que l'équipe choisit. Chaque round se revoit en 2D, ou s'ouvre avec ses commentaires sur la page du match.",
     "playlists": "Playlists",
     "playlistsCount": "{count, plural, one {# playlist} other {# playlists}}",
     "roundsCount": "{count, plural, one {# round} other {# rounds}}",
@@ -1722,8 +1729,8 @@
     "emptyManage": "Pas encore de round dans cette playlist : ouvre un match de l'équipe et ajoute des rounds depuis sa review.",
     "emptyRead": "Pas encore de round dans cette playlist.",
     "itemName": "round {round}, {where}",
-    "viewerShort": "Viewer",
-    "viewerOf": "Ouvrir le {name} dans le viewer 2D",
+    "viewerShort": "Revoir en 2D",
+    "viewerOf": "Revoir en 2D le {name}",
     "reviewShort": "Commentaires",
     "reviewOf": "Commentaires du {name}",
     "moveUp": "Monter le {name}",
@@ -1732,7 +1739,7 @@
     "removeOf": "Retirer le {name} de la playlist",
     "errors": {
       "forbidden": "Ton rôle dans l'équipe ne le permet pas.",
-      "read_only": "La démo est en lecture seule : rien ne peut y être modifié.",
+      "read_only": "La démo publique est en lecture seule : rien ne peut être modifié ici.",
       "comment_invalid": "Un commentaire fait de 1 à 2 000 caractères, sans caractère invisible ni de contrôle.",
       "comment_limit": "Ce round, ou ce match, a déjà autant de commentaires qu'il peut en garder.",
       "tag_invalid": "Un tag fait de 1 à 32 caractères, sans caractère invisible ni de contrôle.",
@@ -1748,7 +1755,8 @@
     "sendOf": "Commenter le round {round}",
     "saveTagsOf": "Enregistrer les tags du round {round}",
     "addToPlaylistOf": "Ajouter le round {round} à la playlist",
-    "saveComment": "Enregistrer ton commentaire"
+    "saveComment": "Enregistrer ton commentaire",
+    "viewerRound": "Revoir en 2D le round {round}"
   },
   "teamStats": {
     "pageLead": "Où l'équipe gagne ses rounds, avec quel achat, et qui trade qui, de notre côté de chaque match. Chaque taux montre son nombre de rounds ; sous {min} rounds, il n'a ni barre ni teinte.",

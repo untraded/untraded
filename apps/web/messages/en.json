@@ -134,9 +134,9 @@
     },
     "openMatch": "Open the match",
     "mapUnknown": "Map not known yet",
-    "received": "sent {date}",
-    "receivedBy": "sent {date} by {name}",
-    "receivedFormer": "sent {date} by a former member",
+    "received": "sent on {date}",
+    "receivedBy": "sent on {date} by {name}",
+    "receivedFormer": "sent on {date} by a former member",
     "reasons": {
       "not_a_demo": "This file is not a CS2 demo.",
       "corrupt": "The demo is damaged or incomplete: download it again, then send it again.",
@@ -450,7 +450,7 @@
     "withdrawFailed": "Your consent could not be withdrawn: nothing changed. Try again in a moment."
   },
   "home": {
-    "title": "Your CS2 matches, analysed in the open",
+    "title": "Your CS2 matches, analysed transparently",
     "lead": "Untraded collects your Premier matches, parses the demos and shows what matters, with every formula public.",
     "signIn": "Sign in with Steam",
     "beta": "The beta is by invitation.",
@@ -458,8 +458,8 @@
     "failed": "Steam could not confirm the sign-in. Please try again.",
     "erased": "Your account is closed and your data is being deleted. Thank you for testing Untraded.",
     "requestInvite": "Ask for an invitation",
-    "requestLead": "The team sees your request with your Steam account, nothing else. Sign in again once you are invited.",
-    "requested": "Your request is recorded. Sign in again once the team has invited you.",
+    "requestLead": "The admins see your request with your Steam account, nothing else. Sign in again once you are invited.",
+    "requested": "Your request is recorded. Sign in again once the admins have invited you.",
     "requestExpired": "The request expired. Sign in with Steam again, then ask.",
     "discord": "News and invitations on our Discord server.",
     "discordLink": "Join the Discord"
@@ -568,7 +568,9 @@
     "pageOf": "Matches {from} to {to}",
     "urating": "Untraded Rating",
     "uratingShort": "UR",
-    "beta": "beta"
+    "beta": "beta",
+    "noMore": "No more matches.",
+    "pages": "Pages of matches"
   },
   "result": {
     "win": "Win",
@@ -605,8 +607,8 @@
     "roundsLegend": "filled = won, bottom line = your side, framed = to review",
     "roundsLegendTeam": "filled = won, bottom line = our side",
     "roundsHint": "Each round opens in 2D.",
-    "roundLink": "Round {round}, {side}, {result}, {reason}: review in 2D",
-    "roundLinkFlagged": "Round {round}, {side}, {result}, to review: review in 2D",
+    "roundLink": "Round {round}, {side}, {result}, {reason}: replay in 2D",
+    "roundLinkFlagged": "Round {round}, {side}, {result}, to review: replay in 2D",
     "won": "won",
     "lost": "lost",
     "unknown": "result unknown",
@@ -651,9 +653,9 @@
     },
     "review": {
       "title": "To review",
-      "button": "Review round {round}",
-      "label": "Review round {round} in 2D: {name}, {side}, {result}",
-      "labelNoSide": "Review round {round} in 2D: {name}, {result}",
+      "button": "Replay round {round}",
+      "label": "Replay round {round} in 2D: {name}, {side}, {result}",
+      "labelNoSide": "Replay round {round} in 2D: {name}, {result}",
       "hint": "Each button opens the round in 2D, 5 s before the moment. The other rounds to review are framed in the rounds strip."
     },
     "report": "report of {date}",
@@ -720,7 +722,7 @@
         "coming": "What the page will show",
         "parts": {
           "self": "This match against your last 30",
-          "rounds": "Every round, to review in 2D",
+          "rounds": "Every round, to replay in 2D",
           "priorities": "The rounds your priorities ask you to review",
           "rating": "Your Untraded Rating and its breakdown",
           "sides": "Your numbers on the CT and T sides",
@@ -764,7 +766,7 @@
     "recordLong": "{wins, plural, one {# win} other {# wins}}, {losses, plural, one {# loss} other {# losses}}{ties, plural, =0 {} one {, # tie} other {, # ties}}",
     "referenceLabel": "Reference: {reference}.",
     "refLevel": "Premier players {low} to {high}",
-    "refSelf": "Your {matches, plural, one {# match} other {# matches}} of the last 30 days",
+    "refSelf": "your {matches, plural, one {# match} other {# matches}} of the last 30 days",
     "noReferenceTitle": "No reference yet",
     "noReference": "no reference",
     "keyFigures": "Key figures",
@@ -826,7 +828,9 @@
     },
     "figures": {
       "untraded": "Untraded deaths per round"
-    }
+    },
+    "noMore": "No more sessions.",
+    "pages": "Pages of sessions"
   },
   "families": {
     "base": "Basics",
@@ -939,7 +943,7 @@
       "pos": {
         "recurring_death_spot": {
           "coach": "You keep dying untraded at {zone} on {map} ({side}): {events} times this session. Change the position or the timing.",
-          "analyst": "{zone}, {map} ({side}): {events} untraded deaths this session, {history} over the period.",
+          "analyst": "{events} untraded deaths this session at the same spot ({zone}, {map}, {side}), {history} over the period.",
           "label": "Recurring death spot"
         }
       }
@@ -950,20 +954,22 @@
     "followMissing": "not measured this session",
     "costLong": "{touched, plural, one {# round} other {# rounds}} affected, {lost} lost",
     "stripTitle": "{map}, {score}, rounds 1 to {rounds}",
-    "stripLegend": "filled = won, framed = to review, bottom line = side",
+    "stripLegend": "filled = won, bottom line = your side, framed = to review",
     "roundLabel": "Round {round}, {side}, {result}",
     "won": "won",
     "lost": "lost",
     "roundCommand": "Round {round}, {side}: in CS2, open the demo, then",
     "copyCommand": "Copy {command}",
     "copied": "Copied",
-    "helpful": "Is this advice useful?",
+    "helpful": "Does this priority help you?",
     "noReference": "Priorities arrive once you have a reference.",
     "roundLabelSide": "Round {round}, {side}",
     "roundCommandMany": "Round {round}, {side}: {count} moments to review. In CS2, open the demo, then",
     "moment": "Moment {index} of {count}",
     "stripUnavailable": "{map}, match unavailable: the rounds alone",
-    "view2d": "Review in 2D"
+    "view2d": "Replay in 2D",
+    "bombsite": "{site} site",
+    "helpfulFinding": "Does this finding help you?"
   },
   "actions": {
     "kinds": {
@@ -1406,8 +1412,8 @@
     "copied": "Copied",
     "canvas": "Round {round} from above: players' positions, grenades and the bomb",
     "loading": "Loading the round…",
-    "missing": "This round has no replay: the match was analysed before the viewer existed, or its replay could not be made.",
-    "failed": "The replay could not be loaded. Try again in a moment.",
+    "missing": "This round has no 2D view: the match was analysed before the 2D viewer existed, or its 2D view could not be made.",
+    "failed": "The round could not be loaded. Try again in a moment.",
     "noGraphics": "This browser cannot show the viewer: it needs WebGL.",
     "play": "Play",
     "pause": "Pause",
@@ -1426,7 +1432,7 @@
     "kills": "Kills",
     "noKills": "No kill yet.",
     "headshot": "head",
-    "world": "the world",
+    "world": "the map",
     "knife": "Knife",
     "c4": "C4",
     "keys": "Space: play or pause. Arrows: ±1 s, with Shift: ±5 s.",
@@ -1469,7 +1475,8 @@
     "invite": "Ask for an invitation",
     "settings": "In the demo, consent, codes and erasure are off: the data is read-only.",
     "uploadText": "With an account, you send your FACEIT, ESEA and scrim demos here; they are analysed like your Premier matches.",
-    "uploadAvailable": "Available once you have an account"
+    "uploadAvailable": "Available once you have an account",
+    "teamUploadText": "With a team, its members send its scrims and its FACEIT or ESEA matches here; they count for the team alone."
   },
   "landing": {
     "title": "The CS2 coach that proves what it says.",
@@ -1497,7 +1504,7 @@
     "how": {
       "title": "How it works",
       "premier": "Premier, on its own",
-      "premierText": "You give your Steam share codes once: your Premier matches arrive on their own after each game.",
+      "premierText": "You give your two Steam codes once, the authentication code and the share code: your Premier matches arrive on their own after each match.",
       "upload": "FACEIT, ESEA and scrims",
       "uploadText": "You send the demo from the site. For FACEIT, the match date is picked up automatically.",
       "session": "After each session",
@@ -1517,7 +1524,7 @@
       "free": "Does it cost anything?",
       "freeAnswer": "The beta is invitation only and free. A paid hosted version will come later; the code stays open.",
       "modes": "Which modes?",
-      "modesAnswer": "Premier, FACEIT, ESEA and scrims. Not Competitive nor Wingman.",
+      "modesAnswer": "Premier, FACEIT, ESEA and scrims. Neither Competitive nor Wingman.",
       "faceit": "How does it work with FACEIT?",
       "faceitAnswer": "You download the demo from the FACEIT match page and send it on the site. The match date is taken from FACEIT.",
       "cheat": "Does it touch the game?",
@@ -1552,7 +1559,7 @@
     "rosterLead": "A match counts for the team when three players of the roster played it on the same side.",
     "membersCount": "{count, plural, one {# member} other {# members}}",
     "you": "you",
-    "joined": "Joined {date}",
+    "joined": "Member since {date}",
     "role": "Role",
     "apply": "Apply",
     "roleOf": "Role of {name}",
@@ -1609,7 +1616,7 @@
       "last_owner": "The team needs an owner: hand it over first.",
       "not_a_member": "This person is not a member of the team.",
       "team_not_found": "This team does not exist, or you are not a member.",
-      "read_only": "The public demo is read-only.",
+      "read_only": "The public demo is read-only: nothing can be changed here.",
       "max_uses": "Choose between 1 and 20 uses.",
       "invitation_invalid": "This link no longer works: it expired, was used up or was revoked.",
       "already_member": "You are already a member of this team.",
@@ -1670,7 +1677,7 @@
   "teamReview": {
     "title": "Review",
     "pageTitle": "Review",
-    "lead": "Open a round to read the team's comments, add yours, tag it or put it in a playlist. Only your team reads its review.",
+    "lead": "Open a round to read the team's comments, add yours, tag it or put it in a playlist. Only your team sees any of it.",
     "summary": "{comments, plural, one {# comment} other {# comments}} · {tagged, plural, one {# round tagged} other {# rounds tagged}}",
     "unavailable": "The team's review of this match could not be loaded. Reload the page to try again.",
     "round": "Round {round}",
@@ -1680,7 +1687,7 @@
     "lostShort": "Lost",
     "comments": "{count, plural, one {# comment} other {# comments}}",
     "commentsOf": "Comments on round {round}",
-    "viewer": "Open the round in the 2D viewer",
+    "viewer": "Replay in 2D",
     "inPlaylists": "In:",
     "noComment": "No comment on this round yet.",
     "addComment": "Your comment",
@@ -1703,7 +1710,7 @@
     "deleteQuestion": "Delete this comment?",
     "deleteConfirm": "Delete",
     "cancel": "Cancel",
-    "pageLead": "The team's playlists of rounds: the ones to watch together, in the order you choose. Each round opens in the 2D viewer, or with its comments on the match page.",
+    "pageLead": "The team's playlists of rounds: the ones to watch together, in the order the team chooses. Each round can be replayed in 2D, or opened with its comments on the match page.",
     "playlists": "Playlists",
     "playlistsCount": "{count, plural, one {# playlist} other {# playlists}}",
     "roundsCount": "{count, plural, one {# round} other {# rounds}}",
@@ -1722,8 +1729,8 @@
     "emptyManage": "No round in this playlist yet: open a team match and add rounds from its review.",
     "emptyRead": "No round in this playlist yet.",
     "itemName": "round {round}, {where}",
-    "viewerShort": "Viewer",
-    "viewerOf": "Open {name} in the 2D viewer",
+    "viewerShort": "Replay in 2D",
+    "viewerOf": "Replay in 2D: {name}",
     "reviewShort": "Comments",
     "reviewOf": "Comments on {name}",
     "moveUp": "Move {name} up",
@@ -1732,7 +1739,7 @@
     "removeOf": "Remove {name} from the playlist",
     "errors": {
       "forbidden": "Your role in the team does not allow this.",
-      "read_only": "The demo is read-only: nothing can be changed here.",
+      "read_only": "The public demo is read-only: nothing can be changed here.",
       "comment_invalid": "A comment holds 1 to 2,000 characters, without invisible or control characters.",
       "comment_limit": "This round, or this match, has as many comments as it can hold.",
       "tag_invalid": "A tag holds 1 to 32 characters, without invisible or control characters.",
@@ -1748,7 +1755,8 @@
     "sendOf": "Comment on round {round}",
     "saveTagsOf": "Save the tags of round {round}",
     "addToPlaylistOf": "Add round {round} to the playlist",
-    "saveComment": "Save your comment"
+    "saveComment": "Save your comment",
+    "viewerRound": "Replay in 2D: round {round}"
   },
   "teamStats": {
     "pageLead": "Where the team wins its rounds, with which buy, and who trades whom, from our side of each match. Every rate shows its number of rounds; under {min} rounds, it has no bar and no tint.",

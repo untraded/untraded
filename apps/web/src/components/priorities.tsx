@@ -10,7 +10,7 @@ import { Panel } from "@/components/ui/panel";
 import { type Locale, TONES, type Tone } from "@/i18n/locale";
 import type { Advice, AdviceEvent, MatchDetail } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { mapName, metric, score } from "@/lib/format";
+import { mapName, metric, placeName, score } from "@/lib/format";
 import { momentHref } from "@/lib/match";
 
 /**
@@ -132,7 +132,7 @@ async function Priority({
     events: args.events,
     session: metric(args.session, args.unit, basis, locale),
     reference: metric(args.reference, args.unit, basis, locale),
-    zone: args.zone ?? "",
+    zone: placeName(args.zone, (site) => t("bombsite", { site })),
     map: mapName(args.map ?? null),
     side: args.side ?? "",
     history: args.history_events ?? 0,
@@ -206,7 +206,7 @@ async function Priority({
               <input type="hidden" name="advice" value={item.id} />
               <input type="hidden" name="session" value={sessionId} />
               <input type="hidden" name="current" value={item.my_vote ?? 0} />
-              <span className="mr-1">{t("helpful")}</span>
+              <span className="mr-1">{t(numbered ? "helpful" : "helpfulFinding")}</span>
               <Button
                 type="submit"
                 name="vote"

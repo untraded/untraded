@@ -2353,13 +2353,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/admin/invitation-requests":
             return self.reply(200, {"items": INVITATION_REQUESTS})
         offset = int((re.search(r"offset=(\d+)", query) or [0, 0])[1])
-        if path == "/matches":
-            return self.reply(
-                200, {"items": MATCHES[offset : offset + 30], "limit": 30, "offset": offset}
-            )
-        if path == "/sessions":
-            items = [summary(s) for s in SESSIONS[offset : offset + 20]]
-            return self.reply(200, {"items": items, "limit": 20, "offset": offset})
+        if path in ("/matches", "/sessions"):
+            # As the API: `limit` from 1 to 100, 20 by default.
+            limit = min(100, max(1, int((re.search(r"limit=(\d+)", query) or [0, 20])[1])))
+            if path == "/matches":
+                items = MATCHES[offset : offset + limit]
+            else:
+                items = [summary(s) for s in SESSIONS[offset : offset + limit]]
+            return self.reply(200, {"items": items, "limit": limit, "offset": offset})
         # As FastAPI: an id that is not a UUID is refused before any lookup.
         if found := re.fullmatch(r"/(sessions|matches)/([^/]+)(/.*)?", path):
             try:

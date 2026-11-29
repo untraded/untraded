@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
-  ChevronLeft,
   ChevronRight,
   CircleSlash,
   Hourglass,
@@ -13,10 +12,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
+import { Pager } from "@/components/pager";
 import { buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
-import { getMatches, getMe, type MatchStatus, type MatchSummary } from "@/lib/api";
+import { getMatches, getMe, MATCH_LIST_PAGE, type MatchStatus, type MatchSummary } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import {
   byPeriod,
@@ -28,12 +28,11 @@ import {
   time,
   weekdayDay,
 } from "@/lib/format";
+import { offsetParam, pageOf } from "@/lib/paging";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("matches"))("title") };
 }
-const PAGE = 30;
-
 /** The columns of a row on wide screens (`lg`: below, the sidebar leaves too little room for the
  * nine columns, and rows keep their two-line layout): when, map, score, K–D, ADR, KAST, UD,
  * rating, chevron. */
@@ -60,16 +59,16 @@ export default async function Matches({
 }: {
   searchParams: Promise<{ offset?: string }>;
 }) {
-  const offset = Math.max(0, Number((await searchParams).offset ?? 0) || 0);
+  const offset = offsetParam((await searchParams).offset);
   const [list, me] = await Promise.all([getMatches(offset), getMe()]);
   if (!list) redirect("/");
+  const page = pageOf(list.items, offset, MATCH_LIST_PAGE);
   const t = await getTranslations("matches");
   const s = await getTranslations("sessions");
   const u = await getTranslations("upload");
   const d = await getTranslations("demo");
   const timeZone = await getTimeZone();
   const now = new Date().toISOString();
-  const pager = "h-8 gap-1.5 text-[0.8125rem]";
   return (
     <section className="flex flex-col gap-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -92,8 +91,10 @@ export default async function Matches({
           </Link>
         </div>
       </header>
-      {list.items.length === 0 && <p className="text-muted-foreground">{t("empty")}</p>}
-      {byPeriod(list.items, now, timeZone).map((group) => {
+      {page.items.length === 0 && (
+        <p className="text-muted-foreground">{page.beyond ? t("noMore") : t("empty")}</p>
+      )}
+      {byPeriod(page.items, now, timeZone).map((group) => {
         const count = (result: "win" | "loss" | "tie") =>
           group.items.filter((m) => m.my_result === result).length;
         return (
@@ -123,35 +124,16 @@ export default async function Matches({
           </Panel>
         );
       })}
-      {(offset > 0 || list.items.length === PAGE) && (
-        <nav className="flex items-center justify-between gap-3">
-          {offset > 0 ? (
-            <Link
-              href={`/matches?offset=${Math.max(0, offset - PAGE)}`}
-              className={cn(buttonVariants({ variant: "outline" }), pager)}
-            >
-              <ChevronLeft aria-hidden="true" className="size-4" />
-              {t("newer")}
-            </Link>
-          ) : (
-            <span />
-          )}
-          <span className="text-[0.8125rem] text-muted-foreground">
-            {t("pageOf", { from: offset + 1, to: offset + list.items.length })}
-          </span>
-          {list.items.length === PAGE ? (
-            <Link
-              href={`/matches?offset=${offset + PAGE}`}
-              className={cn(buttonVariants({ variant: "outline" }), pager)}
-            >
-              {t("older")}
-              <ChevronRight aria-hidden="true" className="size-4" />
-            </Link>
-          ) : (
-            <span />
-          )}
-        </nav>
-      )}
+      <Pager
+        page={page}
+        base="/matches"
+        offset={offset}
+        size={MATCH_LIST_PAGE}
+        label={t("pages")}
+        newer={t("newer")}
+        older={t("older")}
+        range={page.range && t("pageOf", page.range)}
+      />
     </section>
   );
 }

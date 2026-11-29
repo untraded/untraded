@@ -24,6 +24,7 @@ import {
   number,
   percent,
   period,
+  placeName,
   score,
   shortDay,
   time,
@@ -371,5 +372,26 @@ describe("cached formatters", () => {
     expect(localDate("2026-10-20T23:30:00Z", "Europe/Paris")).toBe("2026-10-21");
     expect(localDate("2026-10-20T23:30:00Z", "America/New_York")).toBe("2026-10-20");
     expect(localDate("2026-10-20T23:30:00Z", "Europe/Paris")).toBe("2026-10-21");
+  });
+});
+
+describe("placeName", () => {
+  const site = (letter: string) => `site ${letter}`;
+
+  it("names a bombsite by its letter", () => {
+    expect(placeName("BombsiteA", site)).toBe("site A");
+    expect(placeName("BombsiteB", site)).toBe("site B");
+  });
+
+  it("keeps any other place as the engine names it", () => {
+    expect(placeName("BackofA", site)).toBe("BackofA");
+    expect(placeName("CTSpawn", site)).toBe("CTSpawn");
+    expect(placeName("BombsiteBack", site)).toBe("BombsiteBack");
+  });
+
+  it("is empty without a place", () => {
+    expect(placeName(null, site)).toBe("");
+    expect(placeName(undefined, site)).toBe("");
+    expect(placeName("", site)).toBe("");
   });
 });

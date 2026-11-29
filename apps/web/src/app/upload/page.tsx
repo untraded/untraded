@@ -5,12 +5,12 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Panel } from "@/components/ui/panel";
+import { DemoUploadNote } from "@/components/upload/demo-note";
 import { RefreshWhile } from "@/components/upload/refresh-while";
 import { UploadForm } from "@/components/upload/upload-form";
 import { UploadRow } from "@/components/upload/upload-row";
 import type { Locale } from "@/i18n/locale";
 import { getMe, getUploads } from "@/lib/api";
-import { PUBLIC_API_PATH } from "@/lib/api-path";
 import { bytes } from "@/lib/format";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -85,25 +85,10 @@ export default async function UploadPage() {
 
   // The read-only demo: the page as an account has it, disabled, so the feature can be found.
   if (me?.demo) {
-    const demo = await getTranslations("demo");
     return (
       <section className="flex max-w-3xl flex-col gap-3.5">
         {header}
-        <div
-          role="note"
-          className="rounded-md border border-dashed border-border bg-card px-3.5 py-2.5 text-sm"
-        >
-          <p className="font-semibold">{demo("uploadAvailable")}</p>
-          <p className="text-muted-foreground">
-            {demo("uploadText")}{" "}
-            <a
-              href={`${PUBLIC_API_PATH}/auth/steam`}
-              className="text-link underline underline-offset-3"
-            >
-              {demo("invite")}
-            </a>
-          </p>
-        </div>
+        <DemoUploadNote />
         {form(true)}
       </section>
     );
