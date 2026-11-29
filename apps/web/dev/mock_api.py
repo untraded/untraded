@@ -439,7 +439,7 @@ def advice(session_n: int, match: dict[str, Any]) -> list[dict[str, Any]]:
          ["adjust.trade_distance", "adjust.play_with_entry", "drill.trade_timing"], {}),
         ("pos.recurring_death_spot", "pos.recurring_death_spot", "table", "pattern", None, None, 4, 4,
          ["adjust.change_position", "adjust.change_timing", "drill.prefire"],
-         {"map": match["map"], "side": "T", "zone": "Mid", "history_events": 11}),
+         {"map": match["map"], "side": "T", "zone": "BombsiteB", "history_events": 11}),
         ("util.team_flashes", "util.teammates_flashed", "count", "per_round", 0.18, 0.09, 6, 4,
          ["adjust.call_your_flashes", "drill.pop_flashes"], {}),
     ])  # fmt: skip
