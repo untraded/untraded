@@ -14,7 +14,7 @@ import { findMatchReview, getMe, getTeam, getTeamMatch } from "@/lib/api";
 import { mapName } from "@/lib/format";
 import { type FlaggedMoment, minutes } from "@/lib/match";
 import { roundParam, shownError } from "@/lib/review";
-import { asMatchDetail, isShared } from "@/lib/team-matches";
+import { asMatchDetail, isShared, MATCH_ID } from "@/lib/team-matches";
 import { readsMatches, teamHref, teamMatchHref, validTeamParam } from "@/lib/teams";
 
 type Params = {
@@ -24,15 +24,12 @@ type Params = {
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug, id } = await params;
-  if (!validTeamParam(slug) || !UUID.test(id)) return {};
+  if (!validTeamParam(slug) || !MATCH_ID.test(id)) return {};
   const team = await getTeam(slug);
   if (!team || !readsMatches(team.my_role.permissions)) return {};
   const match = await getTeamMatch(team.slug, id);
   return match ? { title: `${mapName(match.map)} · ${team.name}` } : {};
 }
-
-/** A match id, as the API gives them: anything else is a page that does not exist. */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** No round flagged: the priorities are a player's, never a team's. */
 const NONE = new Map<number, FlaggedMoment>();
@@ -49,7 +46,7 @@ const NONE = new Map<number, FlaggedMoment>();
 export default async function TeamMatchPage({ params, searchParams }: Params) {
   const { slug, id } = await params;
   const query = (await searchParams) ?? {};
-  if (!validTeamParam(slug) || !UUID.test(id)) notFound();
+  if (!validTeamParam(slug) || !MATCH_ID.test(id)) notFound();
   const [me, team] = await Promise.all([getMe(), getTeam(slug)]);
   if (!me || !team) redirect("/");
   if (!readsMatches(team.my_role.permissions)) notFound();
@@ -95,7 +92,7 @@ export default async function TeamMatchPage({ params, searchParams }: Params) {
         )}
 
         {ready && match.rounds.length > 0 && (
-          <MatchRounds match={match} flagged={NONE} ours="team" />
+          <MatchRounds match={match} flagged={NONE} ours="team" team={team.slug} />
         )}
 
         {ready && (

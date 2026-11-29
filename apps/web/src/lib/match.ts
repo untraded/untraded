@@ -4,6 +4,7 @@
 // What the match page derives from the API, pure (tested without a browser).
 
 import type { Advice, MatchDetail, MetricValue } from "./api";
+import { teamMatchHref } from "./teams";
 
 /** A round a priority flags in this match, and the moment the 2D viewer opens on. */
 export interface FlaggedRound {
@@ -114,6 +115,26 @@ export function minutes(start: string | null, end: string | null): number | null
   return Number.isFinite(span) && span > 0 ? Math.round(span) : null;
 }
 
+/**
+ * The 2D viewer on a round, opened at `tick` when given. In the player's own space, or in a team's
+ * when `team` is its slug: the team's viewer keeps the rail on the team, and its breadcrumb and
+ * previous and next rounds on the team's pages. Every link to a round goes through here.
+ */
+export function roundHref(
+  matchId: string,
+  round: number,
+  where: { team?: string | null; tick?: number | null } = {},
+): string {
+  const match = where.team
+    ? teamMatchHref(where.team, matchId)
+    : `/matches/${encodeURIComponent(matchId)}`;
+  const base = `${match}/rounds/${round}`;
+  const tick = where.tick;
+  return typeof tick === "number" && Number.isInteger(tick) && tick >= 0
+    ? `${base}?t=${tick}`
+    : base;
+}
+
 /** The 2D viewer on a moment to review: opened at `tick` (before the event), the event at `event`,
  * and the priority's `rule`, which the round's banner names. */
 export function momentHref(
@@ -122,7 +143,7 @@ export function momentHref(
   moment: { tick: number; event: number; rule: string },
 ): string {
   const query = `t=${moment.tick}&e=${moment.event}&p=${encodeURIComponent(moment.rule)}`;
-  return `/matches/${encodeURIComponent(matchId)}/rounds/${round}?${query}`;
+  return `${roundHref(matchId, round)}?${query}`;
 }
 
 /** An address, without the punctuation that may close it (`url: …`, `'url'`, `(url)`). */

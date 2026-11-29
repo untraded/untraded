@@ -84,12 +84,6 @@ export function reviewRoundHref(slug: string, matchId: string, round: number): s
   return `${teamMatchHref(slug, matchId)}?round=${round}#${roundAnchor(round)}`;
 }
 
-/** The 2D viewer on a round, at an instant of it when given. */
-export function viewerHref(matchId: string, round: number, tick?: number | null): string {
-  const base = `/matches/${encodeURIComponent(matchId)}/rounds/${round}`;
-  return Number.isInteger(tick) && (tick as number) >= 0 ? `${base}?t=${tick}` : base;
-}
-
 /** The team's review page, on a playlist when given. */
 export function reviewHref(slug: string, playlist?: string): string {
   const base = teamHref(slug, "review");
