@@ -5,9 +5,7 @@
 // each placed among the same figure over the player's last ready matches. Pure (tested without a
 // browser).
 
-import type { Locale } from "@/i18n/locale";
 import type { MatchSummary } from "./api";
-import { number } from "./format";
 import { type Better, MIN_SPREAD_MATCHES, type Position, position } from "./position";
 
 /** How many previous matches the match is compared with. */
@@ -180,15 +178,4 @@ export function selfRows(match: MatchSummary, previous: readonly MatchSummary[])
             : "flat";
     return { id, better, value, norm: found, gap, position: placed, missing };
   });
-}
-
-/**
- * A number with `digits` decimals, always signed (`+`, or the minus sign `−`), unsigned when it
- * rounds to zero.
- */
-export function signed(value: number | null, locale: Locale, digits = 0): string {
-  if (value === null || !Number.isFinite(value)) return number(value, locale, digits);
-  const rounded = Number(value.toFixed(digits));
-  const text = number(Math.abs(value), locale, digits);
-  return rounded > 0 ? `+${text}` : rounded < 0 ? `−${text}` : text;
 }

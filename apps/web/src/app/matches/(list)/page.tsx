@@ -25,6 +25,7 @@ import {
   type Period,
   percent,
   shortDay,
+  signed,
   time,
   weekdayDay,
 } from "@/lib/format";
@@ -184,7 +185,7 @@ async function MatchRow({ match, period }: { match: MatchSummary; period: Period
   const theirs = match.my_team === "B" ? match.score_a : match.score_b;
   const diff =
     line && line.kills !== null && line.deaths !== null ? line.kills - line.deaths : null;
-  const signed = diff === null ? "" : diff > 0 ? `+${diff}` : `${diff}`;
+  const kd = diff === null ? "" : signed(diff, locale);
   const label = "text-muted-foreground lg:sr-only";
   return (
     <li className="border-t border-line-soft first:border-t-0">
@@ -232,7 +233,7 @@ async function MatchRow({ match, period }: { match: MatchSummary; period: Period
             <span className="hidden text-right whitespace-nowrap tabular-nums lg:block">
               <span className={label}>{t("kd")} </span>
               {number(line.kills, locale)}–{number(line.deaths, locale)}{" "}
-              <span className="text-xs text-muted-foreground">{signed}</span>
+              <span className="text-xs text-muted-foreground">{kd}</span>
             </span>
             <span className="hidden text-right tabular-nums lg:block">
               <span className={label}>{t("adr")} </span>

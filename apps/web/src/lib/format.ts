@@ -8,6 +8,9 @@ import type { Comparison, PlayerLine } from "./api";
 
 const DASH = "–";
 
+/** The minus sign (U+2212) every signed figure is written with, never the hyphen. */
+export const MINUS = "−";
+
 // Building an `Intl` formatter costs far more than using one, and a page formats hundreds of
 // values: each formatter is built once per locale, options and time zone (the options carry the
 // time zone), then reused. They hold no user data, so sharing them across requests is safe. The
@@ -55,11 +58,51 @@ export function percent(value: number | null | undefined, locale: Locale): strin
   return value === null || value === undefined ? DASH : `${number(value, locale, 0)} %`;
 }
 
-/** Kills minus deaths, signed. */
-export function killDiff(line: PlayerLine | null): string {
+/** A number rounded as `number()` writes it with `digits` decimals (half away from zero). */
+function rounded(value: number, digits: number): number {
+  return Number(value.toFixed(digits));
+}
+
+/**
+ * The one way a difference is written: `+` above zero, the minus sign `−` below, no sign when it
+ * rounds to zero, with `digits` decimals and an optional `suffix` (`" pts"`, `" %"`). The sign
+ * always follows the number (a value minus its reference: `+` is higher, `−` is lower), never
+ * whether that is better: a word and a colour say that. A dash when there is no number.
+ */
+export function signed(
+  value: number | null | undefined,
+  locale: Locale,
+  digits = 0,
+  suffix = "",
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return DASH;
+  const shown = rounded(value, digits);
+  const text = `${number(Math.abs(shown), locale, digits)}${suffix}`;
+  return shown > 0 ? `+${text}` : shown < 0 ? `${MINUS}${text}` : text;
+}
+
+/**
+ * `value` minus `reference` as the page shows them, `value` with `valueDigits` decimals and
+ * `reference` with `digits`: each is rounded first, so that the difference never contradicts the
+ * two figures beside it (51.1 against 71.5 is −20.4, even when the exact values give −20.35).
+ * Rounded to the larger of the two; `null` without both.
+ */
+export function shownDifference(
+  value: number | null | undefined,
+  reference: number | null | undefined,
+  digits: number,
+  valueDigits = digits,
+): number | null {
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
+  if (reference === null || reference === undefined || !Number.isFinite(reference)) return null;
+  const places = Math.max(digits, valueDigits);
+  return rounded(rounded(value, valueDigits) - rounded(reference, digits), places);
+}
+
+/** Kills minus deaths, signed: `+6`, `−4`, `0`. */
+export function killDiff(line: PlayerLine | null, locale: Locale = "en"): string {
   if (!line || line.kills === null || line.deaths === null) return DASH;
-  const diff = Math.round(line.kills - line.deaths);
-  return diff > 0 ? `+${diff}` : `${diff}`;
+  return signed(line.kills - line.deaths, locale);
 }
 
 export function dateTime(iso: string | null, locale: Locale, timeZone: string): string {
@@ -100,7 +143,10 @@ export function score(
 }
 
 /** Decimals and suffix of a metric's values, from its unit and how it is compared. */
-function style(unit: string, basis: Comparison["basis"]): { digits: number; suffix: string } {
+export function style(
+  unit: string,
+  basis: Comparison["basis"],
+): { digits: number; suffix: string } {
   if (basis === "per_round") return { digits: 2, suffix: "" };
   switch (unit) {
     case "pct":
@@ -130,18 +176,40 @@ export function metric(
   return `${number(value, locale, digits)}${suffix}`;
 }
 
-/** A difference, always signed. */
+/** Whether a metric's values are shares written in % (KAST, a success rate): a difference
+ * between two of them is written in points. */
+export function isShare(unit: string, basis: Comparison["basis"]): boolean {
+  return unit === "pct" && basis !== "per_round";
+}
+
+/**
+ * A difference between two values of a metric, signed as `signed()`, in the metric's unit and
+ * decimals: `+0.07`, `−4.00 s`, and in points between two shares (`−9.0 pts`, never `−9.0 %`).
+ */
 export function delta(
   value: number | null,
   unit: string,
   basis: Comparison["basis"],
   locale: Locale,
 ): string {
-  if (value === null || !Number.isFinite(value)) return DASH;
-  const { digits } = style(unit, basis);
-  const rounded = Number(value.toFixed(digits));
-  const text = metric(Math.abs(value), unit, basis, locale);
-  return rounded > 0 ? `+${text}` : rounded < 0 ? `−${text}` : text;
+  const { digits, suffix } = style(unit, basis);
+  return signed(value, locale, digits, isShare(unit, basis) ? " pts" : suffix);
+}
+
+/**
+ * The session minus the reference, as the page shows both (see `shownDifference()`): the
+ * difference every gap in units is written and judged from. The API's `delta` when either value
+ * is missing.
+ */
+export function difference(comparison: Comparison): number | null {
+  const { session, reference, unit, basis } = comparison;
+  if (session === null || reference === null) return comparison.delta;
+  return shownDifference(session, reference, style(unit, basis).digits);
+}
+
+/** The session's gap to its reference, in the metric's unit (points between two shares). */
+export function deltaOf(comparison: Comparison, locale: Locale): string {
+  return delta(difference(comparison), comparison.unit, comparison.basis, locale);
 }
 
 /** `base.adr` → `base`: the family a metric belongs to. */
@@ -174,14 +242,36 @@ export function day(isoDate: string, locale: Locale): string {
 
 export type Trend = "better" | "worse" | "same";
 
-/** Whether the session improves on the reference, once rounded as displayed. */
+/** Whether the session improves on the reference, judged on the difference as displayed. */
 export function trend(comparison: Comparison): Trend {
-  const { delta: value, better, unit, basis } = comparison;
+  const { better, unit, basis } = comparison;
+  const value = difference(comparison);
   if (value === null || better === "neutral") return "same";
-  const rounded = Number(value.toFixed(style(unit, basis).digits));
-  if (rounded === 0) return "same";
-  return rounded > 0 === (better === "higher") ? "better" : "worse";
+  const shown = rounded(value, style(unit, basis).digits);
+  if (shown === 0) return "same";
+  return shown > 0 === (better === "higher") ? "better" : "worse";
 }
+
+/** The word a trend is read with, a key of `sessions` (`better`, `worse`, `stable`). */
+export const TREND_WORD: Record<Trend, "better" | "worse" | "stable"> = {
+  better: "better",
+  worse: "worse",
+  same: "stable",
+};
+
+/** Which way a number moved (`+` up, `−` down), whatever is better. */
+export type Direction = "up" | "down" | "flat";
+
+/** The direction of a difference, once rounded to `digits` decimals as displayed. */
+export function direction(value: number | null | undefined, digits = 0): Direction {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "flat";
+  const shown = rounded(value, digits);
+  return shown > 0 ? "up" : shown < 0 ? "down" : "flat";
+}
+
+/** The arrow of a direction: which way the number went (▲ higher, ▼ lower), never whether that
+ * is better; none when it did not move. */
+export const DIRECTION_ARROW: Record<Direction, string> = { up: "▲", down: "▼", flat: "" };
 
 /** Tailwind classes of a difference's colour. */
 export function trendClass(t: Trend): string {
@@ -193,7 +283,8 @@ export const STABLE_GAP = 5;
 
 /**
  * How far the session is from the reference, in % of the reference, oriented so that a positive
- * gap is always an improvement (whatever way the metric runs). `null` when there is nothing to
+ * gap is always an improvement (whatever way the metric runs): what ranks the metrics and points
+ * the gap bars, never written as is (`relativeGap()` is). `null` when there is nothing to
  * compare, when the reference is zero, or for a neutral metric (no better way).
  */
 export function gap(comparison: Comparison): number | null {
@@ -205,18 +296,87 @@ export function gap(comparison: Comparison): number | null {
   return better === "higher" ? share : -share;
 }
 
+/**
+ * The verdict on a session's gap to its reference, judged on what the page writes: "same" when the
+ * two values show as the same figure, else the relative gap of the values as shown, oriented
+ * (positive = better), with its stable band; the exact oriented `gap()` when the reference shows
+ * as zero. So a written "0.00" is never judged, and a written "+3 %" is never "better".
+ */
+export function verdict(comparison: Comparison): Trend {
+  const { better, unit, basis } = comparison;
+  if (better === "neutral") return "same";
+  const shown = difference(comparison);
+  if (shown === null || rounded(shown, style(unit, basis).digits) === 0) return "same";
+  const oriented = shownGap(comparison);
+  // A zero reference has no share: judged on the difference in units.
+  return oriented === null ? trend(comparison) : gapTrend(oriented);
+}
+
+/**
+ * The oriented gap (positive = better) of what the page writes: the relative gap of the values as
+ * shown, in whole percent for a metric written in % (as `gapPercent` rounds it, so "+5 %" is
+ * always judged alike), the exact `gap()` when the reference shows as zero. What judges, points
+ * the bars and ranks the metric list; `null` when there is no share at all.
+ */
+export function shownGap(comparison: Comparison): number | null {
+  const { better, unit, basis } = comparison;
+  if (better === "neutral") return null;
+  const share = relativeGap(comparison);
+  if (share === null) return gap(comparison);
+  const written = isShare(unit, basis) ? share : rounded(share, 0);
+  return better === "higher" ? written : -written;
+}
+
 /** The trend of an oriented gap, with a stable band around zero. */
 export function gapTrend(value: number | null): Trend {
   if (value === null || Math.abs(value) < STABLE_GAP) return "same";
   return value > 0 ? "better" : "worse";
 }
 
-/** An oriented gap, signed, in whole percent: `+12 %`, `−24 %`. */
+/**
+ * `value` minus `reference`, in % of the reference, signed as the number moves: 0.20 against
+ * 0.13 is +54 %, whether more or less is better. `null` without both or for a zero reference.
+ */
+export function relative(
+  value: number | null | undefined,
+  reference: number | null | undefined,
+): number | null {
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
+  if (reference === null || reference === undefined || !Number.isFinite(reference)) return null;
+  if (reference === 0) return null;
+  return ((value - reference) / Math.abs(reference)) * 100;
+}
+
+/**
+ * The session's gap to the reference in % of the reference, signed as the number moves, from the
+ * two values as the page shows them (0.20 against 0.13 is +54 %, whatever their further
+ * decimals); `null` when the reference shows as zero. Only what is written: the
+ * oriented `gap()` ranks the metrics and judges them.
+ */
+export function relativeGap(comparison: Comparison): number | null {
+  const { session, reference, unit, basis } = comparison;
+  const { digits } = style(unit, basis);
+  const shown = (x: number | null) =>
+    x === null || !Number.isFinite(x) ? null : rounded(x, digits);
+  return relative(shown(session), shown(reference));
+}
+
+/** A relative gap, signed, in whole percent: `+12 %`, `−24 %`. */
 export function gapPercent(value: number | null, locale: Locale): string {
-  if (value === null || !Number.isFinite(value)) return DASH;
-  const rounded = Math.round(value);
-  const text = `${number(Math.abs(rounded), locale)} %`;
-  return rounded > 0 ? `+${text}` : rounded < 0 ? `−${text}` : text;
+  return signed(value, locale, 0, " %");
+}
+
+/**
+ * How a session's gap to its reference is written in the list of every metric: in points between
+ * two shares (`−9.0 pts`), in % of the reference otherwise (`+54 %`), in units when the reference
+ * shows as zero; signed as the number moves.
+ */
+export function referenceGap(comparison: Comparison, locale: Locale): string {
+  const share = relativeGap(comparison);
+  // A reference that shows as zero has no share of it: the gap is then written in units.
+  return isShare(comparison.unit, comparison.basis) || share === null
+    ? deltaOf(comparison, locale)
+    : gapPercent(share, locale);
 }
 
 /** A day without the year, for titles: `20 oct.`, `Oct 20`. */

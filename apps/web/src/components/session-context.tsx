@@ -7,7 +7,15 @@ import { ContextBar } from "@/components/ui/context-bar";
 import type { Locale } from "@/i18n/locale";
 import type { SessionReport } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { delta, gap, gapTrend, mapName, metric, type Trend, trendClass } from "@/lib/format";
+import {
+  deltaOf,
+  mapName,
+  metric,
+  TREND_WORD,
+  type Trend,
+  trendClass,
+  verdict,
+} from "@/lib/format";
 
 /** The three numbers the bar keeps in view, in this order. */
 const KEY = [
@@ -15,7 +23,6 @@ const KEY = [
   { id: "base.adr", label: "adr" },
   { id: "base.kast", label: "kast" },
 ] as const;
-const ARROW = { better: "▲", worse: "▼", same: "=" } as const;
 /** A match's page, which a chip of the bar links to. */
 const matchHref = (id: string) => `/matches/${encodeURIComponent(id)}`;
 /** The `id` of the report's list of the session's matches, which the "+n" of the matches links to. */
@@ -85,7 +92,7 @@ export async function SessionContext({ report }: { report: SessionReport }) {
       {figures.length > 0 && (
         <dl className="flex flex-wrap gap-x-4 gap-y-1 max-sm:w-full max-sm:justify-between sm:ml-auto sm:gap-x-6 xl:shrink-0 xl:flex-nowrap">
           {figures.map(({ c, label }) => {
-            const moved = gapTrend(gap(c));
+            const moved = verdict(c);
             return (
               <div key={c.metric_id} className="grid leading-tight">
                 <dt translate="no" className="text-[0.6875rem] text-muted-foreground">
@@ -97,9 +104,11 @@ export async function SessionContext({ report }: { report: SessionReport }) {
                   </span>
                   {enough && c.reference !== null && (
                     <span className={cn("text-xs", trendClass(moved))}>
-                      <span aria-hidden="true">{ARROW[moved]}</span>{" "}
+                      {/* Signed as the number moves; the colour judges it, and the word
+                          for screen readers. */}
                       <span className="sr-only">{t("context.gap")} </span>
-                      {delta(c.delta, c.unit, c.basis, locale)}
+                      {deltaOf(c, locale)}
+                      <span className="sr-only"> ({t(TREND_WORD[moved])})</span>
                     </span>
                   )}
                 </dd>

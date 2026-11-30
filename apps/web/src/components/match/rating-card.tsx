@@ -6,7 +6,7 @@ import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
 import type { RatingDetail } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { number } from "@/lib/format";
+import { number, signed } from "@/lib/format";
 
 /** The order the parts read in: what was done, what it cost, then the scale's own parts. */
 const ORDER = [
@@ -36,10 +36,6 @@ export async function RatingCard({
   const m = await getTranslations("matches");
   const parts = ORDER.flatMap((part) => rating?.parts.filter((p) => p.part === part) ?? []);
   const widest = Math.max(0.01, ...parts.map((p) => Math.abs(p.points)));
-  const signed = (value: number) => {
-    const shown = Math.round(value * 100) / 100;
-    return `${shown > 0 ? "+" : shown < 0 ? "−" : ""}${number(Math.abs(shown), locale, 2)}`;
-  };
   return (
     // The context bar's rating links here (`#match-rating`).
     <div id="match-rating">
@@ -110,7 +106,7 @@ export async function RatingCard({
                       />
                     </span>
                     <span className="text-right font-semibold tabular-nums">
-                      {signed(p.points)}
+                      {signed(p.points, locale, 2)}
                     </span>
                   </li>
                 ))}

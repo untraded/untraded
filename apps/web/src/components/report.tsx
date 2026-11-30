@@ -17,22 +17,22 @@ import { findMatch, type MatchDetail, type SessionReport } from "@/lib/api";
 import {
   compare,
   dateRange,
-  delta,
+  deltaOf,
   FEW_CASES,
   family,
-  gap,
-  gapPercent,
-  gapTrend,
   killDiff,
   MIN_CASES,
   mapName,
   metric,
   number,
+  referenceGap,
   score,
   shortDay,
-  type Trend,
+  shownGap,
+  TREND_WORD,
   trend,
   trendClass,
+  verdict,
 } from "@/lib/format";
 import { shown } from "@/lib/hidden-metrics";
 import { catalogFor } from "@/lib/metric-docs-files";
@@ -40,7 +40,6 @@ import { MIN_SPREAD_MATCHES, position, zoneTrend } from "@/lib/position";
 
 const FAMILIES = ["base", "rating", "duel", "trade", "clutch", "util", "eco", "pos"];
 const STANDOUT = 5;
-const ARROW: Record<Trend, string> = { better: "▲", worse: "▼", same: "=" };
 
 /**
  * A session report: the priorities first with the context beside them (key figures against the
@@ -94,11 +93,15 @@ export async function Report({
           ? position(c.session, c.reference, c.reference_p10, c.reference_p90, c.better)
           : null;
       // The unit of a signed gap is said once, under the name ("per round"): not again in the gap.
-      const signedGap = delta(c.delta, c.unit, c.basis, locale);
+      // Every gap is signed as the number moves (session minus reference); `trend` judges it.
+      const signedGap = deltaOf(c, locale);
       const gapText =
         kind === "units"
           ? [signedGap, perRound].filter(Boolean).join(" ")
-          : gapPercent(value, locale);
+          : referenceGap(c, locale);
+      // Only what is compared is judged: a rate over too few cases, a rare count, a neutral metric
+      // or a missing comparison stays grey.
+      const moved = kind === "units" ? trend(c) : kind === "ranked" ? verdict(c) : "same";
       const rulerGap = kind === "units" ? signedGap : gapText;
       const zoneName = where ? t(`zone.${where.zone}`) : "";
       return {
@@ -109,7 +112,9 @@ export async function Report({
         perRound,
         value: valueText,
         reference: t("vsReference", { value: referenceText }),
-        gap: value,
+        // What points the bar and ranks the row: the gap as written, the exact one breaking ties.
+        gap: kind === "ranked" ? (shownGap(c) ?? value) : value,
+        exact: value,
         kind,
         // What a rate stands on, said when it is little: under the name if ranked, in place of the
         // gap if too few to rank.
@@ -119,7 +124,8 @@ export async function Report({
             : null,
         // A signed metric reads as its difference in units; every other one as a share.
         gapText,
-        trend: kind === "units" ? trend(c) : gapTrend(value),
+        trend: moved,
+        trendWord: t(TREND_WORD[moved]),
         ruler: where
           ? {
               chart: (
@@ -153,7 +159,8 @@ export async function Report({
         ? t("rulerNeedsPlayers")
         : null;
   const byGap = (a: GapRow, b: GapRow) =>
-    (a.gap ?? Number.POSITIVE_INFINITY) - (b.gap ?? Number.POSITIVE_INFINITY);
+    (a.gap ?? Number.POSITIVE_INFINITY) - (b.gap ?? Number.POSITIVE_INFINITY) ||
+    (a.exact ?? 0) - (b.exact ?? 0);
   const groups = FAMILIES.map((key) => ({
     key,
     label: families(key),
@@ -224,7 +231,7 @@ export async function Report({
           <Panel title={t("keyFigures")}>
             <ul className="grid gap-x-4 sm:grid-cols-2 lg:grid-cols-1">
               {report.headlines.map((c) => {
-                const moved = gapTrend(gap(c));
+                const moved = verdict(c);
                 return (
                   <li
                     key={c.metric_id}
@@ -240,9 +247,9 @@ export async function Report({
                     <span className="col-span-2 flex justify-between gap-2 text-xs">
                       {reference.enough && c.reference !== null ? (
                         <>
+                          {/* Signed as the number moves; the word and the colour judge it. */}
                           <span className={trendClass(moved)}>
-                            <span aria-hidden="true">{ARROW[moved]}</span>{" "}
-                            {delta(c.delta, c.unit, c.basis, locale)}
+                            {deltaOf(c, locale)} {t(TREND_WORD[moved])}
                           </span>
                           <span className="text-muted-foreground">
                             {t("vsReference", {
@@ -281,7 +288,7 @@ export async function Report({
                       </span>
                       <ResultBadge result={match.my_result} status={match.status} />
                       <span className="col-span-2 text-xs text-muted-foreground">
-                        {columns("kd")} {killDiff(match.my_line)},{" "}
+                        {columns("kd")} {killDiff(match.my_line, locale)},{" "}
                         {columns(match.my_line?.untraded == null ? "level" : "urating")}{" "}
                         {number(match.my_line?.untraded ?? match.my_line?.level, locale, 2)}
                       </span>

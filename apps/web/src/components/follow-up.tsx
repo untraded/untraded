@@ -5,9 +5,16 @@ import { Skeleton, SkeletonLine, slots } from "@/components/skeleton";
 import { Sparkline } from "@/components/sparkline";
 import type { Locale } from "@/i18n/locale";
 import type { FollowUp } from "@/lib/api";
-import { metric, type Trend, trend, trendClass } from "@/lib/format";
-
-const ARROW: Record<Trend, string> = { better: "▲", worse: "▼", same: "=" };
+import {
+  DIRECTION_ARROW,
+  direction,
+  metric,
+  shownDifference,
+  style,
+  type Trend,
+  trend,
+  trendClass,
+} from "@/lib/format";
 
 /** Has the indicator of a previous priority moved the right way since that session? */
 export function followTrend(item: FollowUp): Trend {
@@ -46,10 +53,19 @@ export async function FollowUpList({
       {items.map((item) => {
         const format = (value: number | null) => metric(value, item.unit, item.basis, locale);
         const moved = followTrend(item);
-        const direction =
+        // The arrow shows which way the indicator went (▲ up, ▼ down) as displayed; the word and
+        // the colour say whether that is better.
+        const arrow =
+          DIRECTION_ARROW[
+            direction(
+              shownDifference(item.now, item.then, style(item.unit, item.basis).digits),
+              style(item.unit, item.basis).digits,
+            )
+          ];
+        const verdict =
           item.now === null ? null : (
             <span className={`${trendClass(moved)} text-[0.8125rem] whitespace-nowrap`}>
-              <span aria-hidden="true">{ARROW[moved]}</span>{" "}
+              {arrow && <span aria-hidden="true">{arrow} </span>}
               {words(moved === "same" ? "stable" : moved)}
             </span>
           );
@@ -77,7 +93,7 @@ export async function FollowUpList({
                 </span>
               </span>
               <Sparkline values={history} trend={moved} />
-              {direction}
+              {verdict}
             </li>
           );
         }
@@ -88,7 +104,7 @@ export async function FollowUpList({
           >
             <div className="flex justify-between gap-2 text-sm">
               <span>{t(`rules.${item.rule_id}.label`)}</span>
-              {direction}
+              {verdict}
             </div>
             <Sparkline values={history} trend={moved} className="h-8" />
             <div className="flex justify-between gap-2 text-xs text-muted-foreground">

@@ -9,14 +9,13 @@ import type { Locale } from "@/i18n/locale";
 import type { Comparison, SessionSummary } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import {
-  delta,
-  gap,
-  gapTrend,
+  deltaOf,
   hours,
   mapName,
   metric,
-  type Trend,
+  TREND_WORD,
   trendClass,
+  verdict,
   weekdayDay,
 } from "@/lib/format";
 
@@ -41,13 +40,6 @@ function figureName(
 function hasGap(c: Comparison | undefined, enough: boolean): boolean {
   return !!c && enough && c.reference !== null && c.delta !== null;
 }
-
-const ARROW: Record<Trend, string> = { better: "▲", worse: "▼", same: "=" };
-const TREND_WORD: Record<Trend, "better" | "worse" | "stable"> = {
-  better: "better",
-  worse: "worse",
-  same: "stable",
-};
 
 /**
  * The columns of a session row from `xl`: the day, the record with its maps, the four figures, the
@@ -174,7 +166,7 @@ export async function Figures({
     <dl className={className}>
       {FIGURES.map(({ id, label }) => {
         const c = headlines.find((h) => h.metric_id === id);
-        const moved = c ? gapTrend(gap(c)) : "same";
+        const moved = c ? verdict(c) : "same";
         return (
           <div key={id} className={cn("grid content-end leading-tight", cellClassName)}>
             <dt
@@ -192,14 +184,15 @@ export async function Figures({
             >
               {c && hasGap(c, enough) ? (
                 <>
-                  <span aria-hidden="true">{ARROW[moved]}</span>{" "}
+                  {/* Signed as the number moves; the colour judges it, and the word for
+                      screen readers. */}
                   <span className="sr-only">{t("context.gap")} </span>
-                  {delta(c.delta, c.unit, c.basis, locale)}
+                  {deltaOf(c, locale)}
                   <span className="sr-only"> ({t(TREND_WORD[moved])})</span>
                 </>
               ) : (
                 // Keeps the rows the same height when a figure has no reference.
-                <span className="invisible">{ARROW.same}</span>
+                <span className="invisible">+0</span>
               )}
             </dd>
           </div>

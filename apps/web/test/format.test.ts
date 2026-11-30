@@ -8,16 +8,22 @@ import {
   bytes,
   byWeek,
   compare,
+  DIRECTION_ARROW,
   dateRange,
   day,
   delta,
+  deltaOf,
+  difference,
+  direction,
   family,
   gap,
   gapPercent,
   gapTrend,
   hours,
+  isShare,
   killDiff,
   localDate,
+  MINUS,
   mapName,
   metric,
   monday,
@@ -25,10 +31,17 @@ import {
   percent,
   period,
   placeName,
+  referenceGap,
+  relative,
+  relativeGap,
   score,
   shortDay,
+  shownDifference,
+  shownGap,
+  signed,
   time,
   trend,
+  verdict,
   weekdayDay,
 } from "../src/lib/format";
 
@@ -51,9 +64,11 @@ describe("format", () => {
     expect(percent(72.2, "en")).toBe("72 %");
   });
 
-  it("signs the kill difference", () => {
+  it("signs the kill difference, with the minus sign", () => {
     expect(killDiff(line)).toBe("+6");
-    expect(killDiff({ ...line, kills: 10 })).toBe("-4");
+    expect(killDiff({ ...line, kills: 10 })).toBe("−4");
+    expect(killDiff({ ...line, kills: 14 })).toBe("0");
+    expect(killDiff({ ...line, kills: null })).toBe("–");
     expect(killDiff(null)).toBe("–");
   });
 
@@ -86,15 +101,75 @@ describe("metric values", () => {
   });
 
   it("signs differences, with no sign once rounded to zero", () => {
-    expect(delta(3.21, "pct", "value", "en")).toBe("+3.2 %");
     expect(delta(-0.123, "count", "per_round", "fr")).toBe("−0,12");
     expect(delta(0.001, "ratio", "value", "en")).toBe("0.00");
+    expect(delta(-4, "seconds", "value", "en")).toBe("−4.00 s");
+    expect(delta(null, "ratio", "value", "en")).toBe("–");
+  });
+
+  it("writes a difference between two shares in points, never in %", () => {
+    expect(isShare("pct", "value")).toBe(true);
+    // A share counted per round is a count, not a share.
+    expect(isShare("pct", "per_round")).toBe(false);
+    expect(delta(3.21, "pct", "value", "en")).toBe("+3.2 pts");
+    expect(delta(-9, "pct", "value", "fr")).toBe("−9,0 pts");
   });
 
   it("groups metrics by family and writes days and ranges", () => {
     expect(family("trade.untraded_deaths")).toBe("trade");
     expect(day("2026-10-18", "en")).toBe("Oct 18, 2026");
     expect(dateRange("2026-10-19T18:00:00Z", "2026-10-19T19:30:00Z", "en", "UTC")).toMatch(/–/);
+  });
+});
+
+describe("signed", () => {
+  it("signs as the number moves, with the minus sign, and drops the sign of a zero", () => {
+    expect(signed(0.114, "fr", 2)).toBe("+0,11");
+    expect(signed(-1.26, "en", 1)).toBe(`${MINUS}1.3`);
+    expect(signed(-1.26, "en", 1)).not.toContain("-");
+    expect(signed(-0.004, "en", 2)).toBe("0.00");
+    expect(signed(0, "en")).toBe("0");
+    expect(signed(-0, "en")).toBe("0");
+    expect(signed(12.6, "en", 0, " %")).toBe("+13 %");
+    expect(signed(-9, "fr", 1, " pts")).toBe("−9,0 pts");
+  });
+
+  it("writes a dash when there is no number", () => {
+    expect(signed(null, "en")).toBe("–");
+    expect(signed(undefined, "en")).toBe("–");
+    expect(signed(Number.NaN, "en")).toBe("–");
+    expect(signed(Number.POSITIVE_INFINITY, "en")).toBe("–");
+  });
+});
+
+describe("shownDifference", () => {
+  it("takes the difference of the values as displayed, so it never contradicts them", () => {
+    // 51.14 and 71.46 show as 51.1 and 71.5: −20.4, not the exact −20.32 (−20.3).
+    expect(shownDifference(51.14, 71.46, 1)).toBe(-20.4);
+    expect(signed(shownDifference(51.14, 71.46, 1), "en", 1)).toBe("−20.4");
+    // ADR shown whole: 80.6 (81) against 75.4 (75) is +6, not +5.
+    expect(shownDifference(80.6, 75.4, 0)).toBe(6);
+    // A K-D shown whole against a mean with one decimal: +1 against 1.3 is −0.3.
+    expect(shownDifference(1, 1.26, 1, 0)).toBe(-0.3);
+    expect(shownDifference(0.1 + 0.2, 0.3, 2)).toBe(0);
+  });
+
+  it("is null without both values", () => {
+    expect(shownDifference(null, 1, 2)).toBeNull();
+    expect(shownDifference(1, undefined, 2)).toBeNull();
+    expect(shownDifference(Number.NaN, 1, 2)).toBeNull();
+  });
+});
+
+describe("direction", () => {
+  it("shows which way the number went, not whether it is better", () => {
+    expect(direction(0.3)).toBe("flat");
+    expect(direction(0.3, 1)).toBe("up");
+    expect(direction(-2)).toBe("down");
+    expect(direction(null)).toBe("flat");
+    expect(DIRECTION_ARROW.up).toBe("▲");
+    expect(DIRECTION_ARROW.down).toBe("▼");
+    expect(DIRECTION_ARROW.flat).toBe("");
   });
 });
 
@@ -107,18 +182,155 @@ describe("trend", () => {
     basis: "value" as const,
     session: 80,
     reference: 75,
+    delta: 5,
     cases: null,
     signed: false,
   };
   it("reads the metric's direction", () => {
-    expect(trend({ ...base, better: "higher", delta: 5 })).toBe("better");
-    expect(trend({ ...base, better: "lower", delta: 5 })).toBe("worse");
-    expect(trend({ ...base, better: "lower", delta: -5 })).toBe("better");
-    expect(trend({ ...base, better: "neutral", delta: 5 })).toBe("same");
+    expect(trend({ ...base, better: "higher" })).toBe("better");
+    expect(trend({ ...base, better: "lower" })).toBe("worse");
+    expect(trend({ ...base, better: "lower", session: 70, delta: -5 })).toBe("better");
+    expect(trend({ ...base, better: "neutral" })).toBe("same");
   });
   it("calls a difference that rounds to zero the same", () => {
-    expect(trend({ ...base, better: "higher", delta: 0.04 })).toBe("same");
-    expect(trend({ ...base, better: "higher", delta: null })).toBe("same");
+    expect(trend({ ...base, better: "higher", session: 75.04, delta: 0.04 })).toBe("same");
+    expect(trend({ ...base, better: "higher", session: null, delta: null })).toBe("same");
+  });
+  it("judges the difference as displayed", () => {
+    // 75.06 and 75.04 both show as 75.1 and 75.0 (one decimal): +0.1, better.
+    expect(
+      trend({ ...base, better: "higher", session: 75.06, reference: 75.04, delta: 0.02 }),
+    ).toBe("better");
+  });
+});
+
+describe("gaps to a reference", () => {
+  const comparison = {
+    metric_id: "util.flash_assists",
+    version: "1.0.0",
+    name: "Flash assists",
+    unit: "count",
+    basis: "per_round" as const,
+    better: "higher" as const,
+    session: 0.2,
+    reference: 0.13,
+    delta: 0.07,
+    cases: null,
+    signed: false,
+  };
+
+  it("signs as the number moves when higher is better", () => {
+    expect(relativeGap(comparison)).toBeCloseTo(53.85);
+    expect(referenceGap(comparison, "fr")).toBe("+54 %");
+    expect(deltaOf(comparison, "en")).toBe("+0.07");
+  });
+
+  it("signs as the number moves when lower is better: the sign never judges", () => {
+    const lower = { ...comparison, better: "lower" as const };
+    // The oriented gap (what ranks and points the bar) is negative: worse...
+    expect(gap(lower)).toBeCloseTo(-53.85);
+    expect(trend(lower)).toBe("worse");
+    // ...but the number went up, and is written so.
+    expect(referenceGap(lower, "fr")).toBe("+54 %");
+    expect(deltaOf(lower, "en")).toBe("+0.07");
+    expect(referenceGap({ ...lower, session: 0.1 }, "en")).toBe("−23 %");
+  });
+
+  it("writes a gap between two shares in points, from the values as displayed", () => {
+    const kast = {
+      ...comparison,
+      metric_id: "base.kast",
+      unit: "pct",
+      basis: "value" as const,
+      session: 51.14,
+      reference: 71.46,
+      delta: 51.14 - 71.46,
+    };
+    expect(difference(kast)).toBe(-20.4);
+    expect(referenceGap(kast, "en")).toBe("−20.4 pts");
+    expect(deltaOf(kast, "fr")).toBe("−20,4 pts");
+    // Above the reference, a + whichever way is better.
+    expect(referenceGap({ ...kast, better: "lower", session: 106.5, reference: 78.6 }, "fr")).toBe(
+      "+27,9 pts",
+    );
+  });
+
+  it("writes the K-D's gap in units", () => {
+    const kd = {
+      ...comparison,
+      metric_id: "base.kd_diff",
+      signed: true,
+      session: -0.05,
+      reference: 0.08,
+      delta: -0.13,
+    };
+    expect(deltaOf(kd, "en")).toBe("−0.13");
+  });
+
+  it("writes zero unsigned and nothing as a dash", () => {
+    expect(referenceGap({ ...comparison, session: 0.13 }, "en")).toBe("0 %");
+    expect(deltaOf({ ...comparison, session: 0.13, delta: 0 }, "en")).toBe("0.00");
+    expect(referenceGap({ ...comparison, session: null, delta: null }, "en")).toBe("–");
+    // No share of a zero reference: the gap in units.
+    expect(referenceGap({ ...comparison, reference: 0 }, "en")).toBe("+0.20");
+    expect(deltaOf({ ...comparison, reference: null, delta: null }, "en")).toBe("–");
+    // The API's difference when a value is missing.
+    expect(difference({ ...comparison, session: null, delta: 0.07 })).toBe(0.07);
+  });
+
+  it("takes a relative gap from the values as displayed", () => {
+    // 0.2049 and 0.1251 show as 0.20 and 0.13: +54 %, not the exact +64 %.
+    expect(referenceGap({ ...comparison, session: 0.2049, reference: 0.1251 }, "en")).toBe("+54 %");
+    // A reference that shows as zero gives no relative gap: it would contradict the figures.
+    expect(relativeGap({ ...comparison, session: 0.006, reference: 0.004 })).toBeNull();
+  });
+
+  it("never judges a gap that shows as zero", () => {
+    // 0.104 and 0.096 both show as 0.10: exactly 8 % apart, but written "0.00", so stable.
+    const lower = { ...comparison, better: "lower" as const, session: 0.104, reference: 0.096 };
+    expect(gap(lower)).toBeLessThan(-5);
+    expect(deltaOf(lower, "en")).toBe("0.00");
+    expect(verdict(lower)).toBe("same");
+    expect(verdict({ ...comparison, session: 0.2 })).toBe("better");
+    expect(verdict({ ...comparison, better: "lower" as const, session: 0.2 })).toBe("worse");
+    expect(verdict({ ...comparison, session: null, delta: null })).toBe("same");
+  });
+
+  it("judges the relative gap as written, not the exact one", () => {
+    // 0.135 and 0.1295 show as 0.14 and 0.13: written "+8 %", so better (exactly +4.2 %).
+    const a = { ...comparison, session: 0.135, reference: 0.1295 };
+    expect(referenceGap(a, "en")).toBe("+8 %");
+    expect(verdict(a)).toBe("better");
+    // 0.4049 and 0.385 show as 0.40 and 0.39: written "+3 %", so stable (exactly +5.2 %).
+    const b = { ...comparison, session: 0.4049, reference: 0.385 };
+    expect(referenceGap(b, "en")).toBe("+3 %");
+    expect(verdict(b)).toBe("same");
+    // "+5 %" is judged alike whatever its further decimals: 4.6 % is written and judged as 5 %.
+    const d = {
+      ...comparison,
+      session: 1.046,
+      reference: 1,
+      unit: "ratio",
+      basis: "value" as const,
+    };
+    expect(referenceGap(d, "en")).toBe("+5 %");
+    expect(shownGap(d)).toBe(5);
+    expect(verdict(d)).toBe("better");
+    // An exact zero reference: judged on the difference in units, as written.
+    const z = { ...comparison, session: 0.02, reference: 0, delta: 0.02 };
+    expect(deltaOf(z, "en")).toBe("+0.02");
+    expect(verdict(z)).toBe("better");
+    expect(shownGap(z)).toBeNull();
+    // A reference that shows as zero: written in units, judged on the exact gap.
+    const c = { ...comparison, session: 0.01, reference: 0.004 };
+    expect(referenceGap(c, "en")).toBe("+0.01");
+    expect(verdict(c)).toBe("better");
+  });
+
+  it("measures a relative change by the size of its reference", () => {
+    expect(relative(-2, -4)).toBeCloseTo(50);
+    expect(relative(1, 0)).toBeNull();
+    expect(relative(null, 1)).toBeNull();
   });
 });
 

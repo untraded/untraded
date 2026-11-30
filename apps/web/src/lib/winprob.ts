@@ -5,6 +5,7 @@
 // browser (tested): the curve over the whole round, the chance at a tick, and the actions that
 // moved it.
 
+import { signed } from "./format";
 import type { Replay, ReplaySwing, ReplayWinProb, Side } from "./replay";
 
 /** An action that moved the curve: a kill, a plant or a defuse. */
@@ -97,6 +98,6 @@ export function keyMoments(list: WinProbEvent[], count = MOMENTS): WinProbEvent[
 
 /** A share of the chance as points, signed: `+35`, `−8`. */
 export function points(value: number): string {
-  const rounded = Math.round(Math.abs(value) * 100);
-  return rounded === 0 ? "0" : `${value > 0 ? "+" : "−"}${rounded}`;
+  // Whole points below 100: written the same in every language.
+  return signed(value * 100, "en");
 }
