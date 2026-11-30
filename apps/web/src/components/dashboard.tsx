@@ -27,7 +27,7 @@ import {
   type SessionSummary,
 } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { dateRange, mapName, metric, shortDay, time } from "@/lib/format";
+import { dateRange, mapName, metric, placeName, shortDay, time } from "@/lib/format";
 import { onboardingStep } from "@/lib/onboarding";
 
 const IN_PROGRESS: MatchStatus[] = ["pending", "downloading", "parsing"];
@@ -389,7 +389,7 @@ function finding(
     events: args.events,
     session: metric(args.session, args.unit, basis, locale),
     reference: metric(args.reference, args.unit, basis, locale),
-    zone: args.zone ?? "",
+    zone: placeName(args.zone, (site) => t("bombsite", { site })),
     map: mapName(args.map ?? null),
     side: args.side ?? "",
     history: args.history_events ?? 0,

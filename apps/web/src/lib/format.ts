@@ -71,6 +71,17 @@ export function dateTime(iso: string | null, locale: Locale, timeZone: string): 
   }).format(new Date(iso));
 }
 
+/** A navmesh place name as the advice shows it: a bombsite through `site` (`BombsiteB` → `site("B")`,
+ * "site B"), any other place as the engine names it. Empty when there is no place. */
+export function placeName(
+  place: string | null | undefined,
+  site: (letter: string) => string,
+): string {
+  if (!place) return "";
+  const found = /^Bombsite([A-Za-z])$/.exec(place);
+  return found?.[1] ? site(found[1].toUpperCase()) : place;
+}
+
 /** `de_mirage` → `Mirage`. */
 export function mapName(map: string | null): string {
   if (!map) return DASH;

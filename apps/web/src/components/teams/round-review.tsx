@@ -212,6 +212,7 @@ function RoundFold({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.8125rem]">
             <Link
               href={viewerHref(match.id, round.round)}
+              aria-label={t("viewerRound", { round: round.round })}
               className="inline-flex items-center gap-1 text-link underline underline-offset-3"
             >
               <Play aria-hidden="true" className="size-3.5" />

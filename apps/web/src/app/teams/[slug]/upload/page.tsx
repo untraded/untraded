@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Panel } from "@/components/ui/panel";
+import { DemoUploadNote } from "@/components/upload/demo-note";
 import { RefreshWhile } from "@/components/upload/refresh-while";
 import { UploadForm } from "@/components/upload/upload-form";
 import { UploadRow } from "@/components/upload/upload-row";
@@ -114,6 +115,9 @@ export default async function TeamUploadPage({ params }: Params) {
           </Panel>
         </div>
       )}
+
+      {/* The read-only demo: the form as a member has it, disabled, with why. */}
+      {me.demo && <DemoUploadNote team />}
 
       {refusal === "forbidden" ? (
         // A role that may not send reads the history only: no form to try.
