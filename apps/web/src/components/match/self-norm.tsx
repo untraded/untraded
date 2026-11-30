@@ -6,9 +6,9 @@ import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
 import type { MatchSummary } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { number, percent } from "@/lib/format";
+import { number, percent, shownDifference, signed } from "@/lib/format";
 import { MIN_SPREAD_MATCHES, zoneTrend } from "@/lib/position";
-import { MIN_ROUNDS, type SelfMetric, type SelfRow, selfRows, signed } from "@/lib/self-norm";
+import { MIN_ROUNDS, type SelfMetric, type SelfRow, selfRows } from "@/lib/self-norm";
 
 /** Decimals of each figure, as the match page shows them elsewhere (ratings to the hundredth,
  * ADR and KAST whole, K–D whole and signed); its mean and the gap may need one more. */
@@ -53,13 +53,15 @@ export async function SelfNorm({
       : id === "kd"
         ? signed(value, locale, digits)
         : number(value, locale, digits);
+  // The match minus the mean, from the two figures as shown, so that it never contradicts them
+  // (81 against a mean of 75 is +6), signed as the number moves; KAST in points.
   const gapText = (row: SelfRow) => {
-    const digits = DIGITS[row.id].mean;
-    const text = signed(row.gap, locale, digits);
+    const digits = DIGITS[row.id];
+    const shown = shownDifference(row.value, row.norm?.mean, digits.mean, digits.value);
+    const text = signed(shown, locale, digits.mean);
     if (row.id === "kast") return t("points", { gap: text });
-    if (row.better !== "lower" || row.gap === null) return text;
-    const rounded = Number(row.gap.toFixed(digits));
-    return rounded < 0 ? t("fewer", { gap: text }) : rounded > 0 ? t("more", { gap: text }) : text;
+    if (row.better !== "lower" || shown === null) return text;
+    return shown < 0 ? t("fewer", { gap: text }) : shown > 0 ? t("more", { gap: text }) : text;
   };
 
   // One line for the whole panel when the previous matches are the reason no row has a ruler.

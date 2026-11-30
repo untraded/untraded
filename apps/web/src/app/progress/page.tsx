@@ -14,7 +14,20 @@ import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
 import { findSession, sessionsBack } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { gapPercent, gapTrend, metric, shortDay, trendClass } from "@/lib/format";
+import {
+  DIRECTION_ARROW,
+  delta,
+  direction,
+  gapPercent,
+  gapTrend,
+  isShare,
+  metric,
+  relative,
+  shortDay,
+  shownDifference,
+  style,
+  trendClass,
+} from "@/lib/format";
 import {
   change,
   geometry,
@@ -40,7 +53,6 @@ const NAMES: Record<(typeof KEY_FIGURES)[number], string> = {
   "base.kast": "kast",
   "trade.untraded_deaths": "untraded",
 };
-const ARROW = { better: "▲", worse: "▼", same: "=" } as const;
 
 /**
  * The player's key figures session after session against their reference, over a period (the
@@ -174,24 +186,41 @@ async function FigureCard({
 }) {
   const t = await getTranslations("progress");
   const format = (value: number | null) => metric(value, line.unit, line.basis, locale);
-  const moved = change(line.points, line.better);
+  const { digits } = style(line.unit, line.basis);
+  // The change from the first session to the last, judged and written from the values as the
+  // card shows them (so that it never contradicts them), signed as the number moves: in points
+  // between two shares, else in the unit with its share of the first value said as such
+  // ("+0.05 (+5 %)").
+  const shown = line.points.map((p) => ({
+    ...p,
+    value: p.value === null ? null : Number(p.value.toFixed(digits)),
+  }));
+  const moved = change(shown, line.better);
   const trend = gapTrend(moved);
   const newest = line.points.at(-1);
-  const measured = line.points.filter((p) => p.value !== null).length;
+  const values = shown.flatMap((p) => (p.value === null ? [] : [p.value]));
+  const measured = values.length;
+  const first = values[0] ?? null;
+  const last = values.at(-1) ?? null;
+  const units = delta(shownDifference(last, first, digits), line.unit, line.basis, locale);
+  const movedText = isShare(line.unit, line.basis)
+    ? units
+    : `${units} (${gapPercent(relative(last, first), locale)})`;
   const points: ChartPoint[] = line.points.map((p) => {
     const date = shortDay(p.startedAt, locale, timeZone);
     const reference = p.reference === null ? null : t("ref", { value: format(p.reference) });
-    const gap =
-      p.value === null || p.reference === null || p.reference === 0 || line.better === "neutral"
+    // Judged on the two values as the card shows them, as the arrow is.
+    const share =
+      p.value === null || p.reference === null || line.better === "neutral"
         ? null
-        : ((p.value - p.reference) / Math.abs(p.reference)) *
-          100 *
-          (line.better === "lower" ? -1 : 1);
+        : relative(Number(p.value.toFixed(digits)), Number(p.reference.toFixed(digits)));
+    const gap = share === null ? null : share * (line.better === "lower" ? -1 : 1);
     return {
       date,
       value: format(p.value),
       reference,
       trend: gap === null ? null : gapTrend(gap),
+      arrow: DIRECTION_ARROW[direction(shownDifference(p.value, p.reference, digits), digits)],
     };
   });
   const wide = measured > 1 ? geometry(line.points, WIDE) : null;
@@ -216,15 +245,12 @@ async function FigureCard({
       }
       aside={
         moved !== null && (
-          // The change over the period, oriented as in the report (a + is always better), with
-          // its arrow and its word: never the colour alone.
+          // The change over the period, signed as the number moves; its word and colour say
+          // whether that is better: never the colour alone.
           <span className={cn("whitespace-nowrap tabular-nums", trendClass(trend))}>
-            <span aria-hidden="true">{ARROW[trend]}</span>{" "}
             {trend === "same"
               ? t("stable")
-              : t(trend === "better" ? "betterBy" : "worseBy", {
-                  gap: gapPercent(moved, locale),
-                })}
+              : t(trend === "better" ? "betterBy" : "worseBy", { gap: movedText })}
           </span>
         )
       }

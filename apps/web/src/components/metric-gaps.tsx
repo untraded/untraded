@@ -7,7 +7,8 @@ import { type ReactNode, useState } from "react";
 import { cn } from "@/lib/cn";
 import type { GapKind, Trend } from "@/lib/format";
 
-/** One metric, already formatted on the server. `gap` is oriented: positive = better. */
+/** One metric, already formatted on the server. `gap` is oriented (positive = better) and only
+ * ranks the rows and points the bar; `gapText` is signed as the number moves. */
 export interface GapRow {
   id: string;
   name: string;
@@ -19,17 +20,21 @@ export interface GapRow {
   /** The reference, as displayed under the value ("ref. 75.6"). */
   reference: string;
   gap: number | null;
+  /** The exact oriented gap, which breaks ties between equal written gaps. */
+  exact: number | null;
   /** How it compares: only `ranked` rows have a % gap and a bar (see `compare()`). */
   kind: GapKind;
   /** What a rate stands on, when it is little ("over 7 cases"); `null` otherwise. */
   cases: string | null;
   gapText: string;
   trend: Trend;
+  /** The word of `trend` ("better", "worse", "stable"), shown with the gap: the sign does not
+   * judge, and the colour is not enough. */
+  trendWord: string;
   /** The graduated ruler and its words, drawn on the server; `null` keeps the gap bar. */
   ruler: { chart: ReactNode; word: string; gapNote: string; tone: Trend } | null;
 }
 
-const ARROW: Record<Trend, string> = { better: "▲", worse: "▼", same: "=" };
 const TONE: Record<Trend, string> = {
   better: "text-win",
   worse: "text-loss",
@@ -247,7 +252,9 @@ function Group({
                       labels.noReference
                     ) : (
                       <>
-                        <span aria-hidden="true">{ARROW[row.trend]}</span> {row.gapText}
+                        {row.gapText}
+                        {/* The verdict in words, never the colour alone. */}
+                        <span className="block text-xs"> {row.trendWord}</span>
                       </>
                     )}
                   </span>

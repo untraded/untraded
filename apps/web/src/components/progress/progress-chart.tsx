@@ -13,11 +13,13 @@ export interface ChartPoint {
   value: string;
   /** "ref. 1.02", or `null` without a reference that session. */
   reference: string | null;
-  /** How the session compares to its reference, when it has one. */
+  /** How the session compares to its reference, when it has one: the arrow's colour. */
   trend: Trend | null;
+  /** Whether the value is above (▲) or below (▼) its reference, as displayed; empty when equal or
+   * without one. It shows the number, never the verdict. */
+  arrow: string;
 }
 
-const ARROW: Record<Trend, string> = { better: "▲", worse: "▼", same: "=" };
 const TONE: Record<Trend, string> = {
   better: "text-win",
   worse: "text-loss",
@@ -58,7 +60,9 @@ export function ProgressChart({
               {point.value}
             </span>
             {point.reference && <span className="tabular-nums">{point.reference}</span>}
-            {point.trend && <span className={cn(TONE[point.trend])}>{ARROW[point.trend]}</span>}
+            {point.trend && point.arrow && (
+              <span className={cn(TONE[point.trend])}>{point.arrow}</span>
+            )}
           </>
         )}
       </p>

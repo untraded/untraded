@@ -9,7 +9,6 @@ import {
   previousMatches,
   quantile,
   selfRows,
-  signed,
 } from "../src/lib/self-norm";
 
 const LINE: PlayerLine = {
@@ -171,14 +170,5 @@ describe("selfRows", () => {
     // Every previous KAST is 70: no band.
     expect(rows[2]?.missing).toBe("flat");
     expect(selfRows(match(0), [])[1]).toMatchObject({ missing: "noHistory", norm: null });
-  });
-});
-
-describe("signed", () => {
-  it("always signs, with the minus sign, and drops the sign of what rounds to zero", () => {
-    expect(signed(0.114, "fr", 2)).toBe("+0,11");
-    expect(signed(-1.26, "en", 1)).toBe("−1.3");
-    expect(signed(-0.004, "en", 2)).toBe("0.00");
-    expect(signed(null, "en")).toBe("–");
   });
 });

@@ -8,9 +8,7 @@ import { ContextBar } from "@/components/ui/context-bar";
 import type { Locale } from "@/i18n/locale";
 import { apiGetOptional, type SessionList, type SessionReport } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { compare, gapPercent, gapTrend, metric, trendClass } from "@/lib/format";
-
-const ARROW = { better: "▲", worse: "▼", same: "=" } as const;
+import { compare, metric, referenceGap, TREND_WORD, trendClass, verdict } from "@/lib/format";
 
 /**
  * A formula's context bar, which also holds the page's title: the metric's name and id, then its
@@ -79,7 +77,8 @@ export function YourSessionSkeleton() {
 /**
  * The player's value on their last session, an extra the page stands without: streamed, so the
  * formula does not wait on the session's report. The value opens the report; the gap to the
- * reference (arrow and sign, never the colour alone) follows when the metric is ranked.
+ * reference follows when the metric is ranked, as the report writes it (signed as the number
+ * moves, in points between two shares), with its word: never the colour alone.
  */
 export async function YourSession({ id, locale }: { id: string; locale: Locale }) {
   const latest = (await apiGetOptional<SessionList>("/sessions?limit=1&offset=0"))?.items[0];
@@ -90,7 +89,7 @@ export async function YourSession({ id, locale }: { id: string; locale: Locale }
   if (!mine || !report) return null;
   const [t, s] = await Promise.all([getTranslations("formulas"), getTranslations("sessions")]);
   const compared = compare(mine, report.rounds);
-  const moved = compared.kind === "ranked" ? gapTrend(compared.gap) : null;
+  const moved = compared.kind === "ranked" ? verdict(mine) : null;
   return (
     <dl className="grid leading-tight lg:ml-auto xl:shrink-0">
       <dt className="text-[0.6875rem] text-muted-foreground">{t("yourSession")}</dt>
@@ -104,7 +103,7 @@ export async function YourSession({ id, locale }: { id: string; locale: Locale }
         </Link>
         {moved && (
           <span className={cn("text-xs whitespace-nowrap", trendClass(moved))}>
-            <span aria-hidden="true">{ARROW[moved]}</span> {gapPercent(compared.gap, locale)}
+            {referenceGap(mine, locale)} {s(TREND_WORD[moved])}
           </span>
         )}
         <span className="text-xs whitespace-nowrap text-muted-foreground">
