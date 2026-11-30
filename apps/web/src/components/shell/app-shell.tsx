@@ -61,8 +61,6 @@ export async function AppShell({
     review: null,
     formulas: t("formulas"),
     admin: me.admin ? t("admin") : null,
-    team: me.admin ? t("team") : null,
-    preview: t("preview"),
     install: installT("menu"),
     signOut: t("signOut"),
   };
@@ -157,15 +155,6 @@ export async function AppShell({
                   short={t("short.upload")}
                   place="rail"
                 />
-                {me.admin && (
-                  <NavLink
-                    section="team"
-                    label={t("team")}
-                    short={t("short.team")}
-                    badge={t("preview")}
-                    place="rail"
-                  />
-                )}
                 <div className="mt-auto flex flex-col gap-0.5">
                   <NavLink
                     section="formulas"
@@ -356,7 +345,6 @@ export async function AppShell({
                       stats: readsMatches(w.permissions) ? t("teamStats") : null,
                       upload: sendsMatches(w) ? t("teamUpload") : null,
                       review: readsMatches(w.permissions) ? t("teamReview") : null,
-                      team: null,
                     }}
                     uploadHref={teamHref(w.slug, "upload")}
                     statsHref={teamHref(w.slug, "stats")}
