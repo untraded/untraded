@@ -109,6 +109,45 @@ export async function saveComment(_: CommentState, formData: FormData): Promise<
   backToRound(target, null);
 }
 
+/** What the 2D viewer's comment form shows: a refusal, and how many comments it has written (the
+ * form empties its field each time one is). */
+export type InstantCommentState = { error: ReviewError | null; written: number };
+
+/** A tick of the round from the viewer's form: a whole number, which the API checks is within the
+ * round. */
+function tickOf(formData: FormData): number | null {
+  const tick = field(formData, "tick").trim();
+  return /^\d{1,10}$/.test(tick) && Number(tick) <= 2 ** 31 - 1 ? Number(tick) : null;
+}
+
+/**
+ * Writes a comment at an instant of the round, from the team's 2D viewer. The viewer stays where it
+ * is (no redirect: the playback is not reloaded); its page and the match page are drawn again with
+ * the comment. A refusal comes back to the form, the text kept.
+ */
+export async function commentAtInstant(
+  state: InstantCommentState,
+  formData: FormData,
+): Promise<InstantCommentState> {
+  const target = roundTarget(formData);
+  if (!target) return { ...state, error: "failed" };
+  const tick = tickOf(formData);
+  if (tick === null) return { ...state, error: "tick_invalid" };
+  const body = bodyOf(formData);
+  if (body === null) return { ...state, error: "comment_invalid" };
+  const result = await apiSend(
+    `/teams/${target.slug}/matches/${target.match}/rounds/${target.round}/comments`,
+    "POST",
+    { body, tick },
+  );
+  const error = errorOf(result);
+  if (error) return { ...state, error };
+  const page = teamMatchHref(target.slug, target.match);
+  revalidatePath(page);
+  revalidatePath(`${page}/rounds/${target.round}`);
+  return { error: null, written: state.written + 1 };
+}
+
 /** Deletes a comment: its author's, or anyone's for a member who manages the review. */
 export async function deleteComment(formData: FormData): Promise<void> {
   const target = roundTarget(formData);

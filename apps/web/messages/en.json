@@ -1290,7 +1290,26 @@
     "causeBomb": "the bomb",
     "causeWorld": "fall or map",
     "momentSuicideGrenade": "{victim} dies by their own grenade",
-    "momentSuicide": "{victim} kills themself"
+    "momentSuicide": "{victim} kills themself",
+    "context": "The round",
+    "crumbs": "Path to the round",
+    "playlist": "Playlist <name></name> · round {place} of {total}",
+    "playlistRound": "{map}, round {round}",
+    "playlistPreviousLabel": "Previous round of the playlist: {name}",
+    "playlistNextLabel": "Next round of the playlist: {name}",
+    "review": {
+      "title": "Comments on the round",
+      "none": "No comment on this round yet.",
+      "wholeRound": "whole round",
+      "mark": "Comment by {author} at {time}: go to this moment",
+      "markMine": "Your comment at {time}: go to this moment",
+      "seek": "Go to {time}, this comment's moment",
+      "field": "Your comment, at {time}",
+      "sent": "Comment added.",
+      "legend": "bubble: the team's comment",
+      "manage": "Edit or delete on the match page",
+      "readOnly": "Your role in the team lets you read the review, not comment."
+    }
   },
   "demo": {
     "banner": "Demo: anonymized data, read-only.",
@@ -1564,6 +1583,7 @@
       "read_only": "The public demo is read-only: nothing can be changed here.",
       "comment_invalid": "A comment holds 1 to 2,000 characters, without invisible or control characters.",
       "comment_limit": "This round, or this match, has as many comments as it can hold.",
+      "tick_invalid": "This moment is not in the round. Move the playback to a moment of the round and try again.",
       "tag_invalid": "A tag holds 1 to 32 characters, without invisible or control characters.",
       "tag_limit": "Too many tags: 10 at most on a round, 100 different ones in the team.",
       "name_invalid": "A playlist's name holds 1 to 80 characters, its description 280 at most.",

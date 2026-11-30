@@ -5,6 +5,7 @@
 // (`docs/contrat-api-equipes-e7.md` in the HQ). The API checks every permission and limit; these
 // helpers only shape what the pages send and link to.
 
+import type { PlaylistRound, ReviewComment } from "./api";
 import { teamHref, teamMatchHref } from "./teams";
 
 /** The limits the API enforces, mirrored on the forms so that a player is stopped before. */
@@ -20,6 +21,7 @@ export const REVIEW_ERRORS = [
   "read_only",
   "comment_invalid",
   "comment_limit",
+  "tick_invalid",
   "tag_invalid",
   "tag_limit",
   "name_invalid",
@@ -108,4 +110,49 @@ export function moved<T extends RoundRef>(
   const [item] = order.splice(index, 1);
   if (item) order.splice(target, 0, item);
   return order;
+}
+
+/** An id from an address (`?playlist=`, `?c=`): a UUID, lower case, or `null`. */
+export function idParam(value: string | undefined): string | null {
+  if (!value || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
+    return null;
+  }
+  return value.toLowerCase();
+}
+
+/** A round's comments as a conversation: in the order they were written, a reply after the
+ * message it answers (the API orders them by instant). */
+export function chronological<T extends Pick<ReviewComment, "created_at" | "id">>(
+  comments: readonly T[],
+): T[] {
+  return [...comments].sort(
+    (a, b) =>
+      Date.parse(a.created_at) - Date.parse(b.created_at) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+}
+
+/** Where a round stands in a playlist: its place (from 1), how many rounds the playlist shows,
+ * and the rounds before and after it, which may be of other matches. `null` when the round is not
+ * in the playlist (taken out, or its match no longer seen by the team). */
+export interface PlaylistPlace {
+  place: number;
+  total: number;
+  previous: PlaylistRound | null;
+  next: PlaylistRound | null;
+}
+
+export function playlistPlace(
+  items: readonly PlaylistRound[],
+  matchId: string,
+  round: number,
+): PlaylistPlace | null {
+  const index = items.findIndex((i) => i.match_id === matchId && i.round === round);
+  if (index < 0) return null;
+  return {
+    place: index + 1,
+    total: items.length,
+    previous: items[index - 1] ?? null,
+    next: items[index + 1] ?? null,
+  };
 }

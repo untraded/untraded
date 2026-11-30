@@ -15,6 +15,7 @@ import { cn } from "@/lib/cn";
 import { dateTime } from "@/lib/format";
 import { roundHref } from "@/lib/match";
 import {
+  chronological,
   REVIEW_ERRORS,
   type ReviewError,
   reviewHref,
@@ -68,7 +69,8 @@ export async function RoundReview({
     manage: !readOnly && review.permissions.manage,
   };
   const comments = new Map<number, ReviewComment[]>();
-  for (const found of review.comments) {
+  // Each round's comments read as a conversation: a reply after the message it answers.
+  for (const found of chronological(review.comments)) {
     // The read-only demo changes nothing, whatever its role says.
     const c = readOnly ? { ...found, can_edit: false, can_delete: false } : found;
     comments.set(c.round, [...(comments.get(c.round) ?? []), c]);
@@ -380,7 +382,7 @@ function CommentItem({
         {comment.edited_at && <span>{t("edited")}</span>}
         {comment.tick !== null && (
           <Link
-            href={roundHref(comment.match_id, comment.round, { team: slug, tick: comment.tick })}
+            href={roundHref(comment.match_id, comment.round, { team: slug, comment: comment.id })}
             className="text-link underline underline-offset-3"
           >
             {t("atInstant")}

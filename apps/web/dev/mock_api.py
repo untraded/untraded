@@ -1840,14 +1840,30 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
 
 # A team's review (`docs/contrat-api-equipes-e7.md` in the HQ): comments on a round, tags on a
 # round and playlists of rounds, kept in memory and reset with the teams (`/mock/teams/<state>`).
-# Northwind's latest match comes with comments (one by the player, one by Kestrel, one by an
-# erased member: no name), tags, and two playlists, one named with characters a page could take
-# for markup. Refusals carry the API's codes (`refusals` in `deps.py`).
+# Northwind's latest match comes with comments (by the player and Kestrel, at instants of the round
+# or on the whole round, a reply written after the message it answers but ordered before it by the
+# API, one by an erased member: no name), tags, and two playlists: one across three matches, one
+# named with characters a page could take for markup. Refusals carry the API's codes (`refusals`
+# in `deps.py`).
 REVIEW: dict[str, Any] = {"comments": [], "tags": {}, "playlists": []}
 COMMENT_MAX, TAG_MAX, TAGS_PER_ROUND = 2000, 32, 10
 UNSAFE = re.compile(
     r"[\x01-\x08\x0b-\x1f\x7f\u061c\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]"
 )
+
+
+def round_tick(n: int, share: float) -> int:
+    """A tick at `share` of round `n`'s replay, past its freeze time: where a comment can be."""
+    base = fixture_round(n)
+    if base is None:
+        return 3250
+    start, end = base["freeze_end_tick"], base["end_tick"]
+    return int(start + share * (end - start))
+
+
+def tick_in_round(n: int, tick: int) -> bool:
+    base = fixture_round(n)
+    return base is None or base["start_tick"] <= tick <= base["end_tick"]
 
 
 def seed_review() -> None:
@@ -1861,12 +1877,16 @@ def seed_review() -> None:
     if len(matches) < 2:
         return
     first, second = matches[0], matches[1]
+    third = matches[2] if len(matches) > 2 else second
     kestrel = next((m for m in team["_members"] if m["display_name"] == "Kestrel"), None)
+    k_id, k_name = (kestrel["user_id"], "Kestrel") if kestrel else (None, None)
     said = [
-        (3, 3250, ME_USER, "you", "We gave up B too early. Hold the default\nuntil the flash."),
-        (3, None, kestrel["user_id"] if kestrel else None, "Kestrel" if kestrel else None,
-         "Agreed. <b>Quill</b> rotates on the first sound, not the second."),
+        (3, round_tick(3, 0.45), ME_USER, "you",
+         "We gave up B too early. Hold the default\nuntil the flash."),
+        (3, None, k_id, k_name, "Agreed. <b>Quill</b> rotates on the first sound, not the second."),
+        (3, round_tick(3, 0.7), k_id, k_name, "Here: two of us on the same angle, nobody on short."),
         (7, None, None, None, "Second contact: nobody traded the entry."),
+        (7, round_tick(7, 0.3), k_id, k_name, "{name} & <i>friends</i>: the flash came late."),
     ]  # fmt: skip
     for n, (round_n, tick, author, name, body) in enumerate(said):
         REVIEW["comments"].append(
@@ -1895,7 +1915,13 @@ def seed_review() -> None:
                 "description": "Before Thursday's practice: what we do after the plant.",
                 "created_at": iso(NOW - dt.timedelta(days=3)),
                 "updated_at": iso(NOW - dt.timedelta(hours=5)),
-                "_rounds": [(first["id"], 3), (second["id"], 1), (first["id"], 7)],
+                "_rounds": [
+                    (first["id"], 3),
+                    (second["id"], 1),
+                    (first["id"], 7),
+                    (third["id"], 5),
+                    (second["id"], 4),
+                ],
             },
             {
                 "id": mock_id(71, 2),
@@ -2091,7 +2117,9 @@ def review_write(
             pass
         elif text is None:
             refused(handler, 422, "comment_invalid")
-        elif tick is not None and (not isinstance(tick, int) or tick < 0):
+        elif tick is not None and (
+            not isinstance(tick, int) or isinstance(tick, bool) or not tick_in_round(n, tick)
+        ):
             refused(handler, 422, "tick_invalid")
         else:
             made = {

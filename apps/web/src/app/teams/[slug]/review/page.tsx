@@ -354,7 +354,7 @@ function PlaylistItem({
           </span>
         )}
         <Link
-          href={roundHref(item.match_id, item.round, { team: ids.slug })}
+          href={roundHref(item.match_id, item.round, { team: ids.slug, playlist: ids.playlist })}
           aria-label={t("viewerOf", { name })}
           className="inline-flex items-center gap-1 text-link underline underline-offset-3"
         >
