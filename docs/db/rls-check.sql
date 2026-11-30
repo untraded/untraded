@@ -249,6 +249,27 @@ SELECT expect('all review comments seen by Carol', (SELECT count(*) FROM review_
 SELECT expect('review tags seen by Carol', (SELECT count(*) FROM review_tag), 1);
 SELECT expect('playlists seen by Carol', (SELECT count(*) FROM review_playlist), 1);
 SELECT expect('playlist rounds seen by Carol', (SELECT count(*) FROM review_playlist_round), 1);
+SELECT expect('matches seen by Carol', (SELECT count(*) FROM match), 1);
+SELECT expect('match players seen by Carol', (SELECT count(*) FROM match_player), 2);
+SELECT expect('match access rows seen by Carol', (SELECT count(*) FROM workspace_match), 4);
+SELECT expect('players of her team''s match seen by Carol',
+    (SELECT count(*) FROM player WHERE steam_id IN (101, 102)), 2);
+
+-- Reading a match takes `matches.read` (migration 0021): Carol sees the shared match through her
+-- team only, and a role of the team without it reads none of it.
+RESET ROLE;
+INSERT INTO workspace_role (id, workspace_id, name, permissions) VALUES
+    ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000e1', 'commenter', '{review.comment}');
+UPDATE membership SET role_id = '00000000-0000-0000-0000-0000000000e3'
+WHERE workspace_id = '00000000-0000-0000-0000-0000000000e1';
+SET LOCAL ROLE untraded_api;
+SELECT expect('matches seen by Carol without matches.read', (SELECT count(*) FROM match), 0);
+SELECT expect('match players seen by Carol without matches.read',
+    (SELECT count(*) FROM match_player), 0);
+SELECT expect('match access rows seen by Carol without matches.read',
+    (SELECT count(*) FROM workspace_match), 0);
+SELECT expect('players seen by Carol without matches.read',
+    (SELECT count(*) FROM player WHERE steam_id IN (101, 102)), 0);
 ROLLBACK;
 
 \echo 'RLS check passed'
