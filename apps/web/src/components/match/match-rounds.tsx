@@ -5,7 +5,7 @@ import { getTranslations } from "next-intl/server";
 import { Panel } from "@/components/ui/panel";
 import type { MatchDetail, Round } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { type FlaggedMoment, momentHref } from "@/lib/match";
+import { type FlaggedMoment, momentHref, roundHref } from "@/lib/match";
 
 /**
  * Every round of the match, each a link to the 2D viewer: filled = won, the bottom line = the side
@@ -16,12 +16,15 @@ export async function MatchRounds({
   match,
   flagged,
   ours = "player",
+  team = null,
 }: {
   match: MatchDetail;
   /** Rounds to review (any priority), with the moment the viewer opens on. */
   flagged: Map<number, FlaggedMoment>;
   /** Whose side `my_team` is: the player's, or the team's on its pages (no round to review). */
   ours?: "player" | "team";
+  /** The team's slug on its pages: each round then opens the team's viewer, in its space. */
+  team?: string | null;
 }) {
   const t = await getTranslations("match");
   const reasons = (await getTranslations("viewer")).raw("reasons") as Record<string, string>;
@@ -56,7 +59,7 @@ export async function MatchRounds({
         key={round.round}
         href={
           moment === undefined
-            ? `/matches/${match.id}/rounds/${round.round}`
+            ? roundHref(match.id, round.round, { team })
             : momentHref(match.id, round.round, moment)
         }
         aria-label={label}

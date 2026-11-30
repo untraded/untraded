@@ -13,6 +13,7 @@ import type { Locale } from "@/i18n/locale";
 import type { MatchDetail, MatchReview, ReviewComment, Round } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { dateTime } from "@/lib/format";
+import { roundHref } from "@/lib/match";
 import {
   REVIEW_ERRORS,
   type ReviewError,
@@ -20,7 +21,6 @@ import {
   roundAnchor,
   TAG_MAX,
   TAGS_PER_ROUND,
-  viewerHref,
 } from "@/lib/review";
 
 type T = (key: string, values?: Record<string, string | number>) => string;
@@ -211,7 +211,7 @@ function RoundFold({
           )}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.8125rem]">
             <Link
-              href={viewerHref(match.id, round.round)}
+              href={roundHref(match.id, round.round, { team: slug })}
               aria-label={t("viewerRound", { round: round.round })}
               className="inline-flex items-center gap-1 text-link underline underline-offset-3"
             >
@@ -245,6 +245,7 @@ function RoundFold({
             >
               {comments.map((c) => (
                 <CommentItem
+                  slug={slug}
                   key={c.id}
                   comment={c}
                   hidden={hidden}
@@ -347,6 +348,7 @@ function RoundFold({
 }
 
 function CommentItem({
+  slug,
   comment,
   hidden,
   errors,
@@ -354,6 +356,7 @@ function CommentItem({
   timeZone,
   t,
 }: {
+  slug: string;
   comment: ReviewComment;
   hidden: Record<string, string | number>;
   errors: Record<ReviewError, string>;
@@ -377,7 +380,7 @@ function CommentItem({
         {comment.edited_at && <span>{t("edited")}</span>}
         {comment.tick !== null && (
           <Link
-            href={viewerHref(comment.match_id, comment.round, comment.tick)}
+            href={roundHref(comment.match_id, comment.round, { team: slug, tick: comment.tick })}
             className="text-link underline underline-offset-3"
           >
             {t("atInstant")}

@@ -27,13 +27,13 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { mapName, shortDay } from "@/lib/format";
+import { roundHref } from "@/lib/match";
 import {
   PLAYLIST_DESCRIPTION_MAX,
   PLAYLIST_NAME_MAX,
   reviewHref,
   reviewRoundHref,
   shownError,
-  viewerHref,
 } from "@/lib/review";
 import { readsMatches, validTeamParam } from "@/lib/teams";
 
@@ -354,7 +354,7 @@ function PlaylistItem({
           </span>
         )}
         <Link
-          href={viewerHref(item.match_id, item.round)}
+          href={roundHref(item.match_id, item.round, { team: ids.slug })}
           aria-label={t("viewerOf", { name })}
           className="inline-flex items-center gap-1 text-link underline underline-offset-3"
         >

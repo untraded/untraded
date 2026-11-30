@@ -6,6 +6,10 @@
 
 import type { MatchDetail, TeamMatchDetail, TeamMatchSummary } from "./api";
 
+/** A match id, as the API gives them: anything else in a team's address is a page that does not
+ * exist. */
+export const MATCH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * A team's match in the shape of the player's match page, its side the team's: the match page's
  * parts (context bar, rounds, state) then read "our side" where they read the player's. No line of

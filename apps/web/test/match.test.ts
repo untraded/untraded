@@ -9,6 +9,7 @@ import {
   minutes,
   momentHref,
   prioritiesIn,
+  roundHref,
   roundsBySide,
   sideOf,
   wonRound,
@@ -79,6 +80,27 @@ describe("match", () => {
       [7, { tick: 900, event: 1220, rule: "trade.untraded_deaths" }],
     ]);
     expect(flaggedRounds([]).size).toBe(0);
+  });
+
+  it("links a round in the player's space, encoding the match id", () => {
+    expect(roundHref("m 1", 4)).toBe("/matches/m%201/rounds/4");
+    expect(roundHref("m", 4, { tick: 3250 })).toBe("/matches/m/rounds/4?t=3250");
+    expect(roundHref("m", 4, { tick: 1.5 })).toBe("/matches/m/rounds/4");
+    expect(roundHref("m", 4, { tick: -1 })).toBe("/matches/m/rounds/4");
+    expect(roundHref("m", 4, { team: null })).toBe("/matches/m/rounds/4");
+  });
+
+  it("links a round in a team's space, under the team's match", () => {
+    expect(roundHref("m1", 7, { team: "north" })).toBe("/teams/north/matches/m1/rounds/7");
+    expect(roundHref("a/b", 7, { team: "north wind" })).toBe(
+      "/teams/north%20wind/matches/a%2Fb/rounds/7",
+    );
+    expect(roundHref("m1", 7, { team: "north", tick: 0 })).toBe(
+      "/teams/north/matches/m1/rounds/7?t=0",
+    );
+    expect(roundHref("m1", 7, { team: "north", tick: null })).toBe(
+      "/teams/north/matches/m1/rounds/7",
+    );
   });
 
   it("links a moment with its event and its priority", () => {

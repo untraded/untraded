@@ -9,7 +9,6 @@ import {
   reviewRoundHref,
   roundParam,
   shownError,
-  viewerHref,
 } from "@/lib/review";
 
 describe("parseTags", () => {
@@ -34,9 +33,6 @@ describe("roundParam", () => {
 describe("addresses", () => {
   it("encodes what comes from the API", () => {
     expect(reviewRoundHref("north", "a/b", 4)).toBe("/teams/north/matches/a%2Fb?round=4#round-4");
-    expect(viewerHref("m 1", 4)).toBe("/matches/m%201/rounds/4");
-    expect(viewerHref("m", 4, 3250)).toBe("/matches/m/rounds/4?t=3250");
-    expect(viewerHref("m", 4, 1.5)).toBe("/matches/m/rounds/4");
     expect(reviewHref("north")).toBe("/teams/north/review");
     expect(reviewHref("north", "x&y")).toBe("/teams/north/review?playlist=x%26y");
   });
