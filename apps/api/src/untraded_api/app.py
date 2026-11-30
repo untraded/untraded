@@ -21,6 +21,7 @@ from fastapi import Depends, FastAPI
 from untraded_api import (
     admin,
     auth,
+    clips,
     feedback,
     matches,
     onboarding,
@@ -78,4 +79,5 @@ def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) 
     app.include_router(team_matches.router)
     app.include_router(team_review.router)
     app.include_router(team_stats.router)
+    app.include_router(clips.router)
     return app

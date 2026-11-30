@@ -49,6 +49,32 @@ describe("relay", () => {
     expect(headers.has("x-internal")).toBe(false);
   });
 
+  it("relays a clip's range request and answer", () => {
+    const sent = requestHeaders(new Headers({ range: "bytes=0-99", "if-range": ETAG }));
+    expect(sent.get("range")).toBe("bytes=0-99");
+    expect(sent.get("if-range")).toBe(ETAG);
+    const headers = responseHeaders(
+      new Headers({
+        "accept-ranges": "bytes",
+        "content-range": "bytes 0-99/1000",
+        "content-type": "video/mp4",
+        "content-disposition": "inline",
+        "content-security-policy": "default-src 'none'",
+        "cross-origin-resource-policy": "same-origin",
+        "last-modified": "Mon, 30 Nov 2026 12:00:00 GMT",
+        "x-content-type-options": "nosniff",
+      }),
+    );
+    expect(headers.get("content-range")).toBe("bytes 0-99/1000");
+    expect(headers.get("accept-ranges")).toBe("bytes");
+    expect(headers.get("content-type")).toBe("video/mp4");
+    expect(headers.get("content-disposition")).toBe("inline");
+    expect(headers.get("content-security-policy")).toBe("default-src 'none'");
+    expect(headers.get("cross-origin-resource-policy")).toBe("same-origin");
+    expect(headers.get("last-modified")).toBe("Mon, 30 Nov 2026 12:00:00 GMT");
+    expect(headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
   it("relays a 304 without a body", () => {
     const headers = responseHeaders(new Headers({ etag: ETAG, vary: "Cookie" }));
     expect(hasNoBody(304)).toBe(true);

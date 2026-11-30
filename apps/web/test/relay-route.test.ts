@@ -23,6 +23,7 @@ const REPLAY = {
   ticks: Array.from({ length: 500 }, (_, i) => i),
 };
 const ETAG = '"r7"';
+const CLIP = Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 256));
 
 /** The API: a replay gzipped with its ETag (304 when it matches), a sign-in redirect with a
  * cookie, a missing replay. */
@@ -42,6 +43,25 @@ function api(): Server {
         etag: ETAG,
       });
       return response.end(body);
+    }
+    if (request.url === "/teams/t/clips/c") {
+      const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? "");
+      const headers = {
+        "content-type": "video/mp4",
+        "accept-ranges": "bytes",
+        "content-disposition": "inline",
+        "x-content-type-options": "nosniff",
+      };
+      if (!range) {
+        response.writeHead(200, headers);
+        return response.end(CLIP);
+      }
+      const [start, end] = [Number(range[1]), Number(range[2])];
+      response.writeHead(206, {
+        ...headers,
+        "content-range": `bytes ${start}-${end}/${CLIP.length}`,
+      });
+      return response.end(CLIP.subarray(start, end + 1));
     }
     if (request.url === "/zstd") {
       response.writeHead(200, { "content-type": "application/json", "content-encoding": "zstd" });
@@ -155,6 +175,16 @@ describe("relay route, through Next's sendResponse", () => {
     expect(response.statusCode).toBe(304);
     expect(body.length).toBe(0);
     expect(response.headers.etag).toBe(`W/${ETAG}`);
+  });
+
+  it("plays a clip with range requests", async () => {
+    const { response, body } = await raw(`${base}/api/teams/t/clips/c`, { range: "bytes=10-19" });
+    expect(response.statusCode).toBe(206);
+    expect(response.headers["content-range"]).toBe("bytes 10-19/1000");
+    expect(response.headers["content-type"]).toBe("video/mp4");
+    expect(response.headers["content-disposition"]).toBe("inline");
+    expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    expect([...body]).toEqual([...CLIP.subarray(10, 20)]);
   });
 
   it("passes a redirect and its cookie on", async () => {

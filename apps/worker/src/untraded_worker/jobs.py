@@ -37,7 +37,8 @@ import psycopg
 
 from untraded.demofile import CorruptDemoError, NotADemoError, demo_suffix, digest
 from untraded.parsing import CanonicalMatch, UnsupportedModeError
-from untraded_worker import erase, load, queue, replays, sessions, team_access, uploads
+from untraded_store.clips import ClipStore
+from untraded_worker import clips, erase, load, queue, replays, sessions, team_access, uploads
 from untraded_worker.analysis import analyze
 from untraded_worker.download import BlockedAddressError, DemoGone, fetch
 from untraded_worker.isolated import IsolatedParse, ParseTimeoutError
@@ -316,8 +317,11 @@ def match_failed(conn: psycopg.Connection[Any], job: Job, error: str) -> None:
     )
 
 
-def handlers(store: LocalStore, uploads_dir: Path) -> dict[str, Handler]:
-    return {
+def handlers(
+    store: LocalStore, uploads_dir: Path, clip_store: ClipStore | None = None
+) -> dict[str, Handler]:
+    """Every job kind the worker runs; the clips' only with a clip store (`UNTRADED_CLIPS_*`)."""
+    found: dict[str, Handler] = {
         "download": DownloadJob(store),
         "ingest_upload": uploads.IngestUploadJob(store, uploads_dir, uploads.max_demo_bytes()),
         "parse": ParseJob(store),
@@ -326,10 +330,18 @@ def handlers(store: LocalStore, uploads_dir: Path) -> dict[str, Handler]:
         "drop_team_matches": erase.DropTeamMatchesJob(store),
         "refresh_team_access": team_access.refresh_team_access,
     }
+    if clip_store is not None:
+        found["ingest_clip"] = clips.IngestClipJob(clip_store, uploads_dir, clips.max_seconds())
+        found["delete_clip_files"] = clips.DeleteClipFilesJob(clip_store)
+    return found
 
 
 ON_DEAD: dict[str, DeadHandler] = {"download": match_failed, "parse": match_failed}
 
 
 def dead_handlers(uploads_dir: Path) -> dict[str, DeadHandler]:
-    return {**ON_DEAD, "ingest_upload": uploads.UploadFailed(uploads_dir)}
+    return {
+        **ON_DEAD,
+        "ingest_upload": uploads.UploadFailed(uploads_dir),
+        "ingest_clip": clips.ClipFailed(uploads_dir),
+    }

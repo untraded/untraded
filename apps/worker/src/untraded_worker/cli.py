@@ -27,6 +27,7 @@ import psycopg
 
 from untraded.demo import PROTAGONIST
 from untraded.demo_team import TEAM_SLUG
+from untraded_store import clips
 from untraded_worker import (
     conninfo,
     demo,
@@ -157,7 +158,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         logging.info("swing tables written for %s match(es)", done)
         return 0
     uploads = Path(uploads_dir())
-    known = handlers(store, uploads)
+    clip_store = clips.from_env()
+    if clip_store is None:
+        logging.warning("no clip store (UNTRADED_CLIPS_STORE): team clips are not processed")
+    known = handlers(store, uploads, clip_store)
     kinds = args.kinds.split(",") if args.kinds else list(known)
     unknown = set(kinds) - set(known)
     if unknown:

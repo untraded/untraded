@@ -12,6 +12,8 @@ dependencies = [
     "untraded",
     "untraded-db",
     "psycopg[binary]==3.3.9",
+    # The team clips (stratbook): local or SFTP store.
+    "untraded-store",
 ]
 
 [project.scripts]

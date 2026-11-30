@@ -1,6 +1,6 @@
 # Phase 2 database: entity-relationship diagram
 
-The decisions behind the schema are in [ADR 0011](../adr/0011-phase-2-database-schema.md). The migrations in [`db/`](../../db/src/untraded_db/migrations/versions/) are the source of truth (ADR 0006); this page shows the schema **after the last one, 0020**. [schema.sql](schema.sql) is the reference schema of ADR 0011, kept identical to migration 0001, which a test checks (`db/tests/test_migrations.py`): it does not hold the later migrations.
+The decisions behind the schema are in [ADR 0011](../adr/0011-phase-2-database-schema.md). The migrations in [`db/`](../../db/src/untraded_db/migrations/versions/) are the source of truth (ADR 0006); this page shows the schema **after the last one, 0021**. [schema.sql](schema.sql) is the reference schema of ADR 0011, kept identical to migration 0001, which a test checks (`db/tests/test_migrations.py`): it does not hold the later migrations.
 
 Every table and column is shown. Solid lines are foreign keys; dotted lines are links by Steam id that have no foreign key constraint (event and metric rows keep the Steam ids of every player of a match). Types: `char1` is `char(1)`, `char64` is `char(64)`, `text_array` is `text[]`, `double` is `double precision`.
 
@@ -26,6 +26,7 @@ Every table and column is shown. Solid lines are foreign keys; dotted lines are 
 | 0018 team uploads | `ingest_source.workspace_id` (a team's own upload source; `user_id` optional), `upload_sender`; row-level security on `match_source`; the team upload functions; a deleted team's matches queued for deletion (ADR 0012) |
 | 0019 team review | `review_comment`, `review_tag`, `review_playlist`, `review_playlist_round`; `review_readable` and the review functions (ADR 0012) |
 | 0020 team metrics | `team_metric_value` (counts per side of a match, `untraded.metrics.team`); `metric_definition.kind` gains `team` |
+| 0021 team clips | `team_clip`, `team_clip_sent`; the permission `stratbook.edit` (coaches); the clip functions; a deleted clip's files queued for deletion |
 
 ## Tenancy and players
 
@@ -593,13 +594,37 @@ erDiagram
 - The review refers to a match and a round number, not to `round` rows (a reanalysis rewrites them): it goes with its match or its team, and survives a reanalysis.
 - A comment keeps its author's name as written (refreshed when they edit it), so it stays signed once they leave the team. The erasure clears the author and the name together; a check refuses one without the other.
 
+## Team clips
+
+```mermaid
+erDiagram
+    workspace ||--o{ team_clip : keeps
+    app_user |o--o{ team_clip : "sent (null once erased)"
+    workspace ||--o{ team_clip_sent : "sent today"
+
+    team_clip {
+        uuid id PK
+        uuid workspace_id FK "a team"
+        text status "pending | ready | rejected"
+        text container "mp4 | webm"
+        bigint size_bytes
+        text video_key "clips/{team}/{clip}.mp4"
+        text thumb_key "clips/{team}/{clip}.jpg"
+        text uploader_name "null once erased"
+    }
+```
+
+- Every member reads the team's clips (`is_member`); `stratbook.edit` sends and deletes them (`add_team_clip`, `delete_team_clip`). The files are in the clip store, never in the database.
+- `team_clip_sent` counts a team's uploads of the last day, deleted clips included, so that deleting gives nothing back to the day's quota; the API role does not read it.
+- Deleting clip rows (a member, the team's deletion) queues a `delete_clip_files` job with their keys (trigger `team_clip_files_gone`).
+
 ## Job queue
 
 ```mermaid
 erDiagram
     job {
         bigint id PK "identity"
-        text kind "download | ingest_upload | parse | session | erase_player"
+        text kind "download | ingest_upload | parse | session | erase_player | ingest_clip | delete_clip_files | ..."
         jsonb payload
         enum status "queued | running | done | failed | dead"
         smallint priority
@@ -628,8 +653,9 @@ The API runs each transaction as `untraded_api` (no `BYPASSRLS`) with `app.user_
 | the user's own player only (`own_player`), whichever workspace follows them | `play_session`, `play_session_match`, `play_session_metric`, `metric_aggregate`, `advice` (and one of the user's workspaces) |
 | the teams where the user may manage members (`has_permission`) | `team_invitation` (never `token_hash`) |
 | a team the user reads the matches of (`matches.read`), for a match the team itself sees (`review_readable`) | `review_comment`, `review_tag`, `review_playlist_round`; `review_playlist` (the team only) |
+| the user's teams (`is_member`), any role | `team_clip` |
 | the user's own rows | `ingest_source`, `advice_feedback`, `consent`; `app_user` (and the users they share a workspace with) |
-| none (functions only) | `auth_session`, `upload_sender` |
+| none (functions only) | `auth_session`, `upload_sender`, `team_clip_sent` |
 | no row-level security | `metric_definition`, `metric_current`, `level_reference`, `invitation`, `invitation_request`, `job` |
 
 - `untraded_api` reads every table and view of migrations 0001 and 0002 except `auth_session`, `ingest_source` and `job`, plus `level_reference`, `consent` and `consent_current`; it has no grant on `invitation`. It writes only `advice_feedback` (the user's own votes) and `consent` (insert), and otherwise goes through `SECURITY DEFINER` functions:
@@ -639,3 +665,4 @@ The API runs each transaction as `untraded_api` (no `BYPASSRLS`) with `app.user_
   - uploads: `my_upload_refusal`, `add_my_upload` (a pending `match`, its `match_source` and an `ingest_upload` job), `my_uploads`;
   - teams (0016, ADR 0012), each checking the caller's permission and raising a stable code with SQLSTATE `UT001`: `has_permission`, `my_permissions`, `rename_team`, `delete_team`, `set_member_role`, `remove_member`, `transfer_team_ownership`, `create_team_invitation`, `revoke_team_invitation`, `team_invitation_preview`, `accept_team_invitation`, `set_roster_member`, `remove_roster_member`, `set_my_share_solo`, `queue_my_team_access`, `leave_my_teams` (a withdrawn consent leaves every team; the last owner is refused). `create_team` is for the admin routes only (the services' role). `request_erasure` refuses a team's owner (`owner_must_hand_over`) before closing anything.
   - team review (0019): `add_review_comment`, `edit_review_comment` (its author only), `delete_review_comment` (its author, or `review.manage`), `set_review_tags`, `create_review_playlist`, `update_review_playlist`, `delete_review_playlist`, `add_review_playlist_round`, `remove_review_playlist_round`, `order_review_playlist`; each checks the team sees the match and the limits, with the same `UT001` refusals.
+  - team clips (0021): `team_clip_refusal`, `add_team_clip` (a pending clip, the day's count and an `ingest_clip` job), `delete_team_clip`; `stratbook.edit` and the quotas, with the same `UT001` refusals.
