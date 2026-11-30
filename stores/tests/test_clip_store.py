@@ -154,6 +154,8 @@ class FakeFiles:
     dirs: set[str] = field(default_factory=set)
     gets: int = 0
     broken: bool = False
+    no_posix_rename: bool = False
+    sessions: int = 0
 
     def _check(self) -> None:
         if self.broken:
@@ -182,6 +184,14 @@ class FakeFiles:
 
     def posix_rename(self, oldpath: str, newpath: str) -> None:
         self._check()
+        if self.no_posix_rename:
+            raise OSError("Operation unsupported")
+        self.files[newpath] = self.files.pop(oldpath)
+
+    def rename(self, oldpath: str, newpath: str) -> None:
+        self._check()
+        if newpath in self.files:
+            raise OSError("exists")
         self.files[newpath] = self.files.pop(oldpath)
 
     def mkdir(self, path: str, mode: int = 0o777) -> None:
@@ -203,6 +213,11 @@ class FakeSession:
         self.closed.append(True)
 
 
+def opened(server: FakeFiles, closed: list[bool]) -> FakeSession:
+    server.sessions += 1
+    return FakeSession(server, closed)
+
+
 def sftp(tmp_path: Path, server: FakeFiles, max_bytes: int = 10_000) -> SftpClipStore:
     closed: list[bool] = []
     settings = SftpSettings(
@@ -211,7 +226,7 @@ def sftp(tmp_path: Path, server: FakeFiles, max_bytes: int = 10_000) -> SftpClip
     store = SftpClipStore(
         settings,
         ClipCache(tmp_path / "cache", max_bytes=max_bytes),
-        connect=lambda: FakeSession(server, closed),
+        connect=lambda: opened(server, closed),
     )
     store.closed = closed  # type: ignore[attr-defined]
     return store
@@ -265,9 +280,26 @@ def test_the_sftp_store_deletes_the_clip_and_its_copy(tmp_path: Path) -> None:
     store.delete(KEY)  # already gone: nothing
     assert server.files == {}
     assert store.cache.get(KEY) is None
+    store.put(KEY, write(tmp_path / "in.mp4", 10))
     server.broken = True
     with pytest.raises(ClipStoreError):  # the job retries
         store.delete(KEY)
+    assert store.cache.get(KEY) is None  # the copy went first
+
+
+def test_the_sftp_store_deletes_many_in_one_session(tmp_path: Path) -> None:
+    keys = [clips.key(TEAM, uuid.UUID(int=n), "mp4") for n in range(50)]
+    server = FakeFiles(files={f"sb/{k}": b"v" for k in keys[:40]})
+    store = sftp(tmp_path, server)
+    store.delete_many(keys)
+    assert (server.files, server.sessions) == ({}, 1)
+
+
+def test_a_server_without_posix_rename_still_takes_a_clip(tmp_path: Path) -> None:
+    server = FakeFiles(no_posix_rename=True)
+    store = sftp(tmp_path, server)
+    store.put(KEY, write(tmp_path / "in.mp4", 10))
+    assert server.files == {f"sb/{KEY}": b"x" * 10}
 
 
 def setting(tmp_path: Path, **extra: str) -> dict[str, str]:

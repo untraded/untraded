@@ -22,7 +22,7 @@ COPY . .
 RUN uv sync --frozen --no-dev --no-editable --package untraded-worker \
     && rm -rf /root/.cache /src
 
-RUN useradd --create-home --uid 1000 untraded && mkdir -p /data/store /data/uploads \
+RUN useradd --create-home --uid 1000 untraded && mkdir -p /data/store /data/uploads /data/clips-cache \
     && chown -R untraded /data
 USER untraded
 WORKDIR /data

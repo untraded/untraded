@@ -320,7 +320,8 @@ def match_failed(conn: psycopg.Connection[Any], job: Job, error: str) -> None:
 def handlers(
     store: LocalStore, uploads_dir: Path, clip_store: ClipStore | None = None
 ) -> dict[str, Handler]:
-    """Every job kind the worker runs; the clips' only with a clip store (`UNTRADED_CLIPS_*`)."""
+    """Every job kind the worker runs. Without a clip store (`UNTRADED_CLIPS_*`), the clips' jobs
+    fail: a clip is rejected rather than left waiting with its upload."""
     found: dict[str, Handler] = {
         "download": DownloadJob(store),
         "ingest_upload": uploads.IngestUploadJob(store, uploads_dir, uploads.max_demo_bytes()),
@@ -333,6 +334,8 @@ def handlers(
     if clip_store is not None:
         found["ingest_clip"] = clips.IngestClipJob(clip_store, uploads_dir, clips.max_seconds())
         found["delete_clip_files"] = clips.DeleteClipFilesJob(clip_store)
+    else:
+        found["ingest_clip"] = found["delete_clip_files"] = clips.NoClipStore()
     return found
 
 

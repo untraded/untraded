@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import struct
 import subprocess
 import uuid
 from pathlib import Path
@@ -31,6 +32,7 @@ from untraded_worker.clips import (
     thumbnail,
 )
 from untraded_worker.erase import erase_player
+from untraded_worker.jobs import handlers
 from untraded_worker.runner import Worker
 from untraded_worker.store import LocalStore
 
@@ -74,6 +76,62 @@ def tags(path: Path) -> dict[str, Any]:
     return found
 
 
+def streams(path: Path) -> list[str]:
+    assert FFPROBE is not None
+    done = subprocess.run(
+        [FFPROBE, "-v", "error", "-show_entries", "stream=codec_type", "-of", "json", path],
+        check=True,
+        capture_output=True,
+    )
+    return [s["codec_type"] for s in json.loads(done.stdout)["streams"]]
+
+
+def repeat_sample(source: Path, target: Path, times: int) -> None:
+    """`source` (a one-frame MP4, its index after its data) with a sample table that points
+    `times` samples at the same bytes: a copy would write them `times` times."""
+
+    def parse(data: bytes) -> list[list[Any]]:
+        boxes, i = [], 0
+        while i < len(data):
+            size, kind = struct.unpack(">I4s", data[i : i + 8])
+            body = data[i + 8 : i + size]
+            nested = kind in {b"moov", b"trak", b"mdia", b"minf", b"stbl"}
+            boxes.append([kind, parse(body) if nested else body])
+            i += size
+        return boxes
+
+    def write(boxes: list[list[Any]]) -> bytes:
+        out = b""
+        for kind, body in boxes:
+            payload = write(body) if isinstance(body, list) else body
+            out += struct.pack(">I4s", len(payload) + 8, kind) + payload
+        return out
+
+    def find(boxes: list[list[Any]], kind: bytes) -> Any:
+        return next(body for k, body in boxes if k == kind)
+
+    top = parse(source.read_bytes())
+    trak = find(find(top, b"moov"), b"trak")
+    mdia = find(trak, b"mdia")
+    stbl = find(find(mdia, b"minf"), b"stbl")
+    stsz, stco = find(stbl, b"stsz"), find(stbl, b"stco")
+    fixed, _ = struct.unpack(">II", stsz[4:12])
+    size = fixed or struct.unpack(">I", stsz[12:16])[0]
+    offset = struct.unpack(">I", stco[8:12])[0]
+    table = {
+        b"stts": struct.pack(">IIII", 0, 1, times, 1),
+        b"stsc": struct.pack(">IIIII", 0, 1, 1, 1, 1),
+        b"stsz": struct.pack(">III", 0, size, times),
+        b"stco": struct.pack(">II", 0, times) + struct.pack(">I", offset) * times,
+    }
+    stbl[:] = [[k, table.get(k, b)] for k, b in stbl if k not in {b"stss", b"ctts", b"sdtp"}]
+    trak[:] = [box for box in trak if box[0] != b"edts"]
+    for box in mdia:
+        if box[0] == b"mdhd" and box[1][0] == 0:
+            box[1] = box[1][:12] + struct.pack(">II", 2_000_000_000, times) + box[1][20:]
+    target.write_bytes(write(top))
+
+
 @pytest.fixture(autouse=True)
 def tools(monkeypatch: pytest.MonkeyPatch) -> None:
     if FFMPEG and FFPROBE:
@@ -93,7 +151,8 @@ def test_a_good_mp4_is_remuxed_without_its_metadata(tmp_path: Path) -> None:
     )  # fmt: skip
     assert "location" in json.dumps(tags(source))
     found = probe(source, "mp4", 30)
-    assert (found.width, found.height, found.audio) == (320, 240, 1)
+    assert (found.width, found.height) == (320, 240)
+    assert b"x264 - core" in source.read_bytes()  # the encoder's SEI message
     assert 1.9 < found.duration < 2.2
     out = tmp_path / "out.mp4"
     remux(source, out, "mp4", found)
@@ -102,8 +161,10 @@ def test_a_good_mp4_is_remuxed_without_its_metadata(tmp_path: Path) -> None:
     assert "48.8566" not in kept
     assert "PhoneCam" not in kept
     assert "Lavf" not in kept  # no encoder tag either
+    assert b"x264 - core" not in out.read_bytes()  # nor the SEI messages
+    assert "audio" not in streams(out)  # no sound: it can carry voices
     again = probe(out, "mp4", 30)
-    assert (again.width, again.height, again.audio) == (320, 240, 1)
+    assert (again.width, again.height) == (320, 240)
     # The index first: a browser starts playing before the end has arrived.
     head = out.read_bytes()[:4096]
     assert head.find(b"moov") < head.find(b"mdat") or b"mdat" not in head
@@ -111,6 +172,23 @@ def test_a_good_mp4_is_remuxed_without_its_metadata(tmp_path: Path) -> None:
     thumbnail(out, thumb, "mp4", again.duration)
     assert thumb.read_bytes().startswith(b"\xff\xd8\xff")
     assert 0 < thumb.stat().st_size < clips.THUMBNAIL_MAX_BYTES
+
+
+@needs_ffmpeg
+def test_a_crafted_sample_table_cannot_make_the_copy_grow(tmp_path: Path) -> None:
+    """A review found it: every sample pointing at the same bytes, a copy writes them again and
+    again (800 kB became 577 MB). The frame count refuses it, and the copy is capped anyway."""
+    one = mp4(tmp_path / "one.mp4", seconds=0.04)
+    crafted = tmp_path / "crafted.mp4"
+    repeat_sample(one, crafted, 20_000)
+    with pytest.raises(Rejected) as refused:
+        probe(crafted, "mp4", 30)
+    assert refused.value.reason == "corrupt"
+    out = tmp_path / "out.mp4"
+    forced = clips.Probe(duration=1.0, width=320, height=240, video=0)
+    with pytest.raises(Rejected, match="corrupt"):
+        remux(crafted, out, "mp4", forced)
+    assert not out.exists() or out.stat().st_size < crafted.stat().st_size + 2 * clips.GROWTH_BYTES
 
 
 @needs_ffmpeg
@@ -241,7 +319,8 @@ def pending(
         "uploader_name) VALUES (%s, %s, %s, %s, %s, 'Coach K')",
         (clip, team, kind, source.stat().st_size, user),
     )
-    job = queue.Job(1, "ingest_clip", {"clip_id": str(clip), "file": f"{clip}.{kind}"}, 1, 3)
+    payload = {"clip_id": str(clip), "team_id": str(team), "file": f"{clip}.{kind}"}
+    job = queue.Job(1, "ingest_clip", payload, 1, 8)
     return team, clip, job
 
 
@@ -301,6 +380,52 @@ def test_a_clip_deleted_meanwhile_leaves_nothing(
     IngestClipJob(store, uploads)(db, job)
     assert list(uploads.iterdir()) == []
     assert not (tmp_path / "store").exists()
+    assert db.execute("SELECT count(*) FROM job").fetchone() == (0,)  # nothing was stored
+
+
+def deletions(db: psycopg.Connection[Any]) -> list[list[str]]:
+    rows = db.execute("SELECT payload FROM job WHERE kind = 'delete_clip_files'").fetchall()
+    return [sorted(r[0]["keys"]) for r in rows]
+
+
+@needs_ffmpeg
+@pytest.mark.db
+def test_a_clip_deleted_while_checked_has_its_files_queued(
+    db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    uploads = tmp_path / "uploads"
+    team, clip, job = pending(db, uploads, mp4(tmp_path / "in.mp4"))
+    inner = LocalClipStore(tmp_path / "store")
+
+    class DeletedMeanwhile:
+        def put(self, key: str, source: Path) -> None:
+            inner.put(key, source)
+            db.execute("DELETE FROM team_clip WHERE id = %s", (clip,))
+
+        def local_file(self, key: str) -> Path:
+            return inner.local_file(key)
+
+        def delete(self, key: str) -> None:
+            inner.delete(key)
+
+        def delete_many(self, keys: list[str]) -> None:
+            inner.delete_many(keys)
+
+    IngestClipJob(DeletedMeanwhile(), uploads)(db, job)
+    assert deletions(db) == [sorted(store_clips.key(team, clip, e) for e in ("jpg", "mp4"))]
+    assert list(uploads.iterdir()) == []
+
+
+@pytest.mark.db
+def test_a_retry_after_a_deletion_queues_what_an_attempt_stored(
+    db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    uploads = tmp_path / "uploads"
+    team, clip, job = pending(db, uploads, _blank(tmp_path))
+    db.execute("DELETE FROM team_clip WHERE id = %s", (clip,))
+    again = queue.Job(job.id, job.kind, job.payload, 2, 8)
+    IngestClipJob(LocalClipStore(tmp_path / "store"), uploads)(db, again)
+    assert deletions(db) == [sorted(store_clips.key(team, clip, e) for e in ("jpg", "mp4"))]
 
 
 @pytest.mark.db
@@ -342,6 +467,22 @@ def test_a_dead_clip_is_rejected_and_its_upload_goes(
         "failed",
     )
     assert list(uploads.iterdir()) == []
+    # What an attempt may have stored before failing goes too.
+    team = db.execute("SELECT workspace_id FROM team_clip WHERE id = %s", (clip,)).fetchone()
+    assert team is not None
+    assert deletions(db) == [sorted(store_clips.key(team[0], clip, e) for e in ("jpg", "mp4"))]
+
+
+@pytest.mark.db
+def test_a_worker_without_a_clip_store_rejects_rather_than_waits(
+    db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    uploads = tmp_path / "uploads"
+    _, _, job = pending(db, uploads, _blank(tmp_path))
+    found = handlers(LocalStore(tmp_path / "s"), uploads, None)
+    with pytest.raises(RuntimeError, match="no clip store"):
+        found["ingest_clip"](db, job)
+    assert "delete_clip_files" in found
 
 
 @pytest.mark.db

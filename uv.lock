@@ -1556,7 +1556,7 @@ requires-dist = [
     { name = "httpx", specifier = "==0.28.1" },
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.9" },
     { name = "psycopg-pool", specifier = "==3.3.3" },
-    { name = "untraded-store", editable = "store" },
+    { name = "untraded-store", editable = "stores" },
     { name = "uvicorn", specifier = "==0.54.0" },
 ]
 
@@ -1578,7 +1578,7 @@ requires-dist = [
 [[package]]
 name = "untraded-store"
 version = "0.0.0"
-source = { editable = "store" }
+source = { editable = "stores" }
 dependencies = [
     { name = "paramiko" },
 ]
@@ -1602,7 +1602,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.9" },
     { name = "untraded", editable = "packages/untraded-py" },
     { name = "untraded-db", editable = "db" },
-    { name = "untraded-store", editable = "store" },
+    { name = "untraded-store", editable = "stores" },
 ]
 
 [[package]]
@@ -1632,7 +1632,7 @@ requires-dist = [
     { name = "untraded", editable = "packages/untraded-py" },
     { name = "untraded-api", editable = "apps/api" },
     { name = "untraded-db", editable = "db" },
-    { name = "untraded-store", editable = "store" },
+    { name = "untraded-store", editable = "stores" },
     { name = "untraded-worker", editable = "apps/worker" },
 ]
 

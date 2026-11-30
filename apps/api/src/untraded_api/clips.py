@@ -40,7 +40,15 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import FileResponse
 
 from untraded_api.db import Database
-from untraded_api.deps import REFUSAL, ConnDep, DatabaseDep, SettingsDep, UserDep, refusals
+from untraded_api.deps import (
+    REFUSAL,
+    ConnDep,
+    DatabaseDep,
+    SettingsDep,
+    UserDep,
+    is_demo,
+    refusals,
+)
 from untraded_api.settings import Settings
 from untraded_api.teams import Slug, team_id
 from untraded_store.clips import ClipMissingError, ClipStore, ClipStoreError
@@ -53,6 +61,9 @@ HEAD_BYTES = 12
 """What it takes to tell an MP4 (`ftyp` at byte 4) from a WebM (the EBML magic)."""
 EBML = b"\x1a\x45\xdf\xa3"
 TITLE_MAX = 80
+RECEIVING: dict[uuid.UUID, int] = {}
+"""Clips being received now, per team (this process): uploads streamed at once are bounded too,
+not only those already recorded."""
 REFUSAL_STATUS = {
     "off": status.HTTP_503_SERVICE_UNAVAILABLE,
     "team_not_found": status.HTTP_404_NOT_FOUND,
@@ -63,10 +74,11 @@ REFUSAL_STATUS = {
     "busy": status.HTTP_429_TOO_MANY_REQUESTS,
     "title_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "disk_full": status.HTTP_507_INSUFFICIENT_STORAGE,
+    "demo": status.HTTP_403_FORBIDDEN,
 }
-CACHE = "private, max-age=86400"
-"""A clip never changes (a new one is a new id); a day, as the round replays, for a member who
-leaves the team."""
+CACHE = "private, no-cache"
+"""The browser keeps a clip but asks again before using it (a 304 with the ETag): a deleted clip
+or a member who left the team reads it no more."""
 SECURITY = {
     "Content-Disposition": "inline",
     "X-Content-Type-Options": "nosniff",
@@ -92,6 +104,8 @@ def container(head: bytes) -> str | None:
 def clean_title(title: str | None) -> str:
     """The title as the database will store it (blank space collapsed); `title_invalid` when it
     is too long. The database checks the rest (invisible and direction characters)."""
+    if title is not None and len(title) > 10 * TITLE_MAX:
+        raise Refused(status.HTTP_422_UNPROCESSABLE_CONTENT, "title_invalid")
     cleaned = re.sub(r"\s+", " ", title or "").strip()
     if len(cleaned) > TITLE_MAX:
         raise Refused(status.HTTP_422_UNPROCESSABLE_CONTENT, "title_invalid")
@@ -139,8 +153,8 @@ class ClipList(BaseModel):
     can_edit: bool
     """Whether the user holds `stratbook.edit` (sends and deletes clips)."""
     refusal: str | None
-    """Why a clip sent now would be refused (`off`, `forbidden`, `quota_count`, `quota_bytes`,
-    `quota_day`, `busy`, `disk_full`), or null."""
+    """Why a clip sent now would be refused (`off`, `demo`, `forbidden`, `quota_count`,
+    `quota_bytes`, `quota_day`, `busy`, `disk_full`), or null."""
 
 
 def _limits(settings: Settings) -> tuple[int, int, int, int]:
@@ -220,7 +234,7 @@ async def send_clip(
     db: DatabaseDep,
     user: UserDep,
     settings: SettingsDep,
-    title: Annotated[str | None, Query(max_length=1_000)] = None,
+    title: Annotated[str | None, Query()] = None,
 ) -> ClipOut:
     """Receives a clip for the team, for a member with `stratbook.edit`: an MP4 (H.264) or WebM
     (VP9) file as the raw body, with its `Content-Length`. 202: the worker checks it next."""
@@ -241,8 +255,29 @@ async def send_clip(
     if await run_in_threadpool(_disk_full, settings):
         raise Refused(status.HTTP_507_INSUFFICIENT_STORAGE, "disk_full")
 
+    limit = settings.clips_in_flight
+    if limit > 0 and RECEIVING.get(team, 0) >= limit:
+        raise Refused(status.HTTP_429_TOO_MANY_REQUESTS, "busy")
+    RECEIVING[team] = RECEIVING.get(team, 0) + 1
+    try:
+        return await _accept(request, db, user, settings, team, size, cleaned)
+    finally:
+        RECEIVING[team] -= 1
+        if RECEIVING[team] <= 0:
+            del RECEIVING[team]
+
+
+async def _accept(
+    request: Request,
+    db: Database,
+    user: uuid.UUID,
+    settings: Settings,
+    team: uuid.UUID,
+    size: int,
+    cleaned: str,
+) -> ClipOut:
     clip = uuid.uuid4()
-    folder = Path(settings.uploads_dir)
+    folder = Path(settings.uploads_dir or "")
     partial = folder / f"{clip}.clip.part"
     target: Path | None = None
     try:
@@ -290,7 +325,9 @@ async def _receive(request: Request, partial: Path, limit: int) -> tuple[str, in
 
 
 @router.get("/teams/{slug}/clips")
-def list_clips(slug: Slug, conn: ConnDep, user: UserDep, settings: SettingsDep) -> ClipList:
+def list_clips(
+    slug: Slug, conn: ConnDep, db: DatabaseDep, user: UserDep, settings: SettingsDep
+) -> ClipList:
     """The team's clips, newest first, for any member; what they use of the quotas, and whether
     the user may send one now. 404 `team_not_found`."""
     team = team_id(conn, slug)
@@ -321,8 +358,11 @@ def list_clips(slug: Slug, conn: ConnDep, user: UserDep, settings: SettingsDep) 
     kept = [c for c in items if c.state != "rejected"]
     with refusals():
         allowed = conn.execute("SELECT has_permission(%s, 'stratbook.edit')", (team,)).fetchone()
+        demo = is_demo(db, settings, user)
         refusal: str | None
-        if settings.uploads_dir is None or settings.clip_store is None:
+        if demo:
+            refusal, allowed = "demo", None  # it reads only (`refuse_demo_writes`)
+        elif settings.uploads_dir is None or settings.clip_store is None:
             refusal = "off"
         else:
             refusal = _refusal_now(conn, settings, team, 0)

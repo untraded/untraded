@@ -4,7 +4,7 @@
 - Date: 2026-10-14
 - Supersedes: [0005](0005-storage-layout.md)
 - Note (2026-10-26): as implemented, an uncompressed `.dem` is stored as received too, without the zstd pass; the Parquet tables are under the match's database id (`matches/{id}/`, `match.parquet_prefix`), not its sha256; the only store so far is the local filesystem. Raw demo retention is `UNTRADED_DEMO_RETENTION_DAYS` (unset: kept).
-- Note (2026-11-30): a team's stratbook clips have a store of their own (`store/`, `untraded_store.clips`, migration 0021): the local filesystem by default (`clips/` in the `store` volume), or an SFTP server with a bounded local cache. They are kept until deleted, with their team or on request; see `docs/self-hosting.md`, "Team clips".
+- Note (2026-11-30): a team's stratbook clips have a store of their own (`stores/`, `untraded_store.clips`, migration 0021): the local filesystem by default (`clips/` in the `store` volume), or an SFTP server with a bounded local cache. They are kept until deleted, with their team or on request; see `docs/self-hosting.md`, "Team clips".
 
 ## Context
 

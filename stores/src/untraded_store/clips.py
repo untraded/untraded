@@ -50,6 +50,9 @@ KEY = re.compile(
 DEFAULT_CACHE_BYTES = 2_000_000_000
 GRACE_SECONDS = 120.0
 """A cached file read or written this recently is not evicted: it may be being streamed."""
+FETCHES = 4
+"""Clips fetched from an SFTP server at once by one process: more requests wait (each holds a
+thread and a connection)."""
 PARTIAL_MAX_AGE = 3600.0
 """A partial download older than this was left by a process that died: the cache sweeps it."""
 
@@ -99,6 +102,10 @@ class ClipStore(Protocol):
         """Deletes `key` (and its cached copy); nothing when it is not there."""
         ...
 
+    def delete_many(self, keys: list[str]) -> None:
+        """Deletes each of `keys` (and their cached copies)."""
+        ...
+
 
 @dataclass(frozen=True)
 class LocalClipStore:
@@ -118,6 +125,10 @@ class LocalClipStore:
 
     def delete(self, key: str) -> None:
         self.path(key).unlink(missing_ok=True)
+
+    def delete_many(self, keys: list[str]) -> None:
+        for found in keys:
+            self.delete(found)
 
 
 @dataclass
@@ -212,6 +223,8 @@ class SftpFiles(Protocol):
 
     def posix_rename(self, oldpath: str, newpath: str) -> None: ...
 
+    def rename(self, oldpath: str, newpath: str) -> None: ...
+
     def mkdir(self, path: str, mode: int = ...) -> None: ...
 
     def stat(self, path: str) -> object: ...
@@ -285,6 +298,9 @@ class SftpClipStore:
     """How to open a session (paramiko's, unless a test gives another)."""
     _locks: dict[str, threading.Lock] = field(default_factory=dict, init=False, repr=False)
     _guard: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
+    _fetches: threading.BoundedSemaphore = field(
+        default_factory=lambda: threading.BoundedSemaphore(FETCHES), init=False, repr=False
+    )
 
     def remote(self, found: str) -> str:
         return str(PurePosixPath(self.settings.directory or ".", check_key(found)))
@@ -296,7 +312,10 @@ class SftpClipStore:
             self._makedirs(files, str(PurePosixPath(remote).parent))
             try:
                 files.put(str(source), partial)
-                files.posix_rename(partial, remote)
+                try:
+                    files.posix_rename(partial, remote)
+                except OSError:  # a server without the extension: the target never exists
+                    files.rename(partial, remote)
             except BaseException:
                 with suppress(OSError):
                     files.remove(partial)
@@ -315,7 +334,7 @@ class SftpClipStore:
             cached = self.cache.get(key)  # fetched by another request meanwhile
             if cached is not None:
                 return cached
-            with self._session() as files, self.cache.filling(key) as partial:
+            with self._fetches, self._session() as files, self.cache.filling(key) as partial:
                 try:
                     files.get(self.remote(key), str(partial))
                 except FileNotFoundError:
@@ -330,15 +349,25 @@ class SftpClipStore:
         return found
 
     def delete(self, key: str) -> None:
+        self.delete_many([key])
+
+    def delete_many(self, keys: list[str]) -> None:
+        """One session for them all; the cached copies go first, so that a server down does not
+        keep them."""
+        remotes = [self.remote(found) for found in keys]
+        for found in keys:
+            self.cache.discard(found)
+        if not remotes:
+            return
         with self._session() as files:
-            try:
-                files.remove(self.remote(key))
-            except FileNotFoundError:
-                pass
-            except OSError as error:
-                if error.errno != errno.ENOENT:
-                    raise
-        self.cache.discard(key)
+            for remote in remotes:
+                try:
+                    files.remove(remote)
+                except FileNotFoundError:
+                    pass
+                except OSError as error:
+                    if error.errno != errno.ENOENT:
+                        raise
 
     @contextmanager
     def _lock(self, key: str) -> Iterator[None]:

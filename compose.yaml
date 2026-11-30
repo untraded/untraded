@@ -206,6 +206,10 @@ services:
       UNTRADED_CLIPS_PER_TEAM: ${UNTRADED_CLIPS_PER_TEAM:-200}
       UNTRADED_CLIPS_TEAM_GB: ${UNTRADED_CLIPS_TEAM_GB:-5}
       UNTRADED_CLIPS_PER_DAY: ${UNTRADED_CLIPS_PER_DAY:-20}
+      # The API only reads clips: with SFTP, give it a read-only account of its own (the
+      # UNTRADED_CLIPS_API_SFTP_* variables), else it uses the worker's.
+      UNTRADED_CLIPS_SFTP_HOST: ${UNTRADED_CLIPS_API_SFTP_HOST:-${UNTRADED_CLIPS_SFTP_HOST:-}}
+      UNTRADED_CLIPS_SFTP_USER: ${UNTRADED_CLIPS_API_SFTP_USER:-${UNTRADED_CLIPS_SFTP_USER:-}}
     volumes:
       # Read-only: the admin's health page shows the last dump.
       - backups:/backups:ro
@@ -215,7 +219,7 @@ services:
       # copies of clips read from an SFTP store (shared with the worker, which deletes them).
       - uploads:/data/uploads
       - clips-cache:/data/clips-cache
-      - ${UNTRADED_CLIPS_SFTP_SECRETS:-clips-sftp}:/run/untraded/clips-sftp:ro
+      - ${UNTRADED_CLIPS_API_SFTP_SECRETS:-${UNTRADED_CLIPS_SFTP_SECRETS:-clips-sftp}}:/run/untraded/clips-sftp:ro
     ports:
       # For the reverse proxy only, next to the web: it sends `/api/uploads` here directly (the
       # web's relay works too, but Node gives up on a request after 5 minutes: a 300 MB demo

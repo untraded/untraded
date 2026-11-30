@@ -152,7 +152,10 @@ def test_a_coach_sends_a_clip(
     ).fetchone()
     assert row == (team.id, "B smoke", "pending", "mp4", len(MP4), "Coach K")
     job = db.execute("SELECT kind, payload FROM job").fetchone()
-    assert job == ("ingest_clip", {"clip_id": str(clip), "file": f"{clip}.mp4"})
+    assert job == (
+        "ingest_clip",
+        {"clip_id": str(clip), "team_id": str(team.id), "file": f"{clip}.mp4"},
+    )
     assert uploads(settings) == [f"{clip}.mp4"]
     assert (Path(settings.uploads_dir or "") / f"{clip}.mp4").read_bytes() == MP4
 
@@ -198,6 +201,11 @@ def test_a_file_that_is_not_a_clip_is_refused(
         yield MP4
 
     assert refused(coach.post(url, content=chunked())) == (411, {"reason": "length_required"})
+    for absurd in ("x" * 81, "x" * 5000):
+        assert refused(coach.post(url, params={"title": absurd}, content=MP4)) == (
+            422,
+            {"reason": "title_invalid"},
+        )
     long_title = {"title": "x" * 81}
     assert refused(coach.post(url, params=long_title, content=MP4)) == (
         422,
@@ -296,7 +304,7 @@ def test_a_member_watches_a_clip_with_range_requests(
     assert headers["content-disposition"] == "inline"
     assert headers["x-content-type-options"] == "nosniff"
     assert headers["accept-ranges"] == "bytes"
-    assert headers["cache-control"] == "private, max-age=86400"
+    assert headers["cache-control"] == "private, no-cache"
     assert "default-src 'none'" in headers["content-security-policy"]
     assert headers["etag"] == f'"{"ab" * 16}-v"'
 
@@ -373,7 +381,8 @@ def test_the_demo_reads_its_team_clips_and_changes_nothing(
     clip = team.ready_clip(settings.clip_store, team.demo)  # type: ignore[arg-type]
     demo = client(settings, DEMO)
     assert demo.get(f"/teams/demo-team/clips/{clip}").status_code == 200
-    assert demo.get("/teams/demo-team/clips").status_code == 200
+    listed = demo.get("/teams/demo-team/clips").json()
+    assert (listed["can_edit"], listed["refusal"]) == (False, "demo")
     sent = demo.post("/teams/demo-team/clips", content=MP4)
     assert (sent.status_code, sent.json()["detail"]) == (403, "demo")
     gone = demo.delete(f"/teams/demo-team/clips/{clip}")

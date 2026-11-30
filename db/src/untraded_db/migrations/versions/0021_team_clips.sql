@@ -123,10 +123,10 @@ $$;
 -- ===========================================================================================
 
 -- Records the clip `clip` the signed-in member sent for the team `w` (`file`: its name in the
--- uploads directory, `size` its bytes as received), unless `team_clip_refusal` refuses it, which
--- it returns; queues its check (`ingest_clip`). The team's row is locked first (`team_caller`):
--- two uploads at once cannot both pass the limits. `title` is cleaned as a review line
--- ('title_invalid').
+-- uploads directory, `{clip}.{kind}`; `size` its bytes as received), unless `team_clip_refusal`
+-- refuses it, which it returns; queues its check (`ingest_clip`, retried for about an hour while
+-- the store is down). The team's row is locked first (`team_caller`): two uploads at once cannot
+-- both pass the limits. `title` is cleaned as a review line ('title_invalid').
 CREATE FUNCTION add_team_clip(
     w uuid, clip uuid, file text, kind text, size bigint, title text, per_day integer,
     in_flight integer, max_count integer, max_bytes bigint
@@ -138,7 +138,7 @@ DECLARE
     cleaned text := review_line(coalesce(title, ''), 0, 80, 'title_invalid');
 BEGIN
     IF size IS NULL OR size <= 0 OR kind NOT IN ('mp4', 'webm')
-       OR file !~ '^[0-9a-f-]{36}\.(mp4|webm)$' THEN
+       OR file IS DISTINCT FROM clip::text || '.' || kind THEN
         RAISE EXCEPTION 'invalid clip';
     END IF;
     DELETE FROM team_clip_sent WHERE workspace_id = w AND sent_at <= now() - interval '1 day';
@@ -151,7 +151,8 @@ BEGIN
     VALUES (clip, w, cleaned, kind, size, me, review_author(me));
     INSERT INTO team_clip_sent (workspace_id) VALUES (w);
     INSERT INTO job (kind, payload, max_attempts)
-    VALUES ('ingest_clip', jsonb_build_object('clip_id', clip::text, 'file', file), 3);
+    VALUES ('ingest_clip',
+            jsonb_build_object('clip_id', clip::text, 'team_id', w::text, 'file', file), 8);
     RETURN NULL;
 END;
 $$;
@@ -173,8 +174,9 @@ END;
 $$;
 
 -- Whatever deleted clip rows (`delete_team_clip`, the team's deletion), their files go too: one
--- job per statement, with every key. A clip still being checked has none yet: `ingest_clip`
--- finds its row gone and deletes the upload.
+-- job per statement, with every key, retried for days while the store is down. A clip still being
+-- checked has none yet: `ingest_clip` finds its row gone, deletes the upload and queues whatever
+-- an earlier attempt stored.
 CREATE FUNCTION team_clip_files_gone() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -187,7 +189,7 @@ BEGIN
     ) s;
     IF keys IS NOT NULL THEN
         INSERT INTO job (kind, payload, max_attempts)
-        VALUES ('delete_clip_files', jsonb_build_object('keys', to_jsonb(keys)), 10);
+        VALUES ('delete_clip_files', jsonb_build_object('keys', to_jsonb(keys)), 100);
     END IF;
     RETURN NULL;
 END;

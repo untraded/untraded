@@ -12,7 +12,7 @@ Untraded: open-source, self-hostable CS2 demo analyzer and coach. Phases 0 (de-r
 - `packages/untraded-js/` — TypeScript helpers, published as `untraded` on npm. **MIT.**
 - `apps/` — product services: `collector` (TypeScript, Valve matches), `worker` (Python, job queue), `api` (FastAPI), `web` (Next.js). **AGPL-3.0-only.**
 - `db/` — Alembic migrations (`untraded-db`); the schema is owned by Python (ADR 0006). **AGPL-3.0-only.**
-- `store/` — object stores shared by the API and the worker (`untraded-store`): a team's clips, on the local disk or an SFTP server with a local cache. **AGPL-3.0-only.**
+- `stores/` — object stores shared by the API and the worker (`untraded-store`): a team's clips, on the local disk or an SFTP server with a local cache. **AGPL-3.0-only.**
 - `docs/metrics/` — generated metric pages (`just docs`); never edit by hand.
 - `spikes/` — throwaway phase 0 code; each spike ends with a `RAPPORT.md` (maintainer notes are in French, historical: do not rewrite them).
 - `corpus/manifest.toml` — reference demos (files live in `$UNTRADED_CORPUS_DIR`, never in git).

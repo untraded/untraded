@@ -102,7 +102,7 @@ class Settings:
             demo_steam_id=demo_account(os.environ.get("UNTRADED_DEMO_STEAM_ID")),
             clip_store=clips.from_env(),
             clip_max_bytes=int(float(os.environ.get("UNTRADED_CLIP_MAX_MB", "30")) * 1e6),
-            clip_max_seconds=int(os.environ.get("UNTRADED_CLIP_MAX_SECONDS", "30")),
+            clip_max_seconds=round(float(os.environ.get("UNTRADED_CLIP_MAX_SECONDS", "30"))),
             clips_per_team=int(os.environ.get("UNTRADED_CLIPS_PER_TEAM", "200")),
             clips_team_bytes=int(float(os.environ.get("UNTRADED_CLIPS_TEAM_GB", "5")) * 1e9),
             clips_per_day=int(os.environ.get("UNTRADED_CLIPS_PER_DAY", "20")),

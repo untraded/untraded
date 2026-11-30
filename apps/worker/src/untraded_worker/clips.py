@@ -2,33 +2,38 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A team's clips (stratbook): `ingest_clip` and `delete_clip_files`.
 
-`ingest_clip` (payload `{"clip_id": "<uuid>", "file": "<name>"}`): a clip a member sent
-(`POST /teams/{slug}/clips`), which the API wrote to the uploads directory after checking its
-first bytes. The worker:
+`ingest_clip` (payload `{"clip_id": "<uuid>", "team_id": "<uuid>", "file": "<name>"}`): a clip a
+member sent (`POST /teams/{slug}/clips`), which the API wrote to the uploads directory after
+checking its first bytes. The worker:
 
 1. reads it with ffprobe, the demuxer forced to the container the API saw (`mov` for MP4,
-   `matroska` for WebM, whose header must say `webm`), local files only: one video track, H.264
-   in MP4 or VP9 in WebM, in a pixel format browsers decode (4:2:0, 8 bits); 16 to 3,840 pixels a
-   side and 4K at most; 30 seconds at most (`UNTRADED_CLIP_MAX_SECONDS`);
+   `matroska` for WebM, whose header must say `webm`), local files only, a few decoders allowed
+   (`DECODERS`): one video track, H.264 in MP4 or VP9 in WebM, in a pixel format browsers
+   decode (4:2:0, 8 bits); 16 to 3,840 pixels a side and 4K at most; 30 seconds at most
+   (`UNTRADED_CLIP_MAX_SECONDS`); no more frames than 240 a second would give;
 2. remuxes it **without re-encoding** (`-c copy`) into a new file of the same container: the
-   first video track and the first audio track browsers play, nothing else, no metadata (a
-   phone's location, the software's name), no chapters or attachments; an MP4 gets its index
-   first (`faststart`), so that it starts playing before it is all loaded;
+   first video track only (no sound: a recording's sound can carry the players' voices), no
+   metadata (a phone's location, the software's name), no chapters or attachments, and for
+   H.264 none of the SEI messages an encoder or a phone writes in the stream; an MP4 gets its
+   index first (`faststart`), so that it starts playing before it is all loaded. The new file
+   may not be larger than the upload (plus 1 MB): a crafted sample table cannot make it grow;
 3. checks the new file the same way, and makes a thumbnail from one frame (JPEG, 320 pixels wide
    at most);
 4. stores both (`untraded_store.clips`, under `clips/{team}/{clip}`), then makes the clip
    `ready` with its sha256, size, duration and dimensions.
 
 A file that fails a check makes the clip `rejected` with a code the site shows (`not_a_video`,
-`corrupt`, `unsupported_codec`, `too_long`, `bad_dimensions`); the upload goes either way. A clip
-deleted meanwhile is dropped, its stored files with it.
+`corrupt`, `unsupported_codec`, `too_long`, `bad_dimensions`); the upload goes either way. Files
+that could have been stored for a clip that is deleted meanwhile, or whose job gives up, are
+queued for deletion (`delete_clip_files`): nothing outlives its row.
 
 ffmpeg and ffprobe come with the worker's image (`apps/worker/Dockerfile`; `UNTRADED_FFMPEG`,
-`UNTRADED_FFPROBE` name others). They read files from strangers: each run has a deadline and
-reads local files only; only the thumbnail decodes a frame.
+`UNTRADED_FFPROBE` name others). They read files from strangers, so each run has a deadline,
+an empty environment (no database address), and on Linux limits on the size of the files it
+writes, its memory and its CPU time.
 
 `delete_clip_files` (payload `{"keys": [...]}`): the files of clip rows the database deleted (a
-member, or the team's deletion), queued by migration 0021's trigger.
+member, or the team's deletion), queued by migration 0021's trigger, and those above.
 """
 
 from __future__ import annotations
@@ -39,8 +44,10 @@ import logging
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import uuid
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -56,16 +63,23 @@ log = logging.getLogger("untraded.worker")
 
 DEMUXER = {"mp4": "mov", "webm": "matroska"}
 VIDEO_CODEC = {"mp4": "h264", "webm": "vp9"}
-AUDIO_CODECS = {"mp4": frozenset({"aac", "mp3"}), "webm": frozenset({"opus", "vorbis"})}
+DECODERS = "h264,vp9,aac,mp3,opus,vorbis"
+"""The only decoders ffprobe and ffmpeg may open on a clip: its video, and the sound a recording
+usually has (read to probe the file, never kept). A track in another codec refuses the clip."""
 PIXEL_FORMATS = {"h264": frozenset({"yuv420p", "yuvj420p"}), "vp9": frozenset({"yuv420p"})}
 MIN_SIDE = 16
 MAX_SIDE = 3840
 MAX_PIXELS = 3840 * 2160
+MAX_FPS = 240
 TOLERANCE_SECONDS = 0.5
 """A 30-second recording often lasts a few frames more."""
 THUMBNAIL_WIDTH = 320
 THUMBNAIL_MAX_BYTES = 500_000
+GROWTH_BYTES = 1_000_000
+"""How much larger than the upload the remuxed file may be (its index moves, never grows much)."""
 TIMEOUT_SECONDS = 60.0
+CPU_SECONDS = 120
+MEMORY_BYTES = 2_000_000_000
 FILE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp4|webm)")
 
 
@@ -91,17 +105,59 @@ class Probe:
     height: int
     video: int
     """The index of the video track."""
-    audio: int | None
-    """The index of the audio track kept, if any."""
 
 
-def _run(command: list[str]) -> subprocess.CompletedProcess[bytes]:
+def _environment() -> dict[str, str]:
+    """What the tools inherit: the path to run them, nothing else (no database address)."""
+    kept = {"PATH": os.environ.get("PATH", ""), "LC_ALL": "C"}
+    if "SYSTEMROOT" in os.environ:  # Windows needs it to start a process
+        kept["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+    return kept
+
+
+def _limits(file_bytes: int) -> Callable[[], None] | None:
+    """Limits for the tool's process (Linux): files of `file_bytes` at most (it is killed beyond),
+    memory and CPU time."""
+    if sys.platform == "win32":
+        return None
+    import resource
+
+    def apply() -> None:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (file_bytes, file_bytes))
+        resource.setrlimit(resource.RLIMIT_AS, (MEMORY_BYTES, MEMORY_BYTES))
+        resource.setrlimit(resource.RLIMIT_CPU, (CPU_SECONDS, CPU_SECONDS))
+
+    return apply
+
+
+def _run(command: list[str], file_bytes: int = 1_000_000) -> subprocess.CompletedProcess[bytes]:
     try:
+        # `preexec_fn` is safe here: the worker runs its jobs on one thread.
         return subprocess.run(
-            command, capture_output=True, timeout=TIMEOUT_SECONDS, check=False, stdin=None
+            command,
+            capture_output=True,
+            timeout=TIMEOUT_SECONDS,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            env=_environment(),
+            preexec_fn=_limits(file_bytes),
         )
     except subprocess.TimeoutExpired:
         raise Rejected("corrupt", f"{Path(command[0]).name} ran out of time") from None
+
+
+def _input(kind: str, path: Path) -> list[str]:
+    """The arguments that open a clip: local files only, its demuxer, two decoders."""
+    return [
+        "-protocol_whitelist",
+        "file",
+        "-codec_whitelist",
+        DECODERS,
+        "-f",
+        DEMUXER[kind],
+        "-i",
+        str(path),
+    ]
 
 
 def _is_webm(path: Path) -> bool:
@@ -120,20 +176,20 @@ def probe(path: Path, kind: str, longest: float) -> Probe:
             tool("ffprobe"),
             "-v",
             "error",
-            "-protocol_whitelist",
-            "file",
-            "-f",
-            DEMUXER[kind],
+            "-count_packets",
             "-show_entries",
-            "format=duration:stream=index,codec_type,codec_name,pix_fmt,width,height,duration"
-            ":stream_disposition=attached_pic",
+            "format=duration:stream=index,codec_type,codec_name,pix_fmt,width,height,duration,"
+            "nb_read_packets:stream_disposition=attached_pic",
             "-of",
             "json",
+            *_input(kind, path)[:-2],
             str(path),
         ]
     )
     if done.returncode != 0:
-        raise Rejected("corrupt", done.stderr.decode(errors="replace")[:500])
+        said = done.stderr.decode(errors="replace")
+        reason = "unsupported_codec" if "not on whitelist" in said else "corrupt"
+        raise Rejected(reason, said[:500])
     try:
         found = json.loads(done.stdout)
     except ValueError:
@@ -165,42 +221,34 @@ def probe(path: Path, kind: str, longest: float) -> Probe:
     ]
     if not durations or max(durations) <= 0:
         raise Rejected("corrupt", "no duration")
-    if max(durations) > longest + TOLERANCE_SECONDS:
-        raise Rejected("too_long", f"{max(durations):.1f} s")
-    audio = next(
-        (
-            int(s["index"])
-            for s in streams
-            if s.get("codec_type") == "audio" and s.get("codec_name") in AUDIO_CODECS[kind]
-        ),
-        None,
-    )
-    return Probe(
-        duration=max(durations), width=width, height=height, video=int(video["index"]), audio=audio
-    )
+    duration = max(durations)
+    if duration > longest + TOLERANCE_SECONDS:
+        raise Rejected("too_long", f"{duration:.1f} s")
+    frames = int(video.get("nb_read_packets") or 0)
+    if frames <= 0 or frames > (max(duration, 1.0) + TOLERANCE_SECONDS) * MAX_FPS:
+        raise Rejected("corrupt", f"{frames} frames in {duration:.3f} s")
+    return Probe(duration=duration, width=width, height=height, video=int(video["index"]))
 
 
 def remux(source: Path, target: Path, kind: str, found: Probe) -> None:
-    """Copies the kept tracks into a new file, without re-encoding them or keeping any
-    metadata."""
-    tracks = ["-map", f"0:{found.video}"]
-    if found.audio is not None:
-        tracks += ["-map", f"0:{found.audio}"]
+    """Copies the video track into a new file, without re-encoding it or keeping any metadata,
+    no larger than `source` (plus `GROWTH_BYTES`)."""
+    limit = source.stat().st_size + GROWTH_BYTES
     done = _run(
         [
             tool("ffmpeg"),
             "-nostdin",
             "-v",
             "error",
-            "-protocol_whitelist",
-            "file",
-            "-f",
-            DEMUXER[kind],
-            "-i",
-            str(source),
-            *tracks,
+            *_input(kind, source),
+            "-map",
+            f"0:{found.video}",
             "-c",
             "copy",
+            "-an",
+            "-sn",
+            "-dn",
+            *(["-bsf:v", "filter_units=remove_types=6"] if kind == "mp4" else []),
             "-map_metadata",
             "-1",
             "-map_metadata:s",
@@ -210,14 +258,19 @@ def remux(source: Path, target: Path, kind: str, found: Probe) -> None:
             "-fflags",
             "+bitexact",
             *(["-movflags", "+faststart"] if kind == "mp4" else []),
+            "-fs",
+            str(limit),
             "-f",
             kind,
             "-y",
             str(target),
-        ]
+        ],
+        file_bytes=limit,
     )
     if done.returncode != 0 or not target.is_file():
         raise Rejected("corrupt", done.stderr.decode(errors="replace")[:500])
+    if target.stat().st_size >= limit:  # `-fs` stopped it: the file wanted to grow
+        raise Rejected("corrupt", "the remuxed file grew")
 
 
 def thumbnail(source: Path, target: Path, kind: str, duration: float) -> None:
@@ -228,16 +281,11 @@ def thumbnail(source: Path, target: Path, kind: str, duration: float) -> None:
             "-nostdin",
             "-v",
             "error",
-            "-protocol_whitelist",
-            "file",
             "-threads",
             "2",
             "-ss",
             f"{min(1.0, duration / 2):.3f}",
-            "-f",
-            DEMUXER[kind],
-            "-i",
-            str(source),
+            *_input(kind, source),
             "-frames:v",
             "1",
             "-vf",
@@ -254,7 +302,8 @@ def thumbnail(source: Path, target: Path, kind: str, duration: float) -> None:
             "mjpeg",
             "-y",
             str(target),
-        ]
+        ],
+        file_bytes=THUMBNAIL_MAX_BYTES * 2,
     )
     if done.returncode != 0 or not target.is_file() or target.stat().st_size == 0:
         raise Rejected("corrupt", done.stderr.decode(errors="replace")[:500])
@@ -285,6 +334,25 @@ def upload_file(uploads: Path, job: Job) -> Path:
     return uploads / name
 
 
+def possible_keys(job: Job) -> list[str]:
+    """The keys an attempt of this job may have stored (none if the job does not say its team)."""
+    team = job.payload.get("team_id")
+    if not team:
+        return []
+    clip, kind = uuid.UUID(str(job.payload["clip_id"])), Path(str(job.payload["file"])).suffix
+    return [clips.key(uuid.UUID(str(team)), clip, e) for e in (kind.lstrip("."), "jpg")]
+
+
+def queue_deletion(conn: psycopg.Connection[Any], keys: list[str]) -> None:
+    """Queues the deletion of `keys` (`delete_clip_files`): it commits with the job, and retries
+    on its own while the store is down."""
+    if keys:
+        conn.execute(
+            "INSERT INTO job (kind, payload, max_attempts) VALUES ('delete_clip_files', %s, 100)",
+            (json.dumps({"keys": sorted(keys)}),),
+        )
+
+
 @dataclass(frozen=True)
 class IngestClipJob:
     store: ClipStore
@@ -298,6 +366,9 @@ class IngestClipJob:
             "SELECT workspace_id, container, status FROM team_clip WHERE id = %s", (clip,)
         ).fetchone()
         if row is None or row[2] != "pending":
+            if row is None and job.attempts > 1:
+                # Deleted after an earlier attempt stored something.
+                queue_deletion(conn, possible_keys(job))
             path.unlink(missing_ok=True)  # deleted meanwhile, or already done
             return
         team, kind = uuid.UUID(str(row[0])), str(row[1])
@@ -336,22 +407,34 @@ class IngestClipJob:
                     clip,
                 ),
             ).fetchone()
-        if ready is None:  # deleted while it was checked: its files go too
-            self.store.delete(video_key)
-            self.store.delete(thumb_key)
+        if ready is None:
+            still = conn.execute("SELECT 1 FROM team_clip WHERE id = %s", (clip,)).fetchone()
+            if still is None:  # deleted while it was checked: its files go too
+                queue_deletion(conn, [video_key, thumb_key])
         path.unlink(missing_ok=True)  # last: a file deletion is not transactional
 
 
 @dataclass(frozen=True)
 class ClipFailed:
-    """When `ingest_clip` gives up: the clip is rejected (`failed`), and its upload goes."""
+    """When `ingest_clip` gives up: the clip is rejected (`failed`), what an attempt may have
+    stored is queued for deletion, and its upload goes."""
 
     uploads: Path
 
     def __call__(self, conn: psycopg.Connection[Any], job: Job, error: str) -> None:
         reject(conn, uuid.UUID(str(job.payload["clip_id"])), "failed")
         with suppress(ValueError):
+            queue_deletion(conn, possible_keys(job))
             upload_file(self.uploads, job).unlink(missing_ok=True)
+
+
+@dataclass(frozen=True)
+class NoClipStore:
+    """`ingest_clip` and `delete_clip_files` when this worker has no clip store: they fail (and
+    a clip is then rejected), rather than wait in the queue forever with their uploads."""
+
+    def __call__(self, conn: psycopg.Connection[Any], job: Job) -> None:
+        raise RuntimeError("no clip store here (UNTRADED_CLIPS_STORE): clips are off")
 
 
 @dataclass(frozen=True)
@@ -360,6 +443,5 @@ class DeleteClipFilesJob:
 
     def __call__(self, conn: psycopg.Connection[Any], job: Job) -> None:
         keys = [clips.check_key(str(k)) for k in job.payload.get("keys") or []]
-        for key in keys:
-            self.store.delete(key)
+        self.store.delete_many(keys)
         log.info("%s clip file(s) deleted", len(keys))

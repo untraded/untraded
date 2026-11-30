@@ -232,9 +232,11 @@ and the free disk.
 A team's stratbook holds short videos of a lineup or an execute. A member with `stratbook.edit`
 (the coach and the owner, by default) sends one from the site: MP4 (H.264) or WebM (VP9), 30 MB
 and 30 seconds at most. The API checks the first bytes and the team's quotas, then writes the
-file to `uploads`. The worker reads it with ffprobe (in its image), copies its video and audio
-into a new file **without re-encoding** and without its metadata (a phone's location, the
-software's name), makes a thumbnail from one frame, and stores both. Every member of the team
+file to `uploads`. The worker reads it with ffprobe (in its image), copies its video into a new
+file **without re-encoding**, without sound (a recording's sound can carry the players' voices)
+and without its metadata (a phone's location, the software's name), makes a thumbnail from one
+frame, and stores both. ffprobe and ffmpeg run with a deadline, an empty environment and, on
+Linux, limits on the files they write, their memory and their CPU time. Every member of the team
 watches the clips, through the API, which checks their rights at each read and streams the file
 with range requests: the store is never exposed to browsers.
 
@@ -265,16 +267,27 @@ another machine, an SFTP server (a Hetzner Storage Box, for example):
    | `UNTRADED_CLIPS_SFTP_SECRETS` | the folder of step 2 (`/srv/untraded/clips-sftp`), mounted read-only in the API and the worker |
    | `UNTRADED_CLIPS_CACHE_GB` | the local copies of the clips last watched (2) |
 
+   The API only reads the clips. Better still, give it an account of its own that can only read
+   the same directory (a read-only Storage Box sub-account), with its key in another folder:
+   `UNTRADED_CLIPS_API_SFTP_HOST`, `UNTRADED_CLIPS_API_SFTP_USER`,
+   `UNTRADED_CLIPS_API_SFTP_SECRETS`. Unset, the API uses the worker's.
+
 A clip is fetched from the server the first time it is watched, then served from the cache
-(`clips-cache`) while it stays there; the least recently watched go first. If the server is down,
-the clips in the cache still play, the others answer 503 and the new ones wait (the worker
-retries). An incomplete `sftp` setting turns the clips off with an error in the API's and the
-worker's logs; the rest of the site keeps working. Clips already kept in `store` are not moved
-when you switch.
+(`clips-cache`) while it stays there; the least recently watched go first. The API and the
+worker share that cache (Compose mounts it in both): the worker deletes a deleted clip's copy.
+If the server is down, the clips in the cache still play, the others answer 503, and the new ones
+wait: the worker retries for about an hour, then rejects them (`failed`). An incomplete `sftp`
+setting turns the clips off with an error in the API's and the worker's logs; the rest of the
+site keeps working.
+
+Switching from one store to the other moves nothing: copy `clips/` from the old place to the new
+one first (the keys are the same), then switch, then empty the old place. Until then, the clips
+left behind are not served, and deleting one does not reach them.
 
 A clip is deleted on request, or with its team; the files follow within a minute (the worker's
-`delete_clip_files` job). The clips of a member who leaves stay the team's, signed with their
-name; erasing their account clears the name.
+`delete_clip_files` job, which retries for days while the store is down). The clips of a member
+who leaves stay the team's, signed with their name; erasing their account clears the name. With
+the local store, your backups of the `store` volume keep deleted clips as long as you keep them.
 
 ## Erasing a player
 

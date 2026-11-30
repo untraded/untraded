@@ -20,7 +20,7 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["packages/untraded-py", "db", "store", "apps/api", "apps/worker", "spikes/S0.2-parsing", "spikes/S0.3-faceit-extension"]
+members = ["packages/untraded-py", "db", "stores", "apps/api", "apps/worker", "spikes/S0.2-parsing", "spikes/S0.3-faceit-extension"]
 
 [tool.uv.sources]
 untraded = { workspace = true }
@@ -67,13 +67,13 @@ known-first-party = ["untraded", "untraded_api", "untraded_db", "untraded_store"
 strict = true
 python_version = "3.14"
 files = [
-    "packages/untraded-py/src", "packages/untraded-py/tests", "db/src", "db/tests", "store/src",
-    "store/tests",
+    "packages/untraded-py/src", "packages/untraded-py/tests", "db/src", "db/tests", "stores/src",
+    "stores/tests",
     "apps/api/src", "apps/api/tests", "apps/worker/src", "apps/worker/tests",
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/untraded-py/tests", "db/tests", "store/tests", "apps/api/tests", "apps/worker/tests"]
+testpaths = ["packages/untraded-py/tests", "db/tests", "stores/tests", "apps/api/tests", "apps/worker/tests"]
 addopts = ["--strict-markers", "--strict-config"]
 markers = [
     "db: needs PostgreSQL with the migrations applied (UNTRADED_TEST_DATABASE_URL), skipped otherwise",
