@@ -6,7 +6,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/cn";
 import {
-  FOLDED_ONLY,
   RAIL_CLIP,
   RAIL_LABEL,
   RAIL_TOOLTIP,
@@ -16,14 +15,12 @@ import {
   TOUCH_CLIP,
   TOUCH_LABEL,
 } from "./nav";
-import { PreviewBadge } from "./preview-badge";
 
 /** A section link, marked when the current page belongs to it: on the rail or a phone tab. */
 export function NavLink({
   section,
   label,
   short,
-  badge,
   place,
   href: to,
   exact = false,
@@ -32,8 +29,6 @@ export function NavLink({
   label: string;
   /** The label in a word or two, shown under the icon on a touch screen's folded rail. */
   short?: string;
-  /** A word after the label, e.g. "Preview" for a mock-up. */
-  badge?: string;
   place: "rail" | "tab";
   /** Where the link goes, when not the section's own address (a team's pages): the link is
    * then marked by it, its section only giving the icon. */
@@ -77,17 +72,6 @@ export function NavLink({
         aria-hidden="true"
         className="size-[18px] shrink-0 group-aria-[current=page]/nav:text-highlight"
       />
-      {badge && (
-        // On the folded rail, a dot on the icon says the section is a preview; its word is in the
-        // tooltip.
-        <span
-          aria-hidden="true"
-          className={cn(
-            "absolute top-2 left-[26px] size-1.5 rounded-full bg-chrome-muted touch-rail:top-1.5 touch-rail:left-[calc(50%+6px)]",
-            FOLDED_ONLY,
-          )}
-        />
-      )}
       <span className={cn(RAIL_CLIP, TOUCH_CLIP)}>
         <span className={cn(RAIL_LABEL, TOUCH_LABEL)}>
           {short && short !== label ? (
@@ -104,18 +88,10 @@ export function NavLink({
           ) : (
             label
           )}
-          {/* A space, so that the accessible name reads "Team Preview", not "TeamPreview". */}
-          {badge && (
-            <>
-              {" "}
-              <PreviewBadge label={badge} className="ml-1 touch-rail:sr-only" />
-            </>
-          )}
         </span>
       </span>
       <span aria-hidden="true" className={RAIL_TOOLTIP}>
         {label}
-        {badge && <PreviewBadge label={badge} className="ml-1.5" />}
       </span>
     </Link>
   );

@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// The app's sections: where they live and which pages belong to them. Admin and the team mode
-// preview show to admins only (`me.admin`), the player's team to its members; the read-only demo
-// (`me.demo`) shows Upload as a preview of what an account gets.
+// The app's sections: where they live and which pages belong to them. Admin shows to admins only
+// (`me.admin`), the player's team to its members; the read-only demo (`me.demo`) shows Upload as
+// a preview of what an account gets.
 
 import {
   CalendarDays,
@@ -17,7 +17,6 @@ import {
   SlidersHorizontal,
   TrendingUp,
   Upload,
-  Users,
   UsersRound,
 } from "lucide-react";
 
@@ -28,7 +27,6 @@ export type Section =
   | "progress"
   | "upload"
   | "formulas"
-  | "team"
   | "teams"
   | "stats"
   | "review"
@@ -42,7 +40,6 @@ export const SECTIONS: Record<Section, { href: string; icon: LucideIcon }> = {
   progress: { href: "/progress", icon: TrendingUp },
   upload: { href: "/upload", icon: Upload },
   formulas: { href: "/formulas", icon: Sigma },
-  team: { href: "/team", icon: Users },
   /** The player's own team; its link names the team (`NavLink`'s `href`). */
   teams: { href: "/teams", icon: UsersRound },
   /** A team's stats only: its link gives the team's address (`NavLink`'s `href`). */
@@ -62,7 +59,6 @@ export function sectionOf(pathname: string): Section | null {
     "progress",
     "upload",
     "formulas",
-    "team",
     "teams",
     "admin",
     "settings",
@@ -120,6 +116,3 @@ export const RAIL_LABEL =
 
 export const TOUCH_LABEL =
   "touch-rail:overflow-visible touch-rail:pl-0 touch-rail:text-center touch-rail:text-[0.6875rem] touch-rail:leading-tight touch-rail:font-normal touch-rail:wrap-anywhere touch-rail:whitespace-normal touch-rail:group-aria-[current=page]/nav:font-semibold";
-
-/** Faded out when the rail is unfolded: what stands in for a label on the folded rail. */
-export const FOLDED_ONLY = `transition-opacity md:group-data-[collapsed=false]/shell:opacity-0 ${RAIL_MOTION}`;

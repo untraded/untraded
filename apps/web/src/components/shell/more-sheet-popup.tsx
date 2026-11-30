@@ -13,7 +13,6 @@ import type { LazyStart } from "./lazy-popup";
 import type { MoreSheetProps } from "./more-sheet";
 import { MORE_TRIGGER_CLASS, MoreTriggerFace } from "./more-trigger";
 import { SECTIONS } from "./nav";
-import { PreviewBadge } from "./preview-badge";
 
 /** The "More" panel itself, loaded by `MoreSheet` on first use. */
 export function MoreSheetPopup({
@@ -33,7 +32,6 @@ export function MoreSheetPopup({
   }, [focusTrigger]);
   const Settings = SECTIONS.settings.icon;
   const Admin = SECTIONS.admin.icon;
-  const Team = SECTIONS.team.icon;
   const Formulas = SECTIONS.formulas.icon;
   const Send = SECTIONS.upload.icon;
   const Trend = SECTIONS.progress.icon;
@@ -79,13 +77,6 @@ export function MoreSheetPopup({
           >
             <Send aria-hidden="true" />
             {labels.upload}
-          </Link>
-        )}
-        {labels.team && (
-          <Link href={SECTIONS.team.href} className={row} onClick={() => setOpen(false)}>
-            <Team aria-hidden="true" />
-            {labels.team}
-            <PreviewBadge label={labels.preview} />
           </Link>
         )}
         <div aria-hidden="true" className="mx-3 my-1 border-t border-border" />
