@@ -26,7 +26,7 @@ import {
   type PlaylistRound,
 } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { mapName, shortDay } from "@/lib/format";
+import { mapName, score, shortDay } from "@/lib/format";
 import { roundHref } from "@/lib/match";
 import {
   PLAYLIST_DESCRIPTION_MAX,
@@ -312,8 +312,12 @@ function PlaylistItem({
   t: T;
 }) {
   const won = item.our_team && item.winner_team ? item.winner_team === item.our_team : null;
+  // The match it is from, by its score too: two matches on one map the same day read apart.
   const where = [
     mapName(item.map),
+    item.score_a !== null && item.score_b !== null
+      ? score(item.score_a, item.score_b, item.our_team)
+      : null,
     item.played_at ? shortDay(item.played_at, locale, timeZone) : null,
   ]
     .filter(Boolean)

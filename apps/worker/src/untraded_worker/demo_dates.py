@@ -9,10 +9,10 @@ every `EVERY`, `shift` moves every date of the demo by the same whole number of 
 matches (start, end), their sources (when received), the demo accounts' sessions (start, end,
 reference window) and their findings' span, and the demo teams' review (comments, tags,
 playlists). Everything moves together, so nothing else changes: the same sessions hold the same
-matches against the same reference, a team match stays the day before its solo match, and no id
-changes (no link breaks). The Parquet tables keep the dates they were built with: the database's
-are the ones read (the session job takes a match's date from `match.played_at`), and the
-difference tells an import how far the demo moved already (`current_offset`).
+matches against the same reference, a team match stays on the date and time of its solo match,
+and no id changes (no link breaks). The Parquet tables keep the dates they were built with: the
+database's are the ones read (the session job takes a match's date from `match.played_at`), and
+the difference tells an import how far the demo moved already (`current_offset`).
 
 What is the demo's, and only that:
 - a match is the demo's when one of its sources is: the demo's own import (an `upload` with a

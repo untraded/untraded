@@ -6,8 +6,16 @@
 
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
+import { getLocale } from "next-intl/server";
 import { cache } from "react";
 import { refusedAddress } from "@/lib/address";
+import {
+  type DemoTexts,
+  demoTexts,
+  translatePlaylist,
+  translateReview,
+  translateSummary,
+} from "@/lib/demo-review";
 import { previousMatches } from "@/lib/self-norm";
 
 export const SESSION_COOKIE = "untraded_session";
@@ -862,17 +870,38 @@ export const findTeamOverview = (slug: string) =>
 
 /** A team's review of one of its matches, which the match page stands without: `null` on any
  * failure. */
-export const findMatchReview = (slug: string, id: string) =>
-  apiGetOptional<MatchReview>(
-    `/teams/${encodeURIComponent(slug)}/matches/${encodeURIComponent(id)}/review`,
-  );
-export const getPlaylists = (slug: string) =>
-  apiGet<PlaylistSummary[]>(`/teams/${encodeURIComponent(slug)}/playlists`);
+export async function findMatchReview(slug: string, id: string): Promise<MatchReview | null> {
+  const [review, texts] = await Promise.all([
+    apiGetOptional<MatchReview>(
+      `/teams/${encodeURIComponent(slug)}/matches/${encodeURIComponent(id)}/review`,
+    ),
+    reviewTexts(slug),
+  ]);
+  return review && translateReview(review, texts);
+}
+export async function getPlaylists(slug: string): Promise<PlaylistSummary[] | null> {
+  const [list, texts] = await Promise.all([
+    apiGet<PlaylistSummary[]>(`/teams/${encodeURIComponent(slug)}/playlists`),
+    reviewTexts(slug),
+  ]);
+  return list ? list.map((p) => translateSummary(p, texts)) : null;
+}
 /** One of a team's playlists: `null` when it does not exist (any more) or the API fails. */
-export const findPlaylist = (slug: string, id: string) =>
-  apiGetOptional<Playlist>(
-    `/teams/${encodeURIComponent(slug)}/playlists/${encodeURIComponent(id)}`,
-  );
+export async function findPlaylist(slug: string, id: string): Promise<Playlist | null> {
+  const [playlist, texts] = await Promise.all([
+    apiGetOptional<Playlist>(
+      `/teams/${encodeURIComponent(slug)}/playlists/${encodeURIComponent(id)}`,
+    ),
+    reviewTexts(slug),
+  ]);
+  return playlist && translatePlaylist(playlist, texts);
+}
+/** The public demo's review is written in English: the demo account reads it in its page's
+ * language (`demo-review.ts`); everyone else reads a review as it was written. */
+async function reviewTexts(slug: string): Promise<DemoTexts | null> {
+  const [me, locale] = await Promise.all([getMe().catch(() => null), getLocale()]);
+  return demoTexts(locale, me?.demo === true, slug);
+}
 
 /**
  * What an invitation link leads to, read without signing in: its preview, or `null` when the

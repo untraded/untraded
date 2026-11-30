@@ -13,15 +13,19 @@ onto new ones: the team's view follows nobody from one match to the next (a vari
 paired with its solo match, whose rounds it shares, so it follows nobody further than the solo
 demo does).
 
-Each variant has its own id (the sha256 of the demo's id, salted otherwise) and is dated the day
-before its solo match: it does not double the demo's matches. Most are sent for the team (scrims,
-FACEIT, ESEA), they count for the team alone; the Premier ones were sent by one of its players,
-and the team sees them because three of its roster played them on the same side.
+Each variant has its own id (the sha256 of the demo's id, salted otherwise) and the date and time
+of its solo match: going from the solo space to the team's shows the same evening. It does not
+double the demo's matches: the solo list holds the demo account's own matches, and these count
+for none of its own. Most are sent for the team (scrims, FACEIT, ESEA), they count for the team
+alone; the Premier ones were sent by one of its players, and the team sees them because three of
+its roster played them on the same side.
 
 `team.json` describes the rest for `untraded-worker import-demo --team`: the team, its members
 and roles, which match came how, and a review (comments of the coach on rounds chosen for what
-happened in them, tags, two playlists). The texts are written for the demo, in English (a comment
-has one text, whatever the reader's language).
+happened in them, tags, two playlists). A comment has one text, whatever the reader's language:
+the review is written in English, and every text has its French beside it (`translations`), which
+the site shows the demo account when its page is in French (`apps/web/src/lib/demo-review-fr.json`,
+written by `untraded demo texts`).
 """
 
 from __future__ import annotations
@@ -50,8 +54,6 @@ TEAM_BASE = FAKE_STEAM_BASE + 50_000
 OPPONENT_BASE = TEAM_BASE + 1_000
 OPPONENT_SLOTS = 20
 """Fake ids per match for its opponents (a match with substitutes has more than five)."""
-SHIFT = dt.timedelta(days=1)
-"""A variant is played the day before its solo match: the demo's sessions are every other day."""
 
 Role = Literal["owner", "coach", "player", "viewer"]
 RosterRole = Literal["starter", "standin"]
@@ -292,49 +294,117 @@ def moments(tables: Mapping[str, pl.DataFrame], side: str) -> list[Moment]:
     return out
 
 
-TEXTS: dict[str, tuple[str, ...]] = {
+Said = tuple[str, str]
+"""A text of the review in English, as written in the database, and in French."""
+
+TEXTS: dict[str, tuple[Said, ...]] = {
     "retake_lost": (
-        "Retake on {site} came in one by one. Wait for the second player and trade the first "
-        "contact.",
-        "Lost the {site} retake with no utility left. Keep one flash for the retake from now on.",
-        "{site} retake: we had the numbers and still lost it. Call the angle you clear first.",
+        (
+            "Retake on {site} came in one by one. Wait for the second player and trade the first "
+            "contact.",
+            "Retake sur {site} : on est arrivés un par un. Attendez le deuxième joueur et tradez "
+            "le premier contact.",
+        ),
+        (
+            "Retake on {site} lost with no utility left. Keep one flash for the retake from now "
+            "on.",
+            "Retake perdu sur {site}, sans utilitaires. Gardez désormais un flash pour le retake.",
+        ),
+        (
+            "Retake on {site}: we had the numbers and still lost it. Call the angle you clear "
+            "first.",
+            "Retake sur {site} : on était en surnombre et on l'a perdu. Annoncez l'angle que vous "
+            "nettoyez en premier.",
+        ),
     ),
     "retake_won": (
-        "Clean {site} retake: smoke on the plant, flash, two players together. This is the "
-        "standard.",
-        "Good patience on the {site} retake, we let the clock work for us.",
+        (
+            "Clean retake on {site}: smoke on the plant, flash, two players together. This is the "
+            "standard.",
+            "Retake propre sur {site} : smoke sur la bombe, flash, deux joueurs ensemble. C'est la "
+            "référence.",
+        ),
+        (
+            "Retake on {site}: good patience, we let the clock work for us.",
+            "Retake sur {site} : bonne patience, on a laissé le temps jouer pour nous.",
+        ),
     ),
     "post_plant_won": (
-        "Good post-plant on {site}: crossfire held and nobody peeked the defuser early.",
-        "This {site} plant is how we want it: spread out, play the time, trade the first kill.",
-        "Post-plant on {site}: the molotov on the defuse won us this one. Same lineup next time.",
+        (
+            "Good post-plant on {site}: crossfire held and nobody peeked the defuser early.",
+            "Bon post-plant sur {site} : crossfire tenu, personne n'a peek trop tôt sur le "
+            "défuseur.",
+        ),
+        (
+            "This plant on {site} is how we want it: spread out, play the time, trade the first "
+            "kill.",
+            "Ce plant sur {site}, c'est ce qu'on veut : écartés, on joue le temps, on trade le "
+            "premier kill.",
+        ),
+        (
+            "Post-plant on {site}: the molotov on the defuse won us this one. Same lineup next "
+            "time.",
+            "Post-plant sur {site} : la molotov sur le désamorçage nous l'a fait gagner. Même "
+            "lineup la prochaine fois.",
+        ),
     ),
     "post_plant_lost": (
-        "We gave up the {site} post-plant by stacking one angle. Spread out after the plant.",
-        "{site} plant defused: too passive with the time we had. Check the timer before peeking.",
+        (
+            "Post-plant on {site} given up by stacking one angle. Spread out after the plant.",
+            "Post-plant perdu sur {site} : tout le monde sur le même angle. Écartez-vous après le "
+            "plant.",
+        ),
+        (
+            "Plant on {site} defused: too passive with the time we had. Check the timer before "
+            "peeking.",
+            "Plant sur {site} désamorcé : trop passifs avec le temps qu'on avait. Regardez le "
+            "timer avant de peek.",
+        ),
     ),
     "pistol_lost": (
-        "Pistol round lost: we split too late. Agree the call before the freeze time ends.",
-        "Pistol round: three of us on one angle, nobody on the flank. Review the setup.",
-        "Pistol round lost on the first duel. Utility first, then the peek.",
+        (
+            "Pistol round lost: we split too late. Agree the call before the freeze time ends.",
+            "Pistol perdu : on s'est séparés trop tard. Calez le call avant la fin du freeze time.",
+        ),
+        (
+            "Pistol round: three of us on one angle, nobody on the flank. Review the setup.",
+            "Pistol : trois sur le même angle, personne sur le flanc. Revoyez le placement.",
+        ),
+        (
+            "Pistol round lost on the first duel. Utility first, then the peek.",
+            "Pistol perdu sur le premier duel. Les utilitaires d'abord, le peek ensuite.",
+        ),
     ),
     "pistol_won": (
-        "Pistol round won with the default. Keep it, it works.",
-        "Pistol round: good trade on the first contact, that is what won it.",
+        (
+            "Pistol round won with the default. Keep it, it works.",
+            "Pistol gagné avec le default. On le garde, il marche.",
+        ),
+        (
+            "Pistol round: good trade on the first contact, that is what won it.",
+            "Pistol : bon trade sur le premier contact, c'est ça qui l'a gagné.",
+        ),
     ),
 }
-REPLIES = (
-    "Agreed, I rotated late on this one.",
-    "My bad, I should have waited for the flash.",
-    "Noted, we drill it on Thursday.",
+SITE: Said = ("the site", "le site")
+"""What `{site}` reads when the round has no bomb site."""
+REPLIES: tuple[Said, ...] = (
+    ("Agreed, I rotated late on this one.", "D'accord, j'ai tourné trop tard sur celui-là."),
+    ("My bad, I should have waited for the flash.", "Ma faute, j'aurais dû attendre le flash."),
+    ("Noted, we drill it on Thursday.", "Noté, on le travaille jeudi."),
 )
-LABELS: dict[str, tuple[str, ...]] = {
-    "retake_lost": ("retake", "to drill"),
-    "retake_won": ("retake", "good example"),
-    "post_plant_won": ("post-plant", "good example"),
-    "post_plant_lost": ("post-plant", "to drill"),
-    "pistol_lost": ("pistol", "to drill"),
-    "pistol_won": ("pistol",),
+RETAKE: Said = ("retake", "retake")
+POST_PLANT: Said = ("post-plant", "post-plant")
+PISTOL: Said = ("pistol", "pistol")
+TO_DRILL: Said = ("to drill", "à travailler")
+GOOD: Said = ("good example", "bon exemple")
+LABELS: dict[str, tuple[Said, ...]] = {
+    "retake_lost": (RETAKE, TO_DRILL),
+    "retake_won": (RETAKE, GOOD),
+    "post_plant_won": (POST_PLANT, GOOD),
+    "post_plant_lost": (POST_PLANT, TO_DRILL),
+    "pistol_lost": (PISTOL, TO_DRILL),
+    "pistol_won": (PISTOL,),
 }
 PRIORITY = (
     "retake_lost", "post_plant_won", "pistol_lost", "retake_won", "post_plant_lost", "pistol_won",
@@ -342,34 +412,89 @@ PRIORITY = (
 COMMENTED_EVERY = 2
 """The coach reviewed one match in 2, at most `COMMENTS_PER_MATCH` rounds of each."""
 COMMENTS_PER_MATCH = 2
-PLAYLIST_ROUNDS = 15
-PLAYLISTS = (
+COMMENTED_AFTER = dt.timedelta(minutes=20)
+"""The coach comments the same evening, this long after the match ends, then every `NEXT`."""
+NEXT = dt.timedelta(minutes=6)
+REPLIED_AFTER = dt.timedelta(minutes=15)
+LAST_INSTANT = dt.timedelta(minutes=1)
+"""A match's review ends before midnight (UTC) of its day, at least this long before: the demo's
+last day is always yesterday (`untraded_worker.demo_dates`), so its review is never in the
+future, where it would be set to now and lose its order."""
+PLAYLIST_ROUNDS = 12
+PLAYLIST_PER_MATCH = 2
+"""A playlist holds rounds of several matches: at most this many of each, the newest first."""
+PLAYLISTS: tuple[tuple[Said, Said, str], ...] = (
     (
-        "Retakes to drill",
-        "CT retakes we lost after the plant: who goes first, what utility is left.",
+        ("Retakes to drill", "Retakes à travailler"),
+        (
+            "CT retakes we lost after the plant: who goes first, what utility is left.",
+            "Retakes CT perdus après le plant : qui entre en premier, quels utilitaires il reste.",
+        ),
         "retake_lost",
     ),
     (
-        "Post-plants that worked",
-        "T rounds we closed after the plant. Watch the positions after the plant.",
+        ("Post-plants that worked", "Post-plants réussis"),
+        (
+            "T rounds we closed after the plant. Watch the positions after the plant.",
+            "Rounds T conclus après le plant. Regardez les placements après le plant.",
+        ),
         "post_plant_won",
     ),
 )
 
 
+def _site(said: Said, site: str | None) -> Said:
+    en, fr = said
+    return en.format(site=site or SITE[0]), fr.format(site=site or SITE[1])
+
+
+def translations() -> dict[str, str]:
+    """Every English text the review can hold, to its French: what the site shows the demo
+    account in French. Raises if one English text would have two French ones."""
+    said: list[Said] = [_site(t, s) for ts in TEXTS.values() for t in ts for s in ("A", "B", None)]
+    said += [*REPLIES, *(label for labels in LABELS.values() for label in labels)]
+    said += [part for name, description, _ in PLAYLISTS for part in (name, description)]
+    out: dict[str, str] = {}
+    for en, fr in said:
+        if out.setdefault(en, fr) != fr:
+            raise ValueError(f"two French texts for {en!r}")
+    return dict(sorted(out.items()))
+
+
+def write_translations(path: Path) -> Path:
+    """`translations` as the site reads them (a JSON object, English to French)."""
+    body = json.dumps(translations(), ensure_ascii=False, indent=2) + "\n"
+    path.write_text(body, encoding="utf-8", newline="\n")
+    return path
+
+
+def _times(ended: dt.datetime, played: dt.datetime, count: int) -> list[dt.datetime]:
+    """When the coach wrote the `count` comments of a match (a reply comes `REPLIED_AFTER`
+    later): after the match, the same evening when it ends early enough, in order."""
+    first = ended + COMMENTED_AFTER
+    utc = played.astimezone(dt.UTC)
+    midnight = dt.datetime.combine(utc.date() + dt.timedelta(days=1), dt.time(), dt.UTC)
+    last = first + NEXT * max(count - 1, 0) + REPLIED_AFTER
+    if last > midnight - LAST_INSTANT:
+        # Never before the match ended: a match ending this late is reviewed past midnight.
+        first = max(first - (last - (midnight - LAST_INSTANT)), ended)
+    return [first + NEXT * n for n in range(count)]
+
+
 def review(
     matches: Sequence[TeamMatch], sides: Sequence[str]
 ) -> tuple[list[Comment], list[Tagged], list[Playlist]]:
-    """The team's review: comments of the coach (and a reply of a player now and then) on
-    rounds chosen by what happened in them, their tags, and the two playlists."""
+    """The team's review: comments of the coach (and a reply of a player now and then, on the
+    same instant of the round, written after) on rounds chosen by what happened in them, their
+    tags, and the two playlists."""
     used = dict.fromkeys(TEXTS, 0)
     comments: list[Comment] = []
     tags: list[Tagged] = []
-    found: list[Moment] = []
+    found: list[tuple[int, Moment]] = []
     replies = 0
     for index, (match, side) in enumerate(zip(matches, sides, strict=True)):
         here = moments(match.tables, side)
-        found.extend(here)
+        found.extend((index, m) for m in here)
         if index % COMMENTED_EVERY:
             continue
         info = match.tables["match"].row(0, named=True)
@@ -383,25 +508,24 @@ def review(
             first = next((m for m in here if m.kind == kind), None)
             if first is not None and len(picked) < COMMENTS_PER_MATCH:
                 picked.append(first)
-        for n, m in enumerate(picked):
+        for m, at in zip(picked, _times(ended, match.played_at, len(picked)), strict=True):
             texts = TEXTS[m.kind]
-            body = texts[used[m.kind] % len(texts)].format(site=m.site or "the site")
+            body, _ = _site(texts[used[m.kind] % len(texts)], m.site)
             used[m.kind] += 1
-            at = ended + dt.timedelta(hours=14, minutes=7 * n)
             comments.append(
                 Comment(m.match_id, m.round, m.tick, COACH.steam_id, body, at.isoformat())
             )
             if m.kind == "retake_lost":
                 author = STARTERS[replies % len(STARTERS)].steam_id
-                reply = REPLIES[replies % len(REPLIES)]
-                later = (at + dt.timedelta(hours=1, minutes=12)).isoformat()
-                comments.append(Comment(m.match_id, m.round, None, author, reply, later))
+                reply, _ = REPLIES[replies % len(REPLIES)]
+                later = (at + REPLIED_AFTER).isoformat()
+                comments.append(Comment(m.match_id, m.round, m.tick, author, reply, later))
                 replies += 1
-            tags.append(Tagged(m.match_id, m.round, list(LABELS[m.kind])))
+            tags.append(Tagged(m.match_id, m.round, [en for en, _ in LABELS[m.kind]]))
     playlists: list[Playlist] = []
     tagged = {(t.match_id, t.round) for t in tags}
-    for name, description, kind in PLAYLISTS:
-        rounds = [m for m in found if m.kind == kind][-PLAYLIST_ROUNDS:]
+    for (name, _), (description, _), kind in PLAYLISTS:
+        rounds = _playlist([(i, m) for i, m in found if m.kind == kind], matches)
         playlists.append(
             Playlist(
                 name, description, [{"match_id": m.match_id, "round": m.round} for m in rounds]
@@ -409,9 +533,34 @@ def review(
         )
         for m in rounds:
             if (m.match_id, m.round) not in tagged:
-                tags.append(Tagged(m.match_id, m.round, list(LABELS[m.kind])))
+                tags.append(Tagged(m.match_id, m.round, [en for en, _ in LABELS[m.kind]]))
                 tagged.add((m.match_id, m.round))
     return comments, tags, playlists
+
+
+def _playlist(found: Sequence[tuple[int, Moment]], matches: Sequence[TeamMatch]) -> list[Moment]:
+    """A playlist's rounds, oldest first: from the newest matches, at most `PLAYLIST_PER_MATCH`
+    of each, each round once, and never two that would read alike (same map, day and round)."""
+    picked: list[tuple[int, Moment]] = []
+    per_match: dict[str, int] = {}
+    seen: set[tuple[str, int]] = set()
+    alike: set[tuple[str, dt.date, int]] = set()
+    for index, m in sorted(found, key=lambda f: (-f[0], f[1].round)):
+        match = matches[index]
+        key = (str(match.tables["match"]["map"][0]), match.played_at.date(), m.round)
+        if (
+            per_match.get(m.match_id, 0) >= PLAYLIST_PER_MATCH
+            or (m.match_id, m.round) in seen
+            or key in alike
+        ):
+            continue
+        picked.append((index, m))
+        per_match[m.match_id] = per_match.get(m.match_id, 0) + 1
+        seen.add((m.match_id, m.round))
+        alike.add(key)
+        if len(picked) == PLAYLIST_ROUNDS:
+            break
+    return [m for _, m in sorted(picked, key=lambda f: (f[0], f[1].round))]
 
 
 def build(demo: Sequence[DemoMatch], protagonist: int = PROTAGONIST) -> TeamDemo:
@@ -422,7 +571,7 @@ def build(demo: Sequence[DemoMatch], protagonist: int = PROTAGONIST) -> TeamDemo
     sides: list[str] = []
     for index, source in enumerate(ordered):
         mode, via = MODES[index % len(MODES)]
-        at = source.played_at - SHIFT
+        at = source.played_at  # the same evening as its solo match
         tables, side = variant(
             source.tables, index, mode=mode, played_at=at.date(), protagonist=protagonist
         )
