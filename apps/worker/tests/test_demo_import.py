@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ import pytest
 from untraded import demo, demo_team, fixtures
 from untraded_worker.demo import import_demo
 from untraded_worker.demo_team import _only_fake_players, import_demo_team, remove_demo_team
+from untraded_worker.erase import drop_team_matches, erase_player
 from untraded_worker.store import LocalStore
 
 FIXTURES = Path(__file__).parents[3] / "packages/untraded-py/tests/fixtures"
@@ -167,6 +169,10 @@ def test_the_demo_team_is_loaded_once(
         (w,),
     ).fetchall()
     assert seen == [(variants[0], "roster"), (variants[1], "team")]
+    # Each on the date and time of its solo match.
+    dates = dict(db.execute("SELECT sha256, played_at FROM match").fetchall())
+    solo = demo.read(tmp_path / "demo")
+    assert [dates[v] for v in variants] == [dates[m.match_id] for m in solo]
     personal = db.execute(
         "SELECT count(*) FROM workspace_match wm JOIN workspace s ON s.id = wm.workspace_id "
         "JOIN app_user u ON u.id = s.created_by JOIN match m ON m.id = wm.match_id "
@@ -200,6 +206,20 @@ def test_the_demo_team_is_loaded_once(
         "SELECT DISTINCT author_name FROM review_comment WHERE workspace_id = %s", (w,)
     ).fetchall()
     assert {a for (a,) in authors} <= {p.name for p in demo_team.PEOPLE}
+    # In the order the site reads a round's comments: a reply after its message.
+    shown = db.execute(
+        "SELECT match_id, round, tick, author_name, body FROM review_comment "
+        "WHERE workspace_id = %s ORDER BY match_id, round, tick NULLS FIRST, created_at, id",
+        (w,),
+    ).fetchall()
+    replies = {en for en, _ in demo_team.REPLIES}
+    assert any(row[4] in replies for row in shown)
+    for i, row in enumerate(shown):
+        if row[4] in replies:
+            assert i > 0
+            message = shown[i - 1]
+            assert message[:3] == row[:3]  # the same instant of the same round
+            assert message[3] == demo_team.COACH.name
     # Again: nothing new.
     assert load() == 0
     again = db.execute(
@@ -227,6 +247,26 @@ def test_the_demo_team_is_loaded_once(
     assert db.execute(
         "SELECT deleted_at IS NULL FROM app_user WHERE steam_id = %s", (demo.PROTAGONIST,)
     ).fetchone() == (True,)
+
+    # Once the worker has run those jobs, the team can be imported again, from scratch.
+    for (payload,) in db.execute(
+        "SELECT payload FROM job WHERE kind = 'drop_team_matches'"
+    ).fetchall():
+        drop_team_matches(db, store, [uuid.UUID(str(i)) for i in payload["match_ids"]])
+    for (steam,) in db.execute(
+        "SELECT (payload->>'steam_id')::bigint FROM job WHERE kind = 'erase_player'"
+    ).fetchall():
+        erase_player(db, store, int(steam))
+    db.execute("DELETE FROM job WHERE kind IN ('erase_player', 'drop_team_matches')")
+    assert db.execute(
+        "SELECT count(*) FROM match WHERE sha256 = ANY (%s)", (variants,)
+    ).fetchone() == (0,)
+    assert load() == 2
+    assert db.execute(
+        "SELECT count(*) FROM review_comment c JOIN workspace w ON w.id = c.workspace_id "
+        "WHERE w.slug = %s",
+        (demo_team.TEAM_SLUG,),
+    ).fetchone() == (len(team.comments),)
 
 
 @pytest.mark.db

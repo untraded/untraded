@@ -285,6 +285,16 @@ def _parser() -> argparse.ArgumentParser:
     team.add_argument("demo", type=Path, help="written by `untraded demo build`")
     team.add_argument("--out", type=Path, required=True, help="where to write the team's demo")
     team.set_defaults(run=_demo_team)
+    texts = demo_actions.add_parser(
+        "texts", help="the French of the demo team's review, which the site shows in French"
+    )
+    texts.add_argument(
+        "--out",
+        type=Path,
+        required=True,
+        help="the JSON to write (the site's apps/web/src/lib/demo-review-fr.json)",
+    )
+    texts.set_defaults(run=_demo_texts)
 
     corpus_parser = commands.add_parser("corpus", help="manage the reference demo corpus")
     corpus_parser.add_argument(
@@ -497,6 +507,11 @@ def _demo_team(args: argparse.Namespace) -> int:
         f"{len(team.comments)} comments, {len(team.tags)} tagged rounds, "
         f"{len(team.playlists)} playlists"
     )
+    return 0
+
+
+def _demo_texts(args: argparse.Namespace) -> int:
+    print(f"{len(demo_team.translations())} texts -> {demo_team.write_translations(args.out)}")
     return 0
 
 

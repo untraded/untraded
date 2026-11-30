@@ -333,11 +333,14 @@ docker compose exec worker untraded-worker import-demo /data/store/demo --team /
 In every match the protagonist's teammates become the same invented roster and the opponents new
 invented players (the team view follows nobody further than the solo demo does); the rounds are
 the real ones and the team's statistics are computed, not made up. Each match gets a new id and
-the day before its solo match. The import creates the invented members (a coach, an analyst,
+the date and time of its solo match. The import creates the invented members (a coach, an analyst,
 starters and stand-ins, who cannot sign in), the team "Demo Esports" owned by the demo user
 (read-only, like the whole demo), its matches (scrims, FACEIT and ESEA matches sent for the
 team, Premier matches one of its players sent) and a review (comments, tags, two playlists).
-Running it again skips what exists. `untraded-worker remove-demo-team` deletes the team and erases
-its invented members; run it before erasing the demo user, which owns the team. Their erased
-accounts keep their SteamIDs (as any erasure does): to import the team again, delete those rows
-first.
+The review is written in English; the site shows the demo account its French when the page is
+in French (`untraded demo texts` writes the site's copy, `apps/web/src/lib/demo-review-fr.json`).
+No other account's review is ever translated, and nothing is needed for it on your server.
+Running the import again skips what exists. `untraded-worker remove-demo-team` deletes the team
+and queues the erasure of its invented members; run it before erasing the demo user, which owns
+the team. To import a new build of the team, remove it, wait until the worker has run those
+erasures (no `erase_player` or `drop_team_matches` job left), then import again.
