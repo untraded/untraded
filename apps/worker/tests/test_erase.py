@@ -38,7 +38,8 @@ def user(db: psycopg.Connection[Any], steam_id: int) -> uuid.UUID:
     ).fetchone()
     assert space is not None
     role = db.execute(
-        "INSERT INTO workspace_role (workspace_id, name) VALUES (%s, 'owner') RETURNING id",
+        "INSERT INTO workspace_role (workspace_id, name, permissions) "
+        "VALUES (%s, 'owner', ARRAY['*']) RETURNING id",
         (space[0],),
     ).fetchone()
     assert role is not None

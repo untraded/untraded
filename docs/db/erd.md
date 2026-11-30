@@ -622,7 +622,7 @@ The API runs each transaction as `untraded_api` (no `BYPASSRLS`) with `app.user_
 
 | Rows visible to `untraded_api` | Tables |
 |---|---|
-| a match one of the user's workspaces sees (`visible_match`) | `match`, `match_player`, `round`, `kill`, `damage`, `blind`, `grenade`, `economy`, `round_player`, `metric_value`, `metric_table_value`, `team_metric_value`, `workspace_match`, `match_source` |
+| a match one of the user's workspaces sees, where their role grants `matches.read` (`visible_match`, migration 0021) | `match`, `match_player`, `round`, `kill`, `damage`, `blind`, `grenade`, `economy`, `round_player`, `metric_value`, `metric_table_value`, `team_metric_value`, `workspace_match`, `match_source` |
 | through such a match, or a player followed by one of the user's workspaces (`visible_player`) | `player` |
 | the user's workspaces (`is_member`) | `workspace`, `membership`, `workspace_role`, `workspace_player`, `roster`, `roster_member` |
 | the user's own player only (`own_player`), whichever workspace follows them | `play_session`, `play_session_match`, `play_session_metric`, `metric_aggregate`, `advice` (and one of the user's workspaces) |

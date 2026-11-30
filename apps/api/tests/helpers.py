@@ -24,7 +24,8 @@ def add_user(conn: psycopg.Connection[Any], steam_id: int) -> str:
     ).fetchone()
     assert workspace is not None
     role = conn.execute(
-        "INSERT INTO workspace_role (workspace_id, name) VALUES (%s, 'owner') RETURNING id",
+        "INSERT INTO workspace_role (workspace_id, name, permissions) "
+        "VALUES (%s, 'owner', ARRAY['*']) RETURNING id",
         (workspace[0],),
     ).fetchone()
     assert role is not None
