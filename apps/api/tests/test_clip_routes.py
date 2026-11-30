@@ -323,6 +323,12 @@ def test_a_member_watches_a_clip_with_range_requests(
     same = viewer.get(url, headers={"Range": "bytes=0-9", "If-Range": headers["etag"]})
     assert (same.status_code, same.content) == (206, VIDEO[:10])
 
+    # The browser's copy revalidates: rights checked, no file sent (the relay weakens the tag).
+    for tag in (headers["etag"], f"W/{headers['etag']}"):
+        again = viewer.get(url, headers={"If-None-Match": tag})
+        assert (again.status_code, again.content) == (304, b"")
+    assert client(settings, OUTSIDER).get(url, headers={"If-None-Match": "*"}).status_code == 404
+
     thumb = viewer.get(f"{url}/thumbnail")
     assert thumb.status_code == 200
     assert thumb.headers["content-type"] == "image/jpeg"

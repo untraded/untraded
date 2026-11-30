@@ -210,6 +210,9 @@ services:
       # UNTRADED_CLIPS_API_SFTP_* variables), else it uses the worker's.
       UNTRADED_CLIPS_SFTP_HOST: ${UNTRADED_CLIPS_API_SFTP_HOST:-${UNTRADED_CLIPS_SFTP_HOST:-}}
       UNTRADED_CLIPS_SFTP_USER: ${UNTRADED_CLIPS_API_SFTP_USER:-${UNTRADED_CLIPS_SFTP_USER:-}}
+      UNTRADED_CLIPS_SFTP_PORT: ${UNTRADED_CLIPS_API_SFTP_PORT:-${UNTRADED_CLIPS_SFTP_PORT:-22}}
+      # A sub-account sees its own directory as its root: usually `.`.
+      UNTRADED_CLIPS_SFTP_DIR: ${UNTRADED_CLIPS_API_SFTP_DIR:-${UNTRADED_CLIPS_SFTP_DIR:-.}}
     volumes:
       # Read-only: the admin's health page shows the last dump.
       - backups:/backups:ro

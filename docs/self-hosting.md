@@ -234,7 +234,7 @@ A team's stratbook holds short videos of a lineup or an execute. A member with `
 and 30 seconds at most. The API checks the first bytes and the team's quotas, then writes the
 file to `uploads`. The worker reads it with ffprobe (in its image), copies its video into a new
 file **without re-encoding**, without sound (a recording's sound can carry the players' voices)
-and without its metadata (a phone's location, the software's name), makes a thumbnail from one
+and without its metadata (a phone's location, the software's name; the stream's own SEI messages stay), makes a thumbnail from one
 frame, and stores both. ffprobe and ffmpeg run with a deadline, an empty environment and, on
 Linux, limits on the files they write, their memory and their CPU time. Every member of the team
 watches the clips, through the API, which checks their rights at each read and streams the file
@@ -269,7 +269,8 @@ another machine, an SFTP server (a Hetzner Storage Box, for example):
 
    The API only reads the clips. Better still, give it an account of its own that can only read
    the same directory (a read-only Storage Box sub-account), with its key in another folder:
-   `UNTRADED_CLIPS_API_SFTP_HOST`, `UNTRADED_CLIPS_API_SFTP_USER`,
+   `UNTRADED_CLIPS_API_SFTP_HOST`, `UNTRADED_CLIPS_API_SFTP_PORT`, `UNTRADED_CLIPS_API_SFTP_USER`,
+   `UNTRADED_CLIPS_API_SFTP_DIR` (a sub-account sees its directory as its root: usually `.`) and
    `UNTRADED_CLIPS_API_SFTP_SECRETS`. Unset, the API uses the worker's.
 
 A clip is fetched from the server the first time it is watched, then served from the cache

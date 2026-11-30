@@ -13,8 +13,8 @@ checking its first bytes. The worker:
    (`UNTRADED_CLIP_MAX_SECONDS`); no more frames than 240 a second would give;
 2. remuxes it **without re-encoding** (`-c copy`) into a new file of the same container: the
    first video track only (no sound: a recording's sound can carry the players' voices), no
-   metadata (a phone's location, the software's name), no chapters or attachments, and for
-   H.264 none of the SEI messages an encoder or a phone writes in the stream; an MP4 gets its
+   metadata (a phone's location, the software's name), no chapters or attachments (the H.264
+   stream's own SEI messages stay: an open-GOP clip needs its recovery points); an MP4 gets its
    index first (`faststart`), so that it starts playing before it is all loaded. The new file
    may not be larger than the upload (plus 1 MB): a crafted sample table cannot make it grow;
 3. checks the new file the same way, and makes a thumbnail from one frame (JPEG, 320 pixels wide
@@ -63,9 +63,10 @@ log = logging.getLogger("untraded.worker")
 
 DEMUXER = {"mp4": "mov", "webm": "matroska"}
 VIDEO_CODEC = {"mp4": "h264", "webm": "vp9"}
-DECODERS = "h264,vp9,aac,mp3,opus,vorbis"
-"""The only decoders ffprobe and ffmpeg may open on a clip: its video, and the sound a recording
-usually has (read to probe the file, never kept). A track in another codec refuses the clip."""
+DECODERS = "h264,vp9,aac,mp3float,mp3,opus,vorbis,mjpeg,png,mov_text"
+"""The only decoders ffprobe and ffmpeg may open on a clip (decoder names, not codecs): its video,
+and what a recording often carries besides, which the remux drops: sound, a cover image, a
+subtitle track. A track in another codec refuses the clip."""
 PIXEL_FORMATS = {"h264": frozenset({"yuv420p", "yuvj420p"}), "vp9": frozenset({"yuv420p"})}
 MIN_SIDE = 16
 MAX_SIDE = 3840
@@ -109,7 +110,7 @@ class Probe:
 
 def _environment() -> dict[str, str]:
     """What the tools inherit: the path to run them, nothing else (no database address)."""
-    kept = {"PATH": os.environ.get("PATH", ""), "LC_ALL": "C"}
+    kept = {"PATH": os.environ.get("PATH", ""), "LC_ALL": "C", "MALLOC_ARENA_MAX": "2"}
     if "SYSTEMROOT" in os.environ:  # Windows needs it to start a process
         kept["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
     return kept
@@ -176,6 +177,8 @@ def probe(path: Path, kind: str, longest: float) -> Probe:
             tool("ffprobe"),
             "-v",
             "error",
+            "-threads",
+            "1",
             "-count_packets",
             "-show_entries",
             "format=duration:stream=index,codec_type,codec_name,pix_fmt,width,height,duration,"
@@ -248,7 +251,6 @@ def remux(source: Path, target: Path, kind: str, found: Probe) -> None:
             "-an",
             "-sn",
             "-dn",
-            *(["-bsf:v", "filter_units=remove_types=6"] if kind == "mp4" else []),
             "-map_metadata",
             "-1",
             "-map_metadata:s",
@@ -288,8 +290,13 @@ def thumbnail(source: Path, target: Path, kind: str, duration: float) -> None:
             *_input(kind, source),
             "-frames:v",
             "1",
+            "-threads",
+            "1",
+            "-filter_threads",
+            "1",
             "-vf",
-            f"scale='min({THUMBNAIL_WIDTH},iw)':-2",
+            # Full-range 4:2:0, as JPEG wants it, whatever range the video says.
+            f"scale='min({THUMBNAIL_WIDTH},iw)':-2:out_range=full,format=yuvj420p",
             "-q:v",
             "5",
             "-map_metadata",

@@ -49,6 +49,7 @@ from untraded_api.deps import (
     is_demo,
     refusals,
 )
+from untraded_api.matches import none_match
 from untraded_api.settings import Settings
 from untraded_api.teams import Slug, team_id
 from untraded_store.clips import ClipMissingError, ClipStore, ClipStoreError
@@ -426,40 +427,55 @@ class ClipFile(FileResponse):
     multipart answer to build)."""
 
 
-def _send(path: Path, media_type: str, found: Ready, part: str) -> Response:
-    return ClipFile(
-        path,
-        media_type=media_type,
-        headers={
-            **SECURITY,
-            "Cache-Control": CACHE,
-            "ETag": f'"{found.sha256[:32]}-{part}"',
-            "Last-Modified": found.ready_at.astimezone(dt.UTC).strftime(
-                "%a, %d %b %Y %H:%M:%S GMT"
-            ),
-        },
-    )
+def _headers(found: Ready, part: str) -> dict[str, str]:
+    return {
+        **SECURITY,
+        "Cache-Control": CACHE,
+        "ETag": f'"{found.sha256[:32]}-{part}"',
+        "Last-Modified": found.ready_at.astimezone(dt.UTC).strftime("%a, %d %b %Y %H:%M:%S GMT"),
+    }
+
+
+def _send(
+    request: Request, store: ClipStore | None, key: str, media_type: str, found: Ready, part: str
+) -> Response:
+    """The file, or a 304 when the browser's copy is current (rights checked already): a
+    revalidation costs a database read, not the file."""
+    headers = _headers(found, part)
+    if none_match(request.headers.get("if-none-match"), headers["ETag"]):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    return ClipFile(_file(store, key), media_type=media_type, headers=headers)
 
 
 @router.get("/teams/{slug}/clips/{clip_id}", response_class=Response)
 def clip_video(
-    slug: Slug, clip_id: uuid.UUID, db: DatabaseDep, user: UserDep, settings: SettingsDep
+    slug: Slug,
+    clip_id: uuid.UUID,
+    request: Request,
+    db: DatabaseDep,
+    user: UserDep,
+    settings: SettingsDep,
 ) -> Response:
     """The clip's video, for a member of its team, with range requests (206). 404
     `clip_not_found` until the worker made it ready."""
     found = _ready(db, user, slug, clip_id)
-    path = _file(settings.clip_store, found.video_key)
-    return _send(path, MEDIA_TYPES[found.container], found, "v")
+    return _send(
+        request, settings.clip_store, found.video_key, MEDIA_TYPES[found.container], found, "v"
+    )
 
 
 @router.get("/teams/{slug}/clips/{clip_id}/thumbnail", response_class=Response)
 def clip_thumbnail(
-    slug: Slug, clip_id: uuid.UUID, db: DatabaseDep, user: UserDep, settings: SettingsDep
+    slug: Slug,
+    clip_id: uuid.UUID,
+    request: Request,
+    db: DatabaseDep,
+    user: UserDep,
+    settings: SettingsDep,
 ) -> Response:
     """The clip's thumbnail (JPEG), for a member of its team."""
     found = _ready(db, user, slug, clip_id)
-    path = _file(settings.clip_store, found.thumb_key)
-    return _send(path, "image/jpeg", found, "t")
+    return _send(request, settings.clip_store, found.thumb_key, "image/jpeg", found, "t")
 
 
 @router.delete("/teams/{slug}/clips/{clip_id}", status_code=status.HTTP_204_NO_CONTENT)

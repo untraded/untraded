@@ -152,7 +152,6 @@ def test_a_good_mp4_is_remuxed_without_its_metadata(tmp_path: Path) -> None:
     assert "location" in json.dumps(tags(source))
     found = probe(source, "mp4", 30)
     assert (found.width, found.height) == (320, 240)
-    assert b"x264 - core" in source.read_bytes()  # the encoder's SEI message
     assert 1.9 < found.duration < 2.2
     out = tmp_path / "out.mp4"
     remux(source, out, "mp4", found)
@@ -161,7 +160,6 @@ def test_a_good_mp4_is_remuxed_without_its_metadata(tmp_path: Path) -> None:
     assert "48.8566" not in kept
     assert "PhoneCam" not in kept
     assert "Lavf" not in kept  # no encoder tag either
-    assert b"x264 - core" not in out.read_bytes()  # nor the SEI messages
     assert "audio" not in streams(out)  # no sound: it can carry voices
     again = probe(out, "mp4", 30)
     assert (again.width, again.height) == (320, 240)
@@ -189,6 +187,65 @@ def test_a_crafted_sample_table_cannot_make_the_copy_grow(tmp_path: Path) -> Non
     with pytest.raises(Rejected, match="corrupt"):
         remux(crafted, out, "mp4", forced)
     assert not out.exists() or out.stat().st_size < crafted.stat().st_size + 2 * clips.GROWTH_BYTES
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(
+    "extra",
+    [
+        # MP3 sound, a cover image, a subtitle track: dropped, not refused.
+        ["-f", "lavfi", "-i", "sine", "-c:a", "libmp3lame", "-shortest"],
+        ["-f", "lavfi", "-i", "sine", "-map", "0", "-map", "1", "-c:a", "aac", "-shortest"],
+    ],
+)  # fmt: skip
+def test_what_a_recording_carries_besides_is_dropped(tmp_path: Path, extra: list[str]) -> None:
+    source = make(
+        tmp_path / "in.mp4", *extra, "-c:v:0", "libx264", "-pix_fmt:v:0", "yuv420p",
+        "-preset", "ultrafast",
+    )  # fmt: skip
+    found = probe(source, "mp4", 30)
+    out = tmp_path / "out.mp4"
+    remux(source, out, "mp4", found)
+    assert streams(out) == ["video"]
+    thumbnail(out, tmp_path / "t.jpg", "mp4", probe(out, "mp4", 30).duration)
+
+
+@needs_ffmpeg
+def test_a_cover_image_is_dropped(tmp_path: Path) -> None:
+    assert FFMPEG is not None
+    plain, cover = mp4(tmp_path / "plain.mp4"), tmp_path / "cover.jpg"
+    subprocess.run(
+        [FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=red:size=64x64", "-frames:v", "1",
+         str(cover)],
+        check=True,
+    )  # fmt: skip
+    source = tmp_path / "in.mp4"
+    subprocess.run(
+        [FFMPEG, "-v", "error", "-i", str(plain), "-i", str(cover), "-map", "0", "-map", "1",
+         "-c", "copy", "-disposition:v:1", "attached_pic", str(source)],
+        check=True,
+    )  # fmt: skip
+    found = probe(source, "mp4", 30)
+    assert found.video == 0
+    out = tmp_path / "out.mp4"
+    remux(source, out, "mp4", found)
+    assert streams(out) == ["video"]
+    thumbnail(out, tmp_path / "t.jpg", "mp4", found.duration)
+
+
+@needs_ffmpeg
+def test_an_open_gop_clip_keeps_its_recovery_points(tmp_path: Path) -> None:
+    """Its keyframes after the first are decodable through their SEI only: seeking (the
+    thumbnail at one second) must still give a frame."""
+    source = mp4(tmp_path / "in.mp4", seconds=3)
+    open_gop = make(
+        tmp_path / "open.mp4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast",
+        "-x264-params", "open-gop=1:keyint=20", seconds=3,
+    )  # fmt: skip
+    for clip in (source, open_gop):
+        out = tmp_path / f"out-{clip.name}"
+        remux(clip, out, "mp4", probe(clip, "mp4", 30))
+        thumbnail(out, tmp_path / f"{clip.name}.jpg", "mp4", 3.0)
 
 
 @needs_ffmpeg
