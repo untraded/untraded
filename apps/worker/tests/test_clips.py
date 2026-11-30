@@ -193,7 +193,7 @@ def test_a_crafted_sample_table_cannot_make_the_copy_grow(tmp_path: Path) -> Non
 @pytest.mark.parametrize(
     "extra",
     [
-        # MP3 sound, a cover image, a subtitle track: dropped, not refused.
+        # MP3 sound, AAC sound beside the video: dropped, not refused.
         ["-f", "lavfi", "-i", "sine", "-c:a", "libmp3lame", "-shortest"],
         ["-f", "lavfi", "-i", "sine", "-map", "0", "-map", "1", "-c:a", "aac", "-shortest"],
     ],
@@ -246,6 +246,24 @@ def test_an_open_gop_clip_keeps_its_recovery_points(tmp_path: Path) -> None:
         out = tmp_path / f"out-{clip.name}"
         remux(clip, out, "mp4", probe(clip, "mp4", 30))
         thumbnail(out, tmp_path / f"{clip.name}.jpg", "mp4", 3.0)
+        # The stream's SEI messages stay (x264 writes its settings in one): never filtered.
+        assert b"x264 - core" in out.read_bytes()
+
+
+@needs_ffmpeg
+def test_a_subtitle_track_is_dropped(tmp_path: Path) -> None:
+    subtitles = tmp_path / "s.srt"
+    subtitles.write_text("1\n00:00:00,000 --> 00:00:01,000\nhello\n", encoding="utf-8")
+    source = make(
+        tmp_path / "in.mp4", "-i", str(subtitles), "-map", "0", "-map", "1",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast",
+        "-c:s", "mov_text", "-t", "2",
+    )  # fmt: skip
+    assert "subtitle" in streams(source)
+    found = probe(source, "mp4", 30)
+    out = tmp_path / "out.mp4"
+    remux(source, out, "mp4", found)
+    assert streams(out) == ["video"]
 
 
 @needs_ffmpeg
