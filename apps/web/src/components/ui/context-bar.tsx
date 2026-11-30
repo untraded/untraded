@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { ReactNode } from "react";
+import { cn } from "@/lib/cn";
 
 /**
  * The context bar: a strip across the top of the content area, for a page that has a context (the
@@ -11,12 +12,24 @@ import type { ReactNode } from "react";
  * give it `xl:min-w-0 xl:overflow-x-auto`) and stays in view while scrolling; the page then
  * scrolls a focused element clear of it (`scroll-padding-top` in `globals.css`).
  */
-export function ContextBar({ label, children }: { label: string; children: ReactNode }) {
+export function ContextBar({
+  label,
+  wrap = false,
+  children,
+}: {
+  label: string;
+  /** Lets the bar take a second line at every width, for a context too long for one. */
+  wrap?: boolean;
+  children: ReactNode;
+}) {
   return (
     <section
       data-context-bar
       aria-label={label}
-      className="mx-[calc(50%-50cqw)] mb-6 flex flex-wrap items-center gap-x-6 gap-y-2.5 border-b border-border bg-card px-[calc(50cqw-50%)] py-2.5 first:-mt-6 md:first:-mt-8 xl:sticky xl:top-0 xl:z-10 xl:flex-nowrap"
+      className={cn(
+        "mx-[calc(50%-50cqw)] mb-6 flex flex-wrap items-center gap-x-6 gap-y-2.5 border-b border-border bg-card px-[calc(50cqw-50%)] py-2.5 first:-mt-6 md:first:-mt-8 xl:sticky xl:top-0 xl:z-10",
+        !wrap && "xl:flex-nowrap",
+      )}
     >
       {children}
     </section>

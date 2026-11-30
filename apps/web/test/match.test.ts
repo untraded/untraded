@@ -103,6 +103,16 @@ describe("match", () => {
     );
   });
 
+  it("keeps a team's playlist and comment in the address, never in the player's space", () => {
+    expect(roundHref("m1", 7, { team: "north", playlist: "p-1" })).toBe(
+      "/teams/north/matches/m1/rounds/7?playlist=p-1",
+    );
+    expect(roundHref("m1", 7, { team: "north", tick: 64, playlist: "p&1", comment: "c1" })).toBe(
+      "/teams/north/matches/m1/rounds/7?t=64&playlist=p%261&c=c1",
+    );
+    expect(roundHref("m1", 7, { playlist: "p-1", comment: "c1" })).toBe("/matches/m1/rounds/7");
+  });
+
   it("links a moment with its event and its priority", () => {
     expect(momentHref("m1", 3, { tick: 0, event: 120, rule: "util.team_flash" })).toBe(
       "/matches/m1/rounds/3?t=0&e=120&p=util.team_flash",

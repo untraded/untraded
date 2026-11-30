@@ -3,6 +3,7 @@
 "use client";
 
 import { Pause, Play, RotateCcw, RotateCw } from "lucide-react";
+import dynamic from "next/dynamic";
 import {
   type KeyboardEvent,
   memo,
@@ -15,6 +16,7 @@ import {
 } from "react";
 import { preload } from "react-dom";
 import { Button } from "@/components/ui/button";
+import { Panel } from "@/components/ui/panel";
 import { PUBLIC_API_PATH } from "@/lib/api-path";
 import { cn } from "@/lib/cn";
 import {
@@ -38,6 +40,7 @@ import {
   TWO_LEVELS,
   weaponKind,
 } from "@/lib/replay";
+import type { ViewerComment, ViewerReview } from "./review-panel";
 import type { Scene, SceneColors } from "./scene";
 import { WinProbChart, type WinProbLabels } from "./winprob-chart";
 
@@ -136,6 +139,11 @@ const fill = (template: string, values: Record<string, string>) =>
 
 /** The scene's code, PixiJS with it: never imported statically, so it stays out of the page. */
 const loadScene = () => import("./scene");
+
+/** A team's review in the viewer, fetched only by the team's viewer: the player's own viewer
+ * carries none of it. */
+const ReviewPanel = dynamic(() => import("./review-panel").then((m) => m.ReviewPanel));
+const CommentMarks = dynamic(() => import("./review-panel").then((m) => m.CommentMarks));
 
 /** A tick's place on the timeline, in % of the round. Within the round: an event can come after
  * its last tick (a bomb planted as it ends). */
@@ -249,7 +257,9 @@ const SpeedButtons = memo(function SpeedButtons({
 
 /**
  * Replays a round from above: the radar, the players, grenades and bomb, with a timeline, speeds,
- * levels, the teams and the kill feed. Opens on `start` (a tick) with `focus` highlighted.
+ * levels, the teams and the kill feed. Opens on `start` (a tick) with `focus` highlighted. On a
+ * team's pages, `review` adds the team's comments: marks under the timeline, a panel beside the
+ * map, and the form to comment at the current instant.
  */
 export function ReplayViewer({
   matchId,
@@ -260,6 +270,7 @@ export function ReplayViewer({
   focus,
   labels,
   locale,
+  review = null,
 }: {
   matchId: string;
   round: number;
@@ -271,6 +282,7 @@ export function ReplayViewer({
   focus: string | null;
   labels: ViewerLabels;
   locale: string;
+  review?: ViewerReview | null;
 }) {
   const [replay, setReplay] = useState<Replay | null>(null);
   const [problem, setProblem] = useState<"missing" | "failed" | "noGraphics" | null>(null);
@@ -278,6 +290,8 @@ export function ReplayViewer({
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<Speed>(1);
   const [chosenLevel, setChosenLevel] = useState<Level | null>(null);
+  /** The review's comment chosen (on the timeline, in the panel, or by the link it opened from). */
+  const [chosen, setChosen] = useState<string | null>(review?.open ?? null);
   const host = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
   const scene = useRef<Scene | null>(null);
@@ -304,6 +318,9 @@ export function ReplayViewer({
     loadScene().catch(() => {});
   }, []);
 
+  // Where the playback opens: the tick asked for, else the instant of the comment the link names.
+  const openTick = start ?? review?.comments.find((c) => c.id === review.open)?.tick ?? null;
+
   // The replay, from the API (cached by the browser, revalidated after a day). The format version
   // is in the address, so a new viewer never reads a replay cached for the old one.
   useEffect(() => {
@@ -315,7 +332,7 @@ export function ReplayViewer({
       .then((data) => {
         if (!live) return;
         if (typeof data === "string") return setProblem(data);
-        const first = startTick(data, start);
+        const first = startTick(data, openTick);
         tickRef.current = first;
         setTick(first);
         setReplay(data);
@@ -324,7 +341,7 @@ export function ReplayViewer({
     return () => {
       live = false;
     };
-  }, [matchId, round, start]);
+  }, [matchId, round, openTick]);
 
   // The level shown: the one chosen, else the highlighted player's.
   const sample = replay ? sampleAt(replay.ticks, tick) : null;
@@ -449,6 +466,17 @@ export function ReplayViewer({
     [replay],
   );
 
+  /** A comment chosen: the playback pauses on its instant, so that it is read where it was said. */
+  const choose = useCallback(
+    (comment: ViewerComment) => {
+      setChosen(comment.id);
+      if (comment.tick === null) return;
+      if (playRef.current.playing) setPlaying(false);
+      seek(comment.tick);
+    },
+    [seek],
+  );
+
   function toggle() {
     if (!replay) return;
     stopRef.current = null;
@@ -500,10 +528,18 @@ export function ReplayViewer({
   }
 
   if (problem) {
-    return (
+    const alert = (
       <p role="alert" className="rounded-lg border border-border bg-card px-4 py-3 text-sm">
         {labels[problem]}
       </p>
+    );
+    // Without the replay, the team's comments still read (without their instants).
+    if (!review) return alert;
+    return (
+      <div className="grid gap-3.5 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start">
+        {alert}
+        <ReviewPanel review={review} tick={null} roundTime={null} chosen={null} onChoose={null} />
+      </div>
     );
   }
 
@@ -547,6 +583,9 @@ export function ReplayViewer({
 
   function onKey(event: KeyboardEvent) {
     if (!replay) return;
+    // A comment's mark keeps its own keys: Space chooses it, it does not start the playback.
+    const target = event.target as HTMLElement;
+    if (target.closest("[data-comment-marks]")) return;
     const step = (event.shiftKey ? 5 : 1) * replay.tickrate;
     if (event.key === " " || event.key === "k") {
       event.preventDefault();
@@ -705,6 +744,19 @@ export function ReplayViewer({
                   style={{ left: `${share(tick)}%` }}
                 />
               </div>
+              {review?.comments.some((c) => c.tick !== null) && (
+                <div className="col-span-2 -mt-2 sm:col-span-1 sm:col-start-2">
+                  <CommentMarks
+                    comments={review.comments}
+                    from={replay.start_tick}
+                    to={replay.end_tick}
+                    chosen={chosen}
+                    onChoose={choose}
+                    roundTime={roundTime}
+                    labels={review.labels}
+                  />
+                </div>
+              )}
               {/* Under the timeline and at its scale: the same column. */}
               <div className="col-span-2 sm:col-span-1 sm:col-start-2">
                 {replay.winprob ? (
@@ -740,6 +792,7 @@ export function ReplayViewer({
                   {labels.legendFocus}
                 </span>
               )}
+              {review?.comments.some((c) => c.tick !== null) && <span>{review.labels.legend}</span>}
               <span className="hidden sm:inline">{labels.keys}</span>
             </p>
           </>
@@ -747,12 +800,22 @@ export function ReplayViewer({
       </section>
       {replay && sample && (
         <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-1 lg:gap-3">
+          {review && (
+            <ReviewPanel
+              review={review}
+              tick={tick}
+              roundTime={roundTime}
+              chosen={chosen}
+              onChoose={choose}
+            />
+          )}
           {(["CT", "T"] as const).map((side) => {
             const players = bySide[side];
             const alive = players.filter((p) => nearest(p.alive, sample)).length;
             return (
-              <section key={side} className="rounded-lg border border-border bg-card">
-                <h2 className="flex items-center justify-between border-b border-line-soft px-3 py-2 text-[0.8125rem] font-semibold">
+              <Panel
+                key={side}
+                title={
                   <span className="inline-flex items-center gap-1.5">
                     <i
                       aria-hidden="true"
@@ -763,10 +826,10 @@ export function ReplayViewer({
                     />
                     {side}
                   </span>
-                  <span className="font-normal text-muted-foreground">
-                    {fill(labels.alive, { count: String(alive) })}
-                  </span>
-                </h2>
+                }
+                aside={fill(labels.alive, { count: String(alive) })}
+                flush
+              >
                 <ul>
                   {players.map((p) => {
                     const up = Boolean(nearest(p.alive, sample));
@@ -802,13 +865,10 @@ export function ReplayViewer({
                     );
                   })}
                 </ul>
-              </section>
+              </Panel>
             );
           })}
-          <section className="col-span-2 rounded-lg border border-border bg-card lg:col-span-1">
-            <h2 className="border-b border-line-soft px-3 py-2 text-[0.8125rem] font-semibold">
-              {labels.kills}
-            </h2>
+          <Panel title={labels.kills} flush className="col-span-2 lg:col-span-1">
             {replay.kills.some((kill) => kill.tick <= tick) ? (
               <ol className="max-h-56 overflow-auto py-1">
                 {replay.kills
@@ -840,7 +900,7 @@ export function ReplayViewer({
             ) : (
               <p className="px-3 py-2 text-[0.8125rem] text-muted-foreground">{labels.noKills}</p>
             )}
-          </section>
+          </Panel>
         </div>
       )}
     </div>

@@ -1,9 +1,13 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from "vitest";
+import type { PlaylistRound } from "@/lib/api";
 import {
+  chronological,
+  idParam,
   moved,
   parseTags,
+  playlistPlace,
   reviewError,
   reviewHref,
   reviewRoundHref,
@@ -79,5 +83,59 @@ describe("moved", () => {
   it("leaves the order as it is at either end", () => {
     expect(moved(items, 0, -1).map((r) => r.round)).toEqual([1, 2, 3]);
     expect(moved(items, 2, 1).map((r) => r.round)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("idParam", () => {
+  it("takes a UUID only, lower cased", () => {
+    expect(idParam("0000000A-0000-4000-8000-000000000001")).toBe(
+      "0000000a-0000-4000-8000-000000000001",
+    );
+    expect(idParam("../x")).toBeNull();
+    expect(idParam("")).toBeNull();
+    expect(idParam(undefined)).toBeNull();
+  });
+});
+
+describe("chronological", () => {
+  it("puts a reply after the message it answers, whatever their instants", () => {
+    const comments = [
+      { id: "b", created_at: "2026-11-30T10:05:00Z", tick: null },
+      { id: "a", created_at: "2026-11-30T10:00:00Z", tick: 3250 },
+      { id: "c", created_at: "2026-11-30T10:05:00Z", tick: 10 },
+    ];
+    expect(chronological(comments).map((c) => c.id)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("playlistPlace", () => {
+  const item = (match_id: string, round: number): PlaylistRound => ({
+    match_id,
+    round,
+    map: "de_mirage",
+    played_at: null,
+    mode: "scrim",
+    score_a: 13,
+    score_b: 9,
+    our_team: "A",
+    winner_team: "A",
+    tags: [],
+    comments: 0,
+  });
+  const items = [item("m1", 3), item("m2", 1), item("m1", 7)];
+
+  it("finds the round's place and its neighbours, across matches", () => {
+    expect(playlistPlace(items, "m2", 1)).toEqual({
+      place: 2,
+      total: 3,
+      previous: items[0],
+      next: items[2],
+    });
+    expect(playlistPlace(items, "m1", 3)).toMatchObject({ place: 1, previous: null });
+    expect(playlistPlace(items, "m1", 7)).toMatchObject({ place: 3, next: null });
+  });
+  it("says nothing for a round the playlist does not show", () => {
+    expect(playlistPlace(items, "m1", 4)).toBeNull();
+    expect(playlistPlace([], "m1", 3)).toBeNull();
   });
 });

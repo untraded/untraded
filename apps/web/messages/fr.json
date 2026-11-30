@@ -1290,7 +1290,26 @@
     "causeBomb": "la bombe",
     "causeWorld": "chute ou décor",
     "momentSuicideGrenade": "{victim} meurt de sa propre grenade",
-    "momentSuicide": "{victim} se tue"
+    "momentSuicide": "{victim} se tue",
+    "context": "Le round",
+    "crumbs": "Chemin jusqu'au round",
+    "playlist": "Playlist <name></name> · round {place} sur {total}",
+    "playlistRound": "{map}, round {round}",
+    "playlistPreviousLabel": "Round précédent de la playlist : {name}",
+    "playlistNextLabel": "Round suivant de la playlist : {name}",
+    "review": {
+      "title": "Commentaires du round",
+      "none": "Pas encore de commentaire sur ce round.",
+      "wholeRound": "tout le round",
+      "mark": "Commentaire de {author} à {time} : aller à ce moment",
+      "markMine": "Ton commentaire à {time} : aller à ce moment",
+      "seek": "Aller à {time}, l'instant de ce commentaire",
+      "field": "Ton commentaire, à {time}",
+      "sent": "Commentaire ajouté.",
+      "legend": "bulle : commentaire de l'équipe",
+      "manage": "Modifier ou supprimer sur la page du match",
+      "readOnly": "Ton rôle dans l'équipe permet de lire la review, pas de commenter."
+    }
   },
   "demo": {
     "banner": "Démo : données anonymisées, en lecture seule.",
@@ -1564,6 +1583,7 @@
       "read_only": "La démo publique est en lecture seule : rien ne peut être modifié ici.",
       "comment_invalid": "Un commentaire fait de 1 à 2 000 caractères, sans caractère invisible ni de contrôle.",
       "comment_limit": "Ce round, ou ce match, a déjà autant de commentaires qu'il peut en garder.",
+      "tick_invalid": "Cet instant n'est pas dans le round. Place la lecture sur un moment du round et réessaie.",
       "tag_invalid": "Un tag fait de 1 à 32 caractères, sans caractère invisible ni de contrôle.",
       "tag_limit": "Trop de tags : 10 au plus sur un round, 100 différents dans l'équipe.",
       "name_invalid": "Le nom d'une playlist fait de 1 à 80 caractères, sa description 280 au plus.",
