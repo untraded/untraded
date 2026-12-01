@@ -173,7 +173,7 @@ def erase_player(conn: psycopg.Connection[Any], store: LocalStore, steam_id: int
                 "WHERE author_id = %s",
                 (user[0],),
             )
-            # Their clips stay the team's too, signed by nobody (migration 0021).
+            # Their clips stay the team's too, signed by nobody (migration 0022).
             conn.execute(
                 "UPDATE team_clip SET uploaded_by = NULL, uploader_name = NULL "
                 "WHERE uploaded_by = %s",

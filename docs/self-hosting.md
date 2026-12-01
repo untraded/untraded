@@ -236,9 +236,9 @@ file to `uploads`. The worker reads it with ffprobe (in its image), copies its v
 file **without re-encoding**, without sound (a recording's sound can carry the players' voices)
 and without its metadata (a phone's location, the software's name; the stream's own SEI messages stay), makes a thumbnail from one
 frame, and stores both. ffprobe and ffmpeg run with a deadline, an empty environment and, on
-Linux, limits on the files they write, their memory and their CPU time. Every member of the team
-watches the clips, through the API, which checks their rights at each read and streams the file
-with range requests: the store is never exposed to browsers.
+Linux, limits on the files they write, their memory and their CPU time. The members who read the
+team's matches (`matches.read`) watch the clips, through the API, which checks their rights at
+each read and streams the file with range requests: the store is never exposed to browsers.
 
 By default the clips are in the `store` volume, under `clips/`: nothing to set. To keep them on
 another machine, an SFTP server (a Hetzner Storage Box, for example):

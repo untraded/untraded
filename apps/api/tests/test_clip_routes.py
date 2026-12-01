@@ -367,6 +367,41 @@ def test_a_clip_is_read_by_its_team_only(
     assert client(settings, VIEWER).get(f"/teams/team-one/clips/{clip}").status_code == 404
 
 
+def test_a_role_without_matches_read_reads_no_clip(
+    db: psycopg.Connection[Any], settings: Settings, client: Any, team: Team
+) -> None:
+    """Reading through a team takes `matches.read` (migration 0021), its clips included."""
+    clip = team.ready_clip(settings.clip_store)  # type: ignore[arg-type]
+    db.execute(
+        "INSERT INTO workspace_role (workspace_id, name, permissions) "
+        "VALUES (%s, 'commenter', '{review.comment}')",
+        (team.id,),
+    )
+    db.execute(
+        "UPDATE membership SET role_id = (SELECT id FROM workspace_role "
+        "WHERE workspace_id = %s AND name = 'commenter') "
+        "WHERE workspace_id = %s AND user_id = (SELECT id FROM app_user WHERE steam_id = %s)",
+        (team.id, team.id, VIEWER),
+    )
+    member = client(settings, VIEWER)
+    clip_url = f"/teams/team-one/clips/{clip}"
+    listed = member.get("/teams/team-one/clips")
+    assert (listed.status_code, listed.json()["detail"]) == (403, "forbidden")
+    for path in (clip_url, f"{clip_url}/thumbnail"):
+        assert refused(member.get(path)) == (404, {"reason": "clip_not_found"})
+    # `stratbook.edit` alone writes nothing: writing takes reading too.
+    db.execute(
+        "UPDATE workspace_role SET permissions = '{stratbook.edit}' "
+        "WHERE workspace_id = %s AND name = 'commenter'",
+        (team.id,),
+    )
+    sent = member.post("/teams/team-one/clips", content=MP4)
+    assert refused(sent) == (403, {"reason": "forbidden"})
+    gone = member.delete(clip_url)
+    assert (gone.status_code, gone.json()["detail"]) == (403, "forbidden")
+    assert uploads(settings) == []
+
+
 def test_a_missing_file_is_a_404_not_a_crash(
     settings: Settings, client: Any, team: Team, tmp_path: Path
 ) -> None:

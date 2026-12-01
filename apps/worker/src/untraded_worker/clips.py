@@ -33,7 +33,7 @@ an empty environment (no database address), and on Linux limits on the size of t
 writes, its memory and its CPU time.
 
 `delete_clip_files` (payload `{"keys": [...]}`): the files of clip rows the database deleted (a
-member, or the team's deletion), queued by migration 0021's trigger, and those above.
+member, or the team's deletion), queued by migration 0022's trigger, and those above.
 """
 
 from __future__ import annotations

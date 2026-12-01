@@ -10,10 +10,10 @@ WebM (EBML) file; the name and the `Content-Type` the browser sends are not trus
 then checks the video itself (`ingest_clip`), strips it of its metadata without re-encoding,
 makes a thumbnail and stores both (`untraded_store.clips`).
 
-Every member reads the team's clips (row-level security, migration 0021), each read checked
-again: `GET /teams/{slug}/clips/{id}` streams the video with range requests (206), a type set
-here (`video/mp4` or `video/webm`), `inline`, `nosniff`, and a private cache. The store is never
-exposed to browsers.
+A member who reads the team's matches (`matches.read`) reads its clips (row-level security,
+migration 0022), each read checked again: `GET /teams/{slug}/clips/{id}` streams the video with
+range requests (206), a type set here (`video/mp4` or `video/webm`), `inline`, `nosniff`, and a
+private cache. The store is never exposed to browsers.
 
 Refusals are `{"reason": code}` (see `docs/contrat-api-clips.md` of the maintainers, and the
 codes below): `off`, `team_not_found`, `forbidden`, `length_required`, `too_large`,
@@ -51,6 +51,7 @@ from untraded_api.deps import (
 )
 from untraded_api.matches import none_match
 from untraded_api.settings import Settings
+from untraded_api.team_matches import readable_team
 from untraded_api.teams import Slug, team_id
 from untraded_store.clips import ClipMissingError, ClipStore, ClipStoreError
 
@@ -329,9 +330,9 @@ async def _receive(request: Request, partial: Path, limit: int) -> tuple[str, in
 def list_clips(
     slug: Slug, conn: ConnDep, db: DatabaseDep, user: UserDep, settings: SettingsDep
 ) -> ClipList:
-    """The team's clips, newest first, for any member; what they use of the quotas, and whether
-    the user may send one now. 404 `team_not_found`."""
-    team = team_id(conn, slug)
+    """The team's clips, newest first, for a member with `matches.read`; what they use of the
+    quotas, and whether the user may send one now. 404 `team_not_found`, 403 `forbidden`."""
+    team = readable_team(conn, slug)
     rows = conn.execute(
         "SELECT id, title, status, reason, container, size_bytes, duration_ms, width, height, "
         "uploader_name, uploaded_by IS NOT DISTINCT FROM %s, created_at, ready_at "
@@ -394,8 +395,8 @@ class Ready:
 
 
 def _ready(db: Database, user: uuid.UUID, slug: str, clip: uuid.UUID) -> Ready:
-    """The ready clip, read as the user (row-level security: a member of its team), in a
-    transaction closed before the file is sent."""
+    """The ready clip, read as the user (row-level security: a member who reads the team's
+    matches, `matches.read`), in a transaction closed before the file is sent."""
     with db.transaction(user) as conn:
         team = _team(conn, slug)
         row = conn.execute(
@@ -456,8 +457,9 @@ def clip_video(
     user: UserDep,
     settings: SettingsDep,
 ) -> Response:
-    """The clip's video, for a member of its team, with range requests (206). 404
-    `clip_not_found` until the worker made it ready."""
+    """The clip's video, for a member who reads the team's matches (`matches.read`), with range
+    requests (206). 404 `clip_not_found` until the worker made it ready, and for a member without
+    `matches.read`."""
     found = _ready(db, user, slug, clip_id)
     return _send(
         request, settings.clip_store, found.video_key, MEDIA_TYPES[found.container], found, "v"
@@ -473,7 +475,7 @@ def clip_thumbnail(
     user: UserDep,
     settings: SettingsDep,
 ) -> Response:
-    """The clip's thumbnail (JPEG), for a member of its team."""
+    """The clip's thumbnail (JPEG), for a member who reads the team's matches (`matches.read`)."""
     found = _ready(db, user, slug, clip_id)
     return _send(request, settings.clip_store, found.thumb_key, "image/jpeg", found, "t")
 

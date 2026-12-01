@@ -7,7 +7,8 @@
 -- re-encoding, makes a thumbnail, stores both under `clips/{team}/{clip}.{ext}` (the clip store:
 -- a directory, or an SFTP server) and makes it `ready`, or `rejected` with a reason.
 --
--- Every member of the team reads its clips (`is_member`): the stratbook is the team's own. Sending
+-- A member of the team who reads its matches reads its clips (`matches.read`: every read through a
+-- workspace takes it since migration 0021, the review's included). Sending
 -- and deleting one needs `stratbook.edit`, a new permission of the `coach` role (and of the
 -- owner, through `*`). Refusals are raised as in migration 0016 (SQLSTATE 'UT001').
 --
@@ -58,7 +59,7 @@ CREATE TABLE team_clip_sent (
 CREATE INDEX team_clip_sent_workspace ON team_clip_sent (workspace_id, sent_at);
 
 ALTER TABLE team_clip ENABLE ROW LEVEL SECURITY;
-CREATE POLICY member ON team_clip USING (is_member(workspace_id));
+CREATE POLICY team ON team_clip USING (has_permission(workspace_id, 'matches.read'));
 GRANT SELECT ON team_clip TO untraded_api;
 ALTER TABLE team_clip_sent ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON team_clip_sent FROM untraded_api;
@@ -74,7 +75,7 @@ WHERE name = 'coach' AND NOT ('stratbook.edit' = ANY (permissions))
 -- ===========================================================================================
 
 -- Why the signed-in member may not send a clip of `size` bytes (0: not known yet) for the team
--- `w` now: 'forbidden' (no `stratbook.edit`), 'quota_count' (`max_count` clips, ready or being
+-- `w` now: 'forbidden' (no `stratbook.edit`, or no `matches.read`), 'quota_count' (`max_count` clips, ready or being
 -- checked), 'quota_bytes' (`max_bytes` with this one), 'quota_day' (`per_day` uploads in 24
 -- hours, deleted clips included), 'busy' (`in_flight` clips still being checked); null when they
 -- may. Zero or less lifts a limit. Raises `team_not_found` for someone who is not a member.
@@ -92,7 +93,8 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM workspace WHERE id = w AND kind = 'team') OR NOT is_member(w) THEN
         PERFORM team_refuse('team_not_found');
     END IF;
-    IF NOT has_permission(w, 'stratbook.edit') THEN
+    -- Writing takes reading too: a role that could not see the clips does not change them.
+    IF NOT has_permission(w, 'stratbook.edit') OR NOT has_permission(w, 'matches.read') THEN
         RETURN 'forbidden';
     END IF;
     SELECT count(*), coalesce(sum(size_bytes), 0) INTO kept, used
@@ -157,13 +159,13 @@ BEGIN
 END;
 $$;
 
--- A member with `stratbook.edit` deletes the team's clip `c` ('clip_not_found' otherwise); its
+-- A member with `stratbook.edit` (and `matches.read`) deletes the team's clip `c` ('clip_not_found' otherwise); its
 -- files go with the row (the trigger below).
 CREATE FUNCTION delete_team_clip(w uuid, c uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     PERFORM team_caller(w);
-    IF NOT has_permission(w, 'stratbook.edit') THEN
+    IF NOT has_permission(w, 'stratbook.edit') OR NOT has_permission(w, 'matches.read') THEN
         PERFORM team_refuse('forbidden');
     END IF;
     DELETE FROM team_clip WHERE id = c AND workspace_id = w;
