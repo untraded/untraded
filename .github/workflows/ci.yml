@@ -21,6 +21,8 @@ jobs:
         with:
           version: "0.13.0"
       - run: uv sync --all-packages --locked
+      # The clip tests make their videos with ffmpeg, as the worker's image has it.
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
@@ -65,6 +67,7 @@ jobs:
         with:
           version: "0.13.0"
       - run: uv sync --all-packages --locked
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
       # The migrations, as a deployment applies them (db/), then the tenant isolation check.
       - run: uv run untraded-db upgrade
       - run: psql -v ON_ERROR_STOP=1 -f docs/db/rls-check.sql
@@ -98,6 +101,9 @@ jobs:
           docker compose exec -T db psql -U untraded -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM job"
           sleep 5
           test "$(docker compose ps worker --format '{{.State}}')" = running
+          # The clips' tools are in the worker's image.
+          docker compose exec -T worker ffprobe -version | head -1
+          docker image ls untraded/worker:local
       - name: API and web answer, the web relaying /api
         run: |
           docker compose up -d web

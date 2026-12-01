@@ -9,6 +9,7 @@ import os
 from dataclasses import dataclass
 
 from untraded_api.secrets_box import secret_key
+from untraded_store import clips
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,21 @@ class Settings:
     """`UNTRADED_UPLOADS_IN_FLIGHT`: a player's uploads not yet analysed; 0 for no limit."""
     upload_min_free_bytes: int = 5_000_000_000
     """`UNTRADED_UPLOAD_MIN_FREE_GB`: uploads are refused when the disk has less free space."""
+    clip_store: clips.ClipStore | None = None
+    """Where a team's clips are (`UNTRADED_CLIPS_STORE`, `untraded_store.clips.from_env`): the
+    store's directory by default. None: clips are off here."""
+    clip_max_bytes: int = 30_000_000
+    """`UNTRADED_CLIP_MAX_MB`: the largest clip a member may send."""
+    clip_max_seconds: int = 30
+    """`UNTRADED_CLIP_MAX_SECONDS`: the longest clip, which the worker checks (shown here)."""
+    clips_per_team: int = 200
+    """`UNTRADED_CLIPS_PER_TEAM`: clips a team keeps at most; 0 for no limit."""
+    clips_team_bytes: int = 5_000_000_000
+    """`UNTRADED_CLIPS_TEAM_GB`: the size of a team's clips at most; 0 for no limit."""
+    clips_per_day: int = 20
+    """`UNTRADED_CLIPS_PER_DAY`: clips a team sends in 24 hours; 0 for no limit."""
+    clips_in_flight: int = 3
+    """Clips of a team still being checked by the worker, at most."""
     demo_steam_id: int | None = None
     """`UNTRADED_DEMO_STEAM_ID`: the demo account (`untraded-worker import-demo`), open to anyone
     in read-only through `/auth/demo`; unset, there is no public demo."""
@@ -84,6 +100,12 @@ class Settings:
             uploads_per_day=int(os.environ.get("UNTRADED_UPLOADS_PER_DAY", "20")),
             uploads_in_flight=int(os.environ.get("UNTRADED_UPLOADS_IN_FLIGHT", "3")),
             demo_steam_id=demo_account(os.environ.get("UNTRADED_DEMO_STEAM_ID")),
+            clip_store=clips.from_env(),
+            clip_max_bytes=int(float(os.environ.get("UNTRADED_CLIP_MAX_MB", "30")) * 1e6),
+            clip_max_seconds=round(float(os.environ.get("UNTRADED_CLIP_MAX_SECONDS", "30"))),
+            clips_per_team=int(os.environ.get("UNTRADED_CLIPS_PER_TEAM", "200")),
+            clips_team_bytes=int(float(os.environ.get("UNTRADED_CLIPS_TEAM_GB", "5")) * 1e9),
+            clips_per_day=int(os.environ.get("UNTRADED_CLIPS_PER_DAY", "20")),
             upload_min_free_bytes=int(
                 float(os.environ.get("UNTRADED_UPLOAD_MIN_FREE_GB", "5")) * 1e9
             ),

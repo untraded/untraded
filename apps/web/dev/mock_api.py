@@ -1125,11 +1125,11 @@ HEALTH_STATES: dict[str, dict[str, Any]] = {
 # consent leaves every team, and the last owner of one is refused (409), as erasing is.
 PERMISSIONS = [
     "matches.read", "matches.upload", "review.comment", "review.manage", "roster.edit",
-    "members.manage", "settings.edit", "team.delete",
+    "members.manage", "settings.edit", "team.delete", "stratbook.edit",
 ]  # fmt: skip
 DEFAULT_ROLES = {
     "owner": ["*"],
-    "coach": ["matches.read", "matches.upload", "review.comment", "review.manage", "roster.edit", "members.manage"],
+    "coach": ["matches.read", "matches.upload", "review.comment", "review.manage", "roster.edit", "members.manage", "stratbook.edit"],
     "player": ["matches.read", "matches.upload", "review.comment"],
     "viewer": ["matches.read"],
 }  # fmt: skip

@@ -87,7 +87,8 @@ export type TeamPermission =
   | "roster.edit"
   | "members.manage"
   | "settings.edit"
-  | "team.delete";
+  | "team.delete"
+  | "stratbook.edit";
 
 export interface Role {
   id: string;

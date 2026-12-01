@@ -183,6 +183,7 @@ def test_the_admin_creates_a_team_with_its_owner_and_default_roles(people: Peopl
             "review.manage",
             "roster.edit",
             "members.manage",
+            "stratbook.edit",
         ],
         "player": ["matches.read", "matches.upload", "review.comment"],
         "viewer": ["matches.read"],

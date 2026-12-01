@@ -17,6 +17,8 @@ dependencies = [
     "psycopg[binary]==3.3.9",
     "psycopg-pool==3.3.3",
     "uvicorn==0.54.0",
+    # The team clips (stratbook): local or SFTP store.
+    "untraded-store",
 ]
 
 [project.scripts]

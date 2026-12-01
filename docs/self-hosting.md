@@ -69,6 +69,9 @@ stack variables.
 | `UNTRADED_PARSE_TIMEOUT_SECONDS`, `UNTRADED_WORKER_MEMORY` | no | a parse still running after 600 s is stopped; the worker's memory limit (`6g`): a demo that eats all the memory kills its parse, not the database |
 | `UNTRADED_UPLOADS_PER_DAY`, `UNTRADED_UPLOADS_IN_FLIGHT` | no | uploads per player in 24 hours (20) and still being analysed (3); `0` lifts a limit |
 | `UNTRADED_UPLOAD_MIN_FREE_GB` | no | uploads are refused while the disk has less free space (5) |
+| `UNTRADED_CLIPS_STORE` | no | where a team's clips are kept: `local` (the default, the `store` volume) or `sftp` (below, "Team clips") |
+| `UNTRADED_CLIP_MAX_MB`, `UNTRADED_CLIP_MAX_SECONDS` | no | the largest clip a member may send (30 MB) and the longest (30 s) |
+| `UNTRADED_CLIPS_PER_TEAM`, `UNTRADED_CLIPS_TEAM_GB`, `UNTRADED_CLIPS_PER_DAY` | no | clips a team keeps (200) and their size (5 GB), clips it sends in 24 hours (20); `0` lifts a limit |
 | `UNTRADED_DISCORD_URL` | no | an invitation link to your Discord server (`https://discord.gg/...`), shown on the sign-in page, next to the invitation request |
 | `UNTRADED_OPERATOR_NAME`, `UNTRADED_OPERATOR_EMAIL` | for invited players | who runs this instance and where players write to use their rights: the consent text names them as the data controller |
 | `UNTRADED_HOSTING` | no | where the data lives, as the consent text states it, e.g. `Oracle Cloud, Frankfurt (EU); backups on Hetzner, Germany`. Unset, the text asks players to write to the operator |
@@ -153,6 +156,10 @@ The `/api/uploads` block matters for players on slow lines: the web relays it to
 drops a request that takes more than 5 minutes to arrive (a 300 MB demo below about 8 Mbit/s).
 Keep `max_size` in line with `UNTRADED_UPLOAD_MAX_MB`.
 
+Team clips (`/api/teams/{slug}/clips`, 30 MB at most) go through the web's relay, range requests
+included; a block like the one above can send them to the API directly too (`max_size 31MB`).
+Keep `encode` from compressing them: Caddy's default types leave `video/*` out.
+
 `encode` matters too: the web sends `/api/*` uncompressed (Next.js drops the `Content-Encoding`
 of a route's response, so the relay cannot gzip it itself), and a round replay of the 2D viewer
 is about ten times smaller compressed.
@@ -215,7 +222,73 @@ and the free disk.
 | `backups` | the daily dumps of the database (`daily/`, `weekly/`) | yes, off the machine (below) |
 | `store` | raw demos (`demos/`), and per match its Parquet tables and round replays (`matches/{id}/`) | the Parquet, at least: metrics are recomputed from it (ADR 0009), and replays rewritten |
 | `collector-data` | the bot's refresh token (`.state.json`, mode 600) | no: log in again instead |
-| `uploads` | demos players sent, until the worker moves them to `store` (minutes) | no |
+| `store` | also a team's clips and their thumbnails (`clips/{team}/`), with the default clip store | yes |
+| `uploads` | demos and clips players sent, until the worker moves them to `store` (minutes) | no |
+| `clips-cache` | with an SFTP clip store, the copies of the clips last watched (2 GB at most) | no |
+| `clips-sftp` | empty, unless you keep the SFTP clip store's key in it (see "Team clips") | no: keep the key elsewhere too |
+
+## Team clips
+
+A team's stratbook holds short videos of a lineup or an execute. A member with `stratbook.edit`
+(the coach and the owner, by default) sends one from the site: MP4 (H.264) or WebM (VP9), 30 MB
+and 30 seconds at most. The API checks the first bytes and the team's quotas, then writes the
+file to `uploads`. The worker reads it with ffprobe (in its image), copies its video into a new
+file **without re-encoding**, without sound (a recording's sound can carry the players' voices)
+and without its metadata (a phone's location, the software's name; the stream's own SEI messages stay), makes a thumbnail from one
+frame, and stores both. ffprobe and ffmpeg run with a deadline, an empty environment and, on
+Linux, limits on the files they write, their memory and their CPU time. The members who read the
+team's matches (`matches.read`) watch the clips, through the API, which checks their rights at
+each read and streams the file with range requests: the store is never exposed to browsers.
+
+By default the clips are in the `store` volume, under `clips/`: nothing to set. To keep them on
+another machine, an SFTP server (a Hetzner Storage Box, for example):
+
+1. Make a key pair for Untraded alone (`ssh-keygen -t ed25519 -N "" -f key`), and allow its
+   public half on the server. On a Storage Box, a sub-account limited to one directory keeps the
+   key away from your backups.
+2. Put the private key and the server's host key in a folder of the host, readable by the
+   containers' user (uid 1000) only:
+
+   ```bash
+   mkdir -p /srv/untraded/clips-sftp && cd /srv/untraded/clips-sftp
+   cp /path/to/key key
+   ssh-keyscan -p 23 u12345-sub1.your-storagebox.de > known_hosts   # check its fingerprint
+   chown -R 1000:1000 . && chmod 700 . && chmod 600 key known_hosts
+   ```
+
+   The host key is checked at every connection: an unknown or changed one is refused.
+3. Set the variables, then `docker compose up -d`:
+
+   | Variable | |
+   |---|---|
+   | `UNTRADED_CLIPS_STORE` | `sftp` |
+   | `UNTRADED_CLIPS_SFTP_HOST`, `UNTRADED_CLIPS_SFTP_PORT`, `UNTRADED_CLIPS_SFTP_USER` | the server (a Storage Box listens on port 23) |
+   | `UNTRADED_CLIPS_SFTP_DIR` | the directory under which `clips/` goes (`.`, its home) |
+   | `UNTRADED_CLIPS_SFTP_SECRETS` | the folder of step 2 (`/srv/untraded/clips-sftp`), mounted read-only in the API and the worker |
+   | `UNTRADED_CLIPS_CACHE_GB` | the local copies of the clips last watched (2) |
+
+   The API only reads the clips. Better still, give it an account of its own that can only read
+   the same directory (a read-only Storage Box sub-account), with its key in another folder:
+   `UNTRADED_CLIPS_API_SFTP_HOST`, `UNTRADED_CLIPS_API_SFTP_PORT`, `UNTRADED_CLIPS_API_SFTP_USER`,
+   `UNTRADED_CLIPS_API_SFTP_DIR` (a sub-account sees its directory as its root: usually `.`) and
+   `UNTRADED_CLIPS_API_SFTP_SECRETS`. Unset, the API uses the worker's.
+
+A clip is fetched from the server the first time it is watched, then served from the cache
+(`clips-cache`) while it stays there; the least recently watched go first. The API and the
+worker share that cache (Compose mounts it in both): the worker deletes a deleted clip's copy.
+If the server is down, the clips in the cache still play, the others answer 503, and the new ones
+wait: the worker retries for about an hour, then rejects them (`failed`). An incomplete `sftp`
+setting turns the clips off with an error in the API's and the worker's logs; the rest of the
+site keeps working.
+
+Switching from one store to the other moves nothing: copy `clips/` from the old place to the new
+one first (the keys are the same), then switch, then empty the old place. Until then, the clips
+left behind are not served, and deleting one does not reach them.
+
+A clip is deleted on request, or with its team; the files follow within a minute (the worker's
+`delete_clip_files` job, which retries for days while the store is down). The clips of a member
+who leaves stay the team's, signed with their name; erasing their account clears the name. With
+the local store, your backups of the `store` volume keep deleted clips as long as you keep them.
 
 ## Erasing a player
 
@@ -227,6 +300,8 @@ followed by the collector. The worker's `erase_player` job then deletes:
   invitation and personal workspace;
 - their play sessions, advice and aggregates;
 - the matches no other user played in: rows, Parquet and raw demo.
+
+The review comments and clips they left in a team stay the team's, signed by nobody.
 
 The matches other users played in stay, as those users' matches. The erased player is then one
 of the players there like anyone not registered, and is left out of the level references.

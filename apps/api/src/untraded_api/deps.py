@@ -124,6 +124,7 @@ REFUSAL_STATUS = {
     "round_not_found": status.HTTP_404_NOT_FOUND,
     "comment_not_found": status.HTTP_404_NOT_FOUND,
     "playlist_not_found": status.HTTP_404_NOT_FOUND,
+    "clip_not_found": status.HTTP_404_NOT_FOUND,
     "forbidden": status.HTTP_403_FORBIDDEN,
     "role_too_high": status.HTTP_403_FORBIDDEN,
     "consent_required": status.HTTP_403_FORBIDDEN,

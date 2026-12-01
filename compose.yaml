@@ -11,6 +11,22 @@ name: untraded
 x-database-url: &database-url
   UNTRADED_DATABASE_URL: postgresql://untraded:${UNTRADED_DB_PASSWORD:?set UNTRADED_DB_PASSWORD}@db:5432/untraded
 
+# A team's clips (stratbook), read by the API and written by the worker: in the `store` volume by
+# default; UNTRADED_CLIPS_STORE=sftp keeps them on an SFTP server, with a local cache. See
+# docs/self-hosting.md, "Team clips".
+x-clips: &clips
+  UNTRADED_CLIPS_STORE: ${UNTRADED_CLIPS_STORE:-local}
+  UNTRADED_CLIPS_SFTP_HOST: ${UNTRADED_CLIPS_SFTP_HOST:-}
+  UNTRADED_CLIPS_SFTP_PORT: ${UNTRADED_CLIPS_SFTP_PORT:-22}
+  UNTRADED_CLIPS_SFTP_USER: ${UNTRADED_CLIPS_SFTP_USER:-}
+  UNTRADED_CLIPS_SFTP_DIR: ${UNTRADED_CLIPS_SFTP_DIR:-.}
+  # The key and the server's host key, in the folder mounted below (never in git).
+  UNTRADED_CLIPS_SFTP_KEY: /run/untraded/clips-sftp/key
+  UNTRADED_CLIPS_SFTP_KNOWN_HOSTS: /run/untraded/clips-sftp/known_hosts
+  UNTRADED_CLIPS_CACHE_DIR: /data/clips-cache
+  UNTRADED_CLIPS_CACHE_GB: ${UNTRADED_CLIPS_CACHE_GB:-2}
+  UNTRADED_CLIP_MAX_SECONDS: ${UNTRADED_CLIP_MAX_SECONDS:-30}
+
 x-logging: &logging
   driver: json-file
   options:
@@ -103,7 +119,7 @@ services:
     pull_policy: build
     restart: unless-stopped
     environment:
-      <<: *database-url
+      <<: [*database-url, *clips]
       # Raw demos are kept unless set: 0 deletes them once parsed (ADR 0009).
       UNTRADED_DEMO_RETENTION_DAYS: ${UNTRADED_DEMO_RETENTION_DAYS:-}
       # 1: demos may come from private addresses (a server on your network). Off by default.
@@ -117,8 +133,12 @@ services:
     memswap_limit: ${UNTRADED_WORKER_MEMORY:-6g}
     volumes:
       - store:/data/store
-      # The demos players send, written by the API.
+      # The demos and clips players send, written by the API.
       - uploads:/data/uploads
+      - clips-cache:/data/clips-cache
+      # The SFTP clip store's key and known_hosts: a folder of the host
+      # (UNTRADED_CLIPS_SFTP_SECRETS), else an empty volume.
+      - ${UNTRADED_CLIPS_SFTP_SECRETS:-clips-sftp}:/run/untraded/clips-sftp:ro
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -157,7 +177,7 @@ services:
     pull_policy: build
     restart: unless-stopped
     environment:
-      <<: *database-url
+      <<: [*database-url, *clips]
       # The site's address as browsers see it; the web relays /api to this service.
       UNTRADED_PUBLIC_URL: ${UNTRADED_SITE_URL:-http://localhost:3000}/api
       UNTRADED_WEB_URL: ${UNTRADED_SITE_URL:-http://localhost:3000}
@@ -180,13 +200,29 @@ services:
       UNTRADED_UPLOADS_PER_DAY: ${UNTRADED_UPLOADS_PER_DAY:-20}
       UNTRADED_UPLOADS_IN_FLIGHT: ${UNTRADED_UPLOADS_IN_FLIGHT:-3}
       UNTRADED_UPLOAD_MIN_FREE_GB: ${UNTRADED_UPLOAD_MIN_FREE_GB:-5}
+      # A team's clips: size of one (MB), clips and size (GB) a team keeps, clips a team sends in
+      # 24 hours (0: no limit).
+      UNTRADED_CLIP_MAX_MB: ${UNTRADED_CLIP_MAX_MB:-30}
+      UNTRADED_CLIPS_PER_TEAM: ${UNTRADED_CLIPS_PER_TEAM:-200}
+      UNTRADED_CLIPS_TEAM_GB: ${UNTRADED_CLIPS_TEAM_GB:-5}
+      UNTRADED_CLIPS_PER_DAY: ${UNTRADED_CLIPS_PER_DAY:-20}
+      # The API only reads clips: with SFTP, give it a read-only account of its own (the
+      # UNTRADED_CLIPS_API_SFTP_* variables), else it uses the worker's.
+      UNTRADED_CLIPS_SFTP_HOST: ${UNTRADED_CLIPS_API_SFTP_HOST:-${UNTRADED_CLIPS_SFTP_HOST:-}}
+      UNTRADED_CLIPS_SFTP_USER: ${UNTRADED_CLIPS_API_SFTP_USER:-${UNTRADED_CLIPS_SFTP_USER:-}}
+      UNTRADED_CLIPS_SFTP_PORT: ${UNTRADED_CLIPS_API_SFTP_PORT:-${UNTRADED_CLIPS_SFTP_PORT:-22}}
+      # A sub-account sees its own directory as its root: usually `.`.
+      UNTRADED_CLIPS_SFTP_DIR: ${UNTRADED_CLIPS_API_SFTP_DIR:-${UNTRADED_CLIPS_SFTP_DIR:-.}}
     volumes:
       # Read-only: the admin's health page shows the last dump.
       - backups:/backups:ro
       # Read-only: the 2D viewer's round replays, written by the worker.
       - store:/data/store:ro
-      # The only volume the API writes: the demos players send, for the worker.
+      # The volumes the API writes: the demos and clips players send, for the worker; and the
+      # copies of clips read from an SFTP store (shared with the worker, which deletes them).
       - uploads:/data/uploads
+      - clips-cache:/data/clips-cache
+      - ${UNTRADED_CLIPS_API_SFTP_SECRETS:-${UNTRADED_CLIPS_SFTP_SECRETS:-clips-sftp}}:/run/untraded/clips-sftp:ro
     ports:
       # For the reverse proxy only, next to the web: it sends `/api/uploads` here directly (the
       # web's relay works too, but Node gives up on a request after 5 minutes: a 300 MB demo
@@ -236,3 +272,5 @@ volumes:
   collector-data:
   backups:
   uploads:
+  clips-cache:
+  clips-sftp:

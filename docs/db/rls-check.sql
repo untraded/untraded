@@ -270,6 +270,27 @@ SELECT expect('match access rows seen by Carol without matches.read',
     (SELECT count(*) FROM workspace_match), 0);
 SELECT expect('players seen by Carol without matches.read',
     (SELECT count(*) FROM player WHERE steam_id IN (101, 102)), 0);
+
+-- Clips (migration 0022): a team's members who read its matches (`matches.read`) read its clips;
+-- nobody writes them directly, nor reads the day's count. Carol's role above lacks it.
+RESET ROLE;
+INSERT INTO team_clip (id, workspace_id, container, size_bytes) VALUES
+    ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000f1', 'mp4', 1),
+    ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000e1', 'webm', 1);
+INSERT INTO team_clip_sent (workspace_id) VALUES ('00000000-0000-0000-0000-0000000000f1');
+SET LOCAL ROLE untraded_api;
+SELECT expect('clips seen by Carol without matches.read', (SELECT count(*) FROM team_clip), 0);
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000b';  -- Bob
+SELECT expect('clips seen by Bob', (SELECT count(*) FROM team_clip), 1);
+SELECT expect('Bob reads his team''s clip',
+    (SELECT count(*) FROM team_clip WHERE id = '00000000-0000-0000-0000-0000000000c1'), 1);
+SELECT expect('Bob writes a clip', denied(
+    $q$INSERT INTO team_clip (id, workspace_id, container, size_bytes)
+       VALUES (gen_random_uuid(), '00000000-0000-0000-0000-0000000000f1', 'mp4', 1)$q$), 1);
+SELECT expect('Bob deletes a clip', denied('DELETE FROM team_clip'), 1);
+SELECT expect('Bob reads the day''s count', denied('SELECT count(*) FROM team_clip_sent'), 1);
+SET LOCAL app.user_id = '00000000-0000-0000-0000-0000000000ff';  -- nobody
+SELECT expect('clips seen by nobody', (SELECT count(*) FROM team_clip), 0);
 ROLLBACK;
 
 \echo 'RLS check passed'

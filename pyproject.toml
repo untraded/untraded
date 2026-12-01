@@ -3,7 +3,7 @@
 name = "untraded-workspace"
 version = "0.0.0"
 requires-python = ">=3.14"
-dependencies = ["untraded", "untraded-api", "untraded-db", "untraded-worker"]
+dependencies = ["untraded", "untraded-api", "untraded-db", "untraded-store", "untraded-worker"]
 
 [dependency-groups]
 dev = [
@@ -13,18 +13,20 @@ dev = [
     # charset-normalizer: python-magic needs libmagic, which Windows does not ship.
     "reuse[charset-normalizer]==6.3.0",
     "ruff==0.17.6",
+    "types-paramiko==5.1.0.20261030",
 ]
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["packages/untraded-py", "db", "apps/api", "apps/worker", "spikes/S0.2-parsing", "spikes/S0.3-faceit-extension"]
+members = ["packages/untraded-py", "db", "stores", "apps/api", "apps/worker", "spikes/S0.2-parsing", "spikes/S0.3-faceit-extension"]
 
 [tool.uv.sources]
 untraded = { workspace = true }
 untraded-api = { workspace = true }
 untraded-db = { workspace = true }
+untraded-store = { workspace = true }
 untraded-worker = { workspace = true }
 
 [tool.ruff]
@@ -49,7 +51,7 @@ select = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["untraded", "untraded_api", "untraded_db", "untraded_worker"]
+known-first-party = ["untraded", "untraded_api", "untraded_db", "untraded_store", "untraded_worker"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "demoparser2".msg = "Only untraded.parsing may import demoparser2 (ADR 0002)."
@@ -65,12 +67,13 @@ known-first-party = ["untraded", "untraded_api", "untraded_db", "untraded_worker
 strict = true
 python_version = "3.14"
 files = [
-    "packages/untraded-py/src", "packages/untraded-py/tests", "db/src", "db/tests",
+    "packages/untraded-py/src", "packages/untraded-py/tests", "db/src", "db/tests", "stores/src",
+    "stores/tests",
     "apps/api/src", "apps/api/tests", "apps/worker/src", "apps/worker/tests",
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/untraded-py/tests", "db/tests", "apps/api/tests", "apps/worker/tests"]
+testpaths = ["packages/untraded-py/tests", "db/tests", "stores/tests", "apps/api/tests", "apps/worker/tests"]
 addopts = ["--strict-markers", "--strict-config"]
 markers = [
     "db: needs PostgreSQL with the migrations applied (UNTRADED_TEST_DATABASE_URL), skipped otherwise",
