@@ -7,7 +7,7 @@ dependencies = ["untraded", "untraded-api", "untraded-db", "untraded-worker"]
 
 [dependency-groups]
 dev = [
-    "hypothesis==6.170.17",
+    "hypothesis==6.170.23",
     "mypy==2.4.1",
     "pytest==9.2.0",
     # charset-normalizer: python-magic needs libmagic, which Windows does not ship.
