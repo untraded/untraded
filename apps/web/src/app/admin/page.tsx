@@ -55,19 +55,23 @@ const REQUEST_NOTES = {
 export default async function AdminPlayers({
   searchParams,
 }: {
-  searchParams: Promise<{ erased?: string; erase?: string; request?: string }>;
+  searchParams: Promise<{ erased?: string; erase?: string; request?: string; demo?: string }>;
 }) {
   const me = await getMe();
   if (!me) redirect("/");
   if (!me.admin) notFound();
+  const { erased, erase, request, demo } = await searchParams;
+  // The demo's invented accounts are hidden unless asked for: the admin shows them to erase the
+  // demo user when rebuilding the demo.
+  const showDemo = demo === "1";
   const [playerList, requestList, t] = await Promise.all([
-    getAdminPlayers(),
+    getAdminPlayers(showDemo),
     getInvitationRequests(),
     getTranslations("admin"),
   ]);
   const players = playerList?.items ?? [];
+  const demoHidden = playerList?.demo_hidden ?? 0;
   const requests = requestList?.items ?? [];
-  const { erased, erase, request } = await searchParams;
   const requestNote =
     request && request in REQUEST_NOTES
       ? REQUEST_NOTES[request as keyof typeof REQUEST_NOTES]
@@ -129,6 +133,17 @@ export default async function AdminPlayers({
           }
           flush
         >
+          {(showDemo || demoHidden > 0) && (
+            <p className="border-b border-line-soft px-3.5 py-2 text-xs text-muted-foreground">
+              {showDemo ? t("demoShown") : t("demoHidden", { count: demoHidden })}{" "}
+              <Link
+                href={showDemo ? "/admin" : "/admin?demo=1"}
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                {showDemo ? t("demoHide") : t("demoShow")}
+              </Link>
+            </p>
+          )}
           {players.length === 0 ? (
             <p className="px-3.5 py-3 text-sm text-muted-foreground">{t("empty")}</p>
           ) : (
@@ -150,6 +165,7 @@ export default async function AdminPlayers({
                     key={player.steam_id}
                     player={player}
                     self={player.steam_id === me.steam_id}
+                    showDemo={showDemo}
                   />
                 ))}
               </ul>
@@ -161,7 +177,15 @@ export default async function AdminPlayers({
   );
 }
 
-async function PlayerRow({ player, self }: { player: AdminPlayer; self: boolean }) {
+async function PlayerRow({
+  player,
+  self,
+  showDemo,
+}: {
+  player: AdminPlayer;
+  self: boolean;
+  showDemo: boolean;
+}) {
   const t = await getTranslations("admin");
   const locale = (await getLocale()) as Locale;
   const timeZone = await getTimeZone();
@@ -172,7 +196,14 @@ async function PlayerRow({ player, self }: { player: AdminPlayer; self: boolean 
   return (
     <li className="grid gap-x-4 gap-y-2 border-t border-line-soft px-3.5 py-3 text-sm first:border-t-0 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.3fr)_7rem_minmax(0,1fr)_minmax(0,1.2fr)_5rem_minmax(0,1.4fr)] lg:items-start">
       <div className="min-w-0">
-        <p className="truncate font-semibold">{player.display_name}</p>
+        <p className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate font-semibold">{player.display_name}</span>
+          {player.demo && (
+            <span className="shrink-0 rounded-sm border border-border px-1 py-px text-[0.6875rem] font-medium text-muted-foreground">
+              {t("demoBadge")}
+            </span>
+          )}
+        </p>
         <p className="font-mono text-xs text-muted-foreground" translate="no">
           {player.steam_id}
         </p>
@@ -240,6 +271,7 @@ async function PlayerRow({ player, self }: { player: AdminPlayer; self: boolean 
         ) : (
           <form action={erasePlayer}>
             <input type="hidden" name="steam_id" value={player.steam_id} />
+            {showDemo && <input type="hidden" name="demo" value="1" />}
             <ConfirmSubmit
               size="sm"
               label={t("erase")}

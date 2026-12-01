@@ -159,6 +159,8 @@ export interface AdminPlayer {
   /** Their analysed matches. */
   matches: number;
   last_match_at: string | null;
+  /** An invented account of the demo (`import-demo`): a fake SteamID no one can sign in with. */
+  demo: boolean;
 }
 
 /** A Steam account that signed in without an invitation and asked for one. */
@@ -784,7 +786,12 @@ export const getSessions = (offset = 0) =>
 export const getSession = (id: string) =>
   apiGet<SessionReport>(`/sessions/${encodeURIComponent(id)}`);
 export const getMatch = (id: string) => apiGet<MatchDetail>(`/matches/${encodeURIComponent(id)}`);
-export const getAdminPlayers = () => apiGet<{ items: AdminPlayer[] }>("/admin/players");
+/** The real players; with `demo`, the demo's invented accounts too (`demo_hidden` counts them
+ * when they are left out). */
+export const getAdminPlayers = (demo = false) =>
+  apiGet<{ items: AdminPlayer[]; demo_hidden: number }>(
+    demo ? "/admin/players?demo=true" : "/admin/players",
+  );
 export const getAdminHealth = () => apiGet<Health>("/admin/health");
 export const getInvitationRequests = () =>
   apiGet<{ items: InvitationRequest[] }>("/admin/invitation-requests");
