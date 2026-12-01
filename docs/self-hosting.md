@@ -386,7 +386,8 @@ docker compose exec worker untraded-worker import-demo /data/store/demo
 
 It creates the demo user (`76561190000100001`, "Demo"), loads the matches and queues their
 sessions; running it again skips what is loaded (to rebuild the demo with other matches, erase
-the demo user first). Set `UNTRADED_DEMO_STEAM_ID=76561190000100001` for the API: the demo then
+the demo user first: Admin → Players hides the demo's invented accounts, every fake SteamID below
+`76561197960265728`, until you click "Show them"). Set `UNTRADED_DEMO_STEAM_ID=76561190000100001` for the API: the demo then
 opens at `/api/auth/demo`, read-only, for 2 hours (the worker purges expired sessions). Rate-limit
 that path at your reverse proxy. The worker keeps the demo's age: every day it moves all its dates
 forward together, so that its last match is always yesterday (ids, sessions and reports stay the

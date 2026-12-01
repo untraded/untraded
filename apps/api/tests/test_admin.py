@@ -235,6 +235,45 @@ def test_the_admin_erases_a_player(db: psycopg.Connection[Any], tmp_path: Path) 
         assert client.delete(f"/admin/players/{PLAYER}").status_code == 404
 
 
+def test_the_demo_accounts_are_hidden_unless_asked(
+    db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    """The demo's invented accounts (`import-demo`: the demo user, the demo team's members)
+    are counted, not listed, unless `demo=true`; the admin can still erase the demo user."""
+    demo_user, team_member = 76561190000100001, 76561190000150001
+    with app(tmp_path) as client:
+        add_user(db, PLAYER)
+        add_user(db, demo_user)
+        add_user(db, team_member)
+        client.cookies.set(COOKIE, add_user(db, ADMIN))
+        # An invitation to a fake id, made before the route refused them: hidden, and counted.
+        db.execute(
+            "INSERT INTO invitation (steam_id, display_name) VALUES (76561190000100098, 'old')"
+        )
+
+        listed = client.get("/admin/players").json()
+        assert sorted(p["steam_id"] for p in listed["items"]) == [str(ADMIN), str(PLAYER)]
+        assert all(p["demo"] is False for p in listed["items"])
+        assert listed["demo_hidden"] == 3
+
+        every = client.get("/admin/players", params={"demo": "true"}).json()
+        demo = {p["steam_id"] for p in every["items"] if p["demo"]}
+        assert demo == {str(demo_user), str(team_member), "76561190000100098"}
+        assert len(every["items"]) == 5
+        assert every["demo_hidden"] == 0
+
+        # No one could use an invitation for a fake id.
+        body = {"steam_id": "76561190000100099", "display_name": "fake"}
+        refused = client.post("/admin/invitations", json=body)
+        assert refused.status_code == 422
+        assert refused.json()["detail"] == {"field": "steam_id"}
+
+        assert client.delete(f"/admin/players/{demo_user}").status_code == 202
+        assert client.get("/admin/players").json()["demo_hidden"] == 2
+        every = client.get("/admin/players", params={"demo": "true"}).json()["items"]
+        assert str(demo_user) not in [p["steam_id"] for p in every]
+
+
 def test_requests_are_listed_then_invited_or_dismissed(
     db: psycopg.Connection[Any], tmp_path: Path
 ) -> None:

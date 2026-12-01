@@ -22,6 +22,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 
 from untraded_api.deps import AdminDep, SettingsDep, UserDep, refusals
+from untraded_api.settings import FIRST_REAL_STEAM_ID
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -58,10 +59,16 @@ class Player(BaseModel):
     matches: int
     """Their analysed matches."""
     last_match_at: dt.datetime | None
+    demo: bool
+    """An invented account of the demo (`untraded-worker import-demo`, with or without
+    `--team`): a fake SteamID, below every real one, that no one can sign in with."""
 
 
 class PlayerList(BaseModel):
     items: list[Player]
+    demo_hidden: int
+    """The demo's invented accounts left out of `items` (`GET /admin/players?demo=true`
+    lists them too); 0 when they are listed."""
 
 
 class InvitationRequest(BaseModel):
@@ -96,15 +103,31 @@ SELECT p.steam_id::text, p.display_name, p.user_id, p.joined_at, p.invited_at,
        (SELECT count(*) FROM match_player mp JOIN match m ON m.id = mp.match_id
         WHERE mp.steam_id = p.steam_id AND m.status = 'ready'),
        (SELECT max(m.played_at) FROM match_player mp JOIN match m ON m.id = mp.match_id
-        WHERE mp.steam_id = p.steam_id AND m.status = 'ready')
+        WHERE mp.steam_id = p.steam_id AND m.status = 'ready'),
+       p.steam_id < %(first_real)s
 FROM people p
 LEFT JOIN consent_current c ON c.user_id = p.user_id
 LEFT JOIN LATERAL (
     SELECT id, enabled, last_success_at, last_error FROM ingest_source
     WHERE user_id = p.user_id AND kind = 'valve_bot' ORDER BY created_at LIMIT 1
 ) s ON true
+WHERE %(demo)s OR p.steam_id >= %(first_real)s
 ORDER BY coalesce(p.joined_at, p.invited_at) DESC
 """
+DEMO_ACCOUNTS = """
+SELECT (SELECT count(*) FROM app_user
+        WHERE deleted_at IS NULL AND steam_id < %(first_real)s)
+     + (SELECT count(*) FROM invitation i
+        WHERE i.accepted_at IS NULL AND i.steam_id < %(first_real)s
+          AND NOT EXISTS (SELECT 1 FROM app_user u WHERE u.steam_id = i.steam_id))
+"""
+"""The accounts that `PLAYERS` leaves out without `demo`, counted as its `people` are: the demo's
+invented users (`import-demo` creates them), and any pending invitation to a fake id made before
+`POST /invitations` refused them."""
+
+
+def _rows(conn: AdminDep, *, demo: bool) -> list[tuple[Any, ...]]:
+    return conn.execute(PLAYERS, {"demo": demo, "first_real": FIRST_REAL_STEAM_ID}).fetchall()
 
 
 def _state(row: tuple[Any, ...]) -> str:
@@ -136,13 +159,20 @@ def _player(row: tuple[Any, ...]) -> Player:
         else None,
         matches=row[14],
         last_match_at=row[15],
+        demo=row[16],
     )
 
 
 @router.get("/players")
-def players(conn: AdminDep) -> PlayerList:
-    """Every player: invited, joined, or followed, newest first."""
-    return PlayerList(items=[_player(row) for row in conn.execute(PLAYERS)])
+def players(conn: AdminDep, demo: bool = False) -> PlayerList:
+    """Every real player: invited, joined, or followed, newest first. The demo's invented
+    accounts (fake SteamIDs, `untraded-worker import-demo`) are only counted, unless `demo`:
+    then they are listed too, so that the admin can erase the demo user to rebuild the demo."""
+    hidden = 0
+    if not demo:
+        count = conn.execute(DEMO_ACCOUNTS, {"first_real": FIRST_REAL_STEAM_ID}).fetchone()
+        hidden = count[0] if count else 0
+    return PlayerList(items=[_player(row) for row in _rows(conn, demo=demo)], demo_hidden=hidden)
 
 
 @router.post("/invitations", status_code=status.HTTP_201_CREATED)
@@ -150,7 +180,8 @@ def invite(body: InvitationIn, conn: AdminDep, user: UserDep) -> Player:
     """Invites a Steam account: its first sign-in creates the user."""
     steam_id = body.steam_id.strip()
     name = body.display_name.strip()
-    if not STEAM_ID.match(steam_id):
+    # A fake id (below every real one) is the demo's: no Steam account could use the invitation.
+    if not STEAM_ID.match(steam_id) or int(steam_id) < FIRST_REAL_STEAM_ID:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {"field": "steam_id"})
     if not name or len(name) > 64:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {"field": "display_name"})
@@ -168,7 +199,7 @@ def invite(body: InvitationIn, conn: AdminDep, user: UserDep) -> Player:
         "invited_by = EXCLUDED.invited_by, created_at = now(), accepted_at = NULL",
         (int(steam_id), name, user),
     )
-    row = next(r for r in conn.execute(PLAYERS) if r[0] == steam_id)
+    row = next(r for r in _rows(conn, demo=False) if r[0] == steam_id)
     return _player(row)
 
 

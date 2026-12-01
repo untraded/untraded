@@ -98,14 +98,16 @@ function eraseRefusal(result: Awaited<ReturnType<typeof apiSend>>): string {
 /**
  * Erases a player and their data (not undone). Says how it went in the page's address: `erased`,
  * or `erase=missing` (404), `owner` (409 `owner_must_hand_over`: they own a team), `self` (another
- * 409: one's own account goes through the settings), `failed`.
+ * 409: one's own account goes through the settings), `failed`. Keeps the demo accounts shown
+ * when they were (`demo=1`).
  */
 export async function erasePlayer(formData: FormData): Promise<void> {
   const steamId = String(formData.get("steam_id"));
   if (!STEAM_ID.test(steamId)) return;
   const result = await apiSend(`/admin/players/${steamId}`, "DELETE");
   revalidatePath("/admin");
-  redirect(result.ok ? "/admin?erased=1" : `/admin?erase=${eraseRefusal(result)}`);
+  const demo = formData.get("demo") === "1" ? "&demo=1" : "";
+  redirect(result.ok ? `/admin?erased=1${demo}` : `/admin?erase=${eraseRefusal(result)}${demo}`);
 }
 
 export type CreateTeamState = {

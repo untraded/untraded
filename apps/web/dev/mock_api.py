@@ -1019,6 +1019,18 @@ def player(
         else None,
         "matches": matches,
         "last_match_at": iso(NOW - dt.timedelta(days=n % 4)) if matches else None,
+        "demo": False,
+    }
+
+
+def demo_account(steam_id: int, name: str, matches: int) -> dict[str, Any]:
+    """An invented account of the demo (`import-demo`): consent for analysis only, no source.
+    The API hides them from the admin's list unless `demo=true` (a fake SteamID, below every
+    real one; the mock's other players are fake too, but stand for real ones)."""
+    return player(9, name, "consented", matches=matches) | {
+        "steam_id": str(steam_id),
+        "last_seen_at": None,
+        "demo": True,
     }
 
 
@@ -1048,6 +1060,9 @@ PLAYERS: list[dict[str, Any]] = [
     player(6, "Quill", "joined"),
     player(7, "Marlow", "withdrawn", matches=5),
     player(8, "Juno", "invited"),
+    demo_account(76561190000100001, "Demo", 30),
+    demo_account(76561190000150001, "Corvo", 30),
+    demo_account(76561190000150002, "Lumen", 28),
 ]
 
 HEALTH: dict[str, Any] = {
@@ -2375,7 +2390,10 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/admin/") and not ME_STATE["admin"]:
             return self.reply(403, {"detail": "admins only"})
         if path == "/admin/players":
-            return self.reply(200, {"items": PLAYERS})
+            demo = urllib.parse.parse_qs(query).get("demo", [""])[0] == "true"
+            listed = [p for p in PLAYERS if demo or not p["demo"]]
+            hidden = 0 if demo else len(PLAYERS) - len(listed)
+            return self.reply(200, {"items": listed, "demo_hidden": hidden})
         if path == "/admin/health":
             return self.reply(200, HEALTH)
         if path == "/admin/invitation-requests":
@@ -2483,7 +2501,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/admin/invitations":
             steam_id = str(body.get("steam_id", "")).strip()
             name = str(body.get("display_name", "")).strip()
-            if not re.fullmatch(r"7656119\d{10}", steam_id):
+            # As in the API, a demo account's fake id (below every real one) is refused.
+            fake = steam_id.isdigit() and int(steam_id) < 76561197960265728
+            if not re.fullmatch(r"7656119\d{10}", steam_id) or fake:
                 return self.reply(422, {"detail": {"field": "steam_id"}})
             if not name or len(name) > 64:
                 return self.reply(422, {"detail": {"field": "display_name"}})
