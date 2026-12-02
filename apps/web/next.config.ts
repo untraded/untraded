@@ -8,12 +8,15 @@ const config: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
   experimental: {
-    // The browser keeps a visited dynamic page for 30 s, so going back and forth between pages
-    // does not ask the server again each time. Every server action that changes data calls
-    // `revalidatePath` or sets a cookie, and `router.refresh()` (upload, time zone) clears it too:
-    // only data written elsewhere (a match the worker just parsed) can show up to 30 s late, which
-    // a reload settles. Long enough to cover browsing, short enough to stay current.
-    staleTimes: { dynamic: 30 },
+    // The browser keeps a visited dynamic page for 2 minutes, so going back and forth between
+    // pages does not ask the server (and the API) again each time. Every server action that
+    // changes data calls `revalidatePath` or sets a cookie, which empties this cache in the
+    // browser, and `router.refresh()` (upload, time zone) refetches the page: a player's own change
+    // never shows stale. Only what is written elsewhere can show up to 2 minutes late on a page
+    // already visited: a match the worker just parsed or a new session, a teammate's comment or
+    // roster change, an invitation request or the server's health in the admin. A reload settles
+    // it. This cache is in the browser's memory, per tab: nothing is shared between players.
+    staleTimes: { dynamic: 120 },
   },
   // The formulas pages read `docs/metrics/` of the repository at run time: ship them beside the
   // standalone server (`src/lib/metric-docs-files.ts`).

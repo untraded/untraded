@@ -65,3 +65,76 @@ export async function Loading({
 export function slots(count: number): string[] {
   return Array.from({ length: count }, (_, i) => `slot-${i}`);
 }
+
+/**
+ * A panel while it loads: the title band of `Panel` (the title known, or a placeholder), with a
+ * placeholder line at its right, then the body with the same paddings. Pages and parts of pages
+ * share it, so a skeleton's band is always exactly the real one's height.
+ */
+export function PanelSkeleton({
+  title,
+  note,
+  aside = "w-24",
+  asideClassName,
+  flush = false,
+  className,
+  bodyClassName,
+  children,
+}: {
+  title?: string;
+  /** A short note at the band's right known before the page (a hint, a rule), in place of the
+   * placeholder: as the band of `Panel` sets it. */
+  note?: string;
+  /** The width classes of the placeholder at the band's right; `null` for none. */
+  aside?: string | null;
+  /** Classes of the placeholder's line itself (its place in the band). */
+  asideClassName?: string;
+  flush?: boolean;
+  className?: string;
+  bodyClassName?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className={cn("rounded-lg border border-border bg-card", className)}>
+      <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-t-[3px] border-b border-border bg-panel-head px-3.5 py-1.5">
+        {title ? (
+          <h2 className="text-[0.8125rem] font-semibold">{title}</h2>
+        ) : (
+          <SkeletonLine className="text-[0.8125rem]" width="w-28" />
+        )}
+        {note ? (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">{note}</div>
+        ) : (
+          aside && <SkeletonLine className={cn("text-xs", asideClassName)} width={aside} />
+        )}
+      </div>
+      <div className={cn(!flush && "px-3.5 py-3", bodyClassName)}>{children}</div>
+    </div>
+  );
+}
+
+/**
+ * Rows of a list on their way, edge to edge in a `flush` panel: each row two lines (what it is,
+ * then a detail), with a short value at its right, as most of the site's lists are on a phone.
+ */
+export function RowsSkeleton({ rows, className }: { rows: number; className?: string }) {
+  return (
+    <div>
+      {slots(rows).map((i) => (
+        <div
+          key={i}
+          className={cn(
+            "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-t border-line-soft px-3.5 py-2.5 first:border-t-0",
+            className,
+          )}
+        >
+          <div>
+            <SkeletonLine width="w-40 max-w-full" />
+            <SkeletonLine className="mt-1 text-xs" width="w-28" />
+          </div>
+          <SkeletonLine className="text-sm" width="w-14" />
+        </div>
+      ))}
+    </div>
+  );
+}

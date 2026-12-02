@@ -1,45 +1,39 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { ReactNode } from "react";
-import { Skeleton, SkeletonLine, slots } from "@/components/skeleton";
-import { cn } from "@/lib/cn";
+import { PanelSkeleton, Skeleton, SkeletonLine, slots } from "@/components/skeleton";
+import { ContextBar } from "@/components/ui/context-bar";
 
 /**
  * The parts of the match page while they load, each with the real part's band, paddings, text
  * sizes and row counts, so nothing moves when the real one replaces it.
  */
 
-/** A panel's frame while it loads: the title band (the title known or a placeholder, and a
- * placeholder at its right), then the body. Same band and paddings as `Panel`. */
-function PanelFrame({
-  title,
-  aside = "w-24",
-  asideClassName,
-  flush = false,
-  bodyClassName,
-  children,
+/** The place of the match's context bar (map, score and result, when and the mode, then the
+ * player's two ratings), so that the page does not jump when it arrives. Same as `MatchContext`. */
+export function MatchContextSkeleton({
+  label,
+  ratings = true,
 }: {
-  /** Classes of the placeholder's line itself (its place in the band). */
-  asideClassName?: string;
-  title?: string;
-  /** The width classes of the placeholder at the band's right; `null` for none. */
-  aside?: string | null;
-  flush?: boolean;
-  bodyClassName?: string;
-  children: ReactNode;
+  label: string;
+  /** Without the ratings: a team's match, whose bar has none. */
+  ratings?: boolean;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-card">
-      <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-t-[3px] border-b border-border bg-panel-head px-3.5 py-1.5">
-        {title ? (
-          <h2 className="text-[0.8125rem] font-semibold">{title}</h2>
-        ) : (
-          <SkeletonLine className="text-[0.8125rem]" width="w-28" />
-        )}
-        {aside && <SkeletonLine className={cn("text-xs", asideClassName)} width={aside} />}
+    <ContextBar label={label}>
+      <div className="flex items-baseline gap-x-3 xl:shrink-0">
+        <SkeletonLine className="text-lg leading-tight" width="w-24" />
+        <SkeletonLine className="text-lg leading-tight" width="w-12" />
+        <Skeleton className="h-6 w-20 self-center rounded-sm" />
       </div>
-      <div className={cn(!flush && "px-3.5 py-3", bodyClassName)}>{children}</div>
-    </div>
+      <SkeletonLine className="text-[0.8125rem] xl:shrink-0" width="w-52" />
+      {ratings && (
+        <div className="flex gap-6 lg:ml-auto">
+          {slots(2).map((i) => (
+            <Skeleton key={i} className="h-[2.125rem] w-24" />
+          ))}
+        </div>
+      )}
+    </ContextBar>
   );
 }
 
@@ -49,7 +43,7 @@ export function RoundsSkeleton({ title }: { title?: string }) {
   const half = slots(12);
   return (
     // On a phone the legend takes a line of its own under the title, as the real one does.
-    <PanelFrame
+    <PanelSkeleton
       title={title}
       aside="w-72 max-w-full"
       asideClassName="basis-full sm:basis-auto"
@@ -80,7 +74,7 @@ export function RoundsSkeleton({ title }: { title?: string }) {
         </div>
       </div>
       <SkeletonLine className="text-xs" width="w-40" />
-    </PanelFrame>
+    </PanelSkeleton>
   );
 }
 
@@ -91,9 +85,9 @@ export function RoundsSkeleton({ title }: { title?: string }) {
  */
 export function ReviewSkeleton({ title }: { title?: string }) {
   return (
-    <PanelFrame title={title}>
+    <PanelSkeleton title={title}>
       <SkeletonLine className="text-sm" width="w-64 max-w-full" />
-    </PanelFrame>
+    </PanelSkeleton>
   );
 }
 
@@ -104,7 +98,7 @@ export function ReviewSkeleton({ title }: { title?: string }) {
  */
 export function SelfNormSkeleton() {
   return (
-    <PanelFrame aside="w-12" flush>
+    <PanelSkeleton aside="w-12" flush>
       {slots(5).map((i) => (
         <div
           key={i}
@@ -126,14 +120,14 @@ export function SelfNormSkeleton() {
         <SkeletonLine width="w-72 max-w-full" />
         <SkeletonLine width="w-full" />
       </div>
-    </PanelFrame>
+    </PanelSkeleton>
   );
 }
 
 /** The rating panel: the value, the level, the parts as bars, the hint. */
 export function RatingSkeleton({ title }: { title?: string }) {
   return (
-    <PanelFrame title={title} aside="w-16" bodyClassName="flex flex-col gap-3">
+    <PanelSkeleton title={title} aside="w-16" bodyClassName="flex flex-col gap-3">
       <SkeletonLine className="text-3xl" width="w-20" />
       <SkeletonLine className="text-sm" width="w-48" />
       <div className="flex flex-col gap-1.5">
@@ -149,14 +143,14 @@ export function RatingSkeleton({ title }: { title?: string }) {
         ))}
       </div>
       <SkeletonLine className="text-xs" width="w-72 max-w-full" />
-    </PanelFrame>
+    </PanelSkeleton>
   );
 }
 
 /** The player's numbers by side: a two-line head, then seven rows, edge to edge. */
 export function SidesSkeleton({ title }: { title?: string }) {
   return (
-    <PanelFrame title={title} aside={null} flush bodyClassName="text-sm">
+    <PanelSkeleton title={title} aside={null} flush bodyClassName="text-sm">
       <div className="flex justify-end gap-6 px-3.5 py-2 text-xs">
         {[0, 1].map((i) => (
           <div key={i} className="w-18">
@@ -171,14 +165,14 @@ export function SidesSkeleton({ title }: { title?: string }) {
           <SkeletonLine width="w-36" />
         </div>
       ))}
-    </PanelFrame>
+    </PanelSkeleton>
   );
 }
 
 /** One team: its band (name, score), the column names, five players, edge to edge. */
 export function TeamSkeleton() {
   return (
-    <PanelFrame aside="w-6" flush bodyClassName="text-[0.8125rem]">
+    <PanelSkeleton aside="w-6" flush bodyClassName="text-[0.8125rem]">
       <div className="px-3.5 py-1.5">
         <SkeletonLine className="text-xs" width="w-full" />
       </div>
@@ -188,6 +182,6 @@ export function TeamSkeleton() {
           <SkeletonLine width="w-32" />
         </div>
       ))}
-    </PanelFrame>
+    </PanelSkeleton>
   );
 }
