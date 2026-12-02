@@ -216,6 +216,24 @@ async function Sessions({ tone, followed }: { tone: Tone; followed: boolean }) {
 }
 
 /**
+ * The whole page while it loads (`app/(home)/loading.tsx`): the title, then the report's place.
+ * Nothing for the matches being analysed, as on the page while they load.
+ */
+export async function DashboardSkeleton() {
+  const t = await getTranslations("dashboard");
+  return (
+    <div className="flex flex-col gap-3 md:gap-4">
+      <h1 className="sr-only text-2xl font-semibold md:not-sr-only md:text-[1.75rem]">
+        {t("title")}
+      </h1>
+      <Loading className="flex flex-col gap-3 md:gap-4">
+        <SessionsSkeleton />
+      </Loading>
+    </div>
+  );
+}
+
+/**
  * The page while the report loads, laid out as `Sessions` lays out a player with sessions (the
  * common case): the latest session with its figures, three priorities and its button, what to
  * work on and the previous priorities side by side, then the recent sessions on a computer, as their rows.
