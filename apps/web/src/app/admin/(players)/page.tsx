@@ -34,6 +34,18 @@ export async function generateMetadata(): Promise<Metadata> {
   return adminOnlyMetadata(async () => (await getTranslations("admin"))("players"));
 }
 
+/** How newcomers get in, and how many places open sign-up has taken against its cap. */
+function signupLine(
+  t: Awaited<ReturnType<typeof getTranslations<"admin">>>,
+  mode: "open" | "invite",
+  count: number,
+  max: number | null | undefined,
+): string {
+  if (mode === "invite") return t("signupInvite");
+  if (max == null) return t("signupOpen", { count });
+  return t(count >= max ? "signupFull" : "signupOpenCap", { count, max });
+}
+
 const ERASE_NOTES = {
   missing: "eraseMissing",
   owner: "eraseOwner",
@@ -82,6 +94,11 @@ export default async function AdminPlayers({
     <>
       <AdminHeader current="players">
         <span className="tabular-nums">{t("playersCount", { count: players.length })}</span>
+        {playerList?.signup && (
+          <span className="tabular-nums" title={t("signupHint")}>
+            {signupLine(t, playerList.signup, playerList.accounts ?? 0, playerList.max_users)}
+          </span>
+        )}
         {requests.length > 0 && (
           <a
             href="#requests"

@@ -56,6 +56,8 @@ stack variables.
 | `BOT_REFRESH_TOKEN` | first start | the bot's refresh token, if you have one (see below) |
 | `UNTRADED_DEMO_RETENTION_DAYS` | no | days to keep raw demos after parsing; unset keeps them, `0` deletes them once parsed |
 | `UNTRADED_ADMIN_STEAM_IDS` | for invitations | SteamID64s of the admins, comma-separated. From the site's admin pages (API: `/admin`) they invite players, pause, resume or remove a followed player, erase a player, and follow the jobs, the collector, the backups and the disk |
+| `UNTRADED_SIGNUP` | no | who may create an account. `invite` (the default): only a player an admin invited, or who comes by a team's invitation link; anyone else may ask for an invitation, which admins see at `/admin`. `open`: anyone who signs in with Steam gets an account. Either way, every new player agrees to the consent text before anything else, and nothing of theirs is collected until they give their codes. Keep `invite` for a private instance: `open` lets the whole internet in |
+| `UNTRADED_MAX_USERS` | no | with `UNTRADED_SIGNUP=open`, the most accounts open sign-up lets in; past it, a newcomer is told the beta is full and may ask for a place (admins' invitations and teams' links still work). Counted: real accounts not erased, whatever their consent (an account that has not consented yet, or withdrew, may consent at any time): only erasing an account frees its place (`/admin` shows the count). An erased player may sign up again once the erasure is done, as a new account. Unset or `0`: no cap. Mind the load: each new player's past month of Premier matches is downloaded and parsed, by a single worker |
 | `UNTRADED_DEMO_STEAM_ID` | no | the demo account's SteamID64 (`76561190000100001`), once loaded (`untraded-worker import-demo`, below): `/api/auth/demo` opens it to anyone, read-only, and the landing page offers it (give the web service the same value; `compose.yaml` does). Only a fake id (below `76561197960265728`) is accepted |
 | `FACEIT_API_KEY` | no | a FACEIT Data API key (server side, from FACEIT's developer portal): FACEIT demos sent from the site take the date of their match instead of the file's (the download's) |
 | `UNTRADED_CONSENT_VERSION` | no | the version of the consent text invited players agree to on the site (`2`, which covers the demos players send). Change it when the text changes: players then agree again |
@@ -106,13 +108,14 @@ Then, once:
    matches after it are collected.
 
 The next round (or `docker compose restart collector`) picks the player up. `add-source` also
-**invites** the player to the site: signing in is open only to Steam accounts with a user or an
-invitation.
+**invites** the player to the site: with `UNTRADED_SIGNUP=invite` (the default), signing in is
+open only to Steam accounts with a user or an invitation.
 
 If you follow other players, record their consent with `--text-version` (and `--corpus` for the
 research corpus) on `add-source`, or later with the `consent` command.
 
-**From the site** (admins only): invite a player by their SteamID64. Their first sign-in with
+**From the site** (admins only): invite a player by their SteamID64 (with
+`UNTRADED_SIGNUP=open`, players need no invitation until `UNTRADED_MAX_USERS` is reached). Their first sign-in with
 Steam creates their account; they then agree to the consent text and give their two codes, which
 the API checks with Steam and stores encrypted. No command line, and the admin never sees the
 codes. Players give new codes from their settings when the collector cannot follow them any more,

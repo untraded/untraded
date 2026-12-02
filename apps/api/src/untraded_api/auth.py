@@ -9,10 +9,14 @@ session cookie holds a random token; the database stores its sha256.
 A team's invitation link also lets a new Steam account in (migration 0016): `/auth/steam` keeps
 its token in the sign-in cookie, and the callback hands its hash to `open_auth_session`.
 
-A Steam account that is not invited may ask for an invitation (migration 0011): the callback
-gives it a short-lived signed cookie naming the account Steam just proved, and
-`POST /auth/invitation-request` records the request with it. Nothing is recorded unless the
-visitor asks.
+An instance may open its sign-up (`UNTRADED_SIGNUP=open`, migration 0023): then any Steam
+account gets in, up to `UNTRADED_MAX_USERS` accounts. Every new account gives its consent before
+anything else (the web's `/welcome`), whichever way it came in.
+
+A Steam account that is not let in (not invited, or the beta is full) may ask for an invitation
+(migration 0011): the callback gives it a short-lived signed cookie naming the account Steam
+just proved, and `POST /auth/invitation-request` records the request with it. Nothing is
+recorded unless the visitor asks.
 """
 
 # No `from __future__ import annotations`: FastAPI reads the dependencies from the annotations.
@@ -192,23 +196,25 @@ def _callback(request: Request, db: Database, settings: Settings) -> RedirectRes
     if not INVITE_TOKEN.match(invite):
         invite = ""
     persona = None
-    if invite and settings.steam_api_key:
+    if (invite or settings.signup_open) and settings.steam_api_key:
         # A new account's first name: its Steam name, as an admin's invitation names it.
         persona = steam.persona_name(client, settings.steam_api_key, steam_id)
     token = secrets.token_urlsafe(32)
     with db.transaction(None) as conn:
         row = conn.execute(
-            "SELECT open_auth_session(%s, %s, %s, %s, %s)",
+            "SELECT open_auth_session(%s, %s, %s, %s, %s, %s, %s)",
             (
                 steam_id,
                 token_hash(token),
                 settings.session_ttl,
                 token_hash(invite) if invite else None,
                 persona,
+                settings.signup_open,
+                settings.max_users,
             ),
         ).fetchone()
     if row is None or row[0] is None:
-        refused = back_to_web(settings, "not_invited")
+        refused = back_to_web(settings, "full" if beta_full(db, settings) else "not_invited")
         refused.set_cookie(
             REQUEST_COOKIE,
             request_token(steam_id),
@@ -264,6 +270,29 @@ def request_invitation(
     response = back_to_web(settings, "requested")
     response.delete_cookie(REQUEST_COOKIE, path="/", secure=settings.cookie_secure, httponly=True)
     return response
+
+
+class Signup(BaseModel):
+    mode: str
+    """`open`: signing in with Steam creates an account; `invite`: an invitation is needed."""
+    full: bool
+    """In `open` mode, whether the beta has reached its cap: a new account asks for a place."""
+
+
+def beta_full(db: Database, settings: Settings) -> bool:
+    """Whether open sign-up has reached `UNTRADED_MAX_USERS` (always false in `invite` mode)."""
+    if not settings.signup_open or settings.max_users is None:
+        return False
+    with db.transaction(None) as conn:
+        row = conn.execute("SELECT signup_accounts()").fetchone()
+    return row is not None and row[0] >= settings.max_users
+
+
+@router.get("/signup")
+def signup(db: DatabaseDep, settings: SettingsDep) -> Signup:
+    """How a new account gets in here, for the web's texts. Public: it says whether the beta is
+    full, never how many accounts there are."""
+    return Signup(mode="open" if settings.signup_open else "invite", full=beta_full(db, settings))
 
 
 DEMO_SESSION = dt.timedelta(hours=2)

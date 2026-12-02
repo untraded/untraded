@@ -71,6 +71,13 @@ class Settings:
     demo_steam_id: int | None = None
     """`UNTRADED_DEMO_STEAM_ID`: the demo account (`untraded-worker import-demo`), open to anyone
     in read-only through `/auth/demo`; unset, there is no public demo."""
+    signup_open: bool = False
+    """`UNTRADED_SIGNUP=open`: any Steam account that signs in gets an account (it still gives
+    its consent first). `invite`, the default: only an admin's invitation or a team's invitation
+    link lets a new account in, so a private instance is not open to the internet by surprise."""
+    max_users: int | None = None
+    """`UNTRADED_MAX_USERS`, in open sign-up: past this many accounts (`signup_accounts()`), a
+    new account asks for an invitation instead. Unset or 0: no cap. Invitations ignore it."""
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -100,6 +107,8 @@ class Settings:
             uploads_per_day=int(os.environ.get("UNTRADED_UPLOADS_PER_DAY", "20")),
             uploads_in_flight=int(os.environ.get("UNTRADED_UPLOADS_IN_FLIGHT", "3")),
             demo_steam_id=demo_account(os.environ.get("UNTRADED_DEMO_STEAM_ID")),
+            signup_open=signup_mode(os.environ.get("UNTRADED_SIGNUP")) == "open",
+            max_users=max_users(os.environ.get("UNTRADED_MAX_USERS")),
             clip_store=clips.from_env(),
             clip_max_bytes=int(float(os.environ.get("UNTRADED_CLIP_MAX_MB", "30")) * 1e6),
             clip_max_seconds=round(float(os.environ.get("UNTRADED_CLIP_MAX_SECONDS", "30"))),
@@ -125,3 +134,27 @@ def demo_account(value: str | None) -> int | None:
     if steam_id >= FIRST_REAL_STEAM_ID:
         raise ValueError("UNTRADED_DEMO_STEAM_ID must be a fake id (untraded-worker import-demo)")
     return steam_id
+
+
+SIGNUP_MODES = ("invite", "open")
+MAX_USERS_LIMIT = 1_000_000
+"""Far above any instance, and within the database's `integer`."""
+
+
+def signup_mode(value: str | None) -> str:
+    """`UNTRADED_SIGNUP`: `invite` when unset; anything else than the two modes is refused, so a
+    typo cannot open an instance, or close it, without anyone noticing."""
+    mode = (value or "").strip().lower() or "invite"
+    if mode not in SIGNUP_MODES:
+        raise ValueError("UNTRADED_SIGNUP must be `invite` or `open`")
+    return mode
+
+
+def max_users(value: str | None) -> int | None:
+    """`UNTRADED_MAX_USERS`: None (no cap) when unset or 0; a negative number is refused."""
+    if not value or not value.strip():
+        return None
+    cap = int(value)
+    if not 0 <= cap <= MAX_USERS_LIMIT:
+        raise ValueError(f"UNTRADED_MAX_USERS must be from 0 (no cap) to {MAX_USERS_LIMIT}")
+    return cap or None

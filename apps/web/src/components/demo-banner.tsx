@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 import { getTranslations } from "next-intl/server";
+import { getSignup } from "@/lib/api";
 import { PUBLIC_API_PATH } from "@/lib/api-path";
+import { signupLink } from "@/lib/signup";
 
 /** On every page of the public demo: what it is, and how to get a real account (signing in with
- * Steam: a player not yet invited can ask for an invitation there). */
+ * Steam: it joins an open beta; a player it does not let in can ask for a place there). */
 export async function DemoBanner() {
-  const t = await getTranslations("demo");
+  const [t, signup] = await Promise.all([getTranslations("demo"), getSignup()]);
   return (
     <p
       role="note"
@@ -17,7 +19,7 @@ export async function DemoBanner() {
         href={`${PUBLIC_API_PATH}/auth/steam`}
         className="ml-auto text-link underline underline-offset-3"
       >
-        {t("invite")}
+        {t(signupLink(signup))}
       </a>
     </p>
   );
