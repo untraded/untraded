@@ -69,6 +69,13 @@ class PlayerList(BaseModel):
     demo_hidden: int
     """The demo's invented accounts left out of `items` (`GET /admin/players?demo=true`
     lists them too); 0 when they are listed."""
+    signup: str = "invite"
+    """`UNTRADED_SIGNUP`: `open` (any Steam account gets in, up to the cap) or `invite`."""
+    accounts: int = 0
+    """The accounts that hold a place under the cap (`signup_accounts()`): real and not erased,
+    whatever their consent (only erasure frees a place)."""
+    max_users: int | None = None
+    """`UNTRADED_MAX_USERS`: the cap of open sign-up; null for none."""
 
 
 class InvitationRequest(BaseModel):
@@ -164,7 +171,7 @@ def _player(row: tuple[Any, ...]) -> Player:
 
 
 @router.get("/players")
-def players(conn: AdminDep, demo: bool = False) -> PlayerList:
+def players(conn: AdminDep, settings: SettingsDep, demo: bool = False) -> PlayerList:
     """Every real player: invited, joined, or followed, newest first. The demo's invented
     accounts (fake SteamIDs, `untraded-worker import-demo`) are only counted, unless `demo`:
     then they are listed too, so that the admin can erase the demo user to rebuild the demo."""
@@ -172,7 +179,14 @@ def players(conn: AdminDep, demo: bool = False) -> PlayerList:
     if not demo:
         count = conn.execute(DEMO_ACCOUNTS, {"first_real": FIRST_REAL_STEAM_ID}).fetchone()
         hidden = count[0] if count else 0
-    return PlayerList(items=[_player(row) for row in _rows(conn, demo=demo)], demo_hidden=hidden)
+    accounts = conn.execute("SELECT signup_accounts()").fetchone()
+    return PlayerList(
+        items=[_player(row) for row in _rows(conn, demo=demo)],
+        demo_hidden=hidden,
+        signup="open" if settings.signup_open else "invite",
+        accounts=accounts[0] if accounts else 0,
+        max_users=settings.max_users,
+    )
 
 
 @router.post("/invitations", status_code=status.HTTP_201_CREATED)

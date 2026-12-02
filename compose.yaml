@@ -183,6 +183,11 @@ services:
       UNTRADED_WEB_URL: ${UNTRADED_SITE_URL:-http://localhost:3000}
       # SteamID64s of the admins, comma-separated: they invite players at /admin.
       UNTRADED_ADMIN_STEAM_IDS: ${UNTRADED_ADMIN_STEAM_IDS:-}
+      # Who may create an account: `invite` (an admin's invitation or a team's link) or `open`
+      # (anyone who signs in with Steam, then the consent). Open up to UNTRADED_MAX_USERS
+      # accounts; unset or 0 for no cap.
+      UNTRADED_SIGNUP: ${UNTRADED_SIGNUP:-invite}
+      UNTRADED_MAX_USERS: ${UNTRADED_MAX_USERS:-}
       # The consent text players agree to on the site (its version).
       UNTRADED_CONSENT_VERSION: ${UNTRADED_CONSENT_VERSION:-2}
       UNTRADED_DEMO_STEAM_ID: ${UNTRADED_DEMO_STEAM_ID:-}

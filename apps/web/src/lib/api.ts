@@ -789,9 +789,16 @@ export const getMatch = (id: string) => apiGet<MatchDetail>(`/matches/${encodeUR
 /** The real players; with `demo`, the demo's invented accounts too (`demo_hidden` counts them
  * when they are left out). */
 export const getAdminPlayers = (demo = false) =>
-  apiGet<{ items: AdminPlayer[]; demo_hidden: number }>(
-    demo ? "/admin/players?demo=true" : "/admin/players",
-  );
+  apiGet<{
+    items: AdminPlayer[];
+    demo_hidden: number;
+    /** Absent from an API that predates open sign-up. */
+    signup?: "open" | "invite";
+    /** The accounts that hold a place under the cap. */
+    accounts?: number;
+    /** `UNTRADED_MAX_USERS`; null for no cap. */
+    max_users?: number | null;
+  }>(demo ? "/admin/players?demo=true" : "/admin/players");
 export const getAdminHealth = () => apiGet<Health>("/admin/health");
 export const getInvitationRequests = () =>
   apiGet<{ items: InvitationRequest[] }>("/admin/invitation-requests");
@@ -927,6 +934,30 @@ export const findInvitation = cache(async function findInvitation(
   if (response.status === 404 || response.status === 422) return null;
   if (!response.ok) throw new ApiError(`API team invitation: HTTP ${response.status}`);
   return (await response.json()) as InvitationPreview;
+});
+
+/** How a new account gets into this instance (`GET /signup`, `UNTRADED_SIGNUP`). */
+export interface Signup {
+  /** `open`: signing in with Steam creates an account; `invite`: it needs an invitation. */
+  mode: "open" | "invite";
+  /** In `open` mode, the beta reached its cap (`UNTRADED_MAX_USERS`): newcomers ask for a place. */
+  full: boolean;
+}
+
+/** The invitation wording, when the API cannot say (an older API, or no answer). */
+const INVITE_ONLY: Signup = { mode: "invite", full: false };
+
+/** How a new account gets in, for the texts of the landing page and the demo: never throws. */
+export const getSignup = cache(async function getSignup(): Promise<Signup> {
+  try {
+    // Kept 30 s: every anonymous visit to the home page reads it, and it changes rarely.
+    const response = await fetch(`${internalApiUrl()}/signup`, { next: { revalidate: 30 } });
+    if (!response.ok) return INVITE_ONLY;
+    const body = (await response.json()) as Partial<Signup>;
+    return body.mode === "open" ? { mode: "open", full: body.full === true } : INVITE_ONLY;
+  } catch {
+    return INVITE_ONLY;
+  }
 });
 
 /** How many pages of matches the match page reads at most for the player's previous matches (30

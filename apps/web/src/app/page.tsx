@@ -8,7 +8,7 @@ import { Dashboard } from "@/components/dashboard";
 import { Landing } from "@/components/landing";
 import { buttonVariants } from "@/components/ui/button";
 import { pickTone, SPACE_COOKIE, TONE_COOKIE } from "@/i18n/locale";
-import { getMe, PUBLIC_API_PATH } from "@/lib/api";
+import { getMe, getSignup, PUBLIC_API_PATH } from "@/lib/api";
 import { onboardingStep } from "@/lib/onboarding";
 import { demoEnabled, discordUrl } from "@/lib/site";
 import { rememberedTeam } from "@/lib/space";
@@ -35,16 +35,23 @@ export default async function Home({
     if (step !== null && teams.length === 0) redirect("/welcome");
     return <Dashboard me={me} tone={pickTone(store.get(TONE_COOKIE)?.value)} />;
   }
-  const t = await getTranslations("home");
-  const { signin, erased } = await searchParams;
+  const [t, { signin, erased }, signup] = await Promise.all([
+    getTranslations("home"),
+    searchParams,
+    getSignup(),
+  ]);
+  // Not let in: not invited, or (open sign-up) the beta is full. Either way, they may ask.
+  const refused = signin === "not_invited" || signin === "full";
   const problem =
     signin === "not_invited"
       ? t("notInvited")
-      : signin === "failed"
-        ? t("failed")
-        : signin === "request_expired"
-          ? t("requestExpired")
-          : null;
+      : signin === "full"
+        ? t("full")
+        : signin === "failed"
+          ? t("failed")
+          : signin === "request_expired"
+            ? t("requestExpired")
+            : null;
   const notice = signin === "requested" ? t("requested") : erased && !problem ? t("erased") : null;
   const discord = discordUrl();
   const status = (
@@ -59,7 +66,7 @@ export default async function Home({
           {problem}
         </p>
       )}
-      {signin === "not_invited" && (
+      {refused && (
         // A plain form: the API records the request with its signed cookie, then comes back here.
         <form
           method="post"
@@ -67,12 +74,14 @@ export default async function Home({
           className="flex flex-col items-start gap-2"
         >
           <button type="submit" className={buttonVariants()}>
-            {t("requestInvite")}
+            {t(signin === "full" ? "requestPlace" : "requestInvite")}
           </button>
-          <p className="max-w-md text-xs text-muted-foreground">{t("requestLead")}</p>
+          <p className="max-w-md text-xs text-muted-foreground">
+            {t(signin === "full" ? "requestPlaceLead" : "requestLead")}
+          </p>
         </form>
       )}
     </>
   );
-  return <Landing status={status} discord={discord} demo={demoEnabled()} />;
+  return <Landing status={status} discord={discord} demo={demoEnabled()} signup={signup} />;
 }

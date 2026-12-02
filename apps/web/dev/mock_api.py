@@ -25,6 +25,9 @@ and `STEA-MDOWN-0503` stands for Steam not answering (503). As in the API, codes
 what is pasted, and two codes pasted the other way round are put back in place.
 `/api/mock/health/<state>` switches the admin's health page: `good` (the default), `late` (old
 dump and copy, disk filling up) or `failing` (no dump, the copy failed, disk nearly full).
+`/api/mock/signup/<mode>` switches how newcomers get in (`GET /signup`, the landing's texts):
+`invite` (the default), `open` or `full` (open, cap reached: `/api/auth/steam` then comes back
+with `?signin=full` and no session, to show the request for a place).
 Erasure: `POST /me/erase` signs the player out (signing in again starts afresh), and erasing a
 player from the admin removes them from the list (409 for the admin themself).
 
@@ -53,6 +56,8 @@ MAPS = ["de_mirage", "de_ancient", "de_inferno", "de_nuke", "de_dust2", "de_anub
 # The latest match an hour ago, so the lists show today, yesterday, this week… as the site sees them.
 NOW = dt.datetime.now(dt.UTC).replace(minute=0, second=0, microsecond=0)
 rand = random.Random(7)
+SIGNUP: dict[str, Any] = {"mode": "invite", "full": False}
+"""`GET /signup`, switched by `/api/mock/signup/<mode>`."""
 
 
 def iso(moment: dt.datetime) -> str:
@@ -2318,10 +2323,22 @@ class Handler(BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         if path == "/health":
             return self.reply(200, {"status": "ok"})
+        if path == "/signup":
+            return self.reply(200, SIGNUP)
+        if found := re.fullmatch(r"/mock/signup/(\w+)", path):
+            if found[1] not in ("invite", "open", "full"):
+                return self.reply(404, {"detail": "modes: invite, open, full"})
+            SIGNUP.update(
+                mode="invite" if found[1] == "invite" else "open", full=found[1] == "full"
+            )
+            return self.reply(303, headers={"location": f"{WEB}/"})
         if path == "/auth/demo":
             cookie = f"{COOKIE}=demo; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400"
             return self.reply(303, headers={"location": f"{WEB}/", "set-cookie": cookie})
         if path == "/auth/steam":
+            if SIGNUP["full"]:
+                # As the API when the beta is full: no session, the request for a place instead.
+                return self.reply(303, headers={"location": f"{WEB}/?signin=full"})
             cookie = f"{COOKIE}=mock; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000"
             # A team invitation link comes back to its page, where nothing is joined yet.
             invite = urllib.parse.parse_qs(query).get("team_invite", [""])[0]
@@ -2393,7 +2410,17 @@ class Handler(BaseHTTPRequestHandler):
             demo = urllib.parse.parse_qs(query).get("demo", [""])[0] == "true"
             listed = [p for p in PLAYERS if demo or not p["demo"]]
             hidden = 0 if demo else len(PLAYERS) - len(listed)
-            return self.reply(200, {"items": listed, "demo_hidden": hidden})
+            real = [p for p in PLAYERS if not p["demo"] and p["state"] != "invited"]
+            return self.reply(
+                200,
+                {
+                    "items": listed,
+                    "demo_hidden": hidden,
+                    "signup": SIGNUP["mode"],
+                    "accounts": len(real),
+                    "max_users": len(real) if SIGNUP["full"] else 200,
+                },
+            )
         if path == "/admin/health":
             return self.reply(200, HEALTH)
         if path == "/admin/invitation-requests":

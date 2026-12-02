@@ -9,6 +9,7 @@ import { LogoHorizontal } from "@/components/brand/logo";
 import { Choice } from "@/components/choice";
 import { buttonVariants } from "@/components/ui/button";
 import { LOCALES } from "@/i18n/locale";
+import type { Signup } from "@/lib/api";
 import { PUBLIC_API_PATH } from "@/lib/api-path";
 import { cn } from "@/lib/cn";
 
@@ -56,6 +57,15 @@ function Feature({ title, text, children }: { title: string; text: string; child
   );
 }
 
+/** The note under the ways in: the demo (when there is one), then how the beta lets people in. */
+function betaNote(signup: Signup, demo: boolean) {
+  if (signup.mode === "open") {
+    if (signup.full) return demo ? "betaFullNote" : "betaFull";
+    return demo ? "betaOpenNote" : "betaOpen";
+  }
+  return demo ? "betaNote" : "betaOnly";
+}
+
 /**
  * The home page of a visitor who is not signed in: what Untraded does, shown on the site itself
  * (screenshots of invented data), how it works, what happens to the data, a short FAQ, and the
@@ -65,13 +75,18 @@ export async function Landing({
   status,
   discord,
   demo,
+  signup,
 }: {
   /** Sign-in notices and errors, and the invitation request when it applies. */
   status: ReactNode;
   discord: string | null;
   /** Whether this instance opens a demo (`UNTRADED_DEMO_STEAM_ID`): its button, else none. */
   demo: boolean;
+  /** How a newcomer gets in (`UNTRADED_SIGNUP`): the sign-in button and the beta note say it. */
+  signup: Signup;
 }) {
+  const open = signup.mode === "open";
+  const joins = open && !signup.full;
   const t = await getTranslations("landing");
   const home = await getTranslations("home");
   const settings = await getTranslations("settings");
@@ -88,7 +103,7 @@ export async function Landing({
         className={cn(buttonVariants({ variant: demo ? "outline" : "default" }), "gap-1.5")}
       >
         <LogIn aria-hidden="true" />
-        {home("signIn")}
+        {home(joins ? "signInJoin" : "signIn")}
       </a>
       {discord && (
         <a
@@ -126,7 +141,7 @@ export async function Landing({
           <p className="max-w-prose text-muted-foreground">{t("lead")}</p>
           {status}
           {actions}
-          <p className="text-xs text-muted-foreground">{t(demo ? "betaNote" : "betaOnly")}</p>
+          <p className="text-xs text-muted-foreground">{t(betaNote(signup, demo))}</p>
         </div>
         <Shot name="viewer" alt={t("shots.viewer")} first />
       </section>
@@ -200,7 +215,7 @@ export async function Landing({
                 {t(`faq.${item}`)}
               </summary>
               <p className="border-t border-border px-4 py-3 text-sm text-muted-foreground">
-                {t(`faq.${item}Answer`)}
+                {t(item === "free" && open ? "faq.freeAnswerOpen" : `faq.${item}Answer`)}
               </p>
             </details>
           ))}
