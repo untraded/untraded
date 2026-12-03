@@ -123,7 +123,6 @@ export async function collectSource(
   }
   const budget = Math.min(limits.maxMatches, room);
   const { codes, error } = await newCodes(source, deps, budget);
-  if (codes.length === budget) report.more = true;
   for (const shareCode of codes) {
     const matchId = decodeMatchShareCode(shareCode).matchId.toString();
     if (await deps.store.hasMatch(matchId)) {
@@ -144,6 +143,8 @@ export async function collectSource(
     await deps.sleep(GC_DELAY_MS);
   }
   if (error && !report.error) report.error = error;
+  // Stopped at a limit, not by a failure (retried at the normal pace): more of the chain waits.
+  if (codes.length === budget && !report.error) report.more = true;
   await deps.store.sourceDone(source, report.error);
   return report;
 }

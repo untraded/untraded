@@ -63,16 +63,20 @@ async function bot(interactive: boolean): Promise<BotSession> {
   );
 }
 
+/** The bot's session, kept between catch-up rounds: one Steam logon, not one every 5 minutes. */
+interface HeldBot {
+  session?: BotSession | undefined;
+}
+
 /** Collects once; returns whether a source stopped at a limit with more of its chain left. */
-async function round(store: PgStore, limits: Limits): Promise<boolean> {
+async function round(store: PgStore, limits: Limits, held: HeldBot): Promise<boolean> {
   const apiKey = requireEnv("STEAM_WEB_API_KEY");
-  let session: BotSession | undefined;
   const deps: Deps = {
     store,
     nextShareCode: (params) => nextShareCode({ apiKey, ...params }),
     gc: async (): Promise<GcSession> => {
-      session ??= await bot(false);
-      return session;
+      held.session ??= await bot(false);
+      return held.session;
     },
     sleep,
     log: (message) => console.log(message),
@@ -86,7 +90,11 @@ async function round(store: PgStore, limits: Limits): Promise<boolean> {
       console.log(`${report.source}: ${report.recorded} new match(es)${full}${error}`);
     }
   } finally {
-    session?.close();
+    // Kept only for the next catch-up round; a round that throws starts afresh.
+    if (!more) {
+      held.session?.close();
+      held.session = undefined;
+    }
   }
   return more;
 }
@@ -174,16 +182,22 @@ async function main(): Promise<void> {
       const intervalMs = Number(process.env.COLLECTOR_INTERVAL_SECONDS ?? "3600") * 1000;
       // While a player's past matches wait in their chain, rounds come this often instead.
       const catchUpMs = positiveInteger("COLLECTOR_CATCH_UP_SECONDS", 300) * 1000;
+      const held: HeldBot = {};
       while (true) {
         let more = false;
         try {
-          more = await round(store, limits);
+          more = await round(store, limits, held);
         } catch (error) {
+          held.session?.close();
+          held.session = undefined;
           // Logged and retried at the next round: the service itself keeps running.
           console.error(error);
           if (values.once) throw error;
         }
-        if (values.once) break;
+        if (values.once) {
+          held.session?.close();
+          break;
+        }
         await sleep(more ? Math.min(catchUpMs, intervalMs) : intervalMs);
       }
     } else {

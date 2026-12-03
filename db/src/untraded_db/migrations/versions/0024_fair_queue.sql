@@ -69,6 +69,8 @@ BEGIN
     END IF;
     IF NEW.kind = 'parse'
        AND match_ref ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+        -- Every parse is queued by its match's own download or upload: an old match parsed
+        -- again through the queue would rank as aged at once.
         NEW.queued_since := coalesce(
             (SELECT least(m.created_at, NEW.queued_since) FROM match m
              WHERE m.id = match_ref::uuid),
@@ -89,7 +91,8 @@ $$;
 
 REVOKE ALL ON FUNCTION job_default_priority(text, jsonb), job_set_priority() FROM PUBLIC;
 
--- The jobs waiting or running when this migration runs (all at 0) are ranked like new ones. Done
--- and dead jobs keep theirs (`retry-failed` brings one back with its priority, waiting from then).
-UPDATE job SET priority = job_default_priority(kind, payload)
+-- The jobs waiting or running when this migration runs (all at 0) are ranked like new ones, and
+-- wait since they were created. Done and dead jobs keep theirs (`retry-failed` brings one back
+-- with its priority, waiting from then).
+UPDATE job SET priority = job_default_priority(kind, payload), queued_since = created_at
 WHERE status IN ('queued', 'running') AND priority = 0;

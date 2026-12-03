@@ -118,6 +118,15 @@ describe("collect", () => {
     expect(source.knownShareCode).toBe(code(2)); // the rest waits in the chain
   });
 
+  it("does not hurry the next round after a failure at the limit", async () => {
+    const { store, deps } = setup({ chain: [0, 1, 2, 3], gcFails: 2 });
+    const [report] = await collect(deps, limits(2));
+    expect(report?.recorded).toBe(1);
+    expect(report?.error).toContain("GC timeout");
+    expect(report?.more).toBeUndefined();
+    expect(store.done).toEqual([report?.error]);
+  });
+
   it("leaves a source alone while its limit of matches is on their way", async () => {
     const { source, store, deps, walked, gcOpened } = setup({ chain: [0, 1, 2] });
     store.onTheirWay = 4;
