@@ -15,16 +15,23 @@ const code = (n: number) =>
   });
 const matchId = (n: number) => (3_000_000_000_000_000_000n + BigInt(n)).toString();
 
+const limits = (maxMatches: number, maxInFlight = 100) => ({ maxMatches, maxInFlight });
+
 class FakeStore implements Store {
   recorded: FoundMatch[] = [];
   known = new Set<string>();
   done: (string | undefined)[] = [];
+  /** Matches of the source already on their way, before this round. */
+  onTheirWay = 0;
   constructor(readonly list: Source[]) {}
   async sources() {
     return this.list;
   }
   async hasMatch(id: string) {
     return this.known.has(id);
+  }
+  async inFlight() {
+    return this.onTheirWay + this.recorded.length;
   }
   async recordMatch(source: Source, match: FoundMatch) {
     this.recorded.push(match);
@@ -48,9 +55,11 @@ function setup(options: {
   const source: Source = { id: "s1", steamId: "765", authCode: "x", knownShareCode: code(0) };
   const store = new FakeStore([source]);
   let gcOpened = 0;
+  let walked = 0;
   const deps: Deps = {
     store,
     async nextShareCode({ knownCode }) {
+      walked++;
       const index = options.chain.findIndex((n) => code(n) === knownCode);
       const next = options.chain[index + 1];
       if (next !== undefined) return { kind: "next", code: code(next) };
@@ -78,13 +87,13 @@ function setup(options: {
     sleep: async () => undefined,
     log: () => undefined,
   };
-  return { source, store, deps, gcOpened: () => gcOpened };
+  return { source, store, deps, gcOpened: () => gcOpened, walked: () => walked };
 }
 
 describe("collect", () => {
   it("records each new match in chain order and advances the known code", async () => {
     const { source, store, deps } = setup({ chain: [0, 1, 2, 3] });
-    const [report] = await collect(deps, 20);
+    const [report] = await collect(deps, limits(20));
     expect(report).toEqual({ source: "s1", recorded: 3 });
     expect(store.recorded.map((m) => m.matchId)).toEqual([1, 2, 3].map(matchId));
     expect(store.recorded[0]?.url).toBe("http://replay/730/1.dem.bz2");
@@ -96,14 +105,34 @@ describe("collect", () => {
 
   it("stops at the per-round limit", async () => {
     const { store, deps } = setup({ chain: [0, 1, 2, 3] });
-    await collect(deps, 2);
+    await collect(deps, limits(2));
     expect(store.recorded).toHaveLength(2);
+  });
+
+  it("records no more than the room left under the in-flight limit", async () => {
+    const { source, store, deps } = setup({ chain: [0, 1, 2, 3, 4] });
+    store.onTheirWay = 2;
+    const [report] = await collect(deps, limits(20, 4));
+    expect(report).toEqual({ source: "s1", recorded: 2 });
+    expect(store.recorded.map((m) => m.matchId)).toEqual([1, 2].map(matchId));
+    expect(source.knownShareCode).toBe(code(2)); // the rest waits in the chain
+  });
+
+  it("leaves a source alone while its limit of matches is on their way", async () => {
+    const { source, store, deps, walked, gcOpened } = setup({ chain: [0, 1, 2] });
+    store.onTheirWay = 4;
+    const [report] = await collect(deps, limits(20, 4));
+    expect(report).toEqual({ source: "s1", recorded: 0, full: true });
+    expect(walked()).toBe(0);
+    expect(gcOpened()).toBe(0);
+    expect(source.knownShareCode).toBe(code(0));
+    expect(store.done).toEqual([]); // its last success and last error stay
   });
 
   it("skips a match another player already brought, without asking the GC", async () => {
     const { source, store, deps, gcOpened } = setup({ chain: [0, 1] });
     store.known.add(matchId(1));
-    await collect(deps, 20);
+    await collect(deps, limits(20));
     expect(store.recorded).toEqual([]);
     expect(source.knownShareCode).toBe(code(1));
     expect(gcOpened()).toBe(0);
@@ -111,7 +140,7 @@ describe("collect", () => {
 
   it("keeps the known code before a match the GC failed on", async () => {
     const { source, store, deps } = setup({ chain: [0, 1, 2, 3], gcFails: 2 });
-    const [report] = await collect(deps, 20);
+    const [report] = await collect(deps, limits(20));
     expect(report?.recorded).toBe(1);
     expect(report?.error).toContain("GC timeout");
     expect(source.knownShareCode).toBe(code(1));
@@ -120,14 +149,14 @@ describe("collect", () => {
 
   it("records a match without a demo", async () => {
     const { store, deps } = setup({ chain: [0, 1], noDemo: 1 });
-    await collect(deps, 20);
+    await collect(deps, limits(20));
     expect(store.recorded[0]?.url).toBeUndefined();
   });
 
   it("reports a broken chain (412) after recording what came before", async () => {
     const end: NextCodeResult = { kind: "fatal", status: 412, reason: "fresh code needed" };
     const { store, deps } = setup({ chain: [0, 1], end });
-    const [report] = await collect(deps, 20);
+    const [report] = await collect(deps, limits(20));
     expect(report?.recorded).toBe(1);
     expect(report?.error).toBe("412: fresh code needed");
     expect(store.done).toEqual(["412: fresh code needed"]);
@@ -136,7 +165,7 @@ describe("collect", () => {
   it("needs a known share code", async () => {
     const { source, deps } = setup({ chain: [0] });
     source.knownShareCode = undefined;
-    const [report] = await collect(deps, 20);
+    const [report] = await collect(deps, limits(20));
     expect(report?.error).toMatch(/no known share code/);
   });
 });

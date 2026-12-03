@@ -18,3 +18,8 @@ The Node collector produces work (new demos) that Python workers consume. Self-h
 - One service fewer to install, back up and monitor; the queue is inspectable with plain SQL.
 - Both languages use the same table through SQL; there is no shared queue library.
 - If throughput ever outgrows PostgreSQL, the queue sits behind a small interface and can be replaced.
+
+## Update: priorities (migration 0024, 2026-12)
+
+- Jobs get a priority from their match, filled in by a trigger (writers leave the default): **interactive** (10) for a match played less than 12 hours before Untraded learned of it, a demo someone sent, or a job about no match; **backfill** (0) for the rest, mostly a new player's past month. `parse` adds 1 and `session` 2, so a match is finished before the next one of its tier starts. The scale lives in `job_default_priority` only.
+- Workers claim `ORDER BY job_rank(priority, created_at) DESC, run_at`: one tier higher after 6 hours in the queue, so the backfill never starves. The rank depends on the time, so no index gives the order; the partial index on queued jobs bounds the sort to the waiting jobs, which the collector's per-player limit (`MAX_MATCHES_IN_FLIGHT`) keeps to a few hundred.

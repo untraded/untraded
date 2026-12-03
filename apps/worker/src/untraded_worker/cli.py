@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 The Untraded Authors
 # SPDX-License-Identifier: AGPL-3.0-only
 """`untraded-worker run`: process the job queue (UNTRADED_DATABASE_URL, UNTRADED_STORE_DIR,
-UNTRADED_UPLOADS_DIR, UNTRADED_UPLOAD_MAX_DEMO_GB, UNTRADED_DEMO_RETENTION_DAYS).
+UNTRADED_UPLOADS_DIR, UNTRADED_UPLOAD_MAX_DEMO_GB, UNTRADED_DEMO_RETENTION_DAYS); `--kinds` and
+`--skip-kinds` split the kinds between workers (an optional second one for the downloads).
 `untraded-worker replays`: write the 2D viewer's round replays of the matches parsed before.
 `untraded-worker swings`: write the `swing` table of the matches parsed before.
 `untraded-worker reanalyze`: analyse the matches parsed before again (new metrics or versions).
@@ -58,6 +59,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     actions = parser.add_subparsers(dest="action", required=True)
     run = actions.add_parser("run", help="process jobs until stopped")
     run.add_argument("--kinds", help="comma-separated job kinds (default: all)")
+    run.add_argument(
+        "--skip-kinds",
+        default="",
+        help="comma-separated job kinds left to another worker (e.g. `download`, when a second "
+        "worker runs `--kinds download`); empty: none",
+    )
+    run.add_argument(
+        "--no-housekeeping",
+        action="store_true",
+        help="no periodic tasks (levels, retention, the demo's dates): for a second worker, the "
+        "first one runs them",
+    )
     run.add_argument("--once", action="store_true", help="stop when no job is ready")
     run.add_argument(
         "--name",
@@ -162,10 +175,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     if clip_store is None:
         logging.warning("no clip store (UNTRADED_CLIPS_STORE): team clips are not processed")
     known = handlers(store, uploads, clip_store)
-    kinds = args.kinds.split(",") if args.kinds else list(known)
-    unknown = set(kinds) - set(known)
+    kinds = _kinds(args.kinds) or list(known)
+    skipped = _kinds(args.skip_kinds)
+    unknown = (set(kinds) | set(skipped)) - set(known)
     if unknown:
         parser.error(f"unknown job kinds: {sorted(unknown)} (known: {sorted(known)})")
+    kinds = [k for k in kinds if k not in skipped]
+    if not kinds:
+        parser.error("no job kind left to run")
     keep = retention.configured()
     periodic = [
         Periodic(levels.EVERY, levels.compute_levels),
@@ -174,6 +191,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ]
     if keep is not None:
         periodic.append(Periodic(RETENTION_EVERY, retention.Sweep(store, keep)))
+    if args.no_housekeeping:
+        periodic = []
     worker = Worker(
         conninfo(), {k: known[k] for k in kinds}, on_dead=dead_handlers(uploads), periodic=periodic
     )
@@ -184,6 +203,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     processed = worker.run(once=args.once)
     logging.info("stopped after %s job(s)", processed)
     return 0
+
+
+def _kinds(value: str | None) -> list[str]:
+    """The kinds of a comma-separated list; empty items (an unset variable in Compose) go."""
+    return [k.strip() for k in (value or "").split(",") if k.strip()]
 
 
 if __name__ == "__main__":

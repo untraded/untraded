@@ -67,6 +67,8 @@ export interface FoundMatch {
 export interface Store {
   sources(): Promise<Source[]>;
   hasMatch(matchId: string): Promise<boolean>;
+  /** The source's matches still on their way: recorded, not yet parsed (nor given up). */
+  inFlight(source: Source): Promise<number>;
   /** Records a new match, its source and its `download` job, and advances the chain. */
   recordMatch(source: Source, match: FoundMatch): Promise<void>;
   /** Moves the source's known share code forward (a match already known). */
@@ -124,10 +126,23 @@ export class PgStore implements Store {
     return (rowCount ?? 0) > 0;
   }
 
+  async inFlight(source: Source): Promise<number> {
+    // `downloading` and `parsing` always have a live job (the match and its job are written
+    // together); a job that dies turns its match `failed`, so the count always comes down.
+    const { rows } = await this.pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM match_source ms JOIN match m ON m.id = ms.match_id
+       WHERE ms.source_id = $1 AND ms.kind = 'valve_bot'
+         AND m.status IN ('downloading', 'parsing')`,
+      [source.id],
+    );
+    return rows[0]?.n ?? 0;
+  }
+
   async recordMatch(source: Source, match: FoundMatch): Promise<void> {
     await this.transaction(async (client) => {
       // The share-code chain also holds Competitive and Wingman matches: the mode is only
-      // known from the demo, so the worker checks it when parsing.
+      // known from the demo, so the worker checks it when parsing. The job's priority comes
+      // from the match (migration 0024): played less than 12 hours ago, it goes first.
       const { rows } = await client.query<{ id: string }>(
         `INSERT INTO match (mode, played_at, ended_at, status, error)
          VALUES ('premier', $1, $2, $3, $4) RETURNING id`,

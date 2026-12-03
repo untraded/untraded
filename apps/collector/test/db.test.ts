@@ -94,6 +94,33 @@ describe.skipIf(!pool)("PgStore", () => {
     expect((await db.query("SELECT 1 FROM job")).rowCount).toBe(0);
   });
 
+  it("queues a match just played before the backfill, and counts the matches on their way", async () => {
+    await s.addSource({ ...player, shareCode: "CSGO-a" });
+    const [source] = await s.sources();
+    if (!source) throw new Error("no source");
+    const hours = (h: number) => new Date(Date.now() - h * 3_600_000);
+    const found = (n: number, playedAt: Date | undefined) => ({
+      shareCode: `CSGO-${n}`,
+      matchId: `300000000000000000${n}`,
+      url: `http://replay/730/${n}.dem.bz2`,
+      playedAt,
+      endedAt: undefined,
+    });
+    await s.recordMatch(source, found(1, hours(24 * 20))); // a new player's past month
+    await s.recordMatch(source, found(2, undefined)); // undated: cannot tell it is recent
+    await s.recordMatch(source, found(3, hours(2))); // just played
+    const jobs = await db.query("SELECT priority FROM job ORDER BY id");
+    expect(jobs.rows.map((r) => r.priority)).toEqual([0, 0, 10]);
+    expect(await s.inFlight(source)).toBe(3);
+    await db.query(
+      `UPDATE match SET status = CASE played_at IS NULL WHEN true THEN 'failed'
+                                ELSE 'parsing' END::match_status`,
+    );
+    expect(await s.inFlight(source)).toBe(2);
+    await db.query("UPDATE match SET status = 'ready' WHERE status = 'parsing'");
+    expect(await s.inFlight(source)).toBe(0);
+  });
+
   it("records the outcome of a round on the source", async () => {
     await s.addSource({ ...player, shareCode: "CSGO-a" });
     const [source] = await s.sources();
