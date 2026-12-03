@@ -113,7 +113,7 @@ describe("collect", () => {
     const { source, store, deps } = setup({ chain: [0, 1, 2, 3, 4] });
     store.onTheirWay = 2;
     const [report] = await collect(deps, limits(20, 4));
-    expect(report).toEqual({ source: "s1", recorded: 2 });
+    expect(report).toEqual({ source: "s1", recorded: 2, more: true });
     expect(store.recorded.map((m) => m.matchId)).toEqual([1, 2].map(matchId));
     expect(source.knownShareCode).toBe(code(2)); // the rest waits in the chain
   });
@@ -122,7 +122,7 @@ describe("collect", () => {
     const { source, store, deps, walked, gcOpened } = setup({ chain: [0, 1, 2] });
     store.onTheirWay = 4;
     const [report] = await collect(deps, limits(20, 4));
-    expect(report).toEqual({ source: "s1", recorded: 0, full: true });
+    expect(report).toEqual({ source: "s1", recorded: 0, full: true, more: true });
     expect(walked()).toBe(0);
     expect(gcOpened()).toBe(0);
     expect(source.knownShareCode).toBe(code(0));

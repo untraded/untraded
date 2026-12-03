@@ -23,12 +23,21 @@
 -- later stages outrank the next match's download, so results arrive one match at a time.
 -- A job inserted with another priority keeps it (an operator's override).
 --
--- Ageing (`job_rank`): a job queued for more than 6 hours ranks one tier higher, so the backfill
--- still progresses if interactive work never stops. A backlog of backfill is bounded by the
--- collector's per-player limit (`MAX_MATCHES_IN_FLIGHT`), so this only matters on an overloaded
--- instance. Workers claim `ORDER BY job_rank(priority, created_at) DESC, run_at`.
+-- Ageing (`job_rank`): a job waiting for more than 24 hours ranks one tier higher, so the
+-- backfill still progresses if interactive work never stops. It is a guard for an overloaded
+-- instance, not part of the normal order: the collector's per-player limit
+-- (`MAX_MATCHES_IN_FLIGHT`) bounds the backfill waiting (50 players x 5 matches x about 2 minutes
+-- is about 9 hours of work), so below that a match just played always goes first. Once aged, a
+-- backfill job ties with interactive ones and wins on its older `run_at`: it cannot be overtaken
+-- forever. Workers claim `ORDER BY job_rank(priority, queued_since) DESC, run_at`.
+-- `queued_since` is when the job was queued, except for a `parse`: when its match was (the
+-- download's wait counts). Otherwise aged downloads would all pass the parses they produce, and
+-- their raw demos would pile up on the disk.
 --
--- Nothing is rewritten but the jobs still waiting, which are ranked like new ones.
+-- Nothing is rewritten but the jobs still waiting, which are ranked like new ones (the new column
+-- has a constant default: no table rewrite).
+
+ALTER TABLE job ADD COLUMN queued_since timestamptz NOT NULL DEFAULT now();
 
 CREATE FUNCTION job_default_priority(job_kind text, job_payload jsonb) RETURNS smallint
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -52,9 +61,18 @@ $$;
 
 CREATE FUNCTION job_set_priority() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    match_ref text := NEW.payload ->> 'match_id';
 BEGIN
     IF NEW.priority = 0 THEN
         NEW.priority := job_default_priority(NEW.kind, NEW.payload);
+    END IF;
+    IF NEW.kind = 'parse'
+       AND match_ref ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+        NEW.queued_since := coalesce(
+            (SELECT least(m.created_at, NEW.queued_since) FROM match m
+             WHERE m.id = match_ref::uuid),
+            NEW.queued_since);
     END IF;
     RETURN NEW;
 END;
@@ -62,16 +80,16 @@ $$;
 CREATE TRIGGER job_priority BEFORE INSERT ON job
     FOR EACH ROW EXECUTE FUNCTION job_set_priority();
 
--- The rank a worker claims by: the priority, one tier (10) higher after 6 hours in the queue.
+-- The rank a worker claims by: the priority, one tier (10) higher after 24 hours in the queue.
 -- Plain SQL, so the planner inlines it in the claim.
 CREATE FUNCTION job_rank(job_priority smallint, queued_at timestamptz) RETURNS integer
 LANGUAGE sql STABLE AS $$
-    SELECT job_priority + CASE WHEN queued_at < now() - interval '6 hours' THEN 10 ELSE 0 END
+    SELECT job_priority + CASE WHEN queued_at < now() - interval '24 hours' THEN 10 ELSE 0 END
 $$;
 
 REVOKE ALL ON FUNCTION job_default_priority(text, jsonb), job_set_priority() FROM PUBLIC;
 
 -- The jobs waiting or running when this migration runs (all at 0) are ranked like new ones. Done
--- and dead jobs keep theirs (`retry-failed` brings a dead one back at 0: the backfill's tier).
+-- and dead jobs keep theirs (`retry-failed` brings one back with its priority, waiting from then).
 UPDATE job SET priority = job_default_priority(kind, payload)
 WHERE status IN ('queued', 'running') AND priority = 0;

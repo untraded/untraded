@@ -66,6 +66,7 @@ stack variables.
 | `UNTRADED_BACKUP_HOUR`, `UNTRADED_BACKUP_KEEP_DAYS`, `UNTRADED_BACKUP_KEEP_WEEKS` | no | when the daily database dump runs (3, UTC) and how many are kept: 7 daily, plus 4 weekly (Sunday's) |
 | `COLLECTOR_INTERVAL_SECONDS` | no | time between collection rounds (3600) |
 | `MAX_MATCHES_PER_RUN` | no | new matches collected per player and round (20) |
+| `COLLECTOR_CATCH_UP_SECONDS` | no | time between the collector's rounds while a player's chain has more matches waiting behind the limits (300), instead of `COLLECTOR_INTERVAL_SECONDS` |
 | `MAX_MATCHES_IN_FLIGHT` | no | a player's matches between collected and analysed (5): a new player's past month comes a few matches per round instead of filling the queue; see "The queue" below |
 | `UNTRADED_WORKER_SKIP_KINDS` | no | job kinds the `worker` service leaves to another one: `download` when the optional `downloader` service runs (below); empty by default |
 | `UNTRADED_SITE_URL` | for the site | the site's address as browsers see it, e.g. `https://untraded.example.com` (default `http://localhost:3000`). Steam sends users back there after signing in, `https` makes the session cookie `Secure`, and the share image of links is served from it |
@@ -230,14 +231,18 @@ The worker takes its jobs by priority (migration 0024), one at a time:
    month.
 
 Within each, a match's `session` goes before its `parse`, and its `parse` before the next
-match's `download`, so reports arrive one match at a time. A job waiting for more than 6 hours
-moves up to the interactive tier, so the backfill always progresses. With the default limits, a
-match just played waits for the job the worker is on, then takes about 2 minutes (a 1-minute
-download, a 1-minute parse), whatever the backfill. The collector still finds it at its next
-round (`COLLECTOR_INTERVAL_SECONDS`).
+match's `download`, so reports arrive one match at a time. A match just played waits for the
+job the worker is on, then takes about 2 minutes (a 1-minute download, a 1-minute parse),
+whatever the backfill. The collector finds it at its next round (`COLLECTOR_INTERVAL_SECONDS`).
+A job waiting for more than 24 hours moves up to the interactive tier, so the backfill always
+progresses even on an overloaded instance; with the limits below, the backfill never waits that
+long (50 players catching up hold about 9 hours of work).
 
 The collector keeps at most `MAX_MATCHES_IN_FLIGHT` (5) of a player's matches between collected
-and analysed, so the queue holds about 5 backfill matches per new player.
+and analysed, so the queue holds about 5 backfill matches per new player. While a player's chain
+has more matches waiting, the collector comes back every `COLLECTOR_CATCH_UP_SECONDS` (5
+minutes) instead of every hour, so on an idle server a new player's past month takes about as
+long as the worker needs for it (about 2 minutes a match).
 
 ```bash
 docker compose exec db psql -U untraded -c   "SELECT priority, kind, count(*) FROM job WHERE status = 'queued' GROUP BY 1, 2 ORDER BY 1 DESC"

@@ -4,7 +4,8 @@
 new player's past month), filled in by a trigger, and workers claim by a rank that ages (the
 scale is in `0024_fair_queue.sql`).
 
-New functions and a trigger; only the jobs still waiting are rewritten (their priority).
+New functions, a trigger and a column (`job.queued_since`, with a constant default: no rewrite);
+only the jobs still waiting are rewritten (their priority).
 The downgrade drops them and leaves the priorities set: the previous claim
 (`ORDER BY priority DESC, run_at`) still reads them sensibly.
 
@@ -30,6 +31,7 @@ DROP TRIGGER job_priority ON job;
 DROP FUNCTION job_set_priority();
 DROP FUNCTION job_default_priority(text, jsonb);
 DROP FUNCTION job_rank(smallint, timestamptz);
+ALTER TABLE job DROP COLUMN queued_since;
 """
 
 

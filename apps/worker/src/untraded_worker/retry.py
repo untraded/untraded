@@ -65,7 +65,7 @@ def retry_failed(conn: psycopg.Connection[Any]) -> Retried:
                 continue
             conn.execute(
                 "UPDATE job SET status = 'queued', attempts = 0, run_at = now(), "
-                "finished_at = NULL, locked_by = NULL WHERE id = %s",
+                "queued_since = now(), finished_at = NULL, locked_by = NULL WHERE id = %s",
                 (job_id,),
             )
             conn.execute(

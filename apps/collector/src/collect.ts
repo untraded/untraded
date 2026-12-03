@@ -7,7 +7,7 @@
 //
 // A source has at most `maxInFlight` matches on their way (recorded, not yet parsed): a new
 // player's past month comes a few matches per round instead of flooding the queue, and the
-// rest waits in the chain for the next rounds.
+// rest waits in the chain for the next rounds, which then come sooner (`catchUpSeconds`).
 
 import { decodeMatchShareCode } from "csgo-sharecode";
 import type { MatchInfo } from "globaloffensive";
@@ -46,6 +46,8 @@ export interface SourceReport {
   recorded: number;
   /** The source had `maxInFlight` matches on their way: its chain was not walked this round. */
   full?: true;
+  /** The round stopped at a limit with more of the chain likely left: come back soon. */
+  more?: true;
   error?: string;
 }
 
@@ -117,9 +119,11 @@ export async function collectSource(
   if (room <= 0) {
     // Nothing is recorded, so the source's last success and last error stay as they are.
     deps.log(`${source.id}: ${limits.maxInFlight} match(es) on their way, next round`);
-    return { ...report, full: true };
+    return { ...report, full: true, more: true };
   }
-  const { codes, error } = await newCodes(source, deps, Math.min(limits.maxMatches, room));
+  const budget = Math.min(limits.maxMatches, room);
+  const { codes, error } = await newCodes(source, deps, budget);
+  if (codes.length === budget) report.more = true;
   for (const shareCode of codes) {
     const matchId = decodeMatchShareCode(shareCode).matchId.toString();
     if (await deps.store.hasMatch(matchId)) {

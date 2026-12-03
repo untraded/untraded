@@ -148,7 +148,8 @@ services:
 
   # Optional, off by default: a second worker for the downloads alone, so a slow Valve transfer
   # never holds up the analyses. Turn it on with COMPOSE_PROFILES=downloads and
-  # UNTRADED_WORKER_SKIP_KINDS=download (the worker above then leaves the downloads). It needs
+  # UNTRADED_WORKER_SKIP_KINDS=download (the worker above then leaves the downloads): both or
+  # neither, since the skip alone leaves the downloads to nobody. It needs
   # little memory, but downloads then run ahead of the parses: see docs/self-hosting.md, "The
   # queue".
   downloader:
@@ -193,6 +194,8 @@ services:
       # A player's matches between collected and analysed: a new player's past month comes a
       # few matches per round instead of filling the queue.
       MAX_MATCHES_IN_FLIGHT: ${MAX_MATCHES_IN_FLIGHT:-5}
+      # While a player's chain has more matches waiting behind the limits, rounds come this often.
+      COLLECTOR_CATCH_UP_SECONDS: ${COLLECTOR_CATCH_UP_SECONDS:-300}
     volumes:
       - collector-data:/data
     depends_on:

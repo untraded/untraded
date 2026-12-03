@@ -33,7 +33,7 @@ def _status(conn: psycopg.Connection[Any], job_id: int) -> tuple[Any, ...]:
 @pytest.mark.db
 def test_claim_takes_the_highest_priority_ready_job(conn: psycopg.Connection[Any]) -> None:
     low = queue.enqueue(conn, "parse", {"match": 1})
-    high = queue.enqueue(conn, "parse", {"match": 2}, priority=5)
+    high = queue.enqueue(conn, "parse", {"match": 2}, priority=20)
     queue.enqueue(conn, "download")
     job = queue.claim(conn, ["parse"], "w1")
     assert job is not None
@@ -103,6 +103,9 @@ def test_abandoned_jobs_are_found(conn: psycopg.Connection[Any]) -> None:
         assert [j.id for j in queue.abandoned(conn)] == [old]  # gone for 30 minutes
         assert [j.id for j in queue.abandoned(conn, worker="w1")] == [old, recent]
         assert queue.abandoned(conn, worker="w2") == []
+        # A worker judges only the kinds it runs (a downloader leaves the parses alone).
+        assert queue.abandoned(conn, kinds=["download"]) == []
+        assert [j.id for j in queue.abandoned(conn, kinds=["parse"])] == [old]
 
 
 def test_kinds_lists_drop_empty_items() -> None:
@@ -201,14 +204,14 @@ def test_a_match_just_played_overtakes_the_backfill_one_match_at_a_time(
 
 
 @pytest.mark.db
-def test_a_job_waiting_for_6_hours_ranks_one_tier_higher(matches: psycopg.Connection[Any]) -> None:
+def test_a_job_waiting_for_24_hours_ranks_one_tier_higher(matches: psycopg.Connection[Any]) -> None:
     conn = matches
     starving = queue.enqueue(conn, "download", {"match_id": _match(conn, 24 * 9)})
     fresh = queue.enqueue(conn, "download", {"match_id": _match(conn, 1)})
     fresh_parse = queue.enqueue(conn, "parse", {"match_id": _match(conn, 1)})
     conn.execute(
-        "UPDATE job SET created_at = now() - interval '7 hours', run_at = now() - interval "
-        "'7 hours' WHERE id = %s",
+        "UPDATE job SET queued_since = now() - interval '25 hours', run_at = now() - interval "
+        "'25 hours' WHERE id = %s",
         (starving,),
     )
     claimed = []
@@ -234,7 +237,7 @@ def test_the_claim_reads_the_queued_jobs_through_the_partial_index(
                 """
                 EXPLAIN SELECT id FROM job
                 WHERE status = 'queued' AND run_at <= now() AND kind = ANY(%s)
-                ORDER BY job_rank(priority, created_at) DESC, run_at
+                ORDER BY job_rank(priority, queued_since) DESC, run_at
                 LIMIT 1 FOR UPDATE SKIP LOCKED
                 """,
                 (["parse"],),
@@ -242,3 +245,29 @@ def test_the_claim_reads_the_queued_jobs_through_the_partial_index(
         )
     assert "job_ready" in plan, plan
     assert "job_rank" not in plan, plan  # inlined: no function call per row
+
+
+@pytest.mark.db
+def test_a_parse_waits_since_its_match_was_queued(matches: psycopg.Connection[Any]) -> None:
+    """Aged downloads must not all pass the parses they produce (raw demos would pile up)."""
+    conn = matches
+    old_match = _match(conn, 24 * 9)
+    conn.execute(
+        "UPDATE match SET created_at = now() - interval '25 hours' WHERE id = %s", (old_match,)
+    )
+    aged_download = queue.enqueue(conn, "download", {"match_id": _match(conn, 24 * 9)})
+    conn.execute(
+        "UPDATE job SET queued_since = now() - interval '25 hours', run_at = now() - interval "
+        "'25 hours' WHERE id = %s",
+        (aged_download,),
+    )
+    parse = queue.enqueue(conn, "parse", {"match_id": old_match})
+    session = queue.enqueue(conn, "session", {"match_id": old_match, "steam_id": "1"})
+    waited = conn.execute(
+        "SELECT id, queued_since < now() - interval '24 hours' FROM job WHERE id = ANY(%s)",
+        ([parse, session],),
+    ).fetchall()
+    assert dict(waited) == {parse: True, session: False}
+    job = queue.claim(conn, ["download", "parse"], "w1")
+    assert job is not None
+    assert job.id == parse  # 1 + 10 against 0 + 10

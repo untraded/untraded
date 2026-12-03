@@ -104,7 +104,11 @@ class Worker:
         restart) or by a worker that is gone as failed attempts; returns how many."""
         error = "cut by a restart of its worker" if mine else "abandoned by its worker"
         with conn.transaction():
-            jobs = queue.abandoned(conn, worker=self.name if mine else None)
+            jobs = queue.abandoned(
+                conn,
+                worker=self.name if mine else None,
+                kinds=None if mine else list(self.handlers),
+            )
             for job in jobs:
                 if queue.fail(conn, job, error) and job.kind in self.on_dead:
                     self.on_dead[job.kind](conn, job, error)

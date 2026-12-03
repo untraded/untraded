@@ -90,6 +90,7 @@ to the site stay. Admins can also pause, resume and remove a source from the sit
 | `PLAYER_AUTH_CODE` | the authentication code for `add-source` and `update-source --auth-code`, instead of the prompt |
 | `COLLECTOR_INTERVAL_SECONDS` | time between rounds (3600 by default) |
 | `MAX_MATCHES_PER_RUN` | new matches per player and round (20 by default) |
+| `COLLECTOR_CATCH_UP_SECONDS` | time between rounds while a player's chain has more matches waiting behind the limits (300 by default) |
 | `MAX_MATCHES_IN_FLIGHT` | matches of a player between recorded and parsed (5 by default): a round records only up to it, and skips a player who has that many on their way; the rest of a new player's past month waits in the chain for the next rounds |
 
 Secrets never go into git. The spike's `.state.json` works as is: copy it into the data

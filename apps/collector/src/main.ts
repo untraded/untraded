@@ -21,7 +21,8 @@
 // Environment: UNTRADED_DATABASE_URL, UNTRADED_SECRET_KEY, STEAM_WEB_API_KEY, BOT_ACCOUNT_NAME,
 // BOT_PASSWORD (login only), BOT_REFRESH_TOKEN (seeds the state), COLLECTOR_DATA_DIR,
 // COLLECTOR_INTERVAL_SECONDS, MAX_MATCHES_PER_RUN (20), MAX_MATCHES_IN_FLIGHT (5: a player's
-// matches between recorded and parsed; the rest of their chain waits for the next rounds).
+// matches between recorded and parsed; the rest of their chain waits for the next rounds),
+// COLLECTOR_CATCH_UP_SECONDS (300: the time between rounds while a chain has more waiting).
 
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -62,7 +63,8 @@ async function bot(interactive: boolean): Promise<BotSession> {
   );
 }
 
-async function round(store: PgStore, limits: Limits): Promise<void> {
+/** Collects once; returns whether a source stopped at a limit with more of its chain left. */
+async function round(store: PgStore, limits: Limits): Promise<boolean> {
   const apiKey = requireEnv("STEAM_WEB_API_KEY");
   let session: BotSession | undefined;
   const deps: Deps = {
@@ -75,8 +77,10 @@ async function round(store: PgStore, limits: Limits): Promise<void> {
     sleep,
     log: (message) => console.log(message),
   };
+  let more = false;
   try {
     for (const report of await collect(deps, limits)) {
+      more ||= report.more === true;
       const error = report.error ? `, ${report.error}` : "";
       const full = report.full ? ", waiting for its matches on their way" : "";
       console.log(`${report.source}: ${report.recorded} new match(es)${full}${error}`);
@@ -84,6 +88,7 @@ async function round(store: PgStore, limits: Limits): Promise<void> {
   } finally {
     session?.close();
   }
+  return more;
 }
 
 async function main(): Promise<void> {
@@ -167,16 +172,19 @@ async function main(): Promise<void> {
         maxInFlight: positiveInteger("MAX_MATCHES_IN_FLIGHT", 5),
       };
       const intervalMs = Number(process.env.COLLECTOR_INTERVAL_SECONDS ?? "3600") * 1000;
+      // While a player's past matches wait in their chain, rounds come this often instead.
+      const catchUpMs = positiveInteger("COLLECTOR_CATCH_UP_SECONDS", 300) * 1000;
       while (true) {
+        let more = false;
         try {
-          await round(store, limits);
+          more = await round(store, limits);
         } catch (error) {
           // Logged and retried at the next round: the service itself keeps running.
           console.error(error);
           if (values.once) throw error;
         }
         if (values.once) break;
-        await sleep(intervalMs);
+        await sleep(more ? Math.min(catchUpMs, intervalMs) : intervalMs);
       }
     } else {
       throw new Error(

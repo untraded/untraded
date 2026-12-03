@@ -45,7 +45,7 @@ after a new replay format or a new win-probability model. Both log and skip a ma
   interactive (10: played less than 12 hours before Untraded learned of it, sent by a player, or
   a job about no match) or backfill (0: a new player's past matches), plus 1 for `parse` and 2
   for `session`, so a match is finished before the next one of its tier starts. The claim orders
-  by `job_rank`, one tier higher after 6 hours in the queue, so the backfill never starves.
+  by `job_rank`, one tier higher after 24 hours in the queue, so the backfill never starves.
 - `runner.py`: the loop. The claim commits first; the handler's writes and the completion then
   commit together, and a failure (Rust panics included) is rolled back and recorded. When the
   queue is empty, it runs the periodic tasks (level references, retention, the purge of expired sign-in sessions).
