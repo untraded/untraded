@@ -82,16 +82,19 @@ async function round(store: PgStore, limits: Limits, held: HeldBot): Promise<boo
     log: (message) => console.log(message),
   };
   let more = false;
+  let gcFailed = false;
   try {
     for (const report of await collect(deps, limits)) {
       more ||= report.more === true;
+      gcFailed ||= report.gcFailed === true;
       const error = report.error ? `, ${report.error}` : "";
       const full = report.full ? ", waiting for its matches on their way" : "";
       console.log(`${report.source}: ${report.recorded} new match(es)${full}${error}`);
     }
   } finally {
-    // Kept only for the next catch-up round; a round that throws starts afresh.
-    if (!more) {
+    // Kept only for the next catch-up round, and only if the Game Coordinator answered: a round
+    // that throws, or where it failed, starts afresh with a new logon.
+    if (!more || gcFailed) {
       held.session?.close();
       held.session = undefined;
     }

@@ -124,6 +124,7 @@ describe("collect", () => {
     expect(report?.recorded).toBe(1);
     expect(report?.error).toContain("GC timeout");
     expect(report?.more).toBeUndefined();
+    expect(report?.gcFailed).toBe(true); // the bot session is dropped
     expect(store.done).toEqual([report?.error]);
   });
 
