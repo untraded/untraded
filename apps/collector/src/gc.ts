@@ -66,6 +66,14 @@ export async function openBotSession(
 ): Promise<BotSession> {
   const user = new SteamUser({ autoRelogin: false });
   const csgo = new GlobalOffensive(user);
+  // Kept for the session's life (it may outlive a round, between catch-up rounds): a drop marks
+  // it dead, and a later `error` event always has a listener on both emitters (else Node would
+  // crash). The Game Coordinator's emitter has one from the start: it may fail while connecting.
+  let dead = false;
+  const markDead = () => {
+    dead = true;
+  };
+  csgo.on("error", markDead);
 
   // Time spent typing the Steam Guard code must not count against the logon timeout.
   let waitingForCode = false;
@@ -109,12 +117,6 @@ export async function openBotSession(
     throw error;
   }
 
-  // Kept for the session's life (it may outlive a round, between catch-up rounds): a drop marks
-  // it dead, and a later `error` event always has a listener (else Node would crash).
-  let dead = false;
-  const markDead = () => {
-    dead = true;
-  };
   user.on("error", markDead);
   user.on("disconnected", markDead);
   csgo.on("disconnectedFromGC", markDead);

@@ -58,6 +58,23 @@ describe("BotHolder", () => {
     expect(logons()).toBe(2);
   });
 
+  it("logs in at most twice a round, and a stale session's failure leaves the new one", async () => {
+    const sessions = [new FakeSession(true), new FakeSession(true), new FakeSession()];
+    const { open, logons } = opener([...sessions]);
+    const held = new BotHolder(open);
+    const first = await held.gc();
+    await expect(first.requestMatch(code(1))).rejects.toThrow(/timeout/);
+    const second = await held.gc();
+    await expect(first.requestMatch(code(2))).rejects.toThrow(/timeout/); // stale: no drop
+    expect(sessions[1]?.closed).toBe(false);
+    await expect(second.requestMatch(code(3))).rejects.toThrow(/timeout/);
+    await expect(held.gc()).rejects.toThrow(/2 times this round/);
+    expect(logons()).toBe(2);
+    held.endRound(false);
+    await (await held.gc()).requestMatch(code(4));
+    expect(sessions[2]?.requests).toEqual([code(4)]);
+  });
+
   it("logs in again when the kept session died between rounds", async () => {
     const first = new FakeSession();
     const second = new FakeSession();
