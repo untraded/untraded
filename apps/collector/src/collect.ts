@@ -48,8 +48,6 @@ export interface SourceReport {
   full?: true;
   /** The round stopped at a limit with more of the chain likely left: come back soon. */
   more?: true;
-  /** The Game Coordinator failed on a match: its session may be broken. */
-  gcFailed?: true;
   error?: string;
 }
 
@@ -140,7 +138,6 @@ export async function collectSource(
     } catch (failure) {
       // The known code stays before this match, so the next round retries it.
       report.error = `match ${matchId}: ${String(failure)}`;
-      report.gcFailed = true;
       break;
     }
     await deps.sleep(GC_DELAY_MS);

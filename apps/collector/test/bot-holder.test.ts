@@ -1,0 +1,140 @@
+// SPDX-FileCopyrightText: 2026 The Untraded Authors
+// SPDX-License-Identifier: AGPL-3.0-only
+import { encodeMatch } from "csgo-sharecode";
+import type { MatchInfo } from "globaloffensive";
+import { describe, expect, it } from "vitest";
+import { BotHolder, type HeldSession } from "../src/bot-holder.js";
+import { collect, type Deps } from "../src/collect.js";
+import type { FoundMatch, Source, Store } from "../src/db.js";
+
+const code = (n: number) =>
+  encodeMatch({
+    matchId: 3_000_000_000_000_000_000n + BigInt(n),
+    reservationId: 3_712_345_678_901_234_999n,
+    tvPort: 1,
+  });
+
+class FakeSession implements HeldSession {
+  dead = false;
+  closed = false;
+  requests: string[] = [];
+  constructor(private readonly failing = false) {}
+  async requestMatch(shareCode: string): Promise<MatchInfo> {
+    this.requests.push(shareCode);
+    if (this.failing) throw new Error("timeout after 30000 ms: match info");
+    return { matchtime: 1_760_000_000, roundstatsall: [{ map: "http://replay/730/1.dem.bz2" }] };
+  }
+  close() {
+    this.closed = true;
+    this.dead = true;
+  }
+}
+
+/** Opens the sessions given in turn, or throws `logonError`; counts the logons. */
+function opener(sessions: FakeSession[], logonError?: Error) {
+  let logons = 0;
+  return {
+    open: async () => {
+      logons++;
+      if (logonError) throw logonError;
+      const next = sessions.shift();
+      if (!next) throw new Error("no more sessions");
+      return next;
+    },
+    logons: () => logons,
+  };
+}
+
+describe("BotHolder", () => {
+  it("drops a session at once when a request fails, so the next one logs in afresh", async () => {
+    const broken = new FakeSession(true);
+    const fresh = new FakeSession();
+    const { open, logons } = opener([broken, fresh]);
+    const held = new BotHolder(open);
+    await expect((await held.gc()).requestMatch(code(1))).rejects.toThrow(/timeout/);
+    expect(broken.closed).toBe(true);
+    await (await held.gc()).requestMatch(code(2));
+    expect(fresh.requests).toEqual([code(2)]);
+    expect(logons()).toBe(2);
+  });
+
+  it("logs in again when the kept session died between rounds", async () => {
+    const first = new FakeSession();
+    const second = new FakeSession();
+    const { open, logons } = opener([first, second]);
+    const held = new BotHolder(open);
+    await (await held.gc()).requestMatch(code(1));
+    held.endRound(true); // a catch-up round follows: kept
+    expect(first.closed).toBe(false);
+    first.dead = true; // Steam dropped it during the pause
+    await (await held.gc()).requestMatch(code(2));
+    expect(first.requests).toEqual([code(1)]); // never asked once dead
+    expect(second.requests).toEqual([code(2)]);
+    expect(logons()).toBe(2);
+  });
+
+  it("keeps the session for a catch-up round only", async () => {
+    const session = new FakeSession();
+    const held = new BotHolder(opener([session]).open);
+    await held.gc();
+    held.endRound(true);
+    expect(session.closed).toBe(false);
+    held.endRound(false);
+    expect(session.closed).toBe(true);
+  });
+
+  it("tries a failed logon once per round", async () => {
+    const { open, logons } = opener([], new Error("Steam Guard code needed"));
+    const held = new BotHolder(open);
+    await expect(held.gc()).rejects.toThrow(/Steam Guard/);
+    await expect(held.gc()).rejects.toThrow(/Steam Guard/);
+    expect(logons()).toBe(1);
+    held.endRound(true);
+    await expect(held.gc()).rejects.toThrow(/Steam Guard/);
+    expect(logons()).toBe(2);
+  });
+
+  it("in a round, a source after a Game Coordinator failure gets a new session", async () => {
+    const sources: Source[] = ["a", "b"].map((id) => ({
+      id,
+      steamId: "765",
+      authCode: "x",
+      knownShareCode: code(id === "a" ? 0 : 10),
+    }));
+    const recorded: FoundMatch[] = [];
+    const store: Store = {
+      sources: async () => sources,
+      hasMatch: async () => false,
+      inFlight: async () => 0,
+      recordMatch: async (source, match) => {
+        recorded.push(match);
+        source.knownShareCode = match.shareCode;
+      },
+      advance: async () => undefined,
+      sourceDone: async () => undefined,
+    };
+    const broken = new FakeSession(true);
+    const fresh = new FakeSession();
+    const held = new BotHolder(opener([broken, fresh]).open);
+    const next: Record<string, string> = { [code(0)]: code(1), [code(10)]: code(11) };
+    const deps: Deps = {
+      store,
+      nextShareCode: async ({ knownCode }) => {
+        const following = next[knownCode];
+        return following ? { kind: "next", code: following } : { kind: "none" };
+      },
+      gc: () => held.gc(),
+      sleep: async () => undefined,
+      log: () => undefined,
+    };
+    // Source b stops at its limit (1 per round): the round asks for a catch-up round.
+    const reports = await collect(deps, { maxMatches: 1, maxInFlight: 5 });
+    expect(reports[0]?.error).toMatch(/timeout/);
+    expect(reports[1]?.more).toBe(true);
+    expect(broken.requests).toEqual([code(1)]); // b never waited on the dead session
+    expect(fresh.requests).toEqual([code(11)]);
+    held.endRound(true);
+    expect(broken.closed).toBe(true);
+    expect(fresh.closed).toBe(false);
+  });
+});

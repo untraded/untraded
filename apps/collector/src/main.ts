@@ -28,7 +28,8 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import pg from "pg";
-import { collect, type Deps, type GcSession, type Limits } from "./collect.js";
+import { BotHolder } from "./bot-holder.js";
+import { collect, type Deps, type Limits } from "./collect.js";
 import { connectionString, PgStore } from "./db.js";
 import { type BotSession, openBotSession } from "./gc.js";
 import { secretKey } from "./secrets.js";
@@ -63,41 +64,27 @@ async function bot(interactive: boolean): Promise<BotSession> {
   );
 }
 
-/** The bot's session, kept between catch-up rounds: one Steam logon, not one every 5 minutes. */
-interface HeldBot {
-  session?: BotSession | undefined;
-}
-
 /** Collects once; returns whether a source stopped at a limit with more of its chain left. */
-async function round(store: PgStore, limits: Limits, held: HeldBot): Promise<boolean> {
+async function round(store: PgStore, limits: Limits, held: BotHolder): Promise<boolean> {
   const apiKey = requireEnv("STEAM_WEB_API_KEY");
   const deps: Deps = {
     store,
     nextShareCode: (params) => nextShareCode({ apiKey, ...params }),
-    gc: async (): Promise<GcSession> => {
-      held.session ??= await bot(false);
-      return held.session;
-    },
+    gc: () => held.gc(),
     sleep,
     log: (message) => console.log(message),
   };
   let more = false;
-  let gcFailed = false;
   try {
     for (const report of await collect(deps, limits)) {
       more ||= report.more === true;
-      gcFailed ||= report.gcFailed === true;
       const error = report.error ? `, ${report.error}` : "";
       const full = report.full ? ", waiting for its matches on their way" : "";
       console.log(`${report.source}: ${report.recorded} new match(es)${full}${error}`);
     }
   } finally {
-    // Kept only for the next catch-up round, and only if the Game Coordinator answered: a round
-    // that throws, or where it failed, starts afresh with a new logon.
-    if (!more || gcFailed) {
-      held.session?.close();
-      held.session = undefined;
-    }
+    // Kept only for the next catch-up round; a round that throws starts afresh.
+    held.endRound(more);
   }
   return more;
 }
@@ -185,20 +172,18 @@ async function main(): Promise<void> {
       const intervalMs = Number(process.env.COLLECTOR_INTERVAL_SECONDS ?? "3600") * 1000;
       // While a player's past matches wait in their chain, rounds come this often instead.
       const catchUpMs = positiveInteger("COLLECTOR_CATCH_UP_SECONDS", 300) * 1000;
-      const held: HeldBot = {};
+      const held = new BotHolder(() => bot(false));
       while (true) {
         let more = false;
         try {
           more = await round(store, limits, held);
         } catch (error) {
-          held.session?.close();
-          held.session = undefined;
           // Logged and retried at the next round: the service itself keeps running.
           console.error(error);
           if (values.once) throw error;
         }
         if (values.once) {
-          held.session?.close();
+          held.endRound(false);
           break;
         }
         await sleep(more ? Math.min(catchUpMs, intervalMs) : intervalMs);
