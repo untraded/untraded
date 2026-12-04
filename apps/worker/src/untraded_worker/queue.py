@@ -6,6 +6,13 @@ A worker claims the next ready job with `FOR UPDATE SKIP LOCKED`, so several wor
 the same one. A failed job comes back later, with an exponential backoff, until it reaches its
 `max_attempts`: then it is `dead` and stays visible with its last error. A job left `running` by
 a worker that died is put back in the queue after `STALE_AFTER`.
+
+Priorities (migration 0024, which holds the scale): writers leave `priority` at 0 and a trigger
+fills it in from the job's match. A match just played, or sent by a player, is interactive (10);
+a match the collector found long after it was played, a new player's past month, is backfill (0);
+a `parse` adds 1 and a `session` 2, so a match is finished before the next one of its tier starts.
+Workers claim by `job_rank`: the priority, one tier higher once a job has waited 24 hours (a
+`parse` counts from its match's download), so the backfill never starves.
 """
 
 from __future__ import annotations
@@ -62,7 +69,10 @@ def enqueue(
 
 
 def claim(conn: psycopg.Connection[Any], kinds: Sequence[str], worker: str) -> Job | None:
-    """Takes the next ready job of one of `kinds`, or None."""
+    """Takes the next ready job of one of `kinds`, or None: the highest rank, then the longest
+    ready. The rank depends on the time, so no index gives this order: the partial index
+    `job_ready` (queued jobs only) bounds the scan to the waiting jobs, a few hundred at most
+    with the collector's per-player limit, sorted for each claim."""
     row = conn.execute(
         """
         UPDATE job SET status = 'running', attempts = attempts + 1,
@@ -70,7 +80,7 @@ def claim(conn: psycopg.Connection[Any], kinds: Sequence[str], worker: str) -> J
         WHERE id = (
             SELECT id FROM job
             WHERE status = 'queued' AND run_at <= now() AND kind = ANY(%(kinds)s)
-            ORDER BY priority DESC, run_at
+            ORDER BY job_rank(priority, queued_since) DESC, run_at
             LIMIT 1
             FOR UPDATE SKIP LOCKED
         )
@@ -116,13 +126,15 @@ def abandoned(
     conn: psycopg.Connection[Any],
     *,
     worker: str | None = None,
+    kinds: Sequence[str] | None = None,
     older_than: dt.timedelta = STALE_AFTER,
     by_kind: Mapping[str, dt.timedelta] = STALE_AFTER_BY_KIND,
 ) -> list[Job]:
     """The running jobs nobody runs any more, locked: those of `worker` (it runs none, as it
-    starts), or else those running for too long (their worker is gone). The caller records each
-    as a failed attempt (`fail`), so a job that kills its worker every time ends `dead` after
-    its attempts, with a backoff in between, instead of a restart loop."""
+    starts), or else those running for too long (their worker is gone), of `kinds` if given (a
+    worker judges only the kinds it runs: a second worker's slow download is not its business).
+    The caller records each as a failed attempt (`fail`), so a job that kills its worker every
+    time ends `dead` after its attempts, with a backoff in between, instead of a restart loop."""
     mine = worker is not None
     rows = conn.execute(
         """
@@ -133,12 +145,14 @@ def abandoned(
                        (%(by_kind)s::jsonb ->> kind)::double precision * interval '1 second',
                        %(default)s)
               END
+          AND (%(kinds)s::text[] IS NULL OR kind = ANY(%(kinds)s::text[]))
         ORDER BY id
         FOR UPDATE SKIP LOCKED
         """,
         {
             "mine": mine,
             "worker": worker,
+            "kinds": None if kinds is None else list(kinds),
             "by_kind": Jsonb({k: v.total_seconds() for k, v in by_kind.items()}),
             "default": older_than,
         },

@@ -12,11 +12,14 @@ Each round, for each enabled `ingest_source` of kind `valve_bot` whose player's 
 being erased:
 
 1. walks the player's share-code chain from the last known code (Steam Web API,
-   `GetNextMatchSharingCode`), at most `MAX_MATCHES_PER_RUN` new codes;
+   `GetNextMatchSharingCode`), at most `MAX_MATCHES_PER_RUN` new codes, and no more than leaves
+   `MAX_MATCHES_IN_FLIGHT` of the player's matches between recorded and parsed (a player at the
+   limit is skipped until the worker catches up);
 2. asks the Game Coordinator, through a bot account, for each new match's demo URL (the bot
    asks for the free CS2 license itself if it does not own it);
 3. records the match (`match`, `match_source`) and its `download` job in one transaction, and
-   moves the known code forward. The worker downloads, parses and analyses it. A match Valve has
+   moves the known code forward. The worker downloads, parses and analyses it: a match played
+   less than 12 hours ago before the backfill of past matches (migration 0024). A match Valve has
    no demo for is recorded `unavailable`, without a job.
 
 A match another followed player already brought is not asked again. A failure on a match keeps
@@ -87,6 +90,8 @@ to the site stay. Admins can also pause, resume and remove a source from the sit
 | `PLAYER_AUTH_CODE` | the authentication code for `add-source` and `update-source --auth-code`, instead of the prompt |
 | `COLLECTOR_INTERVAL_SECONDS` | time between rounds (3600 by default) |
 | `MAX_MATCHES_PER_RUN` | new matches per player and round (20 by default) |
+| `COLLECTOR_CATCH_UP_SECONDS` | time between rounds while a player's chain has more matches waiting behind the limits (300 by default) |
+| `MAX_MATCHES_IN_FLIGHT` | matches of a player between recorded and parsed (5 by default): a round records only up to it, and skips a player who has that many on their way; the rest of a new player's past month waits in the chain for the next rounds |
 
 Secrets never go into git. The spike's `.state.json` works as is: copy it into the data
 directory.

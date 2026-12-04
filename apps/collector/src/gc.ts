@@ -22,6 +22,8 @@ export interface BotCredentials {
 export interface BotSession {
   /** Asks the Game Coordinator for the full info of one match. */
   requestMatch(shareCode: string): Promise<MatchInfo>;
+  /** Steam or the Game Coordinator dropped it (or it was closed): log in again instead. */
+  readonly dead: boolean;
   close(): void;
 }
 
@@ -64,6 +66,14 @@ export async function openBotSession(
 ): Promise<BotSession> {
   const user = new SteamUser({ autoRelogin: false });
   const csgo = new GlobalOffensive(user);
+  // Kept for the session's life (it may outlive a round, between catch-up rounds): a drop marks
+  // it dead, and a later `error` event always has a listener on both emitters (else Node would
+  // crash). The Game Coordinator's emitter has one from the start: it may fail while connecting.
+  let dead = false;
+  const markDead = () => {
+    dead = true;
+  };
+  csgo.on("error", markDead);
 
   // Time spent typing the Steam Guard code must not count against the logon timeout.
   let waitingForCode = false;
@@ -107,7 +117,14 @@ export async function openBotSession(
     throw error;
   }
 
+  user.on("error", markDead);
+  user.on("disconnected", markDead);
+  csgo.on("disconnectedFromGC", markDead);
+
   return {
+    get dead() {
+      return dead;
+    },
     async requestMatch(shareCode: string): Promise<MatchInfo> {
       const wanted = decodeMatchShareCode(shareCode).matchId.toString();
       let listener: ((matches: MatchInfo[]) => void) | undefined;
@@ -132,6 +149,7 @@ export async function openBotSession(
       }
     },
     close(): void {
+      dead = true;
       user.gamesPlayed([]);
       user.logOff();
     },

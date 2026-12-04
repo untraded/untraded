@@ -4,6 +4,10 @@
 // One collection round: for each followed player, walk the share-code chain from the last
 // known code, ask the Game Coordinator for each new match's demo URL, and record the match with
 // its `download` job (the worker takes it from there).
+//
+// A source has at most `maxInFlight` matches on their way (recorded, not yet parsed): a new
+// player's past month comes a few matches per round instead of flooding the queue, and the
+// rest waits in the chain for the next rounds, which then come sooner (`catchUpSeconds`).
 
 import { decodeMatchShareCode } from "csgo-sharecode";
 import type { MatchInfo } from "globaloffensive";
@@ -30,9 +34,20 @@ export interface Deps {
   log(message: string): void;
 }
 
+export interface Limits {
+  /** New matches recorded per source and round. */
+  maxMatches: number;
+  /** Matches of a source between recorded and parsed; the round records only up to it. */
+  maxInFlight: number;
+}
+
 export interface SourceReport {
   source: string;
   recorded: number;
+  /** The source had `maxInFlight` matches on their way: its chain was not walked this round. */
+  full?: true;
+  /** The round stopped at a limit with more of the chain likely left: come back soon. */
+  more?: true;
   error?: string;
 }
 
@@ -97,10 +112,17 @@ async function newCodes(
 export async function collectSource(
   source: Source,
   deps: Deps,
-  maxMatches: number,
+  limits: Limits,
 ): Promise<SourceReport> {
   const report: SourceReport = { source: source.id, recorded: 0 };
-  const { codes, error } = await newCodes(source, deps, maxMatches);
+  const room = limits.maxInFlight - (await deps.store.inFlight(source));
+  if (room <= 0) {
+    // Nothing is recorded, so the source's last success and last error stay as they are.
+    deps.log(`${source.id}: ${limits.maxInFlight} match(es) on their way, next round`);
+    return { ...report, full: true, more: true };
+  }
+  const budget = Math.min(limits.maxMatches, room);
+  const { codes, error } = await newCodes(source, deps, budget);
   for (const shareCode of codes) {
     const matchId = decodeMatchShareCode(shareCode).matchId.toString();
     if (await deps.store.hasMatch(matchId)) {
@@ -121,14 +143,16 @@ export async function collectSource(
     await deps.sleep(GC_DELAY_MS);
   }
   if (error && !report.error) report.error = error;
+  // Stopped at a limit, not by a failure (retried at the normal pace): more of the chain waits.
+  if (codes.length === budget && !report.error) report.more = true;
   await deps.store.sourceDone(source, report.error);
   return report;
 }
 
-export async function collect(deps: Deps, maxMatches: number): Promise<SourceReport[]> {
+export async function collect(deps: Deps, limits: Limits): Promise<SourceReport[]> {
   const reports: SourceReport[] = [];
   for (const source of await deps.store.sources()) {
-    reports.push(await collectSource(source, deps, maxMatches));
+    reports.push(await collectSource(source, deps, limits));
   }
   return reports;
 }

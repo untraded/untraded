@@ -21,7 +21,8 @@ uv run untraded-worker import-demo demo/ --team demo-team/  # the demo account a
 ```
 
 `run` takes `--once` (stop when no job is ready), `--kinds parse,session` (only those job kinds;
-default all) and `--name` (the worker name recorded on its jobs; default the host name).
+default all), `--skip-kinds download` (all but those), `--no-housekeeping` (no periodic tasks: for
+a second worker) and `--name` (the worker name recorded on its jobs; default the host name).
 `replays` and `swings` skip the matches that already have them; `--force` rewrites them all,
 after a new replay format or a new win-probability model. Both log and skip a match that fails.
 
@@ -40,6 +41,11 @@ after a new replay format or a new win-probability model. Both log and skip a ma
   worker starts again (same name); one left by a worker that is gone (a container replaced by a
   deployment), after 30 minutes (3 hours for `download`), by any worker, which looks every 5
   minutes. A job that kills its worker every time so ends `dead`, not in a restart loop.
+  Priorities (migration 0024 holds the scale): a trigger gives each job the tier of its match,
+  interactive (10: played less than 12 hours before Untraded learned of it, sent by a player, or
+  a job about no match) or backfill (0: a new player's past matches), plus 1 for `parse` and 2
+  for `session`, so a match is finished before the next one of its tier starts. The claim orders
+  by `job_rank`, one tier higher after 24 hours in the queue, so the backfill never starves.
 - `runner.py`: the loop. The claim commits first; the handler's writes and the completion then
   commit together, and a failure (Rust panics included) is rolled back and recorded. When the
   queue is empty, it runs the periodic tasks (level references, retention, the purge of expired sign-in sessions).

@@ -26,6 +26,7 @@ declare module "globaloffensive" {
     requestGame(shareCode: string): void;
     on(event: "connectedToGC", listener: () => void): this;
     on(event: "disconnectedFromGC", listener: (reason: number) => void): this;
+    on(event: "error", listener: (error: Error) => void): this;
     on(event: "matchList", listener: (matches: MatchInfo[]) => void): this;
     once(event: "connectedToGC", listener: () => void): this;
     once(event: "matchList", listener: (matches: MatchInfo[]) => void): this;

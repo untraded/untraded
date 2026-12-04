@@ -19,13 +19,17 @@
 // The source commands take --source <id>, or --steam-id when the player has a single source.
 //
 // Environment: UNTRADED_DATABASE_URL, UNTRADED_SECRET_KEY, STEAM_WEB_API_KEY, BOT_ACCOUNT_NAME,
-// BOT_PASSWORD (login only), BOT_REFRESH_TOKEN (seeds the state), COLLECTOR_DATA_DIR.
+// BOT_PASSWORD (login only), BOT_REFRESH_TOKEN (seeds the state), COLLECTOR_DATA_DIR,
+// COLLECTOR_INTERVAL_SECONDS, MAX_MATCHES_PER_RUN (20), MAX_MATCHES_IN_FLIGHT (5: a player's
+// matches between recorded and parsed; the rest of their chain waits for the next rounds),
+// COLLECTOR_CATCH_UP_SECONDS (300: the time between rounds while a chain has more waiting).
 
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import pg from "pg";
-import { collect, type Deps, type GcSession } from "./collect.js";
+import { BotHolder } from "./bot-holder.js";
+import { collect, type Deps, type Limits } from "./collect.js";
 import { connectionString, PgStore } from "./db.js";
 import { type BotSession, openBotSession } from "./gc.js";
 import { secretKey } from "./secrets.js";
@@ -60,27 +64,29 @@ async function bot(interactive: boolean): Promise<BotSession> {
   );
 }
 
-async function round(store: PgStore, maxMatches: number): Promise<void> {
+/** Collects once; returns whether a source stopped at a limit with more of its chain left. */
+async function round(store: PgStore, limits: Limits, held: BotHolder): Promise<boolean> {
   const apiKey = requireEnv("STEAM_WEB_API_KEY");
-  let session: BotSession | undefined;
   const deps: Deps = {
     store,
     nextShareCode: (params) => nextShareCode({ apiKey, ...params }),
-    gc: async (): Promise<GcSession> => {
-      session ??= await bot(false);
-      return session;
-    },
+    gc: () => held.gc(),
     sleep,
     log: (message) => console.log(message),
   };
+  let more = false;
   try {
-    for (const report of await collect(deps, maxMatches)) {
+    for (const report of await collect(deps, limits)) {
+      more ||= report.more === true;
       const error = report.error ? `, ${report.error}` : "";
-      console.log(`${report.source}: ${report.recorded} new match(es)${error}`);
+      const full = report.full ? ", waiting for its matches on their way" : "";
+      console.log(`${report.source}: ${report.recorded} new match(es)${full}${error}`);
     }
   } finally {
-    session?.close();
+    // Kept only for the next catch-up round; a round that throws starts afresh.
+    held.endRound(more);
   }
+  return more;
 }
 
 async function main(): Promise<void> {
@@ -159,18 +165,28 @@ async function main(): Promise<void> {
       await store.removeSource(id);
       console.log(`source ${id} removed`);
     } else if (command === "run") {
-      const maxMatches = Number(process.env.MAX_MATCHES_PER_RUN ?? "20");
+      const limits: Limits = {
+        maxMatches: positiveInteger("MAX_MATCHES_PER_RUN", 20),
+        maxInFlight: positiveInteger("MAX_MATCHES_IN_FLIGHT", 5),
+      };
       const intervalMs = Number(process.env.COLLECTOR_INTERVAL_SECONDS ?? "3600") * 1000;
+      // While a player's past matches wait in their chain, rounds come this often instead.
+      const catchUpMs = positiveInteger("COLLECTOR_CATCH_UP_SECONDS", 300) * 1000;
+      const held = new BotHolder(() => bot(false));
       while (true) {
+        let more = false;
         try {
-          await round(store, maxMatches);
+          more = await round(store, limits, held);
         } catch (error) {
           // Logged and retried at the next round: the service itself keeps running.
           console.error(error);
           if (values.once) throw error;
         }
-        if (values.once) break;
-        await sleep(intervalMs);
+        if (values.once) {
+          held.endRound(false);
+          break;
+        }
+        await sleep(more ? Math.min(catchUpMs, intervalMs) : intervalMs);
       }
     } else {
       throw new Error(
@@ -182,6 +198,15 @@ async function main(): Promise<void> {
   } finally {
     await pool.end();
   }
+}
+
+/** A whole number of at least 1 from the environment, or `fallback` when unset or empty. */
+function positiveInteger(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) throw new Error(`${name} must be a whole number >= 1`);
+  return value;
 }
 
 async function ask(question: string): Promise<string> {

@@ -118,6 +118,8 @@ services:
     # Built here, never pulled (a re-pull would look for it on Docker Hub).
     pull_policy: build
     restart: unless-stopped
+    # Job kinds left to another worker: `download` when the optional `downloader` runs (below).
+    command: ["untraded-worker", "run", "--skip-kinds", "${UNTRADED_WORKER_SKIP_KINDS:-}"]
     environment:
       <<: [*database-url, *clips]
       # Raw demos are kept unless set: 0 deletes them once parsed (ADR 0009).
@@ -144,6 +146,34 @@ services:
         condition: service_completed_successfully
     logging: *logging
 
+  # Optional, off by default: a second worker for the downloads alone, so a slow Valve transfer
+  # never holds up the analyses. Turn it on with COMPOSE_PROFILES=downloads and
+  # UNTRADED_WORKER_SKIP_KINDS=download (the worker above then leaves the downloads): both or
+  # neither, since the skip alone leaves the downloads to nobody. It needs
+  # little memory, but downloads then run ahead of the parses: see docs/self-hosting.md, "The
+  # queue".
+  downloader:
+    profiles: ["downloads"]
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    image: untraded/worker:local
+    # Built here, never pulled (a re-pull would look for it on Docker Hub).
+    pull_policy: build
+    restart: unless-stopped
+    command: ["untraded-worker", "run", "--kinds", "download", "--no-housekeeping"]
+    environment:
+      <<: *database-url
+      UNTRADED_ALLOW_PRIVATE_DEMO_URLS: ${UNTRADED_ALLOW_PRIVATE_DEMO_URLS:-}
+    mem_limit: ${UNTRADED_DOWNLOADER_MEMORY:-512m}
+    memswap_limit: ${UNTRADED_DOWNLOADER_MEMORY:-512m}
+    volumes:
+      - store:/data/store
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    logging: *logging
+
   collector:
     build:
       context: .
@@ -161,6 +191,11 @@ services:
       BOT_REFRESH_TOKEN: ${BOT_REFRESH_TOKEN:-}
       COLLECTOR_INTERVAL_SECONDS: ${COLLECTOR_INTERVAL_SECONDS:-3600}
       MAX_MATCHES_PER_RUN: ${MAX_MATCHES_PER_RUN:-20}
+      # A player's matches between collected and analysed: a new player's past month comes a
+      # few matches per round instead of filling the queue.
+      MAX_MATCHES_IN_FLIGHT: ${MAX_MATCHES_IN_FLIGHT:-5}
+      # While a player's chain has more matches waiting behind the limits, rounds come this often.
+      COLLECTOR_CATCH_UP_SECONDS: ${COLLECTOR_CATCH_UP_SECONDS:-300}
     volumes:
       - collector-data:/data
     depends_on:
