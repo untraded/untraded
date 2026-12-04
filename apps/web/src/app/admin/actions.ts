@@ -117,6 +117,7 @@ export type CreateTeamState = {
     | "slug_taken"
     | "owner_format"
     | "owner_unknown"
+    | "teams_closed"
     | "failed"
     | null;
   /** The name of the team just created, to confirm it. */
@@ -143,7 +144,10 @@ export async function createTeam(_: CreateTeamState, formData: FormData): Promis
   if (!result.ok) {
     const code = refusalCode(result);
     const error =
-      code === "slug_invalid" || code === "slug_taken" || code === "owner_unknown"
+      code === "slug_invalid" ||
+      code === "slug_taken" ||
+      code === "owner_unknown" ||
+      code === "teams_closed"
         ? code
         : refusedField(result) === "name"
           ? "name"
@@ -152,4 +156,15 @@ export async function createTeam(_: CreateTeamState, formData: FormData): Promis
   }
   revalidatePath("/admin/teams");
   return { error: null, created: body.name, name: "", slug: "", owner_steam_id: "" };
+}
+
+/** Deletes a team (not undone), after the page's confirmation. Says how it went in the page's
+ * address: `deleted=1`, or `delete=failed`. */
+export async function deleteTeamAsAdmin(formData: FormData): Promise<void> {
+  const slug = String(formData.get("slug") ?? "");
+  if (!/^[a-z0-9-]{3,32}$/.test(slug)) redirect("/admin/teams?delete=failed");
+  const result = await apiSend(`/admin/teams/${slug}`, "DELETE");
+  revalidatePath("/admin/teams");
+  if (result.ok) revalidatePath("/", "layout");
+  redirect(result.ok ? "/admin/teams?deleted=1" : "/admin/teams?delete=failed");
 }

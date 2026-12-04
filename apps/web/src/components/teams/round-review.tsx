@@ -7,6 +7,7 @@ import { addToPlaylist, deleteComment, setTags } from "@/app/teams/review-action
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { HiddenFields } from "@/components/hidden-fields";
 import { CommentForm } from "@/components/teams/comment-form";
+import { TagInput } from "@/components/teams/tag-input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
@@ -43,11 +44,14 @@ export async function RoundReview({
   readOnly,
   locale,
   timeZone,
+  tagSuggestions = [],
 }: {
   slug: string;
   match: MatchDetail;
   /** `null` when the API could not give it: the page stands without. */
   review: MatchReview | null;
+  /** The team's tags already in use, most used first, offered in the tag fields. */
+  tagSuggestions?: readonly string[];
   /** The round an action came back to: its fold opens. */
   open: number | null;
   error: ReviewError | null;
@@ -113,6 +117,7 @@ export async function RoundReview({
             round={round}
             comments={comments.get(round.round) ?? []}
             tags={tags.get(round.round) ?? []}
+            suggestions={tagSuggestions}
             playlists={review.playlists}
             open={open === round.round}
             error={open === round.round ? error : null}
@@ -134,6 +139,7 @@ function RoundFold({
   round,
   comments,
   tags,
+  suggestions,
   playlists,
   open,
   error,
@@ -148,6 +154,7 @@ function RoundFold({
   round: Round;
   comments: ReviewComment[];
   tags: string[];
+  suggestions: readonly string[];
   playlists: MatchReview["playlists"];
   open: boolean;
   error: ReviewError | null;
@@ -281,14 +288,19 @@ function RoundFold({
                 <label htmlFor={`tags-${round.round}`} className="text-xs font-medium">
                   {t("tags")}
                 </label>
-                <div className="flex gap-2">
-                  <input
+                <div className="flex items-start gap-2">
+                  <TagInput
                     id={`tags-${round.round}`}
                     name="tags"
                     defaultValue={tags.join(", ")}
                     maxLength={TAGS_PER_ROUND * (TAG_MAX + 2)}
-                    aria-describedby={`tags-hint-${round.round}`}
+                    describedBy={`tags-hint-${round.round}`}
                     className={cn(FIELD, "h-8 min-w-0")}
+                    suggestions={suggestions}
+                    labels={{
+                      suggestions: t("tagSuggestions"),
+                      add: t("addTag", { tag: "{tag}" }),
+                    }}
                   />
                   <Button
                     type="submit"

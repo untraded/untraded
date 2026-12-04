@@ -182,6 +182,10 @@ SELECT expect('Bob raises his role', denied(
 SELECT expect('Bob writes a sharing choice', denied(
     'UPDATE workspace_player SET share_solo = true'), 1);
 SELECT expect('Bob creates a team', denied($q$SELECT create_team('x', 'xyz', 102)$q$), 1);
+SELECT expect('Bob deletes a team as an admin', denied(
+    $q$SELECT admin_delete_team('00000000-0000-0000-0000-0000000000f1')$q$), 1);
+SELECT expect('Bob calls the team deletion itself', denied(
+    $q$SELECT drop_team('00000000-0000-0000-0000-0000000000f1')$q$), 1);
 
 SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000a';  -- Alice
 SELECT expect('Alice manages members',
@@ -251,7 +255,8 @@ SELECT expect('playlists seen by Carol', (SELECT count(*) FROM review_playlist),
 SELECT expect('playlist rounds seen by Carol', (SELECT count(*) FROM review_playlist_round), 1);
 SELECT expect('matches seen by Carol', (SELECT count(*) FROM match), 1);
 SELECT expect('match players seen by Carol', (SELECT count(*) FROM match_player), 2);
-SELECT expect('match access rows seen by Carol', (SELECT count(*) FROM workspace_match), 4);
+-- Only her team's row of it (migration 0025): not the other workspaces' (who else sees it, their side).
+SELECT expect('match access rows seen by Carol', (SELECT count(*) FROM workspace_match), 1);
 SELECT expect('players of her team''s match seen by Carol',
     (SELECT count(*) FROM player WHERE steam_id IN (101, 102)), 2);
 

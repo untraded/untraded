@@ -358,6 +358,47 @@ CONSENTS = """EXISTS (
 expression of the enclosing query)."""
 
 
+SIDES = f"""
+SELECT q.workspace_id, CASE WHEN count(*) = 1 THEN min(q.side) END AS side
+FROM (
+    SELECT r.workspace_id, mp.team AS side
+    FROM roster r
+    JOIN workspace w ON w.id = r.workspace_id AND w.kind = 'team'
+    JOIN roster_member rm ON rm.roster_id = r.id
+    JOIN match_player mp ON mp.steam_id = rm.steam_id AND mp.match_id = %(match)s
+    JOIN match m ON m.id = %(match)s
+    WHERE r.active
+      AND rm.valid_from <= coalesce(m.played_at::date, current_date)
+      AND (rm.valid_to IS NULL OR rm.valid_to >= coalesce(m.played_at::date, current_date))
+      AND {CONSENTS.format(steam_id="rm.steam_id")}
+    GROUP BY r.workspace_id, mp.team
+    HAVING count(DISTINCT rm.steam_id) >= 3
+) q
+GROUP BY q.workspace_id
+"""
+"""Our side in the match for each team where the roster rule finds one: the side where 3 of its
+roster's players on the match's date (registered, consenting) played, the rule of `refresh_access`
+and of the team's uploads (`jobs.ROSTER_SHORT`). A team with a row whose `side` is null has 3 of
+them on both sides: no side. A team without a row has no side where the rule finds 3."""
+
+OUR_SIDES = f"""
+UPDATE workspace_match wm SET our_team = s.side
+FROM ({SIDES}) s
+WHERE wm.match_id = %(match)s AND wm.workspace_id = s.workspace_id
+"""
+
+KEEP_SIDES = f"""
+UPDATE workspace_match wm SET our_team = k.side
+FROM unnest(%(teams)s::uuid[], %(sides)s::text[]) AS k(workspace_id, side)
+WHERE wm.match_id = %(match)s AND wm.workspace_id = k.workspace_id AND wm.our_team IS NULL
+  AND wm.reason = 'team'
+  AND NOT EXISTS (SELECT 1 FROM ({SIDES}) s WHERE s.workspace_id = wm.workspace_id)
+"""
+"""The side written before, put back on a match the team sent itself when the rule now finds no
+side with 3 of its roster (an erased player, a withdrawn consent). Not when it finds 3 on both
+sides: a roster corrected since then may take a wrong side back."""
+
+
 def refresh_access(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
     """Recomputes which workspaces see the match (see `workspace_match` in ADR 0011 and 0012);
     returns how many do. When several reasons apply, the first of own, team, roster, shared is
@@ -373,7 +414,18 @@ def refresh_access(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
     players who consent to the analysis count for a roster or share their matches: withdrawing
     the consent takes their matches out of their teams (`refresh_team_access` follows it).
 
+    Each team's row also gets our side (`our_team`, migration 0025), by the same roster rule
+    (`OUR_SIDES`). When the rule no longer finds one (an erased player's rows of the roster are
+    gone, a player withdrew their consent), the side written before stays on a match the team sent
+    itself (`team`): it keeps its side, its place in the team's numbers and record. A match the
+    team sees for another reason follows the rule (a shared solo match has no side).
+
     The caller holds the match's row (`FOR UPDATE`), as the analysis does."""
+    kept = conn.execute(
+        "SELECT workspace_id, our_team FROM workspace_match "
+        "WHERE match_id = %s AND our_team IS NOT NULL",
+        (match_id,),
+    ).fetchall()
     conn.execute("DELETE FROM workspace_match WHERE match_id = %s", (match_id,))
     params = {"match": match_id}
     conn.execute(
@@ -434,6 +486,12 @@ def refresh_access(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
         """,
         params,
     )
+    conn.execute(OUR_SIDES, params)
+    if kept:
+        conn.execute(
+            KEEP_SIDES,
+            params | {"teams": [row[0] for row in kept], "sides": [row[1] for row in kept]},
+        )
     row = conn.execute(
         "SELECT count(*) FROM workspace_match WHERE match_id = %s", (match_id,)
     ).fetchone()

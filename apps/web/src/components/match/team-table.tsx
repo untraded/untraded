@@ -7,13 +7,15 @@ import type { MatchDetail } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { number } from "@/lib/format";
 
-/** One team of the match, compact (K–D, ADR, rating), best rating first, the player's row marked. */
+/** One team of the match, compact (K–D, ADR, rating), best rating first, the player's row marked
+ * (and on a team's pages, the team's members). */
 export async function TeamTable({
   match,
   team,
   me,
   locale,
   ours = "player",
+  members,
 }: {
   match: MatchDetail;
   team: "A" | "B";
@@ -23,8 +25,12 @@ export async function TeamTable({
   /** Whose side `my_team` is: the player's ("your team"), or the team's on its pages ("our
    * team"). */
   ours?: "player" | "team";
+  /** On a team's pages, the SteamIDs of its members (now, or on its roster on the match's date):
+   * their rows say so. */
+  members?: ReadonlySet<string>;
 }) {
   const t = await getTranslations("match");
+  const tm = members ? await getTranslations("teamMatches") : null;
   const m = await getTranslations("matches");
   const players = match.players
     .filter((p) => p.team === team)
@@ -100,6 +106,17 @@ export async function TeamTable({
                     <span className="ml-0.5 text-[0.6875rem] font-medium text-muted-foreground">
                       {t("you")}
                     </span>
+                  )}
+                  {tm && members?.has(player.steam_id) && (
+                    <>
+                      {" "}
+                      <span
+                        title={tm("memberTitle")}
+                        className="ml-0.5 rounded-sm border border-line-soft px-1 text-[0.6875rem] font-medium text-muted-foreground"
+                      >
+                        {tm("member")}
+                      </span>
+                    </>
                   )}
                 </th>
                 <td className="px-2 py-1.5 text-right">

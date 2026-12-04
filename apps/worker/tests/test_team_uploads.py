@@ -142,6 +142,16 @@ def _access(db: psycopg.Connection[Any], match: uuid.UUID) -> set[tuple[str, str
     return {(row[0], row[1]) for row in rows}
 
 
+def _side(db: psycopg.Connection[Any], match: uuid.UUID) -> str | None:
+    """Our side in the team's match, as the worker wrote it."""
+    row = db.execute(
+        "SELECT wm.our_team FROM workspace_match wm JOIN workspace w ON w.id = wm.workspace_id "
+        "WHERE wm.match_id = %s AND w.kind = 'team'",
+        (match,),
+    ).fetchone()
+    return None if row is None else row[0]
+
+
 def test_a_coach_who_did_not_play_sends_the_teams_match(
     db: psycopg.Connection[Any], tmp_path: Path, fake: FakeParser
 ) -> None:
@@ -161,10 +171,14 @@ def test_a_coach_who_did_not_play_sends_the_teams_match(
     ).fetchall()
     assert sender == [(COACH,)]
 
-    # Leaving the roster later does not take the match back from the team.
+    side = _side(db, match)
+    assert side in ("A", "B")
+
+    # Leaving the roster later takes neither the match nor its side back from the team.
     db.execute("UPDATE roster_member SET valid_to = '2020-06-01'")
     refresh_matches(db, [match])
     assert _access(db, match) == {("team", "team")}
+    assert _side(db, match) == side
 
 
 def test_three_of_the_roster_on_both_sides_are_refused(
@@ -250,11 +264,19 @@ def test_an_erased_player_leaves_the_teams_match(
     store = _store(tmp_path, "a.dem")
     match = _team_upload(db, team, coach)
     _parse(db, store, fake, match)
+    side = _side(db, match)
+    assert side in ("A", "B")
 
     erased = erase_player(db, store, 1)
     assert erased.matches == 0  # it counted for nobody's account, yet it is the team's
     assert _access(db, match) == {("team", "team")}
     assert store.exists(f"matches/{match}/round.parquet")
+    # Their rows of the roster went: the team keeps the side it was admitted with, and with it
+    # the match's place in its numbers and record (migration 0025).
+    assert db.execute("SELECT count(*) FROM roster_member WHERE steam_id = 1").fetchone() == (0,)
+    assert _side(db, match) == side
+    refresh_matches(db, [match])  # `untraded-worker refresh-access` too
+    assert _side(db, match) == side
 
     # The sender is erased too (after handing the team over): the history no longer names them.
     db.execute(
