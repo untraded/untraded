@@ -9,6 +9,10 @@ ends `dead` once its attempts are used up, instead of crashing workers forever. 
 writes and the job's completion then commit together; a failure rolls them back and is
 recorded. Between jobs, the worker sleeps on `LISTEN job_<kind>` (the queue's insert trigger,
 ADR 0004), with a timeout as a fallback.
+
+A handler that cannot run for a reason outside its job (the disk is short of space, `disk`)
+raises `Postponed`: the job goes back to the queue for a while, without counting as an attempt,
+and the worker claims no other job of that kind until then (they would wait for the same reason).
 """
 
 from __future__ import annotations
@@ -38,6 +42,15 @@ that records it: e.g. to mark the match `failed`."""
 POLL_SECONDS = 30.0
 
 
+class Postponed(Exception):  # noqa: N818 (an outcome, not a failure)
+    """The job cannot run now, for a reason outside it: it comes back after `delay`, and its
+    kind waits as long."""
+
+    def __init__(self, reason: str, delay: dt.timedelta) -> None:
+        super().__init__(reason)
+        self.delay = delay
+
+
 @dataclass
 class Periodic:
     """Housekeeping run when the worker is idle, at most every `interval` (e.g. retention)."""
@@ -64,6 +77,9 @@ class Worker:
     poll_seconds: float = POLL_SECONDS
     stopping: bool = False
     recovered_at: float = field(default_factory=time.monotonic)
+    held_until: dict[str, float] = field(default_factory=dict)
+    """Kinds the worker does not claim until this `time.monotonic()` (a job of theirs was
+    postponed)."""
 
     def run(self, *, once: bool = False) -> int:
         """Processes jobs until stopped (SIGINT, SIGTERM); with `once`, until no job is ready.
@@ -139,9 +155,13 @@ class Worker:
         self.stopping = True
 
     def step(self, conn: psycopg.Connection[Any]) -> bool:
-        """Claims and runs one job; False when no job is ready."""
+        """Claims and runs one job; False when no job is ready (or only jobs of held kinds)."""
+        now = time.monotonic()
+        kinds = [kind for kind in self.handlers if self.held_until.get(kind, now) <= now]
+        if not kinds:
+            return False
         with conn.transaction():
-            job = queue.claim(conn, list(self.handlers), self.name)
+            job = queue.claim(conn, kinds, self.name)
         if job is None:
             return False
         log.info("job %s (%s) started, attempt %s", job.id, job.kind, job.attempts)
@@ -151,6 +171,20 @@ class Worker:
                 queue.complete(conn, job)
         except (KeyboardInterrupt, SystemExit):
             raise
+        except Postponed as postponed:
+            with conn.transaction():
+                queue.postpone(conn, job, postponed.delay)
+            seconds = postponed.delay.total_seconds()
+            self.held_until[job.kind] = time.monotonic() + seconds
+            log.warning(
+                "job %s (%s) postponed for %.0f s, with the other %s jobs: %s",
+                job.id,
+                job.kind,
+                seconds,
+                job.kind,
+                postponed,
+            )
+            return True
         except BaseException as error:  # a Rust panic (demoparser2) is a BaseException
             description = _describe(error)
             with conn.transaction():

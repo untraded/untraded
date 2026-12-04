@@ -187,6 +187,12 @@ export interface Health {
     offsite: Record<string, unknown> | null;
   };
   disk: { total: number; free: number } | null;
+  /**
+   * The store's disk (demos and Parquet) and the worker's threshold on it, `min_free`
+   * (`UNTRADED_WORKER_MIN_FREE_GB`, 0 when off): below it, downloads and analyses wait. Null, or
+   * absent from an older API, without a store.
+   */
+  store_disk?: { total: number; free: number; min_free: number } | null;
 }
 
 export interface PlayerLine {

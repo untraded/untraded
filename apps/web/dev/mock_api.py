@@ -1100,6 +1100,7 @@ HEALTH: dict[str, Any] = {
         "offsite": {"ok": True, "at": iso(NOW - dt.timedelta(hours=18)), "target": "storage box"},
     },
     "disk": {"total": 48_000_000_000, "free": 21_500_000_000},
+    "store_disk": {"total": 48_000_000_000, "free": 21_500_000_000, "min_free": 5_000_000_000},
 }
 HEALTH_GOOD = json.loads(json.dumps(HEALTH))
 HEALTH_STATES: dict[str, dict[str, Any]] = {
@@ -1115,6 +1116,7 @@ HEALTH_STATES: dict[str, dict[str, Any]] = {
             },
         },
         "disk": {"total": 48_000_000_000, "free": 8_000_000_000},
+        "store_disk": {"total": 48_000_000_000, "free": 8_000_000_000, "min_free": 5_000_000_000},
     },
     "failing": {
         "failed_jobs": [],
@@ -1129,6 +1131,8 @@ HEALTH_STATES: dict[str, dict[str, Any]] = {
             },
         },
         "disk": {"total": 48_000_000_000, "free": 2_000_000_000},
+        # Under the worker's threshold: downloads and analyses wait.
+        "store_disk": {"total": 48_000_000_000, "free": 2_000_000_000, "min_free": 5_000_000_000},
     },
 }
 
