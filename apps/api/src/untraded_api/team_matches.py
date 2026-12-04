@@ -125,17 +125,15 @@ MEMBER = f"""({ON_ROSTER} OR EXISTS (
 """A SQL condition: the player `mp` is a member of the team now, or was on its roster on the date
 of the match `m`."""
 
-OUR_TEAM = f"""
-SELECT CASE WHEN count(*) = 1 THEN min(sides.side) END AS team
-FROM (
-    SELECT mp.team AS side
-    FROM match_player mp
-    WHERE mp.match_id = m.id AND {ON_ROSTER}
-    GROUP BY mp.team
-    HAVING count(*) >= 3
-) sides
+OUR_TEAM = """
+SELECT max(wm_side.our_team) AS team
+FROM workspace_match wm_side
+WHERE wm_side.match_id = m.id AND wm_side.workspace_id = %(team)s
 """
-"""Our side in the match `m` (one row, its `team` null when no side or both sides qualify)."""
+"""Our side in the match `m` (one row, its `team` null when the team has none in it): the worker
+writes it with who sees the match (`load.refresh_access`, by the roster rule it admits matches
+with, consent included), and keeps it on a match the team sent itself when the rule no longer
+finds it (an erased player, a withdrawn consent), so that such a match keeps its side."""
 
 TEAM_PLAYERS = f"""
 SELECT coalesce(json_agg(json_build_object(

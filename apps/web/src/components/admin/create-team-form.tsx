@@ -81,8 +81,8 @@ export function CreateTeamForm({ labels }: { labels: CreateTeamLabels }) {
         </Button>
       </form>
       <p aria-live="polite" className="text-sm">
-        {error === "failed" ? (
-          <span className="text-destructive">{labels.errors.failed}</span>
+        {error === "failed" || error === "teams_closed" ? (
+          <span className="text-destructive">{labels.errors[error]}</span>
         ) : state.created ? (
           labels.created.replace("{name}", state.created)
         ) : null}

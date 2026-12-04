@@ -10,7 +10,7 @@ import { MatchState } from "@/components/match/match-state";
 import { TeamTable } from "@/components/match/team-table";
 import { RoundReview } from "@/components/teams/round-review";
 import type { Locale } from "@/i18n/locale";
-import { findMatchReview, getMe, getTeam, getTeamMatch } from "@/lib/api";
+import { findMatchReview, findTeamTags, getMe, getTeam, getTeamMatch } from "@/lib/api";
 import { mapName } from "@/lib/format";
 import { type FlaggedMoment, minutes } from "@/lib/match";
 import { roundParam, shownError } from "@/lib/review";
@@ -54,15 +54,19 @@ export default async function TeamMatchPage({ params, searchParams }: Params) {
   if (!found) redirect("/");
   const match = asMatchDetail(found);
   const ready = match.status === "ready";
-  const [t, tm, timeZone, review] = await Promise.all([
+  const reviewed = ready && match.rounds.length > 0;
+  const [t, tm, timeZone, review, tags] = await Promise.all([
     getTranslations("match"),
     getTranslations("teamMatches"),
     getTimeZone(),
-    ready && match.rounds.length > 0 ? findMatchReview(team.slug, match.id) : null,
+    reviewed ? findMatchReview(team.slug, match.id) : null,
+    // Only the tag fields use them, which the demo never shows.
+    reviewed && me.demo !== true ? findTeamTags(team.slug) : null,
   ]);
   const locale = (await getLocale()) as Locale;
   const length = minutes(match.played_at, match.ended_at);
   const ours = match.my_team ?? "A";
+  const members = new Set(found.players.filter((p) => p.member).map((p) => p.steam_id));
   const theirs = ours === "A" ? "B" : "A";
   return (
     <>
@@ -97,8 +101,22 @@ export default async function TeamMatchPage({ params, searchParams }: Params) {
 
         {ready && (
           <div className="grid items-start gap-3.5 lg:grid-cols-2">
-            <TeamTable match={match} team={ours} me={me.steam_id} locale={locale} ours="team" />
-            <TeamTable match={match} team={theirs} me={me.steam_id} locale={locale} ours="team" />
+            <TeamTable
+              match={match}
+              team={ours}
+              me={me.steam_id}
+              locale={locale}
+              ours="team"
+              members={members}
+            />
+            <TeamTable
+              match={match}
+              team={theirs}
+              me={me.steam_id}
+              locale={locale}
+              ours="team"
+              members={members}
+            />
           </div>
         )}
 
@@ -112,6 +130,7 @@ export default async function TeamMatchPage({ params, searchParams }: Params) {
             readOnly={me.demo === true}
             locale={locale}
             timeZone={timeZone}
+            tagSuggestions={(tags ?? []).map((tag) => tag.label)}
           />
         )}
       </article>

@@ -60,6 +60,7 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
         admins=frozenset({ADMIN}),
         consent_version="2",
         backups_dir=str(tmp_path),
+        teams=True,
         store_dir=str(tmp_path / "store"),
     )
     steam = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(500)))
@@ -160,8 +161,9 @@ def test_a_role_without_matches_read_reads_none_of_the_teams_match(
     with_replay(people, tmp_path / "store", together)
     fill(people, together)
 
-    # The default roles read it: `viewer` (matches.read) and the players' own spaces (`*`).
-    assert statuses(people, VIEWER, together, OWNER) == [200, 200, 200, 200]
+    # The default roles read it: `viewer` (matches.read) and the players' own spaces (`*`). The
+    # personal match page is the player's own matches only: VIEWER reads it on the team's route.
+    assert statuses(people, VIEWER, together, OWNER) == [404, 200, 200, 200]
     assert statuses(people, MEMBER, together, OWNER) == [200, 200, 200, 200]
     before = rows_seen(people, VIEWER, together)
     assert (before["match"], before["match_player"], before["round"]) == (1, 10, 1)
@@ -192,7 +194,7 @@ def test_the_personal_space_still_reads_a_match_the_team_role_does_not(
     with_replay(people, tmp_path / "store", together)
     with_replay(people, tmp_path / "store", shared)
 
-    assert statuses(people, MEMBER, shared, VIEWER) == [200, 200, 200, 200]  # `player` reads it
+    assert statuses(people, MEMBER, shared, VIEWER) == [404, 200, 200, 200]  # `player` reads it
     without_matches_read(people, team, MEMBER)
     without_matches_read(people, team, VIEWER)
     assert statuses(people, MEMBER, together, MEMBER) == [200, 200, 200, 200]
@@ -203,4 +205,4 @@ def test_the_personal_space_still_reads_a_match_the_team_role_does_not(
     assert [m["id"] for m in mine["items"]] == [together]
     # A team match they did not play is closed to them: VIEWER's shared match for MEMBER.
     assert statuses(people, MEMBER, shared, VIEWER) == [404, 404, 404, 404]
-    assert statuses(people, OWNER, shared, VIEWER) == [200, 200, 200, 200]  # the owner's `*`
+    assert statuses(people, OWNER, shared, VIEWER) == [404, 200, 200, 200]  # the owner's `*`

@@ -19,6 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 from helpers import add_user
 from psycopg.types.json import Jsonb
+from test_app import STATE, steam_answer
 
 from untraded_api.app import COOKIE, create_app
 from untraded_api.deps import token_hash
@@ -54,6 +55,7 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
         admins=frozenset({ADMIN}),
         consent_version="2",
         backups_dir=str(tmp_path),
+        teams=True,
     )
     steam = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(500)))
     with TestClient(create_app(settings, steam_client=steam)) as test_client:
@@ -674,8 +676,11 @@ def test_a_team_members_own_list_is_unchanged(people: People) -> None:
         "UNION ALL SELECT %s, %s, 'roster'::access_reason",
         (match_id, f"u-{OWNER}", team["id"], match_id),
     )
-    # The viewer may open the team's match, but it is not in their own list.
-    assert people.call(MEMBER, "GET", f"/matches/{match_id}").status_code == 200
+    # The viewer opens the team's match in the team's space only: neither in their own list nor
+    # on their own match page.
+    assert people.call(MEMBER, "GET", f"/teams/team-one/matches/{match_id}").status_code == 200
+    assert people.call(MEMBER, "GET", f"/matches/{match_id}").status_code == 404
+    assert people.call(OWNER, "GET", f"/matches/{match_id}").status_code == 200
     assert people.call(MEMBER, "GET", "/matches").json()["items"] == []
     mine = people.call(OWNER, "GET", "/matches").json()["items"]
     assert [m["id"] for m in mine] == [str(match_id)]
@@ -741,3 +746,160 @@ def test_a_teams_links_open_twenty_accounts_at_most(people: People) -> None:
         ).fetchone()
         opened += row is not None and row[0] is not None
     assert opened == 20
+
+
+# ===========================================================================================
+# Team mode closed (`UNTRADED_TEAMS=off`, the default)
+# ===========================================================================================
+
+
+def steam_says_yes(_: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, text="is_valid:true\n")
+
+
+@pytest.fixture
+def closed(people: People, tmp_path: Path) -> Iterator[People]:
+    """The same people, signed in alike, on an instance whose team mode is off (the default),
+    and whose Steam accepts every sign-in."""
+    settings = Settings(
+        database_url=URL,
+        public_url="http://testserver",
+        web_url="http://web",
+        cookie_secure=False,
+        admins=frozenset({ADMIN}),
+        consent_version="2",
+        backups_dir=str(tmp_path),
+    )
+    assert settings.teams is False
+    steam = httpx.Client(transport=httpx.MockTransport(steam_says_yes))
+    with TestClient(create_app(settings, steam_client=steam)) as test_client:
+        found = People(people.db, test_client)
+        found.tokens = people.tokens
+        yield found
+
+
+def test_team_mode_is_off_by_default_and_refuses_creating_and_joining(
+    people: People, closed: People
+) -> None:
+    # A team made while team mode was on, and a link of it.
+    team = make_team(people)
+    join(people, MEMBER, team, "player")
+    token = invite(people, team, "viewer")
+
+    assert closed.call(OWNER, "GET", "/me").json()["teams_open"] is False
+    assert people.call(OWNER, "GET", "/me").json()["teams_open"] is True
+    body = {"name": "Two", "slug": "team-two", "owner_steam_id": str(OWNER)}
+    created = closed.call(ADMIN, "POST", "/admin/teams", json=body)
+    assert (created.status_code, created.json()["detail"]) == (403, "teams_closed")
+    assert closed.db.execute("SELECT count(*) FROM workspace WHERE kind = 'team'").fetchone() == (
+        1,
+    )
+    # Nobody joins, by an existing link or a new one, and the link's page says why.
+    preview = closed.client.get(f"/team-invitations/{token}")
+    assert (preview.status_code, preview.json()["detail"]) == (403, "teams_closed")
+    unknown = closed.client.get(f"/team-invitations/{'b' * 43}")
+    assert (unknown.status_code, unknown.json()["detail"]) == (403, "teams_closed")
+    accepted = closed.call(OTHER, "POST", f"/team-invitations/{token}/accept")
+    assert (accepted.status_code, accepted.json()["detail"]) == (403, "teams_closed")
+    made = closed.call(
+        OWNER,
+        "POST",
+        "/teams/team-one/invitations",
+        json={"role_id": role(team, "viewer"), "max_uses": 1},
+    )
+    assert (made.status_code, made.json()["detail"]) == (403, "teams_closed")
+    assert closed.db.execute(
+        "SELECT count(*) FROM membership m JOIN workspace w "
+        "ON w.id = m.workspace_id WHERE w.kind = 'team'"
+    ).fetchone() == (2,)
+
+    # The team stays readable, and its members keep managing it.
+    assert closed.call(MEMBER, "GET", "/teams/team-one").status_code == 200
+    assert closed.call(MEMBER, "GET", "/teams/team-one/matches").status_code == 200
+    assert closed.call(OWNER, "GET", "/teams/team-one/invitations").status_code == 200
+    renamed = closed.call(OWNER, "PATCH", "/teams/team-one", json={"name": "Team Uno"})
+    assert (renamed.status_code, renamed.json()["name"]) == (200, "Team Uno")
+    assert [t["slug"] for t in closed.call(ADMIN, "GET", "/admin/teams").json()] == ["team-one"]
+
+
+def test_with_team_mode_off_a_link_lets_nobody_sign_in(people: People, closed: People) -> None:
+    team = make_team(people)
+    token = invite(people, team, "player")
+    # The sign-in does not carry the link.
+    sent = closed.client.get(f"/auth/steam?team_invite={token}", follow_redirects=False)
+    assert sent.status_code == 303
+    assert "." not in (sent.cookies.get("untraded_signin") or "")
+    # A sign-in started with the link before team mode closed: back from Steam, the link is
+    # ignored, and the newcomer, invited by nothing else, is not let in.
+    closed.client.cookies.clear()
+    closed.client.cookies.set("untraded_signin", f"{STATE}.{token}")
+    back = closed.client.get(
+        "/auth/steam/callback", params=steam_answer(NEWCOMER), follow_redirects=False
+    )
+    assert back.status_code == 303
+    assert back.headers["location"] == "http://web/?signin=not_invited"
+    assert closed.db.execute(
+        "SELECT count(*) FROM app_user WHERE steam_id = %s", (NEWCOMER,)
+    ).fetchone() == (0,)
+    assert closed.db.execute("SELECT signups FROM team_invitation").fetchone() == (0,)
+
+
+# ===========================================================================================
+# The admin deletes a team; an owner renames it and steps down
+# ===========================================================================================
+
+
+def test_the_admin_deletes_a_team_whatever_team_mode(people: People, closed: People) -> None:
+    team = make_team(people)
+    join(people, MEMBER, team, "coach")
+    listed = closed.call(ADMIN, "GET", "/admin/teams").json()
+    assert [(t["slug"], t["members"], t["sent_matches"], t["demo"]) for t in listed] == [
+        ("team-one", 2, 0, False)
+    ]
+    assert closed.call(OWNER, "DELETE", "/admin/teams/team-one").status_code == 403
+    missing = closed.call(ADMIN, "DELETE", "/admin/teams/nope")
+    assert (missing.status_code, missing.json()["detail"]) == (404, "team_not_found")
+    assert closed.call(ADMIN, "DELETE", "/admin/teams/team-one").status_code == 202
+    assert closed.db.execute("SELECT count(*) FROM workspace WHERE kind = 'team'").fetchone() == (
+        0,
+    )
+    # The members' accounts stay; the team is gone for them.
+    assert closed.call(MEMBER, "GET", "/teams/team-one").status_code == 404
+    assert [w["kind"] for w in closed.call(MEMBER, "GET", "/me").json()["workspaces"]] == [
+        "personal"
+    ]
+    # Only through the API's admin check: the API role, as which every user's request runs,
+    # cannot call it.
+    assert outcome(people.user_id(OWNER), "SELECT admin_delete_team(gen_random_uuid())") == (
+        "denied"
+    )
+    assert outcome(people.user_id(OWNER), "SELECT drop_team(gen_random_uuid())") == "denied"
+
+
+def test_an_owner_renames_and_steps_down_once_another_owner_remains(people: People) -> None:
+    team = make_team(people)
+    join(people, MEMBER, team, "coach")
+    owner, member = people.user_id(OWNER), people.user_id(MEMBER)
+    refused = people.call(MEMBER, "PATCH", "/teams/team-one", json={"name": "Mine"})
+    assert (refused.status_code, refused.json()["detail"]) == (403, "forbidden")
+    renamed = people.call(OWNER, "PATCH", "/teams/team-one", json={"name": "  Team   Uno "})
+    assert (renamed.status_code, renamed.json()["name"]) == (200, "Team Uno")
+    # A second owner (as configurable roles will allow; the default roles hand over instead).
+    people.db.execute(
+        "UPDATE membership SET role_id = %s WHERE user_id = %s AND workspace_id = %s",
+        (role(team, "owner"), member, team["id"]),
+    )
+    stepped = people.call(
+        OWNER, "PATCH", f"/teams/team-one/members/{owner}", json={"role_id": role(team, "coach")}
+    )
+    assert stepped.status_code == 200, stepped.text
+    assert stepped.json()["role"]["name"] == "coach"
+    # The other owner is now the last: they cannot step down, and the coach cannot touch them.
+    last = people.call(
+        MEMBER, "PATCH", f"/teams/team-one/members/{member}", json={"role_id": role(team, "coach")}
+    )
+    assert (last.status_code, last.json()["detail"]) == (409, "last_owner")
+    back = people.call(
+        OWNER, "PATCH", f"/teams/team-one/members/{member}", json={"role_id": role(team, "coach")}
+    )
+    assert back.status_code == 403

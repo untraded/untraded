@@ -24,6 +24,8 @@ const KNOWN = new Set([
   "team_not_found",
   "read_only",
   "max_uses",
+  "teams_closed",
+  "name",
 ]);
 
 /** Codes the API sends under another name than the site's message: the demo's refusal (403
@@ -64,6 +66,9 @@ export async function changeRole(formData: FormData): Promise<void> {
   const result = await apiSend(`/teams/${slug}/members/${encodeURIComponent(user)}`, "PATCH", {
     role_id: role,
   });
+  // The rail and the workspace switcher read the user's own role: an owner stepping down sees
+  // them change at once.
+  if (result.ok) revalidatePath("/", "layout");
   back(slug, result.ok ? { done: "role" } : { error: errorOf(result) });
 }
 
@@ -101,6 +106,33 @@ export async function handOver(formData: FormData): Promise<void> {
   const result = await apiSend(`/teams/${slug}/owner`, "POST", { user_id: user });
   if (result.ok) revalidatePath("/", "layout");
   back(slug, result.ok ? { done: "owner" } : { error: errorOf(result) });
+}
+
+/** Renames the team (`settings.edit`): 1 to 64 characters, spaces folded as the API does. */
+export async function renameTeam(formData: FormData): Promise<void> {
+  const slug = slugOf(formData);
+  const name = field(formData, "name").split(/\s+/).join(" ");
+  if (!slug) return;
+  if (name.length < 1 || name.length > 64) back(slug, { error: "name" });
+  const result = await apiSend(`/teams/${slug}`, "PATCH", { name });
+  if (result.ok) revalidatePath("/", "layout");
+  back(
+    slug,
+    result.ok
+      ? { done: "renamed" }
+      : { error: refusedField(result) === "name" ? "name" : errorOf(result) },
+  );
+}
+
+/** Deletes the team (`team.delete`), after the page's confirmation, then lands on the player's
+ * own space. */
+export async function deleteTeam(formData: FormData): Promise<void> {
+  const slug = slugOf(formData);
+  if (!slug) return;
+  const result = await apiSend(`/teams/${slug}`, "DELETE");
+  if (!result.ok) back(slug, { error: errorOf(result) });
+  revalidatePath("/", "layout");
+  redirect("/");
 }
 
 /** Puts a member on the roster (`starter` or `standin`), or takes them off it (`off`). */
@@ -177,7 +209,10 @@ export async function acceptInvitation(formData: FormData): Promise<void> {
   if (!result.ok) {
     const code = refusalCode(result);
     const error =
-      code === "invitation_invalid" || code === "already_member" || code === "consent_required"
+      code === "invitation_invalid" ||
+      code === "already_member" ||
+      code === "consent_required" ||
+      code === "teams_closed"
         ? code
         : code === "demo"
           ? "read_only"
