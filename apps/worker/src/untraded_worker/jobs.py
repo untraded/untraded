@@ -7,6 +7,8 @@
 `demos/{sha256}{suffix}` (sha256 of the decompressed demo, ADR 0009), and queues its `parse`.
 A demo the server no longer has (404, 410) makes the match `unavailable`.
 
+Both wait while the disk is short of space (`disk.DiskGuard`): the job goes back to the queue.
+
 `parse` (payload `{"match_id": "<uuid>"}`): the match's raw demo is in the store (`demo_key`).
 The worker parses it, derives the round model, computes the metrics, writes the Parquet tables
 under `matches/{id}/`, loads the SQL tables, refreshes who sees the match, and marks it `ready`.
@@ -26,6 +28,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import tempfile
 import urllib.parse
 import uuid
 from collections.abc import Callable
@@ -40,6 +43,7 @@ from untraded.parsing import CanonicalMatch, UnsupportedModeError
 from untraded_store.clips import ClipStore
 from untraded_worker import clips, erase, load, queue, replays, sessions, team_access, uploads
 from untraded_worker.analysis import analyze
+from untraded_worker.disk import DiskGuard, parse_paths
 from untraded_worker.download import BlockedAddressError, DemoGone, fetch
 from untraded_worker.isolated import IsolatedParse, ParseTimeoutError
 from untraded_worker.queue import Job
@@ -93,8 +97,13 @@ class ParseJob:
     store: LocalStore
     parse: Parse = field(default_factory=IsolatedParse)
     """`untraded.parsing.parse_demo` in a child process, with a deadline; tests replace it."""
+    space: DiskGuard | None = None
+    """Checked before the parse: the store's disk, and the temporary directory (where the demo is
+    decompressed) when it is on the same disk. None: no guard."""
 
     def __call__(self, conn: psycopg.Connection[Any], job: Job) -> None:
+        if self.space is not None:
+            self.space.check()
         match_id = uuid.UUID(str(job.payload["match_id"]))
         row = conn.execute(
             "SELECT mode::text, played_at, demo_key FROM match WHERE id = %s FOR UPDATE",
@@ -269,6 +278,8 @@ class DownloadJob:
     store: LocalStore
     fetch: Callable[[str, Path], object] = field(default=fetch)
     """`download.fetch`; tests replace it."""
+    space: DiskGuard | None = None
+    """Checked before the download: the store's disk. None: no guard."""
 
     def __call__(self, conn: psycopg.Connection[Any], job: Job) -> None:
         # No row lock here: a download can take 20 minutes on Valve's throttled servers.
@@ -277,6 +288,8 @@ class DownloadJob:
         row = conn.execute("SELECT demo_key FROM match WHERE id = %s", (match_id,)).fetchone()
         if row is None or row[0] is not None:
             return  # deleted meanwhile, or already downloaded
+        if self.space is not None:
+            self.space.check()
         name = Path(urllib.parse.urlsplit(url).path).name
         try:
             suffix = demo_suffix(Path(name))
@@ -318,14 +331,22 @@ def match_failed(conn: psycopg.Connection[Any], job: Job, error: str) -> None:
 
 
 def handlers(
-    store: LocalStore, uploads_dir: Path, clip_store: ClipStore | None = None
+    store: LocalStore,
+    uploads_dir: Path,
+    clip_store: ClipStore | None = None,
+    *,
+    min_free: int = 0,
 ) -> dict[str, Handler]:
     """Every job kind the worker runs. Without a clip store (`UNTRADED_CLIPS_*`), the clips' jobs
-    fail: a clip is rejected rather than left waiting with its upload."""
+    fail: a clip is rejected rather than left waiting with its upload. Downloads and parses wait
+    while a disk they write to has less than `min_free` bytes free (0: never)."""
     found: dict[str, Handler] = {
-        "download": DownloadJob(store),
+        "download": DownloadJob(store, space=DiskGuard(min_free, (store.root,))),
         "ingest_upload": uploads.IngestUploadJob(store, uploads_dir, uploads.max_demo_bytes()),
-        "parse": ParseJob(store),
+        "parse": ParseJob(
+            store,
+            space=DiskGuard(min_free, parse_paths(store.root, Path(tempfile.gettempdir()))),
+        ),
         "session": sessions.SessionJob(store),
         "erase_player": erase.ErasePlayerJob(store),
         "drop_team_matches": erase.DropTeamMatchesJob(store),

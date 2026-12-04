@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from "vitest";
 import {
+  diskPanelState,
   diskState,
   dumpState,
   jobsState,
   offsiteState,
   overall,
   sourcesState,
+  workerGuard,
 } from "../src/lib/admin-health";
 import type { Health } from "../src/lib/api";
 
@@ -74,6 +76,22 @@ describe("diskState", () => {
     expect(diskState({ total: 100, free: 50 })).toEqual({ state: "ok", used: 0.5 });
     expect(diskState({ total: 100, free: 20 }).state).toBe("warn");
     expect(diskState({ total: 100, free: 10 }).state).toBe("fail");
+  });
+});
+
+describe("workerGuard", () => {
+  it("holds downloads and analyses below the threshold, and fails the disk panel", () => {
+    expect(workerGuard(null)).toBeNull();
+    expect(workerGuard(undefined)).toBeNull();
+    expect(workerGuard({ total: 100, free: 1, min_free: 0 })).toBeNull(); // guard off
+    const fine = workerGuard({ total: 100, free: 50, min_free: 5 });
+    expect(fine).toEqual({ held: false, free: 50, minFree: 5 });
+    const held = workerGuard({ total: 100, free: 4, min_free: 5 });
+    expect(held?.held).toBe(true);
+    expect(diskPanelState("ok", fine)).toBe("ok");
+    expect(diskPanelState("warn", null)).toBe("warn");
+    expect(diskPanelState("ok", held)).toBe("fail");
+    expect(diskPanelState("unknown", held)).toBe("fail");
   });
 });
 

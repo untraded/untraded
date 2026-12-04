@@ -1188,6 +1188,8 @@
     "disk": "Disk",
     "diskLine": "{free} free of {total}",
     "noDisk": "No backups directory: disk size unknown.",
+    "workerGuard": "Downloads and analyses wait while the demo store has less than {min} free.",
+    "workerHeld": "Downloads and analyses are on hold: {free} free on the demo store, {min} needed.",
     "erase": "Erase",
     "eraseConfirm": "Erase {name} and all their data? This is final.",
     "eraseYes": "Yes, erase",

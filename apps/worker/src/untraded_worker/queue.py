@@ -122,6 +122,19 @@ def fail(conn: psycopg.Connection[Any], job: Job, error: str) -> bool:
     return dead
 
 
+def postpone(conn: psycopg.Connection[Any], job: Job, delay: dt.timedelta) -> None:
+    """Puts the job back in the queue for `delay`, as if it had not been claimed: the attempt
+    does not count, and its last error stays (a wait for disk space is no failure)."""
+    conn.execute(
+        """
+        UPDATE job SET status = 'queued', attempts = greatest(attempts - 1, 0),
+                       locked_by = NULL, run_at = now() + %(delay)s
+        WHERE id = %(id)s
+        """,
+        {"delay": delay, "id": job.id},
+    )
+
+
 def abandoned(
     conn: psycopg.Connection[Any],
     *,

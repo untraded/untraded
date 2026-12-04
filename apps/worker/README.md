@@ -34,6 +34,7 @@ after a new replay format or a new win-probability model. Both log and skip a ma
 | `UNTRADED_UPLOADS_DIR` | `uploads` | where the API writes the demos players send (shared with the API) |
 | `UNTRADED_UPLOAD_MAX_DEMO_GB` | `1.5` | the largest decompressed demo a player may send |
 | `UNTRADED_PARSE_TIMEOUT_SECONDS` | `600` | a parse (in a child process) still running after this is stopped, and its job fails |
+| `UNTRADED_WORKER_MIN_FREE_GB` | `5` | `download` and `parse` wait (postponed 5 minutes, no attempt used) while the store's disk (and for a parse the temporary directory, when it is on the same filesystem) has less free space; `0`: no guard |
 | `UNTRADED_ALLOW_PRIVATE_DEMO_URLS` | unset | `1` lets `download` reach private addresses (a server on your own network); otherwise a demo URL never reaches a private, loopback, link-local (cloud metadata) or reserved address, redirects included |
 
 - `queue.py`: claim with `FOR UPDATE SKIP LOCKED`, exponential backoff, `dead` after
@@ -97,6 +98,11 @@ after a new replay format or a new win-probability model. Both log and skip a ma
 - `retention.py`: deletes raw demos `UNTRADED_DEMO_RETENTION_DAYS` after the parse (unset: kept;
   0: at the next sweep), swept every 10 minutes when the worker is idle. A demo another match
   still needs stays.
+- `disk.py`: the free space guard of `download` and `parse` (`UNTRADED_WORKER_MIN_FREE_GB`): a
+  job short of space raises `runner.Postponed`, goes back to the queue for 5 minutes without
+  using an attempt, and its kind is not claimed meanwhile. Every hour, the incoming files of
+  downloads (`incoming/`, `.part` included) untouched for 24 hours, whose match has no `download`
+  job queued or running, are deleted.
 - `erase.py`: the `erase_player` job (`{"steam_id": ...}`), queued when a player asks for
   erasure or an admin erases them: their account with its sources, consents, sign-in sessions,
   votes, invitation and personal workspace; their play sessions, advice and aggregates; the

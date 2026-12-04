@@ -5,6 +5,7 @@ PostgreSQL (UNTRADED_TEST_DATABASE_URL; skipped otherwise)."""
 
 from __future__ import annotations
 
+import dataclasses
 import os
 from collections.abc import Iterator
 from pathlib import Path
@@ -47,7 +48,7 @@ def steam(status: int) -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(status, json={})))
 
 
-def app(tmp_path: Path, steam_status: int = 200) -> TestClient:
+def app(tmp_path: Path, steam_status: int = 200, **overrides: Any) -> TestClient:
     settings = Settings(
         database_url=URL,
         public_url="http://testserver",
@@ -59,6 +60,7 @@ def app(tmp_path: Path, steam_status: int = 200) -> TestClient:
         steam_api_key="key",
         backups_dir=str(tmp_path),
     )
+    settings = dataclasses.replace(settings, **overrides)
     return TestClient(create_app(settings, steam_client=steam(steam_status)))
 
 
@@ -207,6 +209,19 @@ def test_the_admin_lists_and_manages_players(db: psycopg.Connection[Any], tmp_pa
         assert health["backups"]["offsite"]["ok"] is True
         assert health["sources"]["total"] == 0
         assert health["disk"]["total"] > 0
+        assert health["store_disk"] is None  # no store here
+
+
+def test_the_health_page_shows_the_workers_free_space_threshold(
+    db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    store = tmp_path / "store"
+    store.mkdir()
+    with app(tmp_path, store_dir=str(store), worker_min_free_bytes=7_000_000_000) as client:
+        client.cookies.set(COOKIE, add_user(db, ADMIN))
+        disk = client.get("/admin/health").json()["store_disk"]
+        assert disk["min_free"] == 7_000_000_000
+        assert 0 <= disk["free"] <= disk["total"]
 
 
 def test_a_player_erases_themselves(db: psycopg.Connection[Any], tmp_path: Path) -> None:
