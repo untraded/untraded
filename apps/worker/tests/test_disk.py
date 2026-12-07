@@ -156,7 +156,6 @@ def test_a_postponed_job_waits_without_using_an_attempt(
     first = queue.enqueue(conn, "download")
     conn.execute("UPDATE job SET last_error = 'an older failure' WHERE id = %s", (first,))
     second = queue.enqueue(conn, "download")
-    session = queue.enqueue(conn, "session")
     assert worker.step(conn)  # the oldest download, postponed
     rows = {
         row[0]: row[1:]
@@ -168,6 +167,8 @@ def test_a_postponed_job_waits_without_using_an_attempt(
     # Back in the queue for 5 minutes, the attempt not counted, the older failure kept.
     assert rows[first] == ("queued", 0, None, True, "an older failure")
     # The other download is not claimed (it would wait for the same reason); the rest runs.
+    # Queued only now: a session outranks a download (migration 0024), and would go first.
+    session = queue.enqueue(conn, "session")
     assert worker.step(conn)
     assert done == [session]
     assert not worker.step(conn)
