@@ -1,0 +1,215 @@
+{
+  "lang": {
+    "message": "en"
+  },
+  "name": {
+    "message": "Untraded: FACEIT demo import"
+  },
+  "description": {
+    "message": "Sends your FACEIT demos to Untraded when you click Watch demo: no file to keep, no form to fill in."
+  },
+  "click_title": {
+    "message": "Click “Watch demo” on this page"
+  },
+  "away_title": {
+    "message": "Go back to the match and click “Watch demo”"
+  },
+  "click_text": {
+    "message": "Pass FACEIT's check if there is one. Untraded takes the demo, then the next match opens."
+  },
+  "sending_title": {
+    "message": "Sending the demo to Untraded…"
+  },
+  "busy_title": {
+    "message": "Wait before you click"
+  },
+  "busy_text": {
+    "message": "Untraded is still working on your last demos. This page will tell you when to click."
+  },
+  "down_title": {
+    "message": "Untraded does not answer"
+  },
+  "down_text": {
+    "message": "Do not click yet: the extension keeps trying and will tell you when to click."
+  },
+  "progress": {
+    "message": "Match $1 of $2"
+  },
+  "done_title": {
+    "message": "Import finished"
+  },
+  "ended_title": {
+    "message": "Import stopped"
+  },
+  "ended_timeout": {
+    "message": "Nothing happened for an hour."
+  },
+  "demos_sent_one": {
+    "message": "$1 demo sent to Untraded."
+  },
+  "demos_sent_other": {
+    "message": "$1 demos sent to Untraded."
+  },
+  "demos_failed_one": {
+    "message": "$1 demo was sent but Untraded could not take it: see the upload page."
+  },
+  "demos_failed_other": {
+    "message": "$1 demos were sent but Untraded could not take them: see the upload page."
+  },
+  "single_sent": {
+    "message": "Demo sent to Untraded"
+  },
+  "single_not_sent": {
+    "message": "Demo not sent to Untraded"
+  },
+  "download_kept": {
+    "message": "If a download started, your browser carries on with it."
+  },
+  "notice_sent": {
+    "message": "Previous demo sent."
+  },
+  "notice_already": {
+    "message": "The previous match was already on Untraded: your browser carries on with its download."
+  },
+  "notice_other_match": {
+    "message": "That demo is from another match: it was not sent, and your browser downloads it."
+  },
+  "notice_busy_kept": {
+    "message": "The last demo was not taken: your browser carries on with its download."
+  },
+  "notice_interrupted": {
+    "message": "The last try was interrupted. Click again: a demo already sent is not counted twice."
+  },
+  "reason_off": {
+    "message": "This instance does not take FACEIT demos for now."
+  },
+  "reason_consent": {
+    "message": "Untraded needs your consent first: open the site."
+  },
+  "reason_quota": {
+    "message": "You reached today's limit. Come back tomorrow."
+  },
+  "reason_busy": {
+    "message": "Untraded is still working on your last demos: the import will wait."
+  },
+  "reason_disk_full": {
+    "message": "Untraded has no room left for now. Try again later."
+  },
+  "reason_already": {
+    "message": "This match is already on Untraded."
+  },
+  "reason_bad_link": {
+    "message": "Untraded did not recognise this demo's link."
+  },
+  "reason_demo": {
+    "message": "The demo account cannot import matches."
+  },
+  "reason_unauthorized": {
+    "message": "The link with Untraded is no longer valid: unlink, then link again."
+  },
+  "reason_unreachable": {
+    "message": "Untraded does not answer."
+  },
+  "reason_no_access": {
+    "message": "Your browser does not let the extension reach Untraded: open the extension to allow it."
+  },
+  "reason_unknown": {
+    "message": "Untraded refused."
+  },
+  "button_resume": {
+    "message": "Go to the match"
+  },
+  "button_skip": {
+    "message": "Skip this match"
+  },
+  "button_stop": {
+    "message": "Stop"
+  },
+  "button_open": {
+    "message": "Open Untraded"
+  },
+  "button_close": {
+    "message": "Close"
+  },
+  "loading": {
+    "message": "Looking for your matches…"
+  },
+  "to_import_one": {
+    "message": "$1 match to import"
+  },
+  "to_import_other": {
+    "message": "$1 matches to import"
+  },
+  "none_to_import": {
+    "message": "No match to import"
+  },
+  "import_button": {
+    "message": "Import"
+  },
+  "faceit_ok": {
+    "message": ""
+  },
+  "faceit_off": {
+    "message": "This instance cannot list your FACEIT matches."
+  },
+  "faceit_not_found": {
+    "message": "No FACEIT account is tied to your Steam account."
+  },
+  "faceit_unavailable": {
+    "message": "FACEIT does not answer. Try again later."
+  },
+  "link_title": {
+    "message": "Link your account"
+  },
+  "link_text": {
+    "message": "In Untraded's settings, under “FACEIT extension”, press “Link”."
+  },
+  "link_button": {
+    "message": "Open the settings"
+  },
+  "manual_title": {
+    "message": "Link by hand, or another instance"
+  },
+  "manual_address": {
+    "message": "Address of the instance"
+  },
+  "manual_token": {
+    "message": "Token"
+  },
+  "manual_token_help": {
+    "message": "Shown in the settings. Leave it empty to press “Link” there afterwards."
+  },
+  "manual_button": {
+    "message": "Save"
+  },
+  "plain_http": {
+    "message": "This address is not encrypted: the token can be read on the network."
+  },
+  "bad_address": {
+    "message": "This is not a web address."
+  },
+  "bad_token": {
+    "message": "A token starts with utx_."
+  },
+  "access_title": {
+    "message": "An access is missing"
+  },
+  "access_text": {
+    "message": "Your browser has not allowed the extension on:"
+  },
+  "access_button": {
+    "message": "Allow"
+  },
+  "access_refused": {
+    "message": "Your browser refused this access."
+  },
+  "always": {
+    "message": "Always send the FACEIT demos I download, even outside an import"
+  },
+  "unlink": {
+    "message": "Unlink this account"
+  },
+  "single_failed": {
+    "message": "A demo did not reach Untraded"
+  }
+}
