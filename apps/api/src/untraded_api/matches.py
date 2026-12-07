@@ -269,7 +269,18 @@ def list_matches(
 
 @router.get("/{match_id}")
 def get_match(match_id: uuid.UUID, conn: ConnDep, user: UserDep) -> MatchDetail:
-    row = conn.execute(f"{SUMMARY} WHERE m.id = %(match)s", {"user": user, "match": match_id})
+    """One of the user's own matches (their personal workspace's, reason `own`), as the list
+    gives them. A match the user reads only through a team is the team's: it is read on the
+    team's route (`/teams/{slug}/matches/{id}`), and is a 404 here like any match they cannot
+    see."""
+    row = conn.execute(
+        f"""{SUMMARY} WHERE m.id = %(match)s AND EXISTS (
+                SELECT 1 FROM workspace_match wm
+                JOIN workspace w ON w.id = wm.workspace_id
+                WHERE wm.match_id = m.id AND wm.reason = 'own'
+                  AND w.kind = 'personal' AND w.created_by = %(user)s)""",
+        {"user": user, "match": match_id},
+    )
     summary = row.fetchone()
     if summary is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such match")

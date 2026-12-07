@@ -1216,10 +1216,18 @@
     "create": "Créer",
     "teamCreated": "{name} est créée.",
     "noTeams": "Aucune équipe pour l'instant.",
-    "teamMembers": "Membres",
-    "teamCreatedOn": "Créée",
     "errorTeamName": "Donne un nom de 1 à 64 caractères.",
-    "eraseOwner": "Ce joueur est propriétaire d'une équipe : il doit d'abord passer la main à un autre membre. Rien n'a été effacé."
+    "eraseOwner": "Ce joueur est propriétaire d'une équipe : il doit d'abord passer la main à un autre membre. Rien n'a été effacé.",
+    "teamsClosed": "Le mode équipe est fermé sur ce site (UNTRADED_TEAMS=off) : on ne crée pas d'équipe et personne n'en rejoint. Les équipes existantes restent lisibles. Ouvre-le seulement quand le consentement couvre les équipes.",
+    "deleteTeam": "Supprimer",
+    "deleteTeamOf": "Supprimer {name}",
+    "deleteTeamConfirm": "Supprimer {name} ? {members, plural, one {# membre perd} other {# membres perdent}} l'accès. Partent : ses rôles, son roster, ses liens, sa review, ses playlists, ses clips, et {sent, plural, one {# match envoyé} other {# matchs envoyés}} par l'équipe, sauf ceux qui comptent pour un joueur inscrit. Les comptes et les matchs perso des membres restent. C'est définitif.",
+    "deleteTeamYes": "Supprimer l'équipe",
+    "teamDeleted": "Équipe supprimée.",
+    "teamDeleteFailed": "La suppression n'a pas marché. Réessaie dans un instant.",
+    "teamDemo": "Démo",
+    "teamDemoHint": "L'équipe de la démo publique se retire avec untraded-worker remove-demo-team.",
+    "teamFacts": "{members, plural, one {# membre} other {# membres}} · {sent, plural, one {# match envoyé} other {# matchs envoyés}} · créée le {date}"
   },
   "viewer": {
     "title": "Round {round}",
@@ -1470,7 +1478,8 @@
       "removed": "Membre retiré.",
       "roster": "Roster mis à jour.",
       "revoked": "Lien révoqué.",
-      "owner": "L'équipe a un nouveau propriétaire."
+      "owner": "L'équipe a un nouveau propriétaire.",
+      "renamed": "Équipe renommée."
     },
     "errors": {
       "forbidden": "Ton rôle ne le permet pas.",
@@ -1486,7 +1495,9 @@
       "slug_taken": "Cette adresse est déjà prise.",
       "slug_invalid": "De 3 à 32 lettres minuscules, chiffres ou tirets, pas de la forme u-chiffres.",
       "owner_unknown": "Aucun joueur avec ce SteamID ne s'est encore connecté.",
-      "failed": "Ça n'a pas marché. Réessaie dans un instant."
+      "failed": "Ça n'a pas marché. Réessaie dans un instant.",
+      "teams_closed": "Le mode équipe n'est pas ouvert sur ce site : on ne crée ni ne rejoint d'équipe pour l'instant.",
+      "name": "Donne un nom de 1 à 64 caractères."
     },
     "join": {
       "title": "Invitation d'équipe",
@@ -1503,7 +1514,9 @@
       "already": "Tu es déjà membre de cette équipe.",
       "invalidTitle": "Ce lien ne marche plus",
       "invalidText": "Il a expiré, servi jusqu'au bout ou été révoqué. Demande-en un nouveau à l'équipe.",
-      "home": "Retour à l'accueil"
+      "home": "Retour à l'accueil",
+      "closedTitle": "Le mode équipe n'est pas ouvert",
+      "closedText": "Sur ce site, on ne crée ni ne rejoint d'équipe pour l'instant : il ouvrira quand le consentement couvrira les équipes. Garde le lien, ou demande-en un nouveau plus tard."
     },
     "share": {
       "title": "Équipes",
@@ -1522,7 +1535,16 @@
     "allMatches": "Tous les matchs ({count})",
     "recordDays": "{days} derniers jours",
     "recordNone": "Aucun match avec un côté connu ces {days} derniers jours.",
-    "noMatches": "Aucun match de l'équipe pour l'instant. Un match apparaît ici dès que trois joueurs du roster l'ont joué du même côté, ou quand un membre partage ses matchs solo."
+    "noMatches": "Aucun match de l'équipe pour l'instant. Un match apparaît ici dès que trois joueurs du roster l'ont joué du même côté, ou quand un membre partage ses matchs solo.",
+    "invitationsClosed": "Le mode équipe n'est pas ouvert sur ce site : aucun lien ne peut être créé, et ceux qui existent ne servent plus. Les membres actuels gardent leur accès.",
+    "teamPanel": "Équipe",
+    "rename": "Nom de l'équipe",
+    "renameButton": "Renommer",
+    "deleteTeam": "Supprimer l'équipe",
+    "deleteLead": "Tout ce qui appartient à l'équipe part : membres, rôles, roster, liens d'invitation, review, playlists et clips. Les matchs que l'équipe a envoyés elle-même partent aussi, sauf s'ils comptent pour un joueur inscrit. Les matchs perso des membres restent les leurs. C'est définitif.",
+    "deleteConfirm": "Supprimer {team} pour de bon ?",
+    "deleteYes": "Supprimer l'équipe",
+    "selfRoleHint": "Un autre propriétaire reste : tu peux prendre un rôle moins fort."
   },
   "teamMatches": {
     "shared": "Partagé",
@@ -1534,7 +1556,9 @@
     "pageLead": "Tous les matchs que l'équipe voit, du plus récent au plus ancien. Le score se lit de notre côté.",
     "noSide": "L'équipe n'a pas de côté unique dans ce match : aucun côté ne compte, à lui seul, trois joueurs de son roster.",
     "pages": "Pages de matchs",
-    "noMore": "Plus aucun match."
+    "noMore": "Plus aucun match.",
+    "member": "membre",
+    "memberTitle": "Membre de l'équipe, ou sur son roster le jour du match"
   },
   "teamReview": {
     "title": "Review",
@@ -1619,7 +1643,9 @@
     "saveTagsOf": "Enregistrer les tags du round {round}",
     "addToPlaylistOf": "Ajouter le round {round} à la playlist",
     "saveComment": "Enregistrer ton commentaire",
-    "viewerRound": "Revoir en 2D le round {round}"
+    "viewerRound": "Revoir en 2D le round {round}",
+    "tagSuggestions": "Tags déjà utilisés par l'équipe",
+    "addTag": "Ajouter le tag {tag}"
   },
   "teamStats": {
     "pageLead": "Où l'équipe gagne ses rounds, avec quel achat, et qui trade qui, de notre côté de chaque match. Chaque taux montre son nombre de rounds ; sous {min} rounds, il n'a ni barre ni teinte.",

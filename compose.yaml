@@ -223,6 +223,9 @@ services:
       # accounts; unset or 0 for no cap.
       UNTRADED_SIGNUP: ${UNTRADED_SIGNUP:-invite}
       UNTRADED_MAX_USERS: ${UNTRADED_MAX_USERS:-}
+      # Team mode: `off` (no team created or joined; existing teams stay readable) or `on`.
+      # Turn it on once the consent text covers teams (docs/self-hosting.md, "Teams").
+      UNTRADED_TEAMS: ${UNTRADED_TEAMS:-off}
       # The consent text players agree to on the site (its version).
       UNTRADED_CONSENT_VERSION: ${UNTRADED_CONSENT_VERSION:-2}
       UNTRADED_DEMO_STEAM_ID: ${UNTRADED_DEMO_STEAM_ID:-}

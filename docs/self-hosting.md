@@ -59,6 +59,7 @@ stack variables.
 | `UNTRADED_ADMIN_STEAM_IDS` | for invitations | SteamID64s of the admins, comma-separated. From the site's admin pages (API: `/admin`) they invite players, pause, resume or remove a followed player, erase a player, and follow the jobs, the collector, the backups and the disk |
 | `UNTRADED_SIGNUP` | no | who may create an account. `invite` (the default): only a player an admin invited, or who comes by a team's invitation link; anyone else may ask for an invitation, which admins see at `/admin`. `open`: anyone who signs in with Steam gets an account. Either way, every new player agrees to the consent text before anything else, and nothing of theirs is collected until they give their codes. Keep `invite` for a private instance: `open` lets the whole internet in |
 | `UNTRADED_MAX_USERS` | no | with `UNTRADED_SIGNUP=open`, the most accounts open sign-up lets in; past it, a newcomer is told the beta is full and may ask for a place (admins' invitations and teams' links still work). Counted: real accounts not erased, whatever their consent (an account that has not consented yet, or withdrew, may consent at any time): only erasing an account frees its place (`/admin` shows the count). An erased player may sign up again once the erasure is done, as a new account. Unset or `0`: no cap. Mind the load: each new player's past month of Premier matches is downloaded and parsed, by a single worker |
+| `UNTRADED_TEAMS` | no | team mode: `off` (the default) or `on`. Off, an admin creates no team, nobody joins one and no invitation link is made; the teams that exist (the demo's included) stay readable. Turn it on only once the consent text your players agree to covers teams (see "Teams") |
 | `UNTRADED_DEMO_STEAM_ID` | no | the demo account's SteamID64 (`76561190000100001`), once loaded (`untraded-worker import-demo`, below): `/api/auth/demo` opens it to anyone, read-only, and the landing page offers it (give the web service the same value; `compose.yaml` does). Only a fake id (below `76561197960265728`) is accepted |
 | `FACEIT_API_KEY` | no | a FACEIT Data API key (server side, from FACEIT's developer portal): FACEIT demos sent from the site take the date of their match instead of the file's (the download's) |
 | `UNTRADED_CONSENT_VERSION` | no | the version of the consent text invited players agree to on the site (`2`, which covers the demos players send). Change it when the text changes: players then agree again |
@@ -336,6 +337,51 @@ A clip is deleted on request, or with its team; the files follow within a minute
 who leaves stay the team's, signed with their name; erasing their account clears the name. With
 the local store, your backups of the `store` volume keep deleted clips as long as you keep them.
 
+## Teams
+
+Team mode is **off** unless `UNTRADED_TEAMS=on`. Off, the API refuses to create a team, to make
+an invitation link and to join a team (403 `teams_closed`), a team's link no longer lets anyone
+sign in, and the site says so where those actions were (Admin → Teams, a link's page). The teams
+that exist stay readable, and their members keep their roles, roster and review; an admin can
+still delete one. The public demo's team is imported by the worker
+(`untraded-worker import-demo --team`, under "A public demo"), which does not go through it.
+Links made before team mode was turned off work again if it is turned back on before they expire
+(7 days): revoke them from the team's members page if they should not. Turn it on once the consent
+text your players agree to covers teams (a team reads its members' matches together): change `UNTRADED_CONSENT_VERSION` with the text, so that every player agrees
+again, then set `UNTRADED_TEAMS=on`.
+
+With team mode on:
+
+- **An admin creates each team** (Admin → Teams), with its name, its address (`[a-z0-9-]`, 3 to
+  32 characters) and its owner, a player who has signed in already. The owner manages the team
+  from its members page: roles (owner, coach, player, viewer), the roster, invitation links,
+  renaming it, handing it over, deleting it. An owner may take a weaker role once another owner
+  remains; the last owner hands the team over first.
+- **Invitation links**: a member who manages members makes a link (7 days, 1 to 20 uses, a role no
+  stronger than theirs). With `UNTRADED_SIGNUP=invite`, a team's link also lets a new Steam account
+  in, past `UNTRADED_MAX_USERS` too: the newcomer signs in from the link, agrees to the consent
+  text, then joins. A link stops working when revoked, used up, expired, or when its maker leaves.
+- **The roster rule**: a team sees a match when 3 players of its roster on the match's date
+  (registered, consenting to the analysis) played it on the same side, and it counts for one of
+  them; that side is the team's side ("our side") in its matches, statistics and record. A member
+  may also share their solo matches with a team (off by default); the team then sees them without
+  a side. A team never sees its members' sessions, advice or votes.
+- **Team uploads**: a member with `matches.upload` sends a scrim or an official match for the team
+  (Teams → Upload). It counts for the team only, never for a player's account or references, and
+  only if 3 of its roster played it on one side; otherwise it is refused. The same limits as a
+  player's uploads apply, per team.
+- **`untraded-worker refresh-access`** recomputes which workspaces see every match, one transaction
+  each: after restoring a dump, or to apply a change of the roster rule at once. The worker already
+  does it for the players concerned whenever a roster, a membership, a sharing choice or a consent
+  changes (`refresh_team_access` jobs). A team keeps the side it had in a match it sent itself when the
+  rule no longer finds one (a player erased, or who withdrew their consent).
+
+Deleting a team (its owner, from its members page, or an admin, from Admin → Teams) deletes its
+roles, members, roster, invitation links, review, playlists and clips. The matches it sent itself
+go too, unless they count for a registered user or another source brought them (the worker's
+`drop_team_matches` job); its members' own matches stay theirs. The public demo's team is removed
+with `untraded-worker remove-demo-team` instead.
+
 ## Erasing a player
 
 A player erases their account from their settings (`POST /me/erase`), or an admin erases them
@@ -345,9 +391,13 @@ followed by the collector. The worker's `erase_player` job then deletes:
 - their account, with their sources and encrypted codes, consents, sign-in sessions, votes,
   invitation and personal workspace;
 - their play sessions, advice and aggregates;
-- the matches no other user played in: rows, Parquet and raw demo.
+- the matches no other user played in: rows, Parquet and raw demo;
+- their memberships and their rows of every roster (history included).
 
-The review comments and clips they left in a team stay the team's, signed by nobody.
+A match a team sent for itself stays, whoever played it: it is the team's, and keeps its side,
+its place in the team's statistics and record. The review comments and clips they left in a team
+stay the team's, signed by nobody. A player who owns a team hands it over first: until then, the
+erasure is refused (409 `owner_must_hand_over`, on their settings page as in Admin → Players).
 
 The matches other users played in stay, as those users' matches. The erased player is then one
 of the players there like anyone not registered, and is left out of the level references.

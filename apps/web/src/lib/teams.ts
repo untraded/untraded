@@ -38,9 +38,16 @@ export function assignableRoles(roles: readonly Role[], mine: Role): Role[] {
   );
 }
 
-/** The role invitations start from: Player when it may be given, else the first that may. */
+/**
+ * The role invitations start from: Player when it may be given, else the weakest that may (the
+ * fewest permissions, then by name): a link made in a hurry never gives more than needed.
+ */
 export function defaultInviteRole(roles: readonly Role[]): Role | undefined {
-  return roles.find((r) => r.name === "player") ?? roles[0];
+  const player = roles.find((r) => r.name === "player");
+  if (player) return player;
+  return [...roles].sort(
+    (a, b) => a.permissions.length - b.permissions.length || a.name.localeCompare(b.name),
+  )[0];
 }
 
 /** A team's address on the site, or one of its pages. */

@@ -10,6 +10,11 @@ Reads run as the user under row-level security: a team the user is not a member 
 exist for them (404 `team_not_found`). Refusals carry a stable code the site translates
 (`deps.refusals`).
 
+Team mode is closed by default (`UNTRADED_TEAMS`, `Settings.teams`): until it is on, an admin
+creates no team, nobody joins one and no invitation link is made (403 `teams_closed`), while the
+teams that exist stay readable and their members keep managing them. The worker's demo import
+(`untraded-worker import-demo --team`) writes the database directly and does not go through it.
+
 What a team never reads, whatever the role: a player's play sessions, advice, votes and
 aggregates (the policies of migration 0016). Which matches it sees is the worker's
 `workspace_match`, recomputed when the roster, the members, a sharing choice or a consent change.
@@ -36,6 +41,7 @@ from untraded_api.deps import (
     refusals,
     token_hash,
 )
+from untraded_api.settings import Settings
 
 router = APIRouter(tags=["teams"])
 admin_router = APIRouter(prefix="/admin", tags=["admin"])
@@ -106,6 +112,11 @@ class AdminTeam(BaseModel):
     slug: str
     members: int
     created_at: dt.datetime
+    sent_matches: int = 0
+    """The matches the team sent itself (its uploads, not refused): deleting the team deletes
+    them, unless they count for a registered user or another source brought them."""
+    demo: bool = False
+    """The public demo's team: not deleted from here (`untraded-worker remove-demo-team`)."""
 
 
 class TeamIn(BaseModel):
@@ -139,6 +150,12 @@ class ShareIn(BaseModel):
     share: bool
 
 
+def open_teams(settings: Settings) -> None:
+    """403 `teams_closed` while team mode is off here (`UNTRADED_TEAMS`)."""
+    if not settings.teams:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "teams_closed")
+
+
 def clean_name(name: str) -> str:
     cleaned = " ".join(name.split())
     if not 1 <= len(cleaned) <= NAME_MAX:
@@ -152,25 +169,42 @@ def clean_name(name: str) -> str:
 
 ADMIN_TEAMS = """
 SELECT w.id, w.name, w.slug::text, (SELECT count(*) FROM membership m WHERE m.workspace_id = w.id),
-       w.created_at
+       w.created_at,
+       (SELECT count(DISTINCT ms.match_id) FROM match_source ms
+        JOIN ingest_source s ON s.id = ms.source_id
+        WHERE s.workspace_id = w.id AND ms.rejected IS NULL),
+       EXISTS (SELECT 1 FROM membership m JOIN app_user u ON u.id = m.user_id
+               WHERE m.workspace_id = w.id AND u.steam_id = %(demo)s)
 FROM workspace w WHERE w.kind = 'team'
 """
 
 
 def _admin_team(row: tuple[Any, ...]) -> AdminTeam:
-    return AdminTeam(id=row[0], name=row[1], slug=row[2], members=row[3], created_at=row[4])
+    return AdminTeam(
+        id=row[0],
+        name=row[1],
+        slug=row[2],
+        members=row[3],
+        created_at=row[4],
+        sent_matches=row[5],
+        demo=row[6],
+    )
 
 
 @admin_router.get("/teams")
-def admin_teams(conn: AdminDep) -> list[AdminTeam]:
-    rows = conn.execute(f"{ADMIN_TEAMS} ORDER BY w.created_at DESC, w.id").fetchall()
+def admin_teams(conn: AdminDep, settings: SettingsDep) -> list[AdminTeam]:
+    rows = conn.execute(
+        f"{ADMIN_TEAMS} ORDER BY w.created_at DESC, w.id", {"demo": settings.demo_steam_id}
+    ).fetchall()
     return [_admin_team(row) for row in rows]
 
 
 @admin_router.post("/teams", status_code=status.HTTP_201_CREATED)
 def admin_create_team(body: TeamIn, conn: AdminDep, settings: SettingsDep) -> AdminTeam:
     """Creates a team with its default roles and its roster; the owner (a registered user)
-    becomes its first member. 422 `slug_invalid` or `owner_unknown`, 409 `slug_taken`."""
+    becomes its first member. 403 `teams_closed` while team mode is off, 422 `slug_invalid` or
+    `owner_unknown`, 409 `slug_taken`."""
+    open_teams(settings)
     name = clean_name(body.name)
     slug = body.slug.strip().lower()
     if not SLUG.match(slug) or re.match(r"^u-\d+$", slug):
@@ -187,9 +221,35 @@ def admin_create_team(body: TeamIn, conn: AdminDep, settings: SettingsDep) -> Ad
             "SELECT create_team(%s, %s, %s)", (name, slug, int(body.owner_steam_id))
         ).fetchone()
     assert row is not None
-    found = conn.execute(f"{ADMIN_TEAMS} AND w.id = %s", (row[0],)).fetchone()
+    found = conn.execute(
+        f"{ADMIN_TEAMS} AND w.id = %(id)s", {"id": row[0], "demo": settings.demo_steam_id}
+    ).fetchone()
     assert found is not None
     return _admin_team(found)
+
+
+@admin_router.delete("/teams/{slug}", status_code=status.HTTP_202_ACCEPTED)
+def admin_delete_team(slug: Slug, conn: AdminDep, settings: SettingsDep) -> None:
+    """Deletes a team, whatever team mode (decision 12 of the team's framing): its roles,
+    members, roster, invitations, review, playlists and clips. The matches it sent itself go too,
+    unless they count for a registered user or another source brought them (the worker's
+    `drop_team_matches`); its members' own matches stay theirs. 404 `team_not_found`; 409
+    `demo_team` for the public demo's team, which `untraded-worker remove-demo-team` removes."""
+    row = conn.execute(
+        "SELECT id FROM workspace WHERE slug = %s AND kind = 'team'", (slug.strip(),)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "team_not_found")
+    if settings.demo_steam_id is not None:
+        demo = conn.execute(
+            "SELECT 1 FROM membership m JOIN app_user u ON u.id = m.user_id "
+            "WHERE m.workspace_id = %s AND u.steam_id = %s",
+            (row[0], settings.demo_steam_id),
+        ).fetchone()
+        if demo is not None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "demo_team")
+    with refusals():
+        conn.execute("SELECT admin_delete_team(%s)", (row[0],))
 
 
 # ===========================================================================================
@@ -383,12 +443,14 @@ def list_invitations(slug: Slug, conn: ConnDep) -> list[TeamInvitation]:
 
 @router.post("/teams/{slug}/invitations", status_code=status.HTTP_201_CREATED)
 def create_invitation(
-    slug: Slug, body: InvitationIn, conn: ConnDep, response: Response
+    slug: Slug, body: InvitationIn, conn: ConnDep, response: Response, settings: SettingsDep
 ) -> TeamInvitation:
     """A link valid 7 days for `max_uses` people (1 to 20), with a role no stronger than the
     caller's and never the owner's. Its token is in this answer only (never cached). It stops
-    working if its creator leaves or no longer manages members with a role covering it."""
+    working if its creator leaves or no longer manages members with a role covering it. 403
+    `teams_closed` while team mode is off: nobody could use it."""
     response.headers["Cache-Control"] = "no-store"
+    open_teams(settings)
     team = team_id(conn, slug)
     if not 1 <= body.max_uses <= 20:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {"field": "max_uses"})
@@ -420,10 +482,12 @@ def valid_token(token: str) -> str:
 
 
 @router.get("/team-invitations/{token}")
-def preview_invitation(token: str, db: DatabaseDep) -> InvitationPreview:
+def preview_invitation(token: str, db: DatabaseDep, settings: SettingsDep) -> InvitationPreview:
     """What a link shows before anyone signs in: the team's name, the role and the end date,
     nothing about its members. It changes nothing; 404 `invitation_invalid` for a link that is
-    unknown, expired, used up or revoked alike."""
+    unknown, expired, used up or revoked alike. 403 `teams_closed` for any link while team mode
+    is off, before the token is even looked at."""
+    open_teams(settings)
     with db.transaction(None) as conn:
         row = conn.execute(
             "SELECT team_name, role, expires_at FROM team_invitation_preview(%s)",
@@ -437,7 +501,8 @@ def preview_invitation(token: str, db: DatabaseDep) -> InvitationPreview:
 @router.post("/team-invitations/{token}/accept")
 def accept_invitation(token: str, conn: ConnDep, settings: SettingsDep) -> Joined:
     """The signed-in user joins the team, once they agreed to the current consent text (403
-    `consent_required`). 409 `already_member`."""
+    `consent_required`). 409 `already_member`; 403 `teams_closed` while team mode is off."""
+    open_teams(settings)
     with refusals():
         row = conn.execute(
             "SELECT accept_team_invitation(%s, %s)",

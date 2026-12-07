@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-import { LogIn, OctagonX } from "lucide-react";
+import { Clock, LogIn, OctagonX } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -32,7 +32,13 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-const ERRORS = ["invitation_invalid", "already_member", "consent_required", "read_only"] as const;
+const ERRORS = [
+  "invitation_invalid",
+  "already_member",
+  "consent_required",
+  "read_only",
+  "teams_closed",
+] as const;
 
 /**
  * Where an invitation link leads: the team and the role it gives, then what the visitor still has
@@ -47,13 +53,23 @@ export default async function Join({ params, searchParams }: Params) {
     getLocale(),
   ]);
   const preview = validToken(token) ? await findInvitation(token) : null;
-  if (!preview) {
+  if (!preview || preview === "closed") {
+    // Closed: team mode is off on this instance, whatever the link (the API does not even look
+    // at its token). Nothing to sign in to or to join: the page says why, and when it opens.
+    const closed = preview === "closed";
     return (
       <section className="mx-auto flex max-w-xl flex-col gap-4 py-6">
-        <Panel title={t("join.invalidTitle")} bodyClassName="flex flex-col gap-3">
+        <Panel
+          title={t(closed ? "join.closedTitle" : "join.invalidTitle")}
+          bodyClassName="flex flex-col gap-3"
+        >
           <p className="flex items-start gap-2 text-[0.9375rem]">
-            <OctagonX aria-hidden="true" className="mt-1 size-4 shrink-0 text-destructive" />
-            {t("join.invalidText")}
+            {closed ? (
+              <Clock aria-hidden="true" className="mt-1 size-4 shrink-0 text-muted-foreground" />
+            ) : (
+              <OctagonX aria-hidden="true" className="mt-1 size-4 shrink-0 text-destructive" />
+            )}
+            {t(closed ? "join.closedText" : "join.invalidText")}
           </p>
           <Link href="/" className={cn(buttonVariants({ variant: "outline" }), "w-fit")}>
             {t("join.home")}

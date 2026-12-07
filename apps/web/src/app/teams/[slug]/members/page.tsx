@@ -6,9 +6,11 @@ import { notFound, redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import {
   changeRole,
+  deleteTeam,
   handOver,
   leaveTeam,
   removeMember,
+  renameTeam,
   revokeInvitation,
   setRoster,
 } from "@/app/teams/actions";
@@ -35,7 +37,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   return team ? { title: `${t("members")} · ${team.name}` } : {};
 }
 
-const DONE = ["role", "removed", "roster", "revoked", "owner"] as const;
+const DONE = ["role", "removed", "roster", "revoked", "owner", "renamed"] as const;
 const ERRORS = [
   "forbidden",
   "role_too_high",
@@ -43,15 +45,18 @@ const ERRORS = [
   "not_a_member",
   "team_not_found",
   "read_only",
+  "teams_closed",
+  "name",
   "failed",
 ] as const;
 
 type T = (key: string, values?: Record<string, string | number>) => string;
 
 /**
- * A team's members and roster, its invitation links, handing it over and leaving it. Each control
- * shows only to a role allowed to use it (the API refuses the rest anyway), none in the read-only
- * demo; what cannot be undone asks first.
+ * A team's members and roster, its invitation links, handing it over and leaving it, renaming and
+ * deleting it. Each control shows only to a role allowed to use it (the API refuses the rest
+ * anyway), none in the read-only demo; what cannot be undone asks first. While team mode is off
+ * on the instance, no link can be made: the invitations panel says so.
  */
 export default async function TeamMembers({ params, searchParams }: Params) {
   const { slug } = await params;
@@ -71,7 +76,11 @@ export default async function TeamMembers({ params, searchParams }: Params) {
     manage: !demo && allows(mine, "members.manage"),
     roster: !demo && allows(mine, "roster.edit"),
     own: !demo && mine.includes("*"),
+    rename: !demo && allows(mine, "settings.edit"),
+    remove: !demo && allows(mine, "team.delete"),
   };
+  // An API older than the setting has no `teams_open`: team mode was always open there.
+  const teamsOpen = me.teams_open !== false;
   const invitations = may.manage ? ((await findTeamInvitations(team.slug)) ?? []) : [];
   const self = team.members.find((m) => m.steam_id === me.steam_id);
   const owners = team.members.filter((m) => m.role.permissions.includes("*"));
@@ -130,6 +139,7 @@ export default async function TeamMembers({ params, searchParams }: Params) {
                 member={member}
                 self={member.steam_id === me.steam_id}
                 may={may}
+                owners={owners.length}
                 giveable={giveable}
                 locale={locale as Locale}
                 t={t}
@@ -141,30 +151,33 @@ export default async function TeamMembers({ params, searchParams }: Params) {
           <Panel title={t("invitations")} flush>
             <div className="flex flex-col gap-3 px-3.5 py-3">
               <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
-                {t("invitationsLead")}
+                {t(teamsOpen ? "invitationsLead" : "invitationsClosed")}
               </p>
-              <InviteLinkForm
-                slug={team.slug}
-                roles={giveable.map((r) => ({ id: r.id, label: roleLabel(t, r.name) }))}
-                defaultRole={defaultInviteRole(giveable)?.id}
-                labels={{
-                  role: t("inviteRole"),
-                  uses: t("inviteUses"),
-                  usesHint: t("inviteUsesHint"),
-                  create: t("createLink"),
-                  ready: t("linkReady"),
-                  link: t("link"),
-                  copy: t("copyLink"),
-                  copied: t("copied"),
-                  errors: {
-                    max_uses: t("errors.max_uses"),
-                    forbidden: t("errors.forbidden"),
-                    role_too_high: t("errors.role_too_high"),
-                    read_only: t("errors.read_only"),
-                    failed: t("errors.failed"),
-                  },
-                }}
-              />
+              {teamsOpen && (
+                <InviteLinkForm
+                  slug={team.slug}
+                  roles={giveable.map((r) => ({ id: r.id, label: roleLabel(t, r.name) }))}
+                  defaultRole={defaultInviteRole(giveable)?.id}
+                  labels={{
+                    role: t("inviteRole"),
+                    uses: t("inviteUses"),
+                    usesHint: t("inviteUsesHint"),
+                    create: t("createLink"),
+                    ready: t("linkReady"),
+                    link: t("link"),
+                    copy: t("copyLink"),
+                    copied: t("copied"),
+                    errors: {
+                      max_uses: t("errors.max_uses"),
+                      forbidden: t("errors.forbidden"),
+                      role_too_high: t("errors.role_too_high"),
+                      read_only: t("errors.read_only"),
+                      teams_closed: t("errors.teams_closed"),
+                      failed: t("errors.failed"),
+                    },
+                  }}
+                />
+              )}
             </div>
             {invitations.length === 0 ? (
               <p className="border-t border-line-soft px-3.5 py-3 text-sm text-muted-foreground">
@@ -203,6 +216,7 @@ export default async function TeamMembers({ params, searchParams }: Params) {
           </Panel>
         )}
         {may.own && self && <HandOver team={team} self={self} t={t} />}
+        {(may.rename || may.remove) && <TeamSettings team={team} may={may} t={t} />}
         {!demo && self && (
           <Panel title={t("leave")} className="mt-4 border-destructive/40">
             {may.own && owners.length <= 1 ? (
@@ -226,11 +240,20 @@ export default async function TeamMembers({ params, searchParams }: Params) {
   );
 }
 
+type May = {
+  manage: boolean;
+  roster: boolean;
+  own: boolean;
+  rename: boolean;
+  remove: boolean;
+};
+
 function MemberRow({
   team,
   member,
   self,
   may,
+  owners,
   giveable,
   locale,
   t,
@@ -238,18 +261,22 @@ function MemberRow({
   team: Team;
   member: TeamMember;
   self: boolean;
-  may: { manage: boolean; roster: boolean; own: boolean };
+  may: May;
+  /** How many owners the team has. */
+  owners: number;
   giveable: Team["roles"];
   locale: Locale;
   t: T;
 }) {
   const owner = member.role.permissions.includes("*");
-  // Nobody changes their own role here, and only an owner touches another owner.
+  // Only an owner touches another owner. Nobody changes their own role here, except an owner
+  // stepping down while another owner remains (the API refuses the last owner's: `last_owner`).
+  const stepsDown = may.own && self && owner && owners > 1;
   const canTouch = may.manage && !self && (!owner || may.own);
   const options = giveable.some((r) => r.id === member.role.id)
     ? giveable
     : [member.role, ...giveable];
-  const canChangeRole = canTouch && options.some((r) => r.id !== member.role.id);
+  const canChangeRole = (canTouch || stepsDown) && options.some((r) => r.id !== member.role.id);
   const caption = "mb-1 block text-xs text-muted-foreground xl:hidden";
   const segment =
     "h-7 rounded-sm px-2.5 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground";
@@ -295,7 +322,11 @@ function MemberRow({
               {t("apply")}
             </Button>
           </form>
-        ) : (
+        ) : null}
+        {canChangeRole && stepsDown ? (
+          <p className="mt-1 text-xs text-muted-foreground">{t("selfRoleHint")}</p>
+        ) : null}
+        {canChangeRole ? null : (
           <span className="inline-block rounded-sm bg-muted px-1.5 py-0.5 text-xs font-medium">
             {roleText}
           </span>
@@ -388,6 +419,52 @@ function HandOver({ team, self, t }: { team: Team; self: TeamMember; t: T }) {
             label={t("handOverButton")}
             question={t("handOverConfirm")}
             confirm={t("handOverYes")}
+            cancel={t("cancel")}
+          />
+        </form>
+      )}
+    </Panel>
+  );
+}
+
+/** The team itself: its name (`settings.edit`) and deleting it (`team.delete`), after a
+ * confirmation that names it. */
+function TeamSettings({ team, may, t }: { team: Team; may: May; t: T }) {
+  return (
+    <Panel title={t("teamPanel")} className="mt-4" bodyClassName="flex flex-col gap-5">
+      {may.rename && (
+        <form action={renameTeam} className="flex flex-col items-start gap-1.5">
+          <input type="hidden" name="slug" value={team.slug} />
+          <label htmlFor="team-name" className="text-sm font-medium">
+            {t("rename")}
+          </label>
+          <div className="flex w-full max-w-md gap-2">
+            <input
+              id="team-name"
+              name="name"
+              required
+              maxLength={64}
+              defaultValue={team.name}
+              className="h-9 min-w-0 flex-1 rounded-md border border-input bg-card px-2.5 text-sm"
+            />
+            <Button type="submit" variant="outline">
+              {t("renameButton")}
+            </Button>
+          </div>
+        </form>
+      )}
+      {may.remove && (
+        <form
+          action={deleteTeam}
+          className="flex flex-col items-start gap-2.5 border-t border-line-soft pt-4 first:border-t-0 first:pt-0"
+        >
+          <input type="hidden" name="slug" value={team.slug} />
+          <p className="text-sm font-medium">{t("deleteTeam")}</p>
+          <p className="max-w-prose text-sm text-muted-foreground">{t("deleteLead")}</p>
+          <ConfirmSubmit
+            label={t("deleteTeam")}
+            question={t("deleteConfirm", { team: team.name })}
+            confirm={t("deleteYes")}
             cancel={t("cancel")}
           />
         </form>
