@@ -60,7 +60,9 @@
     "waitingUploadLink": "Envoyer une démo",
     "notFollowed": "Nous ne suivons pas encore tes matchs",
     "notFollowedLead": "Ton équipe n'a pas besoin de tes codes. Pour avoir tes propres rapports, donne-les : notre bot récupère alors tes matchs Premier.",
-    "giveCodes": "Donner mes codes"
+    "giveCodes": "Donner mes codes",
+    "waitingFaceit": "Tu joues sur FACEIT ? Importe tes matchs récents sans attendre.",
+    "waitingFaceitLink": "Importer mes matchs FACEIT"
   },
   "upload": {
     "title": "Envoyer une démo",
@@ -127,7 +129,8 @@
       "processing": "Analyse en cours",
       "ready": "Prête",
       "refused": "Refusée",
-      "failed": "Échec"
+      "failed": "Échec",
+      "fetching": "Téléchargement"
     },
     "openMatch": "Ouvrir le match",
     "mapUnknown": "Carte pas encore connue",
@@ -141,9 +144,95 @@
       "unsupported_mode": "Ce n'est pas un match analysé ici (Compétitif ou Wingman) : seuls Premier, FACEIT, ESEA et les scrims le sont.",
       "not_a_player": "Tu ne joues pas dans ce match : seuls tes propres matchs sont analysés.",
       "parse_failed": "L'analyse a échoué. Tu peux la renvoyer ; si ça recommence, signale-le.",
-      "not_enough_roster": "Moins de 3 joueurs inscrits au roster de l'équipe à la date indiquée ont joué du même côté. Vérifie le roster et la date, puis renvoie-la."
+      "not_enough_roster": "Moins de 3 joueurs inscrits au roster de l'équipe à la date indiquée ont joué du même côté. Vérifie le roster et la date, puis renvoie-la.",
+      "expired": "Le lien de FACEIT a expiré avant le téléchargement. Relance l'import depuis l'extension.",
+      "download_failed": "La démo n'a pas pu être téléchargée depuis FACEIT. Relance l'import depuis l'extension, ou envoie le fichier.",
+      "bad_link": "Ce lien ne mène pas à une démo FACEIT.",
+      "already": "Tu as déjà ce match, ou il est en route."
     },
-    "cta": "Envoyer une démo"
+    "cta": "Envoyer une démo",
+    "leadFaceit": "Tes matchs FACEIT s'importent avec l'extension. Pour ESEA, les scrims ou une démo que tu as déjà, envoie le fichier. Le match rejoint tes sessions quelques minutes plus tard, et ne compte que pour toi.",
+    "fileManual": "Ou envoie un fichier"
+  },
+  "faceit": {
+    "title": "Matchs FACEIT à importer",
+    "count": "{count, plural, one {# match} other {# matchs}}",
+    "how": "Sur ton ordinateur, relie l'extension une fois pour toutes. Ensuite, lance l'import depuis l'extension : elle ouvre tes matchs un par un, et tu cliques sur « Watch demo » sur chacun.",
+    "howLinked": "Sur ton ordinateur, clique sur l'icône de l'extension, puis sur « Importer » : elle ouvre tes matchs un par un. Sur chacun, clique sur « Watch demo », et la démo part toute seule.",
+    "nothing": "Rien à importer : aucun nouveau match FACEIT ces 28 derniers jours.",
+    "setUp": "Relier l'extension",
+    "retry": "Réessayer",
+    "open": "Voir sur FACEIT",
+    "openLabel": "Voir sur FACEIT : match du {date} (nouvel onglet)",
+    "more": "{count, plural, one {# autre match} other {# autres matchs}}",
+    "openSettings": "Ouvrir les Réglages",
+    "refusals": {
+      "off": "L'import est désactivé sur ce serveur pour le moment.",
+      "consent": "Il faut ton accord pour analyser tes démos.",
+      "quota": "Tu as atteint la limite d'envois du jour. La suite demain.",
+      "busy": "Plusieurs de tes démos sont en cours d'analyse. L'import reprend dès qu'une se termine.",
+      "disk_full": "Le serveur manque de place. Réessaie plus tard.",
+      "other": "L'import est suspendu pour le moment. Réessaie plus tard."
+    },
+    "answers": {
+      "off": "Ce serveur ne peut pas lister tes matchs FACEIT. Dans l'extension, choisis de toujours envoyer la démo, puis clique sur « Watch demo » sur la page de tes matchs.",
+      "not_found": "Aucun compte FACEIT n'est associé à ton compte Steam. Si tu joues sur FACEIT avec un autre compte Steam, connecte-toi ici avec celui-là.",
+      "unavailable": "FACEIT ne répond pas : la liste de tes matchs n'est pas disponible. Réessaie dans un moment."
+    },
+    "loading": "Recherche de tes matchs FACEIT…"
+  },
+  "extension": {
+    "title": "Extension FACEIT",
+    "lead": "L'extension importe tes matchs FACEIT sans fichier à télécharger ni à envoyer. Tu cliques toujours toi-même sur « Watch demo », une fois par match : elle s'occupe du reste.",
+    "browser": "Dans ce navigateur",
+    "checking": "Recherche de l'extension…",
+    "found": "Extension détectée.",
+    "foundVersion": "Extension détectée (version {version}).",
+    "absent": "Extension non détectée. Installe-la sur ton ordinateur, puis recharge cette page.",
+    "noInstall": "Extension non détectée, et ce serveur ne donne pas de lien d'installation : demande-le à la personne qui l'administre.",
+    "reload": "Recharger",
+    "installFirefox": "Installer pour Firefox",
+    "installChrome": "Installer pour Chrome",
+    "newTab": "(nouvel onglet)",
+    "account": "Lien avec ton compte",
+    "notLinked": "Pas encore reliée.",
+    "linkedUsed": "Reliée depuis le {since}. Dernière utilisation : {used}.",
+    "linkedUnused": "Reliée depuis le {since}. Pas encore utilisée.",
+    "off": "L'import FACEIT est désactivé sur ce serveur pour le moment : l'extension ne peut plus rien envoyer.",
+    "link": "Relier",
+    "getCode": "Obtenir un code",
+    "relink": "Relier à nouveau",
+    "relinkAsk": "Le code actuel cessera de marcher, dans tous tes navigateurs. Continuer ?",
+    "relinkYes": "Oui, nouveau code",
+    "unlink": "Délier",
+    "unlinkAsk": "L'extension ne pourra plus envoyer de matchs. Délier ?",
+    "unlinkYes": "Oui, délier",
+    "cancel": "Annuler",
+    "working": "Un instant…",
+    "linkedNow": "C'est fait : l'extension est reliée à ton compte.",
+    "codeReady": "Ton code est prêt : copie-le dans l'extension. Il ne sera plus affiché.",
+    "notTaken": "L'extension n'a pas répondu. Copie le code dans ses réglages : il ne sera plus affiché.",
+    "unlinked": "L'extension est déliée.",
+    "otherBrowser": "Relier aussi un autre navigateur",
+    "codeHint": "Dans l'extension, colle ces deux valeurs. Garde le code pour toi : il permet de voir tes matchs FACEIT à importer et d'en envoyer en ton nom.",
+    "address": "Adresse du site",
+    "code": "Code de liaison",
+    "copyAddress": "Copier l'adresse",
+    "copyCode": "Copier le code",
+    "copied": "Copié",
+    "errors": {
+      "off": "L'import FACEIT est désactivé sur ce serveur.",
+      "consent": "Il faut d'abord ton accord pour analyser tes démos : donne-le plus haut, dans « Ton accord ».",
+      "demo": "La démo publique est en lecture seule : rien ne peut être modifié ici.",
+      "signed_out": "Ta session est terminée. Recharge la page, puis reconnecte-toi.",
+      "network": "Le serveur ne répond pas. Vérifie ta connexion, puis réessaie.",
+      "unknown": "Ça n'a pas marché. Réessaie dans un moment."
+    },
+    "seeMatches": "Voir mes matchs à importer",
+    "asks": "Une fois l'extension reliée, ce serveur demande à FACEIT la liste de tes matchs récents, avec ton identifiant Steam. La délier y met fin.",
+    "showCode": "Afficher le code",
+    "hideCode": "Masquer le code",
+    "justLinked": "Reliée à l'instant."
   },
   "teamUpload": {
     "title": "Envoyer un match",
@@ -396,7 +485,8 @@
     "uratingShort": "UR",
     "beta": "bêta",
     "noMore": "Plus aucun match.",
-    "pages": "Pages de matchs"
+    "pages": "Pages de matchs",
+    "emptyFaceit": "Importer mes matchs FACEIT"
   },
   "result": {
     "win": "Victoire",

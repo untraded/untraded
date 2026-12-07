@@ -6,11 +6,12 @@ import { redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Panel } from "@/components/ui/panel";
 import { DemoUploadNote } from "@/components/upload/demo-note";
+import { FaceitPanel } from "@/components/upload/faceit-panel";
 import { RefreshWhile } from "@/components/upload/refresh-while";
 import { UploadForm } from "@/components/upload/upload-form";
 import { UploadRow } from "@/components/upload/upload-row";
 import type { Locale } from "@/i18n/locale";
-import { getMe, getUploads } from "@/lib/api";
+import { findExtension, getMe, getUploads } from "@/lib/api";
 import { bytes } from "@/lib/format";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -32,28 +33,35 @@ const SEND_ERRORS = [
 
 /**
  * Sending a demo (FACEIT, ESEA, a scrim, or a Premier match the bot missed): why it would be
- * refused, said before sending; the form; then what became of each demo sent in the last 30 days,
+ * refused, said before sending; the FACEIT matches the extension can import, where the instance
+ * takes its links; the form; then what became of each demo sent in the last 30 days,
  * refreshed while one is being analysed. Each block is a panel. No context bar: the page is about
  * no session or match, and what it watches (the analyses under way) is its own last panel.
  */
 export default async function UploadPage() {
-  const [list, me] = await Promise.all([getUploads(), getMe()]);
+  const [list, me, extension] = await Promise.all([getUploads(), getMe(), findExtension()]);
   if (!list) redirect("/");
   const t = await getTranslations("upload");
   const locale = (await getLocale()) as Locale;
   const max = bytes(list.max_bytes, locale);
   const refusal = list.refusal;
-  const processing = list.items.some((item) => item.state === "processing");
+  const processing = list.items.some(
+    (item) => item.state === "processing" || item.state === "fetching",
+  );
+  const faceit = extension?.enabled === true && !me?.demo;
   const header = (
     <header className="mb-2 flex flex-col gap-1.5">
       <h1 className="text-2xl font-semibold md:text-[1.75rem]">{t("title")}</h1>
-      <p className="max-w-prose text-sm text-muted-foreground">{t("lead")}</p>
+      <p className="max-w-prose text-sm text-muted-foreground">
+        {t(faceit ? "leadFaceit" : "lead")}
+      </p>
     </header>
   );
   const form = (disabled: boolean) => (
-    <Panel title={t("file")}>
+    <Panel title={t(faceit ? "fileManual" : "file")}>
       <UploadForm
         maxBytes={list.max_bytes}
+        secondary={faceit}
         disabled={disabled}
         locale={locale}
         labels={{
@@ -113,6 +121,8 @@ export default async function UploadPage() {
           </Panel>
         </div>
       )}
+
+      {faceit && <FaceitPanel linked={extension.linked_at !== null} uploads={list} />}
 
       {form(refusal !== null)}
 

@@ -60,7 +60,9 @@
     "waitingUploadLink": "Send a demo",
     "notFollowed": "We do not follow your matches yet",
     "notFollowedLead": "Your team does not need your codes. To get your own reports, give them: our bot then fetches your Premier matches.",
-    "giveCodes": "Give my codes"
+    "giveCodes": "Give my codes",
+    "waitingFaceit": "Playing on FACEIT? Import your recent matches right away.",
+    "waitingFaceitLink": "Import my FACEIT matches"
   },
   "upload": {
     "title": "Send a demo",
@@ -127,7 +129,8 @@
       "processing": "Being analysed",
       "ready": "Ready",
       "refused": "Refused",
-      "failed": "Failed"
+      "failed": "Failed",
+      "fetching": "Downloading"
     },
     "openMatch": "Open the match",
     "mapUnknown": "Map not known yet",
@@ -141,9 +144,95 @@
       "unsupported_mode": "This is not a match analysed here (Competitive or Wingman): only Premier, FACEIT, ESEA and scrims are.",
       "not_a_player": "You do not play in this match: only your own matches are analysed.",
       "parse_failed": "The analysis failed. You can send it again; if it happens again, report it.",
-      "not_enough_roster": "Fewer than 3 players on the team's roster at the date given played on the same side. Check the roster and the date, then send it again."
+      "not_enough_roster": "Fewer than 3 players on the team's roster at the date given played on the same side. Check the roster and the date, then send it again.",
+      "expired": "The FACEIT link expired before the download. Start the import again from the extension.",
+      "download_failed": "The demo could not be downloaded from FACEIT. Start the import again from the extension, or send the file.",
+      "bad_link": "This link does not lead to a FACEIT demo.",
+      "already": "You already have this match, or it is on its way."
     },
-    "cta": "Send a demo"
+    "cta": "Send a demo",
+    "leadFaceit": "Your FACEIT matches are imported with the extension. For ESEA, scrims or a demo you already have, send the file. The match joins your sessions a few minutes later, and counts for you alone.",
+    "fileManual": "Or send a file"
+  },
+  "faceit": {
+    "title": "FACEIT matches to import",
+    "count": "{count, plural, one {# match} other {# matches}}",
+    "how": "On your computer, link the extension once. Then start the import from the extension: it opens your matches one by one, and you click “Watch demo” on each.",
+    "howLinked": "On your computer, click the extension's icon, then “Import”: it opens your matches one by one. On each, click “Watch demo”, and the demo is sent for you.",
+    "nothing": "Nothing to import: no new FACEIT match in the last 28 days.",
+    "setUp": "Link the extension",
+    "retry": "Try again",
+    "open": "View on FACEIT",
+    "openLabel": "View on FACEIT: match of {date} (new tab)",
+    "more": "{count, plural, one {# more match} other {# more matches}}",
+    "openSettings": "Open the Settings",
+    "refusals": {
+      "off": "Importing is off on this server for now.",
+      "consent": "Your consent is needed to analyse your demos.",
+      "quota": "You reached today's upload limit. The rest can wait until tomorrow.",
+      "busy": "Several of your demos are being analysed. Importing resumes once one is done.",
+      "disk_full": "The server is short of space. Try again later.",
+      "other": "Importing is paused for now. Try again later."
+    },
+    "answers": {
+      "off": "This server cannot list your FACEIT matches. In the extension, choose to always send the demo, then click “Watch demo” on your match pages.",
+      "not_found": "No FACEIT account goes with your Steam account. If you play FACEIT with another Steam account, sign in here with that one.",
+      "unavailable": "FACEIT does not answer: the list of your matches is not available. Try again in a moment."
+    },
+    "loading": "Looking for your FACEIT matches…"
+  },
+  "extension": {
+    "title": "FACEIT extension",
+    "lead": "The extension imports your FACEIT matches with no file to download or send. You still click “Watch demo” yourself, once per match: it does the rest.",
+    "browser": "In this browser",
+    "checking": "Looking for the extension…",
+    "found": "Extension detected.",
+    "foundVersion": "Extension detected (version {version}).",
+    "absent": "Extension not detected. Install it on your computer, then reload this page.",
+    "noInstall": "Extension not detected, and this server gives no install link: ask whoever runs it.",
+    "reload": "Reload",
+    "installFirefox": "Install for Firefox",
+    "installChrome": "Install for Chrome",
+    "newTab": "(new tab)",
+    "account": "Link to your account",
+    "notLinked": "Not linked yet.",
+    "linkedUsed": "Linked since {since}. Last used: {used}.",
+    "linkedUnused": "Linked since {since}. Not used yet.",
+    "off": "FACEIT import is off on this server for now: the extension can no longer send anything.",
+    "link": "Link",
+    "getCode": "Get a code",
+    "relink": "Link again",
+    "relinkAsk": "The current code will stop working, in all your browsers. Continue?",
+    "relinkYes": "Yes, new code",
+    "unlink": "Unlink",
+    "unlinkAsk": "The extension will no longer be able to send matches. Unlink it?",
+    "unlinkYes": "Yes, unlink",
+    "cancel": "Cancel",
+    "working": "One moment…",
+    "linkedNow": "Done: the extension is linked to your account.",
+    "codeReady": "Your code is ready: copy it into the extension. It will not be shown again.",
+    "notTaken": "The extension did not answer. Copy the code into its settings: it will not be shown again.",
+    "unlinked": "The extension is unlinked.",
+    "otherBrowser": "Link another browser too",
+    "codeHint": "Paste these two values into the extension. Keep the code to yourself: it gives access to the FACEIT matches you can import, and sends matches in your name.",
+    "address": "Site address",
+    "code": "Link code",
+    "copyAddress": "Copy the address",
+    "copyCode": "Copy the code",
+    "copied": "Copied",
+    "errors": {
+      "off": "FACEIT import is off on this server.",
+      "consent": "Your consent to analyse your demos comes first: give it above, in the consent panel.",
+      "demo": "The public demo is read-only: nothing can be changed here.",
+      "signed_out": "Your session has ended. Reload the page, then sign in again.",
+      "network": "The server does not answer. Check your connection, then try again.",
+      "unknown": "That did not work. Try again in a moment."
+    },
+    "seeMatches": "See my matches to import",
+    "asks": "Once the extension is linked, this server asks FACEIT for the list of your recent matches, with your Steam ID. Unlinking it ends that.",
+    "showCode": "Show the code",
+    "hideCode": "Hide the code",
+    "justLinked": "Linked just now."
   },
   "teamUpload": {
     "title": "Send a match",
@@ -396,7 +485,8 @@
     "uratingShort": "UR",
     "beta": "beta",
     "noMore": "No more matches.",
-    "pages": "Pages of matches"
+    "pages": "Pages of matches",
+    "emptyFaceit": "Import my FACEIT matches"
   },
   "result": {
     "win": "Win",

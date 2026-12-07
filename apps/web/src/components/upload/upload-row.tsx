@@ -52,7 +52,7 @@ export async function UploadRow({
       <p
         className={cn(
           "self-center text-right text-[0.8125rem]",
-          item.state === "processing" && "text-muted-foreground",
+          (item.state === "processing" || item.state === "fetching") && "text-muted-foreground",
           (item.state === "refused" || item.state === "failed") && "font-semibold",
         )}
       >

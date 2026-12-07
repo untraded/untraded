@@ -15,6 +15,18 @@ describe("relay", () => {
     expect(sent.has("x-forwarded-for")).toBe(false);
   });
 
+  it("passes no other credentials on", () => {
+    for (const authorization of ["Basic dXNlcjpwYXNz", "Bearer other", "Bearer utx_", "utx_a"]) {
+      expect(requestHeaders(new Headers({ authorization })).has("authorization")).toBe(false);
+    }
+  });
+
+  it("passes the extension's token on, and never sends it back", () => {
+    const bearer = new Headers({ authorization: "Bearer utx_test" });
+    expect(requestHeaders(bearer).get("authorization")).toBe("Bearer utx_test");
+    expect(responseHeaders(bearer).has("authorization")).toBe(false);
+  });
+
   it("knows the encodings fetch decodes", () => {
     expect(decoded(null)).toBe(true);
     expect(decoded("gzip")).toBe(true);
