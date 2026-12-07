@@ -140,13 +140,15 @@ export function fakeInstance(count: number) {
     refuse: null as [number, string] | null,
     down: false,
     upload: { state: "fetching", reason: null as string | null },
-    /** Runs while a link is on its way. */
+    /** Run while a link is on its way, and while the list is. */
     during: async () => {},
+    duringList: async () => {},
     fetch: async (url: string, init: RequestInit): Promise<Response> => {
       calls.push({ url, init });
       if (instance.down) throw new TypeError("network");
       const { pathname } = new URL(url);
       if (pathname === "/api/faceit/matches") {
+        await instance.duringList();
         return Response.json({
           faceit: "ok",
           refusal: instance.refusal,

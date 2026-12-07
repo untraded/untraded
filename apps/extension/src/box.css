@@ -1,0 +1,49 @@
+/*
+ * SPDX-FileCopyrightText: 2026 The Untraded Authors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * The box on FACEIT's page, on top of ui.css. No font file: the page could read it.
+ */
+:host {
+  all: initial;
+}
+section {
+  position: fixed;
+  z-index: 2147483647;
+  right: 16px;
+  bottom: 16px;
+  box-sizing: border-box;
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 6px 24px #0006;
+}
+.bar {
+  min-height: 38px;
+}
+.bar .step {
+  color: var(--chrome-muted);
+  font-size: 13px;
+}
+.body {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+.live {
+  display: grid;
+  gap: 6px;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.quiet {
+  margin-left: auto;
+}

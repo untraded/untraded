@@ -1,16 +1,25 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
+//
+// The popup: one screen at a time, with one thing to do on it. The settings are behind the gear.
 
 import { instanceOrigin, instancePattern, isPlainHttp, isToken, type Matches } from "./api";
+import { drawCells } from "./cells";
+import { logo } from "./logo";
 import { ask, type Failure, type PopupRequest } from "./messages";
-import type { Local } from "./state";
-import { plural, reasonText, t, type View } from "./view";
+import {
+  isPrimary,
+  type PopupState,
+  plural,
+  RECENT,
+  type ReadyAction,
+  readyView,
+  reasonText,
+  t,
+} from "./view";
 
-type State = Omit<Local, "link" | "token"> & {
-  linked: boolean;
-  missing: string[];
-  view: View | null;
-};
+const SCREENS = ["access", "unlinked", "ready", "run", "end", "settings"] as const;
+type Screen = (typeof SCREENS)[number];
 
 function get<T extends HTMLElement = HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -20,90 +29,206 @@ function get<T extends HTMLElement = HTMLElement>(id: string): T {
 const address = get<HTMLInputElement>("address");
 const token = get<HTMLInputElement>("token");
 const always = get<HTMLInputElement>("always");
-const start = get<HTMLButtonElement>("import");
+const gear = get("gear");
 
-let state: State | null = null;
+let state: PopupState | null = null;
+/** The list of matches, or why there is none. Null while it loads. */
+let matches: Matches | string | null = null;
+let settings = false;
+let screen: Screen | null = null;
 
 function setText(id: string, text: string): void {
   const found = get(id);
   if (found.textContent !== text) found.textContent = text;
 }
 
-function row(...texts: string[]): HTMLLIElement {
-  const item = document.createElement("li");
-  for (const text of texts.filter(Boolean)) {
-    const span = document.createElement("span");
-    span.textContent = text;
-    item.append(span);
+const isFailure = (result: unknown): result is Failure =>
+  typeof result === "object" && result !== null && "error" in result;
+
+/** Sends a request, and shows the refusal if there is one. Tells whether it went well. */
+async function send(request: PopupRequest): Promise<boolean> {
+  const result = await ask(request);
+  if (isFailure(result)) setText("alert", reasonText(result.error));
+  return !isFailure(result);
+}
+
+const openSite = (path: string) => chrome.tabs.create({ url: `${state?.instance}${path}` });
+const toImport = (): number =>
+  matches === null || typeof matches === "string" ? 0 : matches.items.length;
+
+let starting = false;
+async function start(count: number): Promise<void> {
+  if (starting) return;
+  starting = true;
+  await send({ type: "start", count });
+  await load(); // it may have started nothing: the list had changed
+  starting = false;
+}
+
+const ACTIONS: Record<ReadyAction, () => unknown> = {
+  recent: () => start(RECENT),
+  all: () => start(toImport()),
+  retry: () => loadMatches(),
+  open: () => openSite("/matches"),
+  settings: () => openSite("/settings"),
+};
+
+function actionLabel(action: ReadyAction, alone: boolean, count: number): string {
+  if (action === "recent") return t("import_recent", RECENT);
+  if (action === "all") return alone ? plural("import_all", count) : t("all_button");
+  if (action === "retry") return t("retry_button");
+  return t(action === "open" ? "button_open" : "link_button");
+}
+
+function drawReady(): void {
+  const view = matches === null ? null : readyView(matches);
+  const count = view?.count ?? null;
+  get("ready-count").hidden = count === null;
+  setText("ready-count", String(count ?? ""));
+  setText("ready-title", view?.title ?? t("loading"));
+  setText("ready-text", view?.text ?? "");
+  setText("ready-note", state?.failures ?? "");
+  const actions = view?.actions ?? [];
+  const row = get("ready-actions");
+  const key = `${count} ${actions.join()}`;
+  if (row.dataset.key === key) return;
+  row.dataset.key = key;
+  const focused = row.contains(document.activeElement);
+  row.replaceChildren(
+    ...actions.map((action, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.id = `do-${action}`;
+      if (index === 0) button.className = "primary";
+      button.textContent = actionLabel(action, actions.length === 1, count ?? 0);
+      if (action === "all" && index > 0) button.ariaLabel = t("all_label", count ?? 0);
+      listen(button, ACTIONS[action]);
+      return button;
+    }),
+  );
+  if (focused) get("ready").querySelector("h2")?.focus();
+}
+
+function drawRun(): void {
+  const view = state?.run;
+  if (!view) return;
+  setText("run-progress", view.progress);
+  drawCells(get("run-cells"), view.done, view.total);
+  get("run-body").className = `body ${view.tone}`;
+  setText("run-title", view.title);
+  setText("run-text", view.text);
+  setText("run-note", view.note);
+  const focused = document.activeElement;
+  for (const name of ["resume", "stop", "skip"] as const) {
+    const button = get(name);
+    button.hidden = !view.buttons.includes(name);
+    button.classList.toggle("primary", isPrimary(view, name));
+    // A button that goes away leaves the focus to the title.
+    if (button.hidden && button === focused) get("run-title").focus();
   }
-  return item;
 }
 
-function mapName(map: string | null): string {
-  const name = map?.replace(/^(de|cs)_/, "") ?? "";
-  return name.charAt(0).toUpperCase() + name.slice(1);
+function drawEnd(): void {
+  const end = state?.end;
+  if (!end) return;
+  setText("end-title", end.title);
+  setText("end-count", String(end.count));
+  setText("end-label", end.label);
+  setText("end-text", end.text);
+  setText("end-note", end.note);
+  // Not when the instance would refuse them. Without the list, the next screen says why.
+  const ready = matches === null ? null : readyView(matches);
+  const left = ready?.count ?? null;
+  setText("end-left", left === null ? "" : plural("left", left));
+  get("end-more").hidden = left === null && !ready?.actions.includes("retry");
 }
 
-function day(text: string | null): string {
-  const date = new Date(text ?? "");
-  if (Number.isNaN(date.getTime())) return "";
-  const format = { dateStyle: "medium", timeStyle: "short" } as const;
-  return new Intl.DateTimeFormat(chrome.i18n.getUILanguage(), format).format(date);
-}
-
-/** Sends a request, and shows the refusal if there is one. */
-async function send<T>(request: PopupRequest): Promise<T | null> {
-  const result = await ask<T | Failure>(request);
-  if (typeof result === "object" && result !== null && "error" in result) {
-    setText("alert", reasonText(result.error));
-    return null;
+function drawSettings({ linked, instance, always: on }: PopupState): void {
+  setText("linked", linked ? t("linked_to", new URL(instance).host) : t("not_linked"));
+  get("always-row").hidden = !linked;
+  get("unlink").hidden = !linked;
+  always.checked = on;
+  // What the player types stays, unless the instance changed under it.
+  if (address.dataset.instance !== instance) {
+    address.dataset.instance = instance;
+    address.value = instance;
   }
-  return result;
 }
 
-async function showState(): Promise<void> {
-  state = await ask<State>({ type: "state" });
+/** What the screen says, for a screen reader. */
+function words(): string {
+  if (screen === "run" && state?.run) {
+    const { progress, title, text, note } = state.run;
+    return `${progress}. ${title}. ${text} ${note}`;
+  }
+  if (screen === "end" && state?.end) {
+    const { title, count, label, text, note } = state.end;
+    return `${title}. ${count} ${label}. ${text} ${note}`;
+  }
+  if (screen === "settings" || screen === null) return "";
+  return get(screen).querySelector("h2")?.textContent?.trim() ?? "";
+}
+
+function wanted({ missing, run, end, linked }: PopupState): Screen {
+  if (settings) return "settings";
+  if (missing.length > 0) return "access";
+  if (run) return "run";
+  if (!linked) return "unlinked";
+  return end ? "end" : "ready";
+}
+
+function draw(): void {
   if (!state) return;
-  const { run, view, linked, missing } = state;
-  setText("instance", new URL(state.instance).host);
-  get("access").hidden = missing.length === 0;
-  get("missing").replaceChildren(...missing.map((origin) => row(origin.replace("/*", ""))));
-  get("unlinked").hidden = linked;
-  get("manual").hidden = linked;
-  get("options").hidden = !linked;
-  always.checked = state.always;
-  if (document.activeElement !== address && !address.value) address.value = state.instance;
-  get("run").hidden = view === null;
-  get("run-buttons").hidden = run === null;
-  setText("run-progress", view?.progress ?? "");
-  setText("run-title", view?.title ?? "");
-  setText("run-text", view?.text ?? "");
-  setText("run-note", view?.note ?? "");
-  get<HTMLButtonElement>("skip").disabled = run?.phase === "sending";
-  if (run || !linked) get("matches").hidden = true;
+  const before = screen;
+  const focused = before !== null && get(before).contains(document.activeElement);
+  screen = wanted(state);
+  drawReady();
+  drawRun();
+  drawEnd();
+  drawSettings(state);
+  get("access-stop").hidden = state.run === null;
+  get("missing").replaceChildren(
+    ...state.missing.map((origin) => {
+      const item = document.createElement("li");
+      item.textContent = origin.replace("/*", "");
+      return item;
+    }),
+  );
+  for (const name of SCREENS) get(name).hidden = name !== screen;
+  gear.ariaExpanded = String(settings);
+  // The keyboard follows; otherwise, the change is only told.
+  if (before !== screen && focused) get(screen).querySelector("h2")?.focus();
+  else setText("said", words());
 }
 
-async function showMatches(): Promise<void> {
+async function loadState(): Promise<void> {
+  state = (await ask<PopupState>({ type: "state" })) ?? state;
+  draw();
+}
+
+let asked = 0;
+async function loadMatches(): Promise<void> {
+  asked += 1;
+  const mine = asked;
+  matches = null;
+  draw();
   if (!state?.linked || state.run || state.missing.length > 0) return;
-  get("matches").hidden = false;
-  start.hidden = true;
-  setText("count", t("loading"));
-  const matches = await send<Matches>({ type: "matches" });
-  if (!matches) {
-    get("matches").hidden = true;
-    return;
-  }
-  const { items, refusal, faceit } = matches;
-  const blocked = refusal !== null && refusal !== "busy";
-  setText("count", items.length ? plural("to_import", items.length) : t("none_to_import"));
-  setText("matches-text", refusal ? reasonText(refusal) : t(`faceit_${faceit}`));
-  get("list").replaceChildren(...items.map((item) => row(day(item.finished), mapName(item.map))));
-  start.hidden = items.length === 0 || blocked;
+  const result = await ask<Matches | Failure>({ type: "matches" });
+  if (mine !== asked) return; // asked again meanwhile
+  matches = isFailure(result) ? result.error : (result ?? "unknown");
+  draw();
 }
 
-async function show(): Promise<void> {
-  await showState();
-  await showMatches();
+async function load(): Promise<void> {
+  await loadState();
+  await loadMatches();
+}
+
+function showSettings(shown: boolean): void {
+  if (settings === shown) return;
+  settings = shown;
+  draw();
+  get(shown ? "back" : "gear").focus();
 }
 
 /** Called right in a click: a browser only asks the player then. The question may close the
@@ -114,28 +239,31 @@ function requestAccess(origins: string[]): void {
     .catch(() => false)
     .then((granted) => {
       if (!granted) setText("alert", t("access_refused"));
-      return show();
+      return load();
     });
 }
 
-function on(id: string, action: () => unknown): void {
-  get(id).addEventListener("click", () => {
+function listen(element: HTMLElement, action: () => unknown): void {
+  element.addEventListener("click", () => {
     setText("alert", "");
     void action();
   });
 }
+const on = (id: string, action: () => unknown) => listen(get(id), action);
 
+on("gear", () => showSettings(!settings));
+on("back", () => showSettings(false));
 on("allow", () => requestAccess(state?.missing ?? []));
-on("settings", () => chrome.tabs.create({ url: `${state?.instance}/settings` }));
-on("import", async () => {
-  start.disabled = true;
-  await send({ type: "start" });
-  start.disabled = false;
-});
+on("access-stop", () => send({ type: "stop" }));
+on("site-settings", () => openSite("/settings"));
 on("resume", () => send({ type: "resume" }));
 on("skip", () => send({ type: "skip" }));
 on("stop", () => send({ type: "stop" }));
-on("unlink", () => send({ type: "unlink" }));
+on("end-open", () => openSite("/matches"));
+on("end-more", () => send({ type: "dismiss" }));
+on("unlink", async () => {
+  if (await send({ type: "unlink" })) showSettings(false);
+});
 always.addEventListener("change", () => send({ type: "always", on: always.checked }));
 
 address.addEventListener("input", () => {
@@ -147,15 +275,19 @@ get("form").addEventListener("submit", (event) => {
   setText("alert", "");
   const instance = instanceOrigin(address.value);
   const typed = token.value.trim();
+  // Without a code, saving the address already linked would only unlink it.
+  const pointless = !typed && state?.linked && instance === state.instance;
   if (!instance) {
     setText("alert", t("bad_address"));
     address.focus();
-  } else if (typed && !isToken(typed)) {
+  } else if (pointless || (typed && !isToken(typed))) {
     setText("alert", t("bad_token"));
     token.focus();
   } else {
     // Saved whatever the answer: the browser's question may close this popup.
-    void send({ type: "link", instance, token: typed || null });
+    send({ type: "link", instance, token: typed || null }).then((done) => {
+      if (done) showSettings(false);
+    });
     token.value = "";
     const faceit = (state?.missing ?? []).filter((origin) => origin === "https://www.faceit.com/*");
     requestAccess([instancePattern(instance), ...faceit]);
@@ -163,13 +295,16 @@ get("form").addEventListener("submit", (event) => {
 });
 
 document.documentElement.lang = t("lang");
+gear.ariaLabel = t("settings");
+gear.title = t("settings");
+get("logo").append(logo());
 for (const found of document.querySelectorAll<HTMLElement>("[data-t]")) {
   found.textContent = t(found.dataset.t ?? "");
 }
 chrome.storage.onChanged.addListener(async (changes, area) => {
   if (area !== "local") return;
-  await showState();
+  await loadState();
   // The list only changes with the link, or with a run that starts or ends.
-  if ("token" in changes || "instance" in changes || "ended" in changes) await showMatches();
+  if ("token" in changes || "instance" in changes || "ended" in changes) await loadMatches();
 });
-void show();
+void load();

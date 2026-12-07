@@ -3,22 +3,32 @@
 //
 // The messages between the extension's own parts.
 
+import type { Theme } from "./state";
+import type { View } from "./view";
+
 /** From the popup. The token goes in, and never comes back out. */
 export type PopupRequest =
-  | { type: "state" | "matches" | "start" | "stop" | "skip" | "resume" | "unlink" }
+  | { type: "state" | "matches" | "stop" | "skip" | "resume" | "dismiss" | "unlink" }
+  /** The `count` most recent matches. */
+  | { type: "start"; count: number }
   | { type: "always"; on: boolean }
   | { type: "link"; instance: string; token: string | null };
 
 /** From a page of the instance. */
-export interface InstanceRequest {
-  type: "link";
-  token: string;
-}
+export type InstanceRequest =
+  | { type: "link"; token: string }
+  /** The theme it shows: the player's choice, or null. */
+  | { type: "theme"; theme: Theme | null };
 
 /** From a FACEIT page. `url`: its address, which changes without a new page. */
 export type FaceitRequest =
   | { type: "box"; url: string }
   | { type: "stop" | "skip" | "resume" | "open" };
+
+export interface BoxAnswer {
+  view: View | null;
+  theme: Theme | null;
+}
 
 export interface Failure {
   error: string;

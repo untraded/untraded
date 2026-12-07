@@ -3,9 +3,10 @@
 //
 // Where an import stands, in words: the same for the box on FACEIT's page and the popup.
 
-import type { Local, Sent, Single } from "./state";
+import type { Matches } from "./api";
+import type { Local, Run, Sent, Single } from "./state";
 
-export type Button = "resume" | "skip" | "stop" | "open" | "close";
+export type Button = "resume" | "stop" | "skip" | "open" | "close";
 
 export interface View {
   /** Changes with what is told, even in the same words. */
@@ -15,15 +16,22 @@ export interface View {
   text: string;
   note: string;
   progress: string;
+  /** Matches behind, and in all. 0 outside an import. */
+  done: number;
+  total: number;
   buttons: Button[];
 }
+
+/** Where it is shown: the match's own page, the page of the match before (about to close), another
+ * page of the import's tab, or the popup. */
+export type Place = "match" | "before" | "away" | "popup";
 
 export const t = (key: string, ...values: (string | number)[]): string =>
   chrome.i18n.getMessage(key, values.map(String));
 
 /** `key_one` or `key_other`, with the number. */
 export function plural(key: string, count: number): string {
-  const rule = new Intl.PluralRules(chrome.i18n.getUILanguage()).select(count);
+  const rule = new Intl.PluralRules(t("lang")).select(count);
   return t(`${key}_${rule === "one" ? "one" : "other"}`, count);
 }
 
@@ -42,45 +50,89 @@ function failuresText(sent: Sent[]): string {
   return failed > 0 ? plural("demos_failed", failed) : "";
 }
 
-/** `onMatch`: shown on the match's own page. */
-export function runView(state: Local, onMatch: boolean): View | null {
+/** The button that stands out: the one thing to do, if it is a button. */
+export const isPrimary = (view: View, button: Button): boolean =>
+  button === "open" || (button === "resume" && view.tone !== "wait");
+
+/** The match on screen: 2 of 5. */
+const current = (run: Run): number => run.total - run.todo.length + 1;
+
+/** The icon's badge. A browser shows four characters at most. */
+export function badge(run: Run | null): string {
+  if (!run || run.todo.length === 0) return "";
+  const text = `${current(run)}/${run.total}`;
+  return text.length > 4 ? String(current(run)) : text;
+}
+
+function importView(run: Run, failures: string, place: Place): View {
+  const here = place === "match";
+  const keep = t(here ? "keep_tab" : "keep_match_tab");
+  const view: View = {
+    id: 0,
+    tone: "wait",
+    title: t("sending_title"),
+    text: keep,
+    note: join(run.notice === null ? "" : noticeText(run.notice), failures),
+    progress: t("progress", Math.min(current(run), run.total), run.total),
+    done: run.total - run.todo.length,
+    total: run.total,
+    buttons: [...(here ? [] : (["resume"] as const)), "stop", "skip"],
+  };
+  if (run.phase === "sending") return { ...view, buttons: ["stop"] };
+  if (run.phase === "opening") {
+    // Its page is there already.
+    if (here) return { ...view, title: t("opening_title"), buttons: ["stop"] };
+    const sent = run.notice === "sent";
+    return {
+      ...view,
+      tone: sent ? "ok" : "wait",
+      title: t(sent ? "sent_title" : "opening_title"),
+      progress: t("progress", view.done, run.total), // still the match before
+      text: t(place === "before" ? "opening_closes" : "opening_text"),
+      note: sent ? failures : view.note,
+      buttons: ["stop"],
+    };
+  }
+  if (run.phase === "busy") {
+    // No answer is the wait itself, not a download gone wrong.
+    const down = run.notice === "unreachable";
+    const note = down ? failures : view.note;
+    const title = t(down ? "down_title" : "busy_title");
+    return { ...view, title, text: t(down ? "down_text" : "busy_text"), note };
+  }
+  const tone = run.notice === null || GOOD_NOTICES.has(run.notice) ? "ask" : "error";
+  const titles = {
+    match: t("click_title"),
+    popup: t("click_title_popup"),
+    before: t("away_title"),
+    away: t("away_title"),
+  };
+  return { ...view, tone, title: titles[place], text: join(t("click_text"), keep) };
+}
+
+/** Why an import ended before its time. */
+function whyText(why: string): string {
+  if (why === "done" || why === "stopped") return "";
+  if (why === "timeout") return t("ended_timeout");
+  return join(reasonText(why), t("download_kept"));
+}
+
+/** The import, or how it ended. */
+export function runView(state: Local, place: Place): View | null {
   const { run, ended, sent } = state;
   const failures = failuresText(sent);
-  if (run) {
-    const view: View = {
-      id: 0,
-      tone: "wait",
-      title: t("sending_title"),
-      text: "",
-      note: join(run.notice === null ? "" : noticeText(run.notice), failures),
-      progress: t("progress", run.total - run.todo.length + 1, run.total),
-      buttons: [...(onMatch ? [] : (["resume"] as const)), "skip", "stop"],
-    };
-    if (run.phase === "sending") return { ...view, buttons: ["stop"] };
-    if (run.phase === "busy") {
-      // No answer is the wait itself, not a download gone wrong.
-      const down = run.notice === "unreachable";
-      const note = down ? failures : view.note;
-      const title = t(down ? "down_title" : "busy_title");
-      return { ...view, title, text: t(down ? "down_text" : "busy_text"), note };
-    }
-    const tone = run.notice === null || GOOD_NOTICES.has(run.notice) ? "ask" : "error";
-    const title = t(onMatch ? "click_title" : "away_title");
-    return { ...view, tone, title, text: t("click_text") };
-  }
+  if (run) return importView(run, failures, place);
   if (!ended || ended.why === "stopped") return null;
   const done = ended.why === "done";
-  const timeout = ended.why === "timeout";
-  let text = "";
-  if (timeout) text = t("ended_timeout");
-  else if (!done) text = join(reasonText(ended.why), t("download_kept"));
   return {
     id: ended.at,
     tone: done ? "ok" : "error",
     title: t(done ? "done_title" : "ended_title"),
-    text,
-    note: join(plural("demos_sent", ended.sent), failures),
+    text: join(whyText(ended.why), plural("demos_sent", ended.sent), done ? t("close_tab") : ""),
+    note: failures,
     progress: "",
+    done: 0,
+    total: 0,
     buttons: ["open", "close"],
   };
 }
@@ -89,24 +141,112 @@ export function runView(state: Local, onMatch: boolean): View | null {
 export function singleView({ what, at }: Single, sent: Sent[]): View {
   const ok = what === "sent";
   const bad = what === "failed" ? "single_failed" : "single_not_sent";
-  const failures = failuresText(sent);
   const why = what === "failed" ? "" : join(reasonText(what), t("download_kept"));
   return {
     id: at,
     tone: ok ? "ok" : "error",
-    title: t(ok ? "single_sent" : bad),
-    text: ok ? "" : why,
-    note: failures,
+    title: t(ok ? "sent_title" : bad),
+    text: ok ? t("close_tab") : why,
+    note: failuresText(sent),
     progress: "",
+    done: 0,
+    total: 0,
     buttons: ["open", "close"],
   };
 }
 
-/** What the popup shows: the run, how it ended, or a failure nobody may have seen. */
-export function popupView(state: Local): View | null {
-  const failed = state.sent.find((demo) => demo.failed !== null);
-  return (
-    runView(state, true) ??
-    (failed ? singleView({ what: "failed", at: failed.at }, state.sent) : null)
-  );
+/** The popup's last screen of an import: a number, what it counts, and what went wrong. */
+export interface End {
+  title: string;
+  count: number;
+  label: string;
+  text: string;
+  note: string;
+}
+
+const END_SHOWN = 60 * 60_000;
+
+function endView({ ended, sent, run }: Local): End | null {
+  if (run || !ended || Date.now() - ended.at > END_SHOWN) return null;
+  // Stopped before it did anything: nothing to tell.
+  if (ended.why === "stopped" && ended.sent === 0) return null;
+  const done = ended.why === "done";
+  const passed = done ? Math.max(0, ended.total - ended.sent) : 0;
+  return {
+    title: t(done ? "done_title" : "ended_title"),
+    count: ended.sent,
+    label: plural("sent_count", ended.sent),
+    text: join(whyText(ended.why), passed > 0 ? plural("passed", passed) : ""),
+    note: failuresText(sent),
+  };
+}
+
+/** What the popup needs to know. The token is not part of it. */
+export interface PopupState {
+  instance: string;
+  linked: boolean;
+  always: boolean;
+  /** Addresses the browser has not allowed. */
+  missing: string[];
+  run: View | null;
+  end: End | null;
+  /** Demos sent that failed afterwards. */
+  failures: string;
+}
+
+export const popupState = (state: Local, missing: string[]): PopupState => ({
+  instance: state.instance,
+  linked: state.link !== null,
+  always: state.always,
+  missing,
+  run: state.run && runView(state, "popup"),
+  end: endView(state),
+  failures: failuresText(state.sent),
+});
+
+export type ReadyAction = "recent" | "all" | "retry" | "open" | "settings";
+
+/** The popup's list of matches: how many there are, and what to do about it. */
+export interface Ready {
+  count: number | null;
+  title: string;
+  text: string;
+  /** The first one stands out. */
+  actions: ReadyAction[];
+}
+
+/** How many matches the main button imports. */
+export const RECENT = 5;
+
+/** What the player can do about a refusal. */
+const REMEDY: Record<string, ReadyAction> = {
+  consent: "open",
+  unauthorized: "settings",
+  unreachable: "retry",
+  unknown: "retry",
+};
+
+/** `matches`: the list, or why there is none. */
+export function readyView(matches: Matches | string): Ready {
+  const refusal = typeof matches === "string" ? matches : matches.refusal;
+  if (typeof matches === "string" || (refusal !== null && refusal !== "busy")) {
+    const code = refusal ?? "unknown";
+    const remedy = REMEDY[code];
+    return { count: null, title: reasonText(code), text: "", actions: remedy ? [remedy] : [] };
+  }
+  const { items, faceit } = matches;
+  const count = items.length;
+  if (count > 0) {
+    return {
+      count,
+      title: plural("to_import", count),
+      text: t(refusal === "busy" ? "reason_busy" : "ready_text"),
+      actions: count > RECENT ? ["recent", "all"] : ["all"],
+    };
+  }
+  if (faceit === "ok") {
+    return { count: null, title: t("none_title"), text: t("none_text"), actions: ["open"] };
+  }
+  const actions: ReadyAction[] = faceit === "unavailable" ? ["retry"] : [];
+  return { count: null, title: t(`faceit_${faceit}`), text: "", actions };
 }

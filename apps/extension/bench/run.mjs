@@ -23,7 +23,11 @@ async function bench(target) {
   const world = await startWorld(folder);
   const browser = await START[target](join(root, "dist", target), folder, world.proxyPort);
   console.log(`${browser.name}, files in ${folder}`);
-  const shot = (tab, name, scheme) => browser.screenshot(tab, join(shots, `${name}.png`), scheme);
+  const shot = async (tab, name) => {
+    for (const scheme of ["light", "dark"]) {
+      await browser.screenshot(tab, join(shots, `${name}-${scheme}.png`), scheme);
+    }
+  };
   try {
     let popup = await browser.open(browser.popup);
     const inPopup = (expression) => browser.evaluate(popup, expression);
@@ -32,7 +36,7 @@ async function bench(target) {
     const language = await inPopup("chrome.i18n.getMessage('@@ui_locale')");
     const file = `${language.startsWith("fr") ? "fr" : "en"}/messages.json`;
     const texts = JSON.parse(readFileSync(join(root, "public/_locales", file), "utf8"));
-    const says = (key) => texts[key].message;
+    const says = (key) => texts[key].message.replace(/\s+/g, " ");
 
     const matchTab = async (n) =>
       (
@@ -70,20 +74,22 @@ async function bench(target) {
       }
       await until("an empty list", async () => (await downloading()).length === 0);
     };
+    const screen = (name) => until(`the screen: ${name}`, async () => !(await hidden(name)));
+    const badge = () => inPopup("chrome.action.getBadgeText({})");
+    const openTabs = async () =>
+      (await browser.tabs()).filter(({ url }) => url.startsWith("https://www.faceit.com"));
     /** Ends what a scenario left, and reloads the popup's list. */
     const fresh = async (items) => {
       await inPopup("chrome.runtime.sendMessage({ type: 'stop' })");
+      await inPopup("chrome.runtime.sendMessage({ type: 'dismiss' })");
       await cancelAll();
       world.reset(items);
-      for (const { id: tab, url } of await browser.tabs()) {
-        if (url.startsWith("https://www.faceit.com"))
-          await browser.evaluate(tab, "void setTimeout(close)").catch(() => {});
-      }
+      for (const { id: tab } of await openTabs()) await browser.closeTab(tab);
       popup = await browser.open(browser.popup);
     };
     const importAll = async () => {
-      await until("the list", async () => !(await hidden("import")));
-      await browser.click(popup, "#import");
+      await until("the list", () => inPopup("!!document.querySelector('#do-all')"));
+      await browser.click(popup, "#do-all");
     };
     const scenario = async (name, body) => {
       const start = Date.now();
@@ -92,29 +98,183 @@ async function bench(target) {
     };
 
     await scenario("links from the instance's page", async () => {
-      await until("unlinked", async () => !(await hidden("unlinked")));
-      await shot(popup, "popup-unlinked-light", "light");
+      await screen("unlinked");
+      await shot(popup, "popup-1-unlinked");
+      await browser.click(popup, "#gear");
+      await screen("settings");
+      assert.equal(await inPopup("document.activeElement.id"), "back");
+      await inPopup("void (manual.open = true)");
+      await shot(popup, "popup-5-settings-unlinked");
+      await browser.click(popup, "#back");
+      await screen("unlinked");
+      assert.equal(await inPopup("document.activeElement.id"), "gear");
       const site = await browser.open("https://app.untraded.gg/settings");
       const seen = (type) => until(type, () => browser.evaluate(site, `seen.includes("${type}")`));
       await seen("untraded:extension");
+      // Until it is linked, its theme is nothing to the extension.
+      await browser.evaluate(site, "void (document.documentElement.dataset.theme = 'light')");
+      await sleep(500);
+      assert.ok(!(await stored()).theme);
       await browser.click(site, "#link");
       await seen("untraded:linked");
-      await until("linked", async () => !(await hidden("options")));
-      await until(
-        "three matches",
-        async () => (await inPopup("document.querySelectorAll('#list li').length")) === 3,
+      await screen("ready");
+      await until("three matches", () =>
+        inPopup("document.getElementById('ready-count').textContent === '3'"),
       );
-      await shot(popup, "popup-matches-light", "light");
-      await shot(popup, "popup-matches-dark", "dark");
+      assert.equal(await inPopup("document.querySelectorAll('#ready-actions button').length"), 1);
+      assert.equal(await inPopup("getComputedStyle(document.body).fontSize"), "14px");
+      const font = "document.fonts.load('14px \"IBM Plex Sans\"').then((all) => all.length)";
+      assert.equal(await inPopup(font), 1);
+    });
+
+    await scenario("follows the theme chosen on the instance", async () => {
+      const site = await browser.open("https://app.untraded.gg/");
+      const theme = (value) =>
+        browser.evaluate(
+          site,
+          value
+            ? `void (document.documentElement.dataset.theme = "${value}")`
+            : "void (delete document.documentElement.dataset.theme)",
+        );
+      const background = () =>
+        inPopup("getComputedStyle(document.documentElement).backgroundColor");
+      await theme("dark");
+      await until("dark", async () => (await background()) === "rgb(22, 24, 25)");
+      await theme("light");
+      await until("light", async () => (await background()) === "rgb(237, 240, 243)");
+      popup = await browser.open(browser.popup);
+      assert.equal(await background(), "rgb(237, 240, 243)"); // at once
+      await theme("neon");
+      await until("the browser's", async () => (await stored()).theme === null);
+      await theme("dark");
+      await until("dark", async () => (await stored()).theme === "dark");
+      await theme(null);
+      await until("the browser's", async () => (await stored()).theme === null);
+      await until("no theme", () => inPopup("!('theme' in document.documentElement.dataset)"));
+    });
+
+    await scenario("takes over from version 0.1.0", async () => {
+      await fresh([1, 3]);
+      const { instance, token } = await stored();
+      const todo = [1, 3].map((n) => ({
+        id: id(n),
+        url: `https://www.faceit.com/fr/cs2/room/${id(n)}`,
+        map: null,
+        finished: null,
+      }));
+      const old = {
+        ...{ instance, token, always: false, ended: null, sent: [], single: null },
+        run: { todo, total: 2, sent: 0, phase: "click", notice: null, touched: Date.now() },
+      };
+      await inPopup(
+        `chrome.storage.local.clear().then(() => chrome.storage.local.set(${JSON.stringify(old)}))`,
+      );
+      await browser.stopBackground();
+      popup = await browser.open(browser.popup);
+      await screen("run");
+      await browser.click(popup, "#resume");
+      await watch(1);
+      await matchTab(3);
+      assert.equal(world.links.length, 1);
+    });
+
+    await scenario("says what is ready, or why nothing is", async () => {
+      await fresh([7, 6, 5, 4, 3, 2, 1]);
+      await until("two choices", () => inPopup("!!document.querySelector('#do-recent')"));
+      await shot(popup, "popup-2-ready");
+      await browser.click(popup, "#gear");
+      await shot(popup, "popup-5-settings");
+      world.slow = 4000;
+      popup = await browser.open(browser.popup);
+      await screen("ready");
+      await shot(popup, "popup-2-loading");
+      const reload = async (change, name) => {
+        world.reset([1]);
+        Object.assign(world, change);
+        popup = await browser.open(browser.popup);
+        await screen("ready");
+        await until("an answer", () =>
+          inPopup(`!document.getElementById("ready-title").textContent.endsWith("…")`),
+        );
+        await shot(popup, `popup-2-${name}`);
+      };
+      await reload({}, "one");
+      await reload({ items: [1, 3, 4] }, "three");
+      await reload({ refusal: "busy" }, "busy");
+      await reload({ refusal: "quota" }, "quota");
+      await reload({ refusal: "consent" }, "consent");
+      await reload({ down: true }, "down");
+      await reload({ items: [] }, "empty");
+      await reload({ items: [], faceit: "unavailable" }, "faceit-unavailable");
+      world.reset([1]);
+      await browser.click(popup, "#do-retry");
+      await until("the list again", () => inPopup("!!document.querySelector('#do-all')"));
+    });
+
+    await scenario("imports the last five, a tab closed at each step", async () => {
+      await fresh([7, 6, 5, 4, 3, 2, 1]);
+      await until("two choices", () => inPopup("!!document.querySelector('#do-recent')"));
+      await browser.click(popup, "#do-recent");
+      const first = await matchTab(7);
+      await boxSays(first, "keep_tab");
+      assert.deepEqual(
+        (await stored()).run.todo.map((match) => match.id),
+        [7, 6, 5, 4, 3].map(id),
+      );
+      await until("the badge", async () => (await badge()) === "1/5");
+      await shot(popup, "popup-3-run-click");
+      // Closed while a click is awaited: the import waits, and opens it again.
+      await browser.closeTab(first);
+      await until("no tab", async () => (await openTabs()).length === 0);
+      assert.equal((await stored()).run.phase, "click");
+      await browser.click(popup, "#resume");
+      // Closed while the link is on its way: the demo is sent all the same.
+      await boxSays(await matchTab(7), "click_title");
+      world.slow = 1500; // less than Firefox waits here before it stops the background script
+      await browser.click(await matchTab(7), "#watch");
+      await boxSays(await matchTab(7), "sending_title");
+      await shot(await matchTab(7), "box-2-sending");
+      await shot(popup, "popup-3-run-sending");
+      await browser.closeTab(await matchTab(7));
+      const second = await matchTab(6);
+      assert.equal(world.links.length, 1);
+      await until("the badge", async () => (await badge()) === "2/5");
+      await boxSays(second, "notice_sent");
+      await shot(second, "box-1-click-after");
+      await shot(popup, "popup-3-run-after");
+      // Left open: once the demo is taken, it says that it closes by itself, and does.
+      await browser.click(second, "#watch");
+      await boxSays(second, "opening_closes");
+      await shot(second, "box-3-sent");
+      await shot(popup, "popup-3-run-sent");
+      const third = await matchTab(5);
+      await until("one tab", async () => (await openTabs()).length === 1);
+      world.slow = 0;
+      await boxSays(third, "click_title");
+      // Taken elsewhere on FACEIT.
+      await browser.evaluate(third, "void history.pushState(null, '', '/fr/home')");
+      await boxSays(third, "away_title");
+      await shot(third, "box-1-away");
+      await browser.click(popup, "#stop");
+      await screen("end");
+      await until("the rest", () => inPopup("!document.getElementById('end-more').hidden"));
+      await shot(popup, "popup-4-end-stopped");
+      await until("no badge", async () => (await badge()) === "");
+      await browser.click(popup, "#end-more");
+      await screen("ready");
+      await until("five left", () =>
+        inPopup("document.getElementById('ready-count').textContent === '5'"),
+      );
     });
 
     await scenario(
       "imports three matches, one behind a captcha, its background script stopped",
       async () => {
+        await fresh([1, 2, 3]);
         await importAll();
         const first = await matchTab(1);
         await boxSays(first, "click_title");
-        await shot(first, "box-click");
+        await shot(first, "box-1-click");
         await watch(1);
         await boxSays(await matchTab(2), "notice_sent");
         await browser.stopBackground();
@@ -122,7 +282,10 @@ async function bench(target) {
         await browser.stopBackground();
         const last = await watch(3);
         await boxSays(last, "done_title");
-        await shot(last, "box-done");
+        await shot(last, "box-4-done");
+        await screen("end");
+        await shot(popup, "popup-4-end-done");
+        assert.equal(await badge(), "");
         assert.deepEqual(
           world.links.map((link) => link.split("?")[0]),
           [1, 2, 3].map((n) => `https://${CDN}/cs2/${id(n)}-1-1.dem.zst`),
@@ -141,7 +304,9 @@ async function bench(target) {
       world.refuse = [429, "quota"];
       const tab = await watch(1);
       await boxSays(tab, "reason_quota");
-      await shot(tab, "box-quota");
+      await shot(tab, "box-5-quota");
+      await screen("end");
+      await shot(popup, "popup-4-end-quota");
       assert.deepEqual(
         (await downloading()).map(({ state }) => state),
         ["in_progress"],
@@ -156,6 +321,8 @@ async function bench(target) {
       world.down = true;
       const tab = await watch(1);
       await boxSays(tab, "reason_unreachable");
+      await shot(tab, "box-5-error");
+      await shot(popup, "popup-3-run-error");
       assert.equal((await downloading()).length, 1);
       world.down = false;
       await cancelAll();
@@ -172,8 +339,8 @@ async function bench(target) {
       await watch(1);
       const tab = await matchTab(3);
       await boxSays(tab, "busy_title");
-      await shot(tab, "box-busy");
-      await shot(popup, "popup-run-dark", "dark");
+      await shot(tab, "box-5-busy");
+      await shot(popup, "popup-3-run-busy");
       await browser.stopBackground();
       world.refusal = null;
       await boxSays(tab, "click_title", 70_000);
@@ -200,10 +367,11 @@ async function bench(target) {
       );
       assert.equal(world.links.length, 0);
       await cancelAll();
+      await browser.click(popup, "#gear");
       await browser.click(popup, "#always");
       await until("always", async () => (await stored()).always);
       await browser.click(tab, "#watch");
-      await boxSays(tab, "single_sent");
+      await boxSays(tab, "close_tab");
       assert.equal(world.links.length, 1);
       assert.deepEqual(await downloading(), []);
     });
@@ -214,23 +382,20 @@ async function bench(target) {
         const origins = "{ origins: ['https://app.untraded.gg/*', 'https://www.faceit.com/*'] }";
         await inPopup(`chrome.permissions.remove(${origins})`);
         await fresh([1]);
-        await until("the question", async () => !(await hidden("access")));
-        await shot(popup, "popup-access");
+        await screen("access");
+        await shot(popup, "popup-6-access");
         await browser.click(popup, "#allow");
         await until("granted", () => inPopup(`chrome.permissions.contains(${origins})`));
-        await until("the list", async () => !(await hidden("import")));
+        await screen("ready");
       });
 
       await scenario("a self-hosted instance", async () => {
         const home = `http://127.0.0.1:${world.homePort}`;
-        // The list may still be loading, and push the button down.
-        await until("unlinked", async () => {
-          if (!(await hidden("unlinked"))) return true;
-          await browser.click(popup, "#unlink");
-          await sleep(500);
-          return !(await hidden("unlinked"));
-        });
+        await browser.click(popup, "#gear");
+        await browser.click(popup, "#unlink");
+        await screen("unlinked");
         const site = await browser.open(`${home}/settings`);
+        await browser.click(popup, "#gear");
         await inPopup(`void (manual.open = true, address.value = "${home}")`);
         await browser.click(popup, "#form button");
         await until("allowed", () =>

@@ -5,10 +5,10 @@
 // synchronously, and nothing lives in its memory but the queue below.
 
 import { DEFAULT_INSTANCE, getMatches, instancePattern, isToken, Refused } from "./api";
-import type { FaceitRequest, Failure, InstanceRequest, PopupRequest } from "./messages";
+import type { BoxAnswer, FaceitRequest, Failure, InstanceRequest, PopupRequest } from "./messages";
 import * as run from "./run";
-import { load, runTab, save, setRunTab } from "./state";
-import { popupView, runView, singleView, t, type View } from "./view";
+import { asTheme, load, runTab, runTabMatch, save, setRunTab, update } from "./state";
+import { badge, popupState, runView, singleView, t, type View } from "./view";
 
 /** True in the Firefox build: there, the player may refuse FACEIT's pages too. */
 declare const FIREFOX: boolean;
@@ -78,12 +78,13 @@ async function link(instance: string, token: string | null): Promise<void> {
 /** Badge, alarm and boxes follow the state. */
 async function refresh(): Promise<void> {
   const state = await load();
-  const view = runView(state, true);
+  const view = runView(state, "popup");
   const error = state.run !== null && view?.tone === "error";
-  await chrome.action.setBadgeText({ text: error ? "!" : String(state.run?.todo.length ?? "") });
-  await chrome.action.setBadgeBackgroundColor({ color: "#d9b44a" });
+  await chrome.action.setBadgeText({ text: badge(state.run) });
+  await chrome.action.setBadgeBackgroundColor({ color: error ? "#ff7b6b" : "#d9b44a" });
   await chrome.action.setBadgeTextColor({ color: "#1b1d1e" });
-  const title = state.run && view ? `Untraded: ${view.title}` : t("name");
+  const told = view && [view.progress, view.title, view.note].filter(Boolean).join("\n");
+  const title = state.run && told ? `Untraded\n${told}` : t("name");
   await chrome.action.setTitle({ title });
   if (!(await run.active())) await chrome.alarms.clear(run.ALARM);
   else if (!(await chrome.alarms.get(run.ALARM))) {
@@ -103,13 +104,18 @@ async function box(tab: number, url: string): Promise<View | null> {
   const onMatch = match !== undefined && url.includes(match.id);
   // Its tab was closed, or the browser restarted: this one takes its place.
   if (onMatch && (await runTab()) === null) await setRunTab(tab, match.id);
-  if (state.run) return ours || onMatch ? runView(state, onMatch) : null;
+  if (state.run) {
+    if (onMatch) return runView(state, "match");
+    if (!ours) return null;
+    const before = await runTabMatch(); // this tab closes by itself if it still shows that match
+    return runView(state, before !== "" && url.includes(before) ? "before" : "away");
+  }
   // Without a run: the last thing that happened, for a while.
   const { ended, single } = state;
   const now = Date.now();
   const told = single !== null && now - single.at < SINGLE_SHOWN && single.at >= (ended?.at ?? 0);
   if (told) return singleView(single, state.sent);
-  return ours && ended && now - ended.at < ENDED_SHOWN ? runView(state, onMatch) : null;
+  return ours && ended && now - ended.at < ENDED_SHOWN ? runView(state, "match") : null;
 }
 
 /** The buttons of a run. Stopping never waits for a call in progress. */
@@ -124,17 +130,17 @@ async function move(type: string): Promise<void> {
 async function fromPopup(request: PopupRequest): Promise<unknown> {
   switch (request.type) {
     case "state": {
-      const { token: _token, link: linked, ...state } = await load();
-      const missing = await missingAccess(state.instance);
-      const view = popupView({ ...state, token: null, link: null });
-      return { ...state, linked: linked !== null, missing, view };
+      const state = await load();
+      return popupState(state, await missingAccess(state.instance));
     }
     case "matches": {
       const state = await load();
       return state.link && getMatches(state.link);
     }
     case "start":
-      return inTurn(run.start);
+      return inTurn(() => run.start(request.count));
+    case "dismiss":
+      return save({ ended: null });
     case "always":
       return save({ always: request.on });
     case "link":
@@ -147,7 +153,11 @@ async function fromPopup(request: PopupRequest): Promise<unknown> {
 }
 
 async function fromFaceit(request: FaceitRequest, tab: number): Promise<unknown> {
-  if (request.type === "box") return box(tab, String(request.url));
+  if (request.type === "box") {
+    const view = await box(tab, String(request.url));
+    const answer: BoxAnswer = { view, theme: asTheme((await load()).theme) };
+    return answer;
+  }
   if (request.type === "open") {
     await chrome.tabs.create({ url: `${(await load()).instance}/matches` });
     return null;
@@ -156,6 +166,13 @@ async function fromFaceit(request: FaceitRequest, tab: number): Promise<unknown>
 }
 
 async function fromInstance(request: InstanceRequest, origin: string): Promise<boolean> {
+  if (request.type === "theme") {
+    const theme = asTheme(request.theme);
+    await update((now) =>
+      now.token === null || now.instance !== origin || now.theme === theme ? null : { theme },
+    );
+    return true;
+  }
   if (request.type !== "link" || !isToken(request.token)) return false;
   await link(origin, request.token);
   return true;

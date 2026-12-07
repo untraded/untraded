@@ -4,8 +4,9 @@
 // The background script, whole, from its listeners: what it does to downloads and tabs.
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { BoxAnswer } from "../src/messages";
 import type { Run } from "../src/state";
-import type { View } from "../src/view";
+import type { PopupState, View } from "../src/view";
 import { demo, fakeBrowser, fakeInstance, id, room, TOKEN } from "./fake";
 
 const INSTANCE = "https://app.untraded.gg";
@@ -47,7 +48,9 @@ const faceit = (tab: number, url: string) => ({
   tab: { id: tab },
 });
 
-const boxOf = (sender: { url: string }) => ask({ type: "box", url: sender.url }, sender);
+const answerTo = async (sender: { url: string }) =>
+  (await ask({ type: "box", url: sender.url }, sender)) as BoxAnswer;
+const boxOf = async (sender: { url: string }) => (await answerTo(sender)).view;
 
 async function download(url: string, more: object = {}): Promise<number> {
   downloadId += 1;
@@ -67,8 +70,8 @@ async function tick(): Promise<void> {
 /** A moment later: not a double click. */
 const later = () => vi.setSystemTime(Date.now() + 5000);
 
-async function startRun(): Promise<void> {
-  await ask({ type: "start" });
+async function startRun(count = 20): Promise<void> {
+  await ask({ type: "start", count });
   await settle();
   later();
 }
@@ -230,6 +233,68 @@ describe("an import", () => {
   });
 });
 
+describe("the last five", () => {
+  const badge = () => browser.chrome.action.setBadgeText.mock.lastCall as unknown;
+
+  test("takes the first matches of the list, and no other", async () => {
+    instance.items = [1, 2, 3, 4, 5, 6, 7, 8];
+    await startRun(5);
+    expect(run()?.todo.map((match) => match.id)).toEqual([1, 2, 3, 4, 5].map(id));
+    for (const n of [1, 2, 3, 4, 5]) await download(demo(n));
+    expect(ended()).toMatchObject({ why: "done", sent: 5 });
+    expect(kept(await download(demo(6)))).toBe(true);
+  });
+
+  test("the badge: where the import stands, then nothing", async () => {
+    await startRun(2);
+    expect(badge()).toEqual([{ text: "1/2" }]);
+    await download(demo(1));
+    expect(badge()).toEqual([{ text: "2/2" }]);
+    await setRestart();
+    expect(badge()).toEqual([{ text: "2/2" }]); // the import goes on
+    await ask({ type: "stop" });
+    await settle();
+    expect(badge()).toEqual([{ text: "" }]);
+  });
+
+  test("no badge after a restart when the import is over", async () => {
+    await startRun();
+    vi.setSystemTime(Date.now() + 61 * 60_000);
+    await setRestart();
+    expect(badge()).toEqual([{ text: "" }]);
+    expect(instance.calls).toHaveLength(1); // and no call for it
+  });
+
+  test("a demo of the import before is still followed", async () => {
+    await startRun(1);
+    await download(demo(1));
+    await startRun(1);
+    expect(browser.local.sent).toHaveLength(1);
+    await download(demo(1)); // wanted again: not a double click
+    expect(instance.links).toHaveLength(2);
+  });
+
+  test("the popup's last screen, until the player leaves it", async () => {
+    const end = async () => ((await ask({ type: "state" })) as PopupState).end;
+    await startRun(2);
+    await download(demo(1));
+    later();
+    await ask({ type: "skip" });
+    await settle();
+    expect(await end()).toMatchObject({
+      count: 1,
+      label: "demo sent to Untraded",
+      text: "1 match skipped, or already on Untraded.",
+    });
+    await ask({ type: "dismiss" });
+    expect(await end()).toBeNull();
+    // Stopped before anything was sent: nothing to say.
+    await startRun(2);
+    await ask({ type: "stop" });
+    expect(await end()).toBeNull();
+  });
+});
+
 describe("a refusal", () => {
   test.each(["off", "consent", "quota", "disk_full"])("%s ends the run", async (reason) => {
     await startRun();
@@ -301,9 +366,9 @@ describe("a refusal", () => {
 
   test("a final refusal, or no access to the address, starts nothing", async () => {
     instance.refusal = "quota";
-    expect(await ask({ type: "start" })).toEqual({ error: "quota" });
+    expect(await ask({ type: "start", count: 20 })).toEqual({ error: "quota" });
     browser.denied.add(`${INSTANCE}/*`);
-    expect(await ask({ type: "start" })).toEqual({ error: "no_access" });
+    expect(await ask({ type: "start", count: 20 })).toEqual({ error: "no_access" });
     expect(await ask({ type: "state" })).toMatchObject({ missing: [`${INSTANCE}/*`] });
     expect(run()).toBeFalsy();
     expect(browser.tabs.size).toBe(0);
@@ -356,7 +421,9 @@ describe("outside an import", () => {
     instance.upload = { state: "failed", reason: "expired" };
     await tick();
     expect(await boxOf(faceit(5, room(9)))).toMatchObject({ tone: "error" });
-    expect(await ask({ type: "state" })).toMatchObject({ view: { tone: "error" } });
+    expect(await ask({ type: "state" })).toMatchObject({
+      failures: expect.stringContaining("could not take it"),
+    });
   });
 
   test("nothing is sent once unlinked", async () => {
@@ -419,6 +486,63 @@ describe("what survives", () => {
     expect(kept(await download(demo(1)))).toBe(true);
     expect(ended()?.why).toBe("timeout");
     expect(instance.links).toEqual([]);
+  });
+});
+
+describe("version 0.1.0's data", () => {
+  test("is read as it is", async () => {
+    await startRun();
+    delete browser.local.theme;
+    browser.local.ended = { why: "done", sent: 1, total: 1, at: Date.now() - 7_200_000 };
+    await wake();
+    expect(await ask({ type: "state" })).toMatchObject({ linked: true, end: null });
+    expect(await answerTo(faceit(101, room(1)))).toMatchObject({
+      theme: null,
+      view: { tone: "ask" },
+    });
+    await download(demo(1));
+    expect(run()).toMatchObject({ sent: 1 });
+  });
+});
+
+describe("the theme", () => {
+  const site = faceit(7, `${INSTANCE}/`);
+  const tell = (theme: unknown, sender: object = site) => ask({ type: "theme", theme }, sender);
+
+  test("is the one the linked instance shows", async () => {
+    for (const [told, theme] of [
+      ["light", "light"],
+      ["dark", "dark"],
+      ["neon", null],
+      ["dark", "dark"],
+      [{ toString: "light" }, null],
+    ]) {
+      await tell(told);
+      expect(browser.local.theme).toBe(theme);
+      expect((await answerTo(faceit(1, room(1)))).theme).toBe(theme);
+    }
+  });
+
+  test("no other page has a say", async () => {
+    for (const sender of [
+      faceit(7, room(1)),
+      faceit(7, "https://evil.example/"),
+      { ...site, frameId: 3 },
+    ]) {
+      await tell("light", sender);
+      expect(browser.local.theme ?? null).toBeNull();
+    }
+    await ask({ type: "link", instance: "https://home.example", token: TOKEN });
+    await tell("light");
+    expect(browser.local.theme).toBeNull();
+  });
+
+  test("is nothing before the link, and forgotten with it", async () => {
+    await tell("dark");
+    await ask({ type: "unlink" });
+    expect(browser.local.theme).toBeNull();
+    await tell("dark");
+    expect(browser.local.theme).toBeNull();
   });
 });
 
@@ -493,13 +617,45 @@ describe("the box", () => {
     expect(ours).toMatchObject({
       tone: "ask",
       progress: "Match 1 of 3",
-      buttons: ["skip", "stop"],
+      buttons: ["stop", "skip"],
     });
-    expect(ours.title).toContain("Watch demo");
+    expect(ours.title).toMatch(/Watch\sdemo/);
     expect(await boxOf(faceit(8, room(1)))).toMatchObject({ tone: "ask" });
     const away = await boxOf(faceit(1, "https://www.faceit.com/fr/home"));
-    expect(away).toMatchObject({ buttons: ["resume", "skip", "stop"] });
+    expect(away).toMatchObject({ buttons: ["resume", "stop", "skip"] });
     expect(await boxOf(faceit(9, "https://www.faceit.com/fr/home"))).toBeNull();
+  });
+
+  test("between two matches: the tab that closes says so, and no other", async () => {
+    await startRun();
+    const views: (View | null)[] = [];
+    instance.duringList = async () => {
+      views.push(await boxOf(faceit(1, room(1))));
+      views.push(await boxOf(faceit(1, "https://www.faceit.com/fr/home")));
+      views.push(await boxOf(faceit(8, room(1))));
+    };
+    await download(demo(1));
+    const [closing, away, another] = views;
+    expect(closing).toMatchObject({ tone: "ok", title: "Demo sent", buttons: ["stop"] });
+    expect(closing?.text).toContain("closes by itself");
+    expect(away?.text).not.toContain("closes");
+    expect(another).toBeNull();
+    expect(run()?.phase).toBe("click");
+    expect([...browser.tabs.values()]).toEqual([room(2)]);
+  });
+
+  test("between two matches, the background script stopped: the next one is a button away", async () => {
+    await startRun();
+    await download(demo(1));
+    browser.local.run = { ...run(), phase: "opening" };
+    await wake();
+    vi.setSystemTime(Date.now() + 61_000);
+    await tick();
+    expect(run()?.phase).toBe("click");
+    instance.refusal = "busy"; // it would not ask for a click that leads nowhere
+    browser.local.run = { ...run(), phase: "opening" };
+    await tick();
+    expect(run()?.phase).toBe("busy");
   });
 
   test("says when it is finished", async () => {
@@ -508,7 +664,7 @@ describe("the box", () => {
     await download(demo(1));
     expect(await boxOf(faceit(1, room(1)))).toMatchObject({
       tone: "ok",
-      note: "1 demo sent to Untraded.",
+      text: "1 demo sent to Untraded. You can close this tab.",
     });
   });
 });

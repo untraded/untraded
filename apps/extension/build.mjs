@@ -13,6 +13,7 @@ import { build } from "esbuild";
 const root = dirname(fileURLToPath(import.meta.url));
 const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
+const FONT = join(root, "node_modules/@fontsource/ibm-plex-sans"); // SIL Open Font License
 const INSTANCE = "https://app.untraded.gg/*";
 
 /** Each permission is explained in README.md. */
@@ -101,16 +102,25 @@ for (const target of ["firefox", "chrome"]) {
   mkdirSync(out, { recursive: true });
   await build({
     absWorkingDir: root,
-    entryPoints: ["background", "box", "link", "popup"].map((name) => `src/${name}.ts`),
+    entryPoints: ["background", "box", "link", "popup", "theme"].map((name) => `src/${name}.ts`),
     outdir: out,
     bundle: true,
     format: "iife",
     target: target === "firefox" ? "firefox140" : "chrome120",
     charset: "utf8",
+    loader: { ".css": "text" }, // the box's, put into its own element
     define: { FIREFOX: String(target === "firefox") },
     logLevel: "warning",
   });
-  for (const file of ["popup.html", "popup.css"]) cpSync(join(root, "src", file), join(out, file));
+  for (const file of ["popup.html", "popup.css", "ui.css"]) {
+    cpSync(join(root, "src", file), join(out, file));
+  }
+  mkdirSync(join(out, "fonts"));
+  for (const weight of [400, 500, 600]) {
+    const font = `ibm-plex-sans-latin-${weight}-normal.woff2`;
+    cpSync(join(FONT, "files", font), join(out, "fonts", font));
+  }
+  cpSync(join(FONT, "LICENSE"), join(out, "fonts", "LICENSE.txt"));
   cpSync(join(root, "public"), out, { recursive: true });
   writeFileSync(join(out, "manifest.json"), `${JSON.stringify(manifest(target), null, 2)}\n`);
   writeFileSync(join(root, "dist", `untraded-${target}-${version}.zip`), zip(out));

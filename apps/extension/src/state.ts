@@ -8,8 +8,15 @@
 import { DEFAULT_INSTANCE, type Link, type Match } from "./api";
 
 /** Where a run stands. `click`: the player must click "Watch demo". `sending`: a link is on its
- * way. `busy`: the instance takes no link for now, the player waits. */
-export type Phase = "click" | "sending" | "busy";
+ * way. `opening`: the match before is done with, the next one is about to open. `busy`: the instance
+ * takes no link for now, the player waits. */
+export type Phase = "click" | "sending" | "opening" | "busy";
+
+/** The theme the player chose on Untraded. Without one, the browser's. */
+export type Theme = "light" | "dark";
+
+export const asTheme = (value: unknown): Theme | null =>
+  value === "light" || value === "dark" ? value : null;
 
 export interface Run {
   /** Still to import, the match on screen first. */
@@ -54,6 +61,7 @@ interface Stored {
   ended: Ended | null;
   sent: Sent[];
   single: Single | null;
+  theme: Theme | null;
 }
 
 export interface Local extends Stored {
@@ -68,6 +76,7 @@ const EMPTY: Stored = {
   ended: null,
   sent: [],
   single: null,
+  theme: null,
 };
 
 export async function load(): Promise<Local> {

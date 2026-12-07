@@ -9,13 +9,13 @@
     "message": "Sends your FACEIT demos to Untraded when you click Watch demo: no file to keep, no form to fill in."
   },
   "click_title": {
-    "message": "Click “Watch demo” on this page"
+    "message": "Click “Watch demo” on this page"
   },
   "away_title": {
-    "message": "Go back to the match and click “Watch demo”"
+    "message": "Go back to the match and click “Watch demo”"
   },
   "click_text": {
-    "message": "Pass FACEIT's check if there is one. Untraded takes the demo, then the next match opens."
+    "message": "Pass FACEIT's check if there is one."
   },
   "sending_title": {
     "message": "Sending the demo to Untraded…"
@@ -24,13 +24,13 @@
     "message": "Wait before you click"
   },
   "busy_text": {
-    "message": "Untraded is still working on your last demos. This page will tell you when to click."
+    "message": "Untraded is still working on your last demos. The match's page will tell you when to click: keep it open."
   },
   "down_title": {
     "message": "Untraded does not answer"
   },
   "down_text": {
-    "message": "Do not click yet: the extension keeps trying and will tell you when to click."
+    "message": "Do not click yet. The extension keeps trying, and the match's page will tell you when to click: keep it open."
   },
   "progress": {
     "message": "Match $1 of $2"
@@ -55,9 +55,6 @@
   },
   "demos_failed_other": {
     "message": "$1 demos were sent but Untraded could not take them: see the upload page."
-  },
-  "single_sent": {
-    "message": "Demo sent to Untraded"
   },
   "single_not_sent": {
     "message": "Demo not sent to Untraded"
@@ -105,7 +102,7 @@
     "message": "The demo account cannot import matches."
   },
   "reason_unauthorized": {
-    "message": "The link with Untraded is no longer valid: unlink, then link again."
+    "message": "The link with Untraded is no longer valid: link the extension again in Untraded's settings."
   },
   "reason_unreachable": {
     "message": "Untraded does not answer."
@@ -120,7 +117,7 @@
     "message": "Go to the match"
   },
   "button_skip": {
-    "message": "Skip this match"
+    "message": "Skip"
   },
   "button_stop": {
     "message": "Stop"
@@ -135,16 +132,10 @@
     "message": "Looking for your matches…"
   },
   "to_import_one": {
-    "message": "$1 match to import"
+    "message": "FACEIT match to import"
   },
   "to_import_other": {
-    "message": "$1 matches to import"
-  },
-  "none_to_import": {
-    "message": "No match to import"
-  },
-  "import_button": {
-    "message": "Import"
+    "message": "FACEIT matches to import"
   },
   "faceit_ok": {
     "message": ""
@@ -168,28 +159,28 @@
     "message": "Open the settings"
   },
   "manual_title": {
-    "message": "Link by hand, or another instance"
+    "message": "Link by hand, or another site"
   },
   "manual_address": {
-    "message": "Address of the instance"
+    "message": "Site address"
   },
   "manual_token": {
-    "message": "Token"
+    "message": "Link code"
   },
   "manual_token_help": {
-    "message": "Shown in the settings. Leave it empty to press “Link” there afterwards."
+    "message": "Shown in the site's settings. Leave it empty to press “Link” there afterwards."
   },
   "manual_button": {
     "message": "Save"
   },
   "plain_http": {
-    "message": "This address is not encrypted: the token can be read on the network."
+    "message": "This address is not encrypted: the link code can be read on the network."
   },
   "bad_address": {
     "message": "This is not a web address."
   },
   "bad_token": {
-    "message": "A token starts with utx_."
+    "message": "A link code starts with utx_."
   },
   "access_title": {
     "message": "An access is missing"
@@ -211,5 +202,95 @@
   },
   "single_failed": {
     "message": "A demo did not reach Untraded"
+  },
+  "click_title_popup": {
+    "message": "Click “Watch demo”"
+  },
+  "keep_tab": {
+    "message": "Keep this tab open until it is confirmed."
+  },
+  "keep_match_tab": {
+    "message": "Keep the match's tab open until it is confirmed."
+  },
+  "sent_title": {
+    "message": "Demo sent"
+  },
+  "close_tab": {
+    "message": "You can close this tab."
+  },
+  "opening_title": {
+    "message": "One moment…"
+  },
+  "opening_text": {
+    "message": "The next match opens in a new tab."
+  },
+  "opening_closes": {
+    "message": "The next match opens in a new tab, and this one closes by itself."
+  },
+  "sent_count_one": {
+    "message": "demo sent to Untraded"
+  },
+  "sent_count_other": {
+    "message": "demos sent to Untraded"
+  },
+  "passed_one": {
+    "message": "$1 match skipped, or already on Untraded."
+  },
+  "passed_other": {
+    "message": "$1 matches skipped, or already on Untraded."
+  },
+  "left_one": {
+    "message": "$1 match left to import."
+  },
+  "left_other": {
+    "message": "$1 matches left to import."
+  },
+  "more_button": {
+    "message": "Import more"
+  },
+  "ready_text": {
+    "message": "For each match, you click “Watch demo” on FACEIT. Untraded does the rest."
+  },
+  "none_title": {
+    "message": "No FACEIT match to import"
+  },
+  "none_text": {
+    "message": "Your next matches will show up here."
+  },
+  "import_recent": {
+    "message": "Import the last $1"
+  },
+  "import_all_one": {
+    "message": "Import"
+  },
+  "import_all_other": {
+    "message": "Import all $1"
+  },
+  "all_button": {
+    "message": "All"
+  },
+  "all_label": {
+    "message": "All $1 matches"
+  },
+  "retry_button": {
+    "message": "Try again"
+  },
+  "settings": {
+    "message": "Settings"
+  },
+  "back": {
+    "message": "Back"
+  },
+  "account": {
+    "message": "Your account"
+  },
+  "linked_to": {
+    "message": "Linked to $1"
+  },
+  "not_linked": {
+    "message": "Not linked yet."
+  },
+  "access_stop": {
+    "message": "Stop the import"
   }
 }

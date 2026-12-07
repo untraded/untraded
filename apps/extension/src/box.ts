@@ -4,29 +4,12 @@
 // The box on FACEIT's page: what to click, what was sent, what went wrong. It reads nothing from
 // the page and touches nothing in it: its own element, closed to the page, is all it adds.
 
-import { ask } from "./messages";
-import { type Button, t, type View } from "./view";
-
-const CSS = `
-:host { all: initial; }
-section { position: fixed; z-index: 2147483647; right: 16px; bottom: 16px; width: 340px;
-  max-width: calc(100vw - 32px); box-sizing: border-box; padding: 14px 16px; border-radius: 4px;
-  border: 1px solid #3a3f42; border-left: 4px solid #a4a9ab; background: #161819; color: #eee;
-  font: 14px/1.45 "IBM Plex Sans", system-ui, sans-serif; box-shadow: 0 6px 24px #000a; }
-section[hidden] { display: none; }
-.ask { border-left-color: #d9b44a; } .ok { border-left-color: #62cc8b; }
-.error { border-left-color: #ff7b6b; }
-header { display: flex; justify-content: space-between; gap: 12px; color: #a4a9ab;
-  font-size: 12px; }
-p { margin: 6px 0 0; } p:empty { display: none; }
-.title { font-size: 16px; font-weight: 600; }
-.note { color: #a4a9ab; } .error .note { color: #ff9c8f; }
-.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-button { font: inherit; font-size: 13px; padding: 5px 10px; border: 1px solid #757c80;
-  border-radius: 4px; background: #2b2f31; color: #eee; cursor: pointer; }
-button:hover { background: #3a3f42; }
-button:focus-visible { outline: 2px solid #e3c46a; outline-offset: 2px; }
-`;
+import css from "./box.css";
+import { drawCells } from "./cells";
+import { logo } from "./logo";
+import { ask, type BoxAnswer } from "./messages";
+import ui from "./ui.css";
+import { type Button, isPrimary, t, type View } from "./view";
 
 function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -40,22 +23,26 @@ function element<K extends keyof HTMLElementTagNameMap>(
 const host = element("div");
 const section = element("section");
 section.hidden = true;
+section.className = "ui";
 section.lang = t("lang");
 section.setAttribute("aria-label", "Untraded");
-const progress = element("span");
-const live = element("div");
+const progress = element("span", "step");
+const cells = element("div", "cells");
+const live = element("div", "live");
 live.setAttribute("role", "status");
-const lines = { title: element("p", "title"), text: element("p"), note: element("p", "note") };
+const lines = { title: element("h2"), text: element("p"), note: element("p", "note muted") };
 const buttons = element("div", "buttons");
 {
   const style = element("style");
-  style.textContent = CSS;
-  const name = element("span");
-  name.textContent = "Untraded";
-  const header = element("header");
-  header.append(name, progress);
+  style.textContent = ui + css;
+  const name = element("span", "logo");
+  name.append(logo());
+  const bar = element("header", "bar");
+  bar.append(name, progress);
   live.append(lines.title, lines.text, lines.note);
-  section.append(header, live, buttons);
+  const body = element("div", "body");
+  body.append(cells, live, buttons);
+  section.append(bar, body);
   host.attachShadow({ mode: "closed" }).append(style, section);
 }
 
@@ -71,8 +58,11 @@ async function press(button: Button): Promise<void> {
   }
 }
 
-function makeButton(name: Button): HTMLButtonElement {
-  const button = element("button");
+function makeButton(name: Button, view: View): HTMLButtonElement {
+  let look = "";
+  if (isPrimary(view, name)) look = "primary";
+  else if (name === "skip") look = "quiet";
+  const button = element("button", look);
   button.type = "button";
   button.textContent = t(`button_${name}`);
   button.addEventListener("click", (event) => {
@@ -82,7 +72,10 @@ function makeButton(name: Button): HTMLButtonElement {
 }
 
 async function update(): Promise<void> {
-  const view = await ask<View>({ type: "box", url: location.href });
+  const answer = await ask<BoxAnswer>({ type: "box", url: location.href });
+  if (answer?.theme) section.dataset.theme = answer.theme;
+  else delete section.dataset.theme;
+  const view = answer?.view ?? null;
   const now = JSON.stringify(view);
   // Shown already, unless the page swept it away.
   if (now === shown && (view === null || now === closed || host.isConnected)) return;
@@ -99,17 +92,18 @@ async function update(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 100));
     if (now !== shown) return; // something newer came meanwhile
   }
-  section.className = view.tone;
+  section.className = `ui ${view.tone}`;
   progress.textContent = view.progress;
+  drawCells(cells, view.done, view.total);
   // A screen reader announces what changes: only touch what does.
   for (const line of ["title", "text", "note"] as const) {
     if (lines[line].textContent !== view[line]) lines[line].textContent = view[line];
   }
   // Same for the buttons, which may hold the focus.
-  const names = view.buttons.join();
+  const names = `${view.tone} ${view.buttons.join()}`;
   if (buttons.dataset.names !== names) {
     buttons.dataset.names = names;
-    buttons.replaceChildren(...view.buttons.map(makeButton));
+    buttons.replaceChildren(...view.buttons.map((name) => makeButton(name, view)));
   }
 }
 

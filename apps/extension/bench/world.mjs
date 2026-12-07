@@ -87,10 +87,13 @@ export async function startWorld(folder) {
     refusal: null, // of GET /faceit/matches
     refuse: null, // [status, reason] of POST /faceit/links
     down: false,
+    faceit: "ok",
+    slow: 0, // ms before it answers
     links: [],
     strangers: new Set(), // hosts the proxy refused
     reset(items) {
       Object.assign(world, { items, refusal: null, refuse: null, down: false, links: [] });
+      Object.assign(world, { faceit: "ok", slow: 0 });
     },
   };
 
@@ -108,6 +111,7 @@ export async function startWorld(folder) {
       );
     }
     if (world.down) return request.socket.destroy();
+    await new Promise((resolve) => setTimeout(resolve, world.slow));
     if (request.headers.authorization !== `Bearer ${TOKEN}` || request.headers.cookie) {
       return json(response, 401, { detail: "not signed in" });
     }
@@ -115,17 +119,19 @@ export async function startWorld(folder) {
       const items = world.items.map((n) => ({
         faceit_id: id(n),
         url: `https://www.faceit.com/fr/cs2/room/${id(n)}`,
-        finished_at: `2026-12-0${n}T20:15:00Z`,
+        finished_at: `2026-12-${String(n).padStart(2, "0")}T20:15:00Z`,
         map: null,
       }));
-      return json(response, 200, { faceit: "ok", refusal: world.refusal, items });
+      return json(response, 200, { faceit: world.faceit, refusal: world.refusal, items });
     }
     if (request.method === "POST" && request.url === "/api/faceit/links") {
       let body = "";
       for await (const chunk of request) body += chunk;
       if (world.refuse)
         return json(response, world.refuse[0], { detail: { reason: world.refuse[1] } });
-      world.links.push(JSON.parse(body).url);
+      const { url } = JSON.parse(body);
+      world.links.push(url);
+      world.items = world.items.filter((n) => !url.includes(id(n)));
       return json(response, 202, { upload_id: `${world.links.length}` });
     }
     return json(response, 200, { state: "fetching", reason: null, match_id: null });
@@ -147,7 +153,7 @@ export async function startWorld(folder) {
       const { host } = request.headers;
       if (host === "www.faceit.com") faceit(request, response);
       else if (host === CDN) cdn(response);
-      else untraded(request, response);
+      else untraded(request, response).catch(() => {}); // the browser left half-way
     },
   );
   const sitesPort = await listen(sites);
@@ -169,6 +175,8 @@ export async function startWorld(folder) {
   });
   world.proxyPort = await listen(proxy);
   // A self-hosted instance, without encryption.
-  world.homePort = await listen(http.createServer(untraded));
+  world.homePort = await listen(
+    http.createServer((request, response) => untraded(request, response).catch(() => {})),
+  );
   return world;
 }

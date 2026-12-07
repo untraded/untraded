@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { readdirSync, readFileSync } from "node:fs";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { instanceOrigin, instancePattern, isPlainHttp, isToken } from "../src/api";
 import { demoMatch, roomUrl } from "../src/faceit";
-import { demo, id, room } from "./fake";
+import { badge, readyView } from "../src/view";
+import { demo, fakeBrowser, id, room } from "./fake";
 
 describe("a FACEIT demo", () => {
   test.each([
@@ -116,4 +117,97 @@ test("the source never acts on FACEIT's page, and never calls FACEIT", () => {
   expect(all.match(/\bfetch\(/g)).toHaveLength(1);
   expect(all.match(/executeScript\(.*/g)).toEqual([expect.stringContaining('files: ["link.js"]')]);
   expect(all).not.toMatch(/chrome\.cookies|webRequest|XMLHttpRequest/);
+});
+
+describe("what is ready", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const list = (count: number, more: object = {}) => {
+    vi.stubGlobal("chrome", fakeBrowser().chrome);
+    const item = { id: id(1), url: room(1), map: null, finished: null };
+    const matches = { faceit: "ok", refusal: null, items: Array(count).fill(item), ...more };
+    return readyView(matches as never);
+  };
+
+  test("the last five or all, and a single choice up to five", () => {
+    expect(list(6)).toMatchObject({ count: 6, actions: ["recent", "all"] });
+    expect(list(5)).toMatchObject({ count: 5, actions: ["all"] });
+    expect(list(1)).toMatchObject({ title: "FACEIT match to import", actions: ["all"] });
+    expect(list(6, { refusal: "busy" })).toMatchObject({ actions: ["recent", "all"] });
+  });
+
+  test("or why nothing is, and what to do", () => {
+    expect(list(0)).toMatchObject({ count: null, actions: ["open"] });
+    expect(list(6, { refusal: "quota" })).toMatchObject({ count: null, actions: [] });
+    expect(list(6, { refusal: "consent" })).toMatchObject({ actions: ["open"] });
+    expect(list(0, { faceit: "unavailable" })).toMatchObject({ actions: ["retry"] });
+    expect(list(0, { faceit: "not_found" })).toMatchObject({ actions: [] });
+    expect(readyView("unreachable")).toMatchObject({ actions: ["retry"] });
+    expect(readyView("unauthorized")).toMatchObject({ actions: ["settings"] });
+    for (const refusal of ["off", "new_code"]) expect(list(0, { refusal }).title).not.toBe("");
+  });
+});
+
+test("the badge fits", () => {
+  const at = (todo: number, total: number) => badge({ todo: Array(todo), total } as never);
+  expect([at(5, 5), at(4, 5), at(20, 20), at(11, 20)]).toEqual(["1/5", "2/5", "1/20", "10"]);
+  expect(badge(null)).toBe("");
+});
+
+describe("the colours", () => {
+  type Colours = Record<string, string>;
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const ui = read("../src/ui.css");
+  const block = (text: string): Colours =>
+    Object.fromEntries(
+      [...text.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6});/g)].map(([, name, value]) => [name, value]),
+    );
+  const [light = {}, system = {}, dark = {}] = ui
+    .split(/\n(?=\.ui|@media)/)
+    .slice(1, 4)
+    .map((text) => block(text));
+
+  test("are the site's", () => {
+    const site = read("../../web/src/app/globals.css");
+    const pairs = new Map(
+      [...site.matchAll(/--([\w-]+): light-dark\((#\w+), (#\w+)\);/g)].map(
+        ([, name, day, night]) => [name, [day, night]],
+      ),
+    );
+    const root = site.split(/\n:root/);
+    const chrome = [block(root[1] ?? ""), block(root[3] ?? "")];
+    expect(Object.keys(light).length).toBeGreaterThan(10);
+    for (const name of Object.keys(light)) {
+      const expected = pairs.get(name) ?? chrome.map((colours) => colours[name]);
+      expect([light[name], dark[name]], name).toEqual(expected);
+    }
+    expect(system).toEqual(dark);
+  });
+
+  const luminance = (colour: string) => {
+    const [r = 0, g = 0, b = 0] = [1, 3, 5]
+      .map((at) => Number.parseInt(colour.slice(at, at + 2), 16) / 255)
+      .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+
+  test.each([
+    ["foreground", "card", 4.5],
+    ["foreground", "background", 4.5],
+    ["foreground", "panel-head", 4.5],
+    ["muted-foreground", "card", 4.5],
+    ["muted-foreground", "background", 4.5],
+    ["loss", "card", 4.5],
+    ["loss", "background", 4.5],
+    ["primary-foreground", "primary", 4.5],
+    ["primary-foreground", "primary-hover", 4.5],
+    ["chrome-muted", "chrome", 4.5],
+    ["ring", "card", 3],
+    ["ring", "background", 3],
+    ["highlight", "card", 3],
+  ])("%s on %s: at least %s", (text, ground, least) => {
+    for (const colours of [light, dark]) {
+      const [a = 0, b = 0] = [text, ground].map((name) => luminance(colours[name] ?? "")).sort();
+      expect((b + 0.05) / (a + 0.05)).toBeGreaterThanOrEqual(least);
+    }
+  });
 });
