@@ -5,7 +5,7 @@ trades whom (`untraded.metrics.team`, docs/metrics-v1.md § 6b).
 
 The worker stores team metrics per side of a match (`team_metric_value`): counts, not rates, so
 that a rate over many matches is recomputed over all their rounds. The team's side is "our side"
-(`team_matches.OUR_TEAM`), computed when read; a match without it (a shared solo match, a match
+(`team_matches.OUR_TEAM`), written by the worker; a match without it (a shared solo match, a match
 inside the team) does not count. Only the current version of each metric is read, with its
 default parameters.
 

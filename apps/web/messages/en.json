@@ -1218,10 +1218,18 @@
     "create": "Create",
     "teamCreated": "{name} is created.",
     "noTeams": "No teams yet.",
-    "teamMembers": "Members",
-    "teamCreatedOn": "Created",
     "errorTeamName": "Give a name of 1 to 64 characters.",
-    "eraseOwner": "This player owns a team: they must hand it over to another member first. Nothing was erased."
+    "eraseOwner": "This player owns a team: they must hand it over to another member first. Nothing was erased.",
+    "teamsClosed": "Team mode is off on this site (UNTRADED_TEAMS=off): no team is created and nobody joins one. Existing teams stay readable. Turn it on only once the consent covers teams.",
+    "deleteTeam": "Delete",
+    "deleteTeamOf": "Delete {name}",
+    "deleteTeamConfirm": "Delete {name}? {members, plural, one {# member loses} other {# members lose}} access. Going: its roles, roster, links, review, playlists, clips, and {sent, plural, one {# match} other {# matches}} the team sent, except those that count for a registered player. The members' accounts and own matches stay. This cannot be undone.",
+    "deleteTeamYes": "Delete the team",
+    "teamDeleted": "Team deleted.",
+    "teamDeleteFailed": "Deleting did not work. Try again in a moment.",
+    "teamDemo": "Demo",
+    "teamDemoHint": "The public demo's team is removed with untraded-worker remove-demo-team.",
+    "teamFacts": "{members, plural, one {# member} other {# members}} · {sent, plural, one {# match} other {# matches}} sent · created {date}"
   },
   "viewer": {
     "title": "Round {round}",
@@ -1472,7 +1480,8 @@
       "removed": "Member removed.",
       "roster": "Roster updated.",
       "revoked": "Link revoked.",
-      "owner": "The team has a new owner."
+      "owner": "The team has a new owner.",
+      "renamed": "Team renamed."
     },
     "errors": {
       "forbidden": "Your role does not allow this.",
@@ -1488,7 +1497,9 @@
       "slug_taken": "This address is already taken.",
       "slug_invalid": "3 to 32 lowercase letters, digits or dashes, not in the form u-digits.",
       "owner_unknown": "No player with this SteamID has signed in yet.",
-      "failed": "That did not work. Try again in a moment."
+      "failed": "That did not work. Try again in a moment.",
+      "teams_closed": "Team mode is not open on this site: teams cannot be created or joined yet.",
+      "name": "Give a name of 1 to 64 characters."
     },
     "join": {
       "title": "Team invitation",
@@ -1505,7 +1516,9 @@
       "already": "You are already a member of this team.",
       "invalidTitle": "This link no longer works",
       "invalidText": "It expired, was used up or was revoked. Ask the team for a new one.",
-      "home": "Back to the home page"
+      "home": "Back to the home page",
+      "closedTitle": "Team mode is not open",
+      "closedText": "Teams cannot be created or joined on this site yet: it opens once the consent covers teams. Keep the link, or ask for a new one later."
     },
     "share": {
       "title": "Teams",
@@ -1524,7 +1537,16 @@
     "allMatches": "All matches ({count})",
     "recordDays": "Last {days} days",
     "recordNone": "No match with a known side in the last {days} days.",
-    "noMatches": "No team match yet. A match shows here once three players of the roster played it on the same side, or when a member shares their solo matches."
+    "noMatches": "No team match yet. A match shows here once three players of the roster played it on the same side, or when a member shares their solo matches.",
+    "invitationsClosed": "Team mode is not open on this site: no link can be made, and the existing ones no longer work. Current members keep their access.",
+    "teamPanel": "Team",
+    "rename": "Team name",
+    "renameButton": "Rename",
+    "deleteTeam": "Delete the team",
+    "deleteLead": "Everything the team holds goes: members, roles, roster, invitation links, review, playlists and clips. The matches the team sent itself go too, unless they count for a registered player. The members' own matches stay theirs. This cannot be undone.",
+    "deleteConfirm": "Delete {team} for good?",
+    "deleteYes": "Delete the team",
+    "selfRoleHint": "Another owner remains: you may take a weaker role."
   },
   "teamMatches": {
     "shared": "Shared",
@@ -1536,7 +1558,9 @@
     "pageLead": "Every match the team sees, newest first. The score reads from our side.",
     "noSide": "The team has no single side in this match: no side counts three players of its roster alone.",
     "pages": "Pages of matches",
-    "noMore": "No more matches."
+    "noMore": "No more matches.",
+    "member": "member",
+    "memberTitle": "A member of the team, or on its roster on the day of the match"
   },
   "teamReview": {
     "title": "Review",
@@ -1621,7 +1645,9 @@
     "saveTagsOf": "Save the tags of round {round}",
     "addToPlaylistOf": "Add round {round} to the playlist",
     "saveComment": "Save your comment",
-    "viewerRound": "Replay in 2D: round {round}"
+    "viewerRound": "Replay in 2D: round {round}",
+    "tagSuggestions": "Tags the team already uses",
+    "addTag": "Add the tag {tag}"
   },
   "teamStats": {
     "pageLead": "Where the team wins its rounds, with which buy, and who trades whom, from our side of each match. Every rate shows its number of rounds; under {min} rounds, it has no bar and no tint.",

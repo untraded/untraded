@@ -8,6 +8,8 @@ writes them, per side of a match."""
 from __future__ import annotations
 
 import json
+import uuid
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -15,6 +17,10 @@ import pytest
 import test_team_matches as matches
 from test_team_matches import STRANGERS, VIEWER, add_match, setup_team
 from test_team_routes import MEMBER, NEWCOMER, OTHER, OWNER, URL, People
+
+from untraded_worker.erase import erase_player
+from untraded_worker.load import refresh_access
+from untraded_worker.store import LocalStore
 
 # The teams' fixtures: a clean database, the API, and signed-in people.
 client, db, people = matches.client, matches.db, matches.people
@@ -248,3 +254,55 @@ def test_a_match_with_an_older_version_waits_for_the_backfill(people: People) ->
     body = stats(people)
     assert (body["matches"], body["rounds"], body["pending"]) == (1, 3, 1)
     assert [p["steam_id"] for p in body["trades"]["players"]] == [str(OWNER), str(NEWCOMER)]
+
+
+def test_a_team_sent_match_keeps_its_side_and_numbers_once_a_player_is_erased(
+    people: People, tmp_path: Path
+) -> None:
+    """NEWCOMER, one of the 3 roster players of a match the team sent itself, is erased: their
+    rows of the roster go, and the match keeps our side, its result, its place in the record of
+    the last 30 days and in the team's numbers (migration 0025)."""
+    setup_team(people)
+    db = people.db
+    register(db)
+    sent = add_match(db, {"A": [], "B": ROSTER}, days_ago=2, score=(7, 13))
+    team_row = db.execute("SELECT id FROM workspace WHERE slug = 'team-one'").fetchone()
+    assert team_row is not None
+    source = db.execute(
+        "INSERT INTO ingest_source (workspace_id, kind) VALUES (%s, 'upload') RETURNING id",
+        (team_row[0],),
+    ).fetchone()
+    assert source is not None
+    # The team's own upload, and nothing else: it counts for nobody's account.
+    db.execute("DELETE FROM match_source WHERE match_id = %s", (sent,))
+    db.execute(
+        "INSERT INTO match_source (match_id, kind, external_id, source_id) "
+        "VALUES (%s, 'upload', %s, %s)",
+        (sent, sent, source[0]),
+    )
+    refresh_access(db, uuid.UUID(sent))
+    put(db, sent, "B", [("team.site_t", "A", "", 4, 3), ("team.buy", "pistol", "pistol", 2, 1)])
+
+    def seen() -> tuple[Any, ...]:
+        listed = people.call(MEMBER, "GET", "/teams/team-one/matches").json()["items"]
+        overview = people.call(MEMBER, "GET", "/teams/team-one/overview").json()
+        body = stats(people)
+        return (
+            [(m["id"], m["reason"], m["our_team"], m["our_result"]) for m in listed],
+            overview["record"],
+            (body["matches"], body["sites"]),
+        )
+
+    before = seen()
+    assert before == (
+        [(sent, "team", "B", "win")],
+        {"days": 30, "wins": 1, "losses": 0, "ties": 0},
+        (1, [{"map": "de_nuke", "site": "A", "rounds": 4, "won": 3}]),
+    )
+    erase_player(db, LocalStore(tmp_path), NEWCOMER)
+    assert db.execute(
+        "SELECT count(*) FROM roster_member WHERE steam_id = %s", (NEWCOMER,)
+    ).fetchone() == (0,)
+    assert seen() == before
+    refresh_access(db, uuid.UUID(sent))  # `untraded-worker refresh-access` keeps it too
+    assert seen() == before

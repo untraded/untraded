@@ -43,6 +43,11 @@ describe("teams", () => {
     expect(names(PLAYER)).toEqual(["player", "viewer"]);
     expect(defaultInviteRole(assignableRoles(ROLES, OWNER))?.name).toBe("player");
     expect(defaultInviteRole([VIEWER])?.name).toBe("viewer");
+    // Without Player, the weakest role that may be given, never simply the first listed.
+    expect(defaultInviteRole([COACH, VIEWER])?.name).toBe("viewer");
+    const analyst = role("analyst", ["matches.read", "review.comment"]);
+    expect(defaultInviteRole([COACH, analyst])?.name).toBe("analyst");
+    expect(defaultInviteRole([])).toBeUndefined();
   });
 
   it("lists the teams of `/me`, none from an API that predates them", () => {

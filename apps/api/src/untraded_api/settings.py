@@ -79,6 +79,11 @@ class Settings:
     """`UNTRADED_SIGNUP=open`: any Steam account that signs in gets an account (it still gives
     its consent first). `invite`, the default: only an admin's invitation or a team's invitation
     link lets a new account in, so a private instance is not open to the internet by surprise."""
+    teams: bool = False
+    """`UNTRADED_TEAMS=on`: team mode is open here. `off`, the default: an admin creates no team,
+    nobody joins one (by an invitation link, or by signing in through one) and no link is made;
+    the teams that exist (the demo's included) stay readable. Turned on once the consent text
+    covers teams (version 3)."""
     max_users: int | None = None
     """`UNTRADED_MAX_USERS`, in open sign-up: past this many accounts (`signup_accounts()`), a
     new account asks for an invitation instead. Unset or 0: no cap. Invitations ignore it."""
@@ -113,6 +118,7 @@ class Settings:
             demo_steam_id=demo_account(os.environ.get("UNTRADED_DEMO_STEAM_ID")),
             signup_open=signup_mode(os.environ.get("UNTRADED_SIGNUP")) == "open",
             max_users=max_users(os.environ.get("UNTRADED_MAX_USERS")),
+            teams=teams_mode(os.environ.get("UNTRADED_TEAMS")) == "on",
             clip_store=clips.from_env(),
             clip_max_bytes=int(float(os.environ.get("UNTRADED_CLIP_MAX_MB", "30")) * 1e6),
             clip_max_seconds=round(float(os.environ.get("UNTRADED_CLIP_MAX_SECONDS", "30"))),
@@ -171,3 +177,15 @@ def max_users(value: str | None) -> int | None:
     if not 0 <= cap <= MAX_USERS_LIMIT:
         raise ValueError(f"UNTRADED_MAX_USERS must be from 0 (no cap) to {MAX_USERS_LIMIT}")
     return cap or None
+
+
+TEAMS_MODES = ("off", "on")
+
+
+def teams_mode(value: str | None) -> str:
+    """`UNTRADED_TEAMS`: `off` when unset; anything else than the two modes is refused, so a typo
+    cannot open team mode without anyone noticing."""
+    mode = (value or "").strip().lower() or "off"
+    if mode not in TEAMS_MODES:
+        raise ValueError("UNTRADED_TEAMS must be `off` or `on`")
+    return mode

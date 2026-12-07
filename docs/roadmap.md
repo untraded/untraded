@@ -26,6 +26,6 @@ Delivered:
 
 Still to come in phase 2: the open rating on its 1.00 scale, Renown, the FACEIT extension (the [S0.3](../spikes/S0.3-faceit-extension/) prototype is not part of the product yet), the Discord bot, the PWA and exports.
 
-Phase 3 has started with the team workspaces' access rules ([ADR 0012](adr/0012-team-access-and-permissions.md)): teams created by an admin, invitation links, roles without escalation, the roster and each player's sharing choice.
+Phase 3 is in a closed beta: team workspaces ([ADR 0012](adr/0012-team-access-and-permissions.md)) created by an admin, invitation links, roles without escalation, the roster and each player's sharing choice; the team's matches from our side, its own uploads, tactical team stats, round review with comments, tags and playlists (in the 2D viewer too) and clip storage. Team mode is off by default on an instance (`UNTRADED_TEAMS`, see [self-hosting.md](self-hosting.md#teams)). Still to come: configurable roles, the stratbook, the Discord bot, the scrim webhook and public profiles.
 
 Metric definitions for phase 1: [metrics-v1.md](metrics-v1.md). Architecture decisions: [adr/](adr/).

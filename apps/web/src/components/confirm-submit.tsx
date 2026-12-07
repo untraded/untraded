@@ -17,8 +17,11 @@ export function ConfirmSubmit({
   name,
   value,
   size = "default",
+  labelFor,
 }: {
   label: string;
+  /** The button's accessible name when its label alone is ambiguous (one per row of a list). */
+  labelFor?: string;
   question: string;
   confirm: string;
   cancel: string;
@@ -30,7 +33,13 @@ export function ConfirmSubmit({
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return (
-      <Button type="button" variant="outline" size={size} onClick={() => setAsking(true)}>
+      <Button
+        type="button"
+        variant="outline"
+        size={size}
+        aria-label={labelFor}
+        onClick={() => setAsking(true)}
+      >
         {label}
       </Button>
     );

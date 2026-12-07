@@ -62,6 +62,10 @@ export interface Me {
   /** The player's workspaces: their own first, then their teams. Absent from an API that
    * predates teams. */
   workspaces?: WorkspaceRef[];
+  /** Whether team mode is open on this instance (`UNTRADED_TEAMS`): closed, nobody creates or
+   * joins a team, and the teams that exist stay readable. Absent from an API that predates the
+   * setting, where it was always open. */
+  teams_open?: boolean;
 }
 
 /** A workspace the player belongs to, with their role in it and what that role may do. */
@@ -143,6 +147,11 @@ export interface AdminTeam {
   slug: string;
   members: number;
   created_at: string;
+  /** The matches the team sent itself: deleting the team deletes them, unless they count for a
+   * registered player or another source brought them. */
+  sent_matches?: number;
+  /** The public demo's team: removed by the worker (`remove-demo-team`), not from the admin. */
+  demo?: boolean;
 }
 
 export type PlayerState = "invited" | "joined" | "consented" | "followed" | "paused" | "withdrawn";
@@ -337,6 +346,12 @@ export interface ReviewComment {
   can_delete: boolean;
   created_at: string;
   edited_at: string | null;
+}
+
+/** A tag of the team's review, with how many rounds carry it (`GET …/review/tags`). */
+export interface TeamTag {
+  label: string;
+  rounds: number;
 }
 
 export interface RoundTags {
@@ -866,6 +881,10 @@ export const findTeam = (slug: string) =>
 export const findTeamInvitations = (slug: string) =>
   apiGetOptional<TeamInvitation[]>(`/teams/${encodeURIComponent(slug)}/invitations`);
 export const getAdminTeams = () => apiGet<AdminTeam[]>("/admin/teams");
+/** A team's tags on its rounds, most used first, for the tag field's suggestions: `null` when the
+ * API cannot give them (the field works without). */
+export const findTeamTags = (slug: string) =>
+  apiGetOptional<TeamTag[]>(`/teams/${encodeURIComponent(slug)}/review/tags`);
 /** Matches on a team's pages, read in pages of `TEAM_MATCH_PAGE` (plus one, to know whether an
  * older page exists). */
 export const TEAM_MATCH_PAGE = 20;
@@ -931,13 +950,18 @@ async function reviewTexts(slug: string): Promise<DemoTexts | null> {
  */
 export const findInvitation = cache(async function findInvitation(
   token: string,
-): Promise<InvitationPreview | null> {
+): Promise<InvitationPreview | "closed" | null> {
   const response = await fetch(
     `${internalApiUrl()}/team-invitations/${encodeURIComponent(token)}`,
     { cache: "no-store" },
   );
   // A token the API cannot even read (422) is as dead as an unknown one.
   if (response.status === 404 || response.status === 422) return null;
+  // Team mode is off on this instance: no link leads anywhere, whatever its token.
+  if (response.status === 403) {
+    const body = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+    if (body?.detail === "teams_closed") return "closed";
+  }
   if (!response.ok) throw new ApiError(`API team invitation: HTTP ${response.status}`);
   return (await response.json()) as InvitationPreview;
 });

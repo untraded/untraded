@@ -121,6 +121,9 @@ class Me(BaseModel):
     """The public demo account (`/auth/demo`): anonymized matches, read-only."""
     workspaces: list[WorkspaceRef] = []
     """The user's workspaces: their personal one first, then their teams by name."""
+    teams_open: bool = False
+    """Whether team mode is open here (`UNTRADED_TEAMS`): closed, nobody creates or joins a team,
+    and the teams that exist stay readable."""
 
 
 SIGNIN_COOKIE = "untraded_signin"
@@ -162,7 +165,10 @@ def sign_in(settings: SettingsDep, team_invite: str | None = None) -> RedirectRe
     state = secrets.token_urlsafe(24)
     url = steam.login_url(callback_url(settings, state), realm)
     response = RedirectResponse(url, status.HTTP_303_SEE_OTHER)
-    invite = team_invite if team_invite and INVITE_TOKEN.match(team_invite) else None
+    # Team mode closed (`UNTRADED_TEAMS`): a team's link lets nobody in, and leads nowhere.
+    invite = (
+        team_invite if settings.teams and team_invite and INVITE_TOKEN.match(team_invite) else None
+    )
     response.set_cookie(
         signin_cookie(settings),
         f"{state}.{invite}" if invite else state,
@@ -193,8 +199,8 @@ def _callback(request: Request, db: Database, settings: Settings) -> RedirectRes
         steam_id = steam.verify(dict(request.query_params), callback_url(settings, state), client)
     except steam.SteamSignInError:
         return back_to_web(settings, "failed")
-    if not INVITE_TOKEN.match(invite):
-        invite = ""
+    if not settings.teams or not INVITE_TOKEN.match(invite):
+        invite = ""  # a link started before team mode closed lets nobody in either
     persona = None
     if (invite or settings.signup_open) and settings.steam_api_key:
         # A new account's first name: its Steam name, as an admin's invitation names it.
@@ -383,6 +389,7 @@ def me(conn: ConnDep, user: UserDep, settings: SettingsDep) -> Me:
         if source
         else None,
         can_add_source=settings.secret_key is not None,
+        teams_open=settings.teams,
         workspaces=[
             WorkspaceRef(
                 id=w[0], kind=w[1], name=w[2], slug=w[3], role=w[4], permissions=list(w[5])

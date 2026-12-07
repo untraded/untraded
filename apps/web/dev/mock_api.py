@@ -28,6 +28,9 @@ dump and copy, disk filling up) or `failing` (no dump, the copy failed, disk nea
 `/api/mock/signup/<mode>` switches how newcomers get in (`GET /signup`, the landing's texts):
 `invite` (the default), `open` or `full` (open, cap reached: `/api/auth/steam` then comes back
 with `?signin=full` and no session, to show the request for a place).
+`/api/mock/team-mode/<mode>` switches team mode (`UNTRADED_TEAMS`): `on` (the default here, so
+that every team screen shows) or `off` (as a new instance: no team created or joined, existing
+teams readable).
 Erasure: `POST /me/erase` signs the player out (signing in again starts afresh), and erasing a
 player from the admin removes them from the list (409 for the admin themself).
 
@@ -1141,7 +1144,8 @@ HEALTH_STATES: dict[str, dict[str, Any]] = {
 # hold the signed-in player: Northwind, where they are the owner (with a coach, five starters,
 # a stand-in and a viewer), and Ashgrove, where they only view. `/mock/teams/<state>` switches
 # them: `owner` (the default), `coach` (Northwind has another owner), `viewer` (Ashgrove only) or
-# `none` (no team). Invitation links: `mock-valid` joins Harbor Five as a player, `mock-member`
+# `none` (no team), or `coowner` (Northwind's owner with Kestrel, a second owner: they may step
+# down). Invitation links: `mock-valid` joins Harbor Five as a player, `mock-member`
 # points to a team they are already in (409), any other token is invalid (404). Signing in with
 # `/auth/steam?team_invite=<token>` comes back to `/join/<token>`. A refusal carries its code as
 # the `detail`, as the API's team routes send it (`refusals` in `deps.py`). Joining needs the consent, not the codes:
@@ -1183,9 +1187,9 @@ def member(
 
 
 def build_teams(state: str) -> dict[str, dict[str, Any]]:
-    my_role = {"owner": "owner", "coach": "coach"}.get(state)
+    my_role = {"owner": "owner", "coach": "coach", "coowner": "owner"}.get(state)
     northwind = [
-        member(1, 1, "Kestrel", "coach" if my_role == "owner" else "owner", None, 40),
+        member(1, 1, "Kestrel", "coach" if state == "owner" else "owner", None, 40),
         member(1, 2, "Brindle", "player", "starter", 38),
         member(1, 3, "Oxide", "player", "starter", 38),
         member(1, 4, "Tamsin", "player", "starter", 30),
@@ -1231,7 +1235,9 @@ def build_teams(state: str) -> dict[str, dict[str, Any]]:
     }
 
 
-TEAM_STATES = ("owner", "coach", "viewer", "none")
+TEAM_STATES = ("owner", "coach", "viewer", "none", "coowner")
+TEAM_MODE = {"open": True}
+"""`UNTRADED_TEAMS`, switched by `/mock/team-mode/<mode>`."""
 TEAMS: dict[str, dict[str, Any]] = build_teams("owner")
 INVITATIONS: list[dict[str, Any]] = []
 INVITE_TOKENS = {"mock-valid": "harbor-five", "mock-member": "northwind"}
@@ -1241,7 +1247,7 @@ def reset_teams(state: str) -> None:
     TEAMS.clear()
     TEAMS.update(build_teams(state))
     INVITATIONS.clear()
-    if state in ("owner", "coach"):
+    if state in ("owner", "coach", "coowner"):
         INVITATIONS.append(invitation(TEAMS["northwind"], "player", 5, uses=2, days=2))
     seed_review()
 
@@ -1353,12 +1359,15 @@ def last_owner_anywhere() -> bool:
 
 
 def admin_team(team: dict[str, Any]) -> dict[str, Any]:
+    pages = TEAM_MATCH_PAGES.get(team["_n"])
     return {
         "id": team["id"],
         "name": team["name"],
         "slug": team["slug"],
         "members": len(team["_members"]),
         "created_at": team["created_at"],
+        "sent_matches": len(pages[0]) // 3 if pages else 0,
+        "demo": False,
     }
 
 
@@ -1648,6 +1657,9 @@ def refused(handler: Handler, status: int, code: str) -> None:
 def team_get(handler: Handler, path: str, query: str = "") -> bool:
     """The team routes read with GET; `False` when the path is none of them."""
     if found := re.fullmatch(r"/team-invitations/([^/]+)", path):
+        if not TEAM_MODE["open"]:
+            refused(handler, 403, "teams_closed")
+            return True
         slug = INVITE_TOKENS.get(urllib.parse.unquote(found[1]))
         if slug is None or slug not in TEAMS:
             refused(handler, 404, "invitation_invalid")
@@ -1702,7 +1714,9 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
     """The team routes that write; `False` when the path is none of them."""
     if method == "POST" and (found := re.fullmatch(r"/team-invitations/([^/]+)/accept", path)):
         slug = INVITE_TOKENS.get(urllib.parse.unquote(found[1]))
-        if slug is None or slug not in TEAMS:
+        if not TEAM_MODE["open"]:
+            refused(handler, 403, "teams_closed")
+        elif slug is None or slug not in TEAMS:
             refused(handler, 404, "invitation_invalid")
         elif not (
             ME_STATE["consent"]
@@ -1719,6 +1733,9 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
     if method == "POST" and path == "/admin/teams":
         if not ME_STATE["admin"]:
             handler.reply(404, {"detail": "not found"})
+            return True
+        if not TEAM_MODE["open"]:
+            refused(handler, 403, "teams_closed")
             return True
         name = str(body.get("name", "")).strip()
         slug = str(body.get("slug", "")).strip().lower()
@@ -1746,6 +1763,15 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
                 "_share": False,
             }
             handler.reply(201, admin_team(TEAMS[slug]))
+        return True
+    if method == "DELETE" and (found := re.fullmatch(r"/admin/teams/([^/]+)", path)):
+        if not ME_STATE["admin"]:
+            handler.reply(403, {"detail": "admins only"})
+        elif (slug := urllib.parse.unquote(found[1]).lower()) not in TEAMS:
+            refused(handler, 404, "team_not_found")
+        else:
+            del TEAMS[slug]
+            handler.reply(202)
         return True
     found = re.fullmatch(r"/teams/([^/]+)(/.*)?", path)
     if found is None:
@@ -1823,6 +1849,8 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
             handler.reply(422, {"detail": {"field": "role_id"}})
         elif stronger(role["name"], my_role):
             refused(handler, 403, "role_too_high")
+        elif not TEAM_MODE["open"]:
+            refused(handler, 403, "teams_closed")
         elif not isinstance(uses, int) or not 1 <= uses <= 20:
             handler.reply(422, {"detail": {"field": "max_uses"}})
         else:
@@ -2344,8 +2372,10 @@ class Handler(BaseHTTPRequestHandler):
                 # As the API when the beta is full: no session, the request for a place instead.
                 return self.reply(303, headers={"location": f"{WEB}/?signin=full"})
             cookie = f"{COOKIE}=mock; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000"
-            # A team invitation link comes back to its page, where nothing is joined yet.
+            # A team invitation link comes back to its page, where nothing is joined yet (and
+            # leads nowhere while team mode is off).
             invite = urllib.parse.parse_qs(query).get("team_invite", [""])[0]
+            invite = invite if TEAM_MODE["open"] else ""
             back = f"{WEB}/join/{urllib.parse.quote(invite, safe='')}" if invite else f"{WEB}/"
             return self.reply(303, headers={"location": back, "set-cookie": cookie})
         if team_uploads_get(self, path):
@@ -2363,6 +2393,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(404, {"detail": f"states: {', '.join(TEAM_STATES)}"})
             reset_teams(found[1])
             return self.reply(303, headers={"location": f"{WEB}/"})
+        if found := re.fullmatch(r"/mock/team-mode/(\w+)", path):
+            if found[1] not in ("on", "off"):
+                return self.reply(404, {"detail": "modes: on, off"})
+            TEAM_MODE["open"] = found[1] == "on"
+            return self.reply(303, headers={"location": f"{WEB}/admin/teams"})
         if found := re.fullmatch(r"/mock/health/(\w+)", path):
             if found[1] not in HEALTH_STATES:
                 return self.reply(404, {"detail": f"states: {', '.join(HEALTH_STATES)}"})
@@ -2376,7 +2411,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(
                     200, demo | {"display_name": "demo", "demo": True, "workspaces": workspaces()}
                 )
-            return self.reply(200, me() | {"demo": False, "workspaces": workspaces()})
+            return self.reply(
+                200,
+                me() | {"demo": False, "workspaces": workspaces(), "teams_open": TEAM_MODE["open"]},
+            )
         if found := re.fullmatch(r"/uploads/faceit/(1-[0-9a-f-]{36})", path):
             # The match's start, as FACEIT's Data API gives it (#139): two hours ago here.
             played = dt.datetime.now(dt.UTC).replace(microsecond=0) - dt.timedelta(hours=2)
