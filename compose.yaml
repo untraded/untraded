@@ -132,8 +132,8 @@ services:
       UNTRADED_UPLOAD_MAX_DEMO_GB: ${UNTRADED_UPLOAD_MAX_DEMO_GB:-1.5}
       # A parse still running after this many seconds is stopped (the job fails, then retries).
       UNTRADED_PARSE_TIMEOUT_SECONDS: ${UNTRADED_PARSE_TIMEOUT_SECONDS:-600}
-      # Downloads and parses wait while the disk has less free space (GB): a full disk would stop
-      # the database. 0: no guard. See docs/self-hosting.md, "Disk space".
+      # Downloads wait while the disk has less free space (GB), parses below 2.5: a full disk would
+      # stop the database. 0: no guard. See docs/self-hosting.md, "Disk space".
       UNTRADED_WORKER_MIN_FREE_GB: ${UNTRADED_WORKER_MIN_FREE_GB:-5}
     # A demo that eats all the memory kills the worker's parse, not the database next to it.
     mem_limit: ${UNTRADED_WORKER_MEMORY:-6g}
@@ -255,7 +255,7 @@ services:
       UNTRADED_UPLOADS_PER_DAY: ${UNTRADED_UPLOADS_PER_DAY:-20}
       UNTRADED_UPLOADS_IN_FLIGHT: ${UNTRADED_UPLOADS_IN_FLIGHT:-3}
       UNTRADED_UPLOAD_MIN_FREE_GB: ${UNTRADED_UPLOAD_MIN_FREE_GB:-5}
-      # The worker's own threshold (downloads and parses), shown on the admin's health page.
+      # The worker's own threshold, shown on the admin's health page.
       UNTRADED_WORKER_MIN_FREE_GB: ${UNTRADED_WORKER_MIN_FREE_GB:-5}
       # A team's clips: size of one (MB), clips and size (GB) a team keeps, clips a team sends in
       # 24 hours (0: no limit).

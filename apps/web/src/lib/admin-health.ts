@@ -74,16 +74,19 @@ export function diskState(disk: Health["disk"]): { state: CheckState; used: numb
 }
 
 /** The worker's free space guard on the store's disk: null when there is none (no store, or the
- * guard off). `held`: below its threshold, downloads and analyses wait for space. */
+ * guard off). `held`: what waits for space, the downloads first, then the analyses too. */
 export interface WorkerGuard {
-  held: boolean;
+  held: "downloads" | "all" | null;
   free: number;
   minFree: number;
+  parseMinFree: number;
 }
 
 export function workerGuard(store: Health["store_disk"]): WorkerGuard | null {
   if (!store || !(store.min_free > 0)) return null;
-  return { held: store.free < store.min_free, free: store.free, minFree: store.min_free };
+  const { free, min_free: minFree, parse_min_free: parseMinFree } = store;
+  const held = free < parseMinFree ? "all" : free < minFree ? "downloads" : null;
+  return { held, free, minFree, parseMinFree };
 }
 
 /** The disk panel's state: by the used share, and failing while the worker holds jobs back. */

@@ -55,8 +55,8 @@ class Settings:
     upload_min_free_bytes: int = 5_000_000_000
     """`UNTRADED_UPLOAD_MIN_FREE_GB`: uploads are refused when the disk has less free space."""
     worker_min_free_bytes: int = 5_000_000_000
-    """`UNTRADED_WORKER_MIN_FREE_GB`, the worker's own: downloads and parses wait while the store
-    has less free space (0: never). Shown on the admin's health page."""
+    """`UNTRADED_WORKER_MIN_FREE_GB`, the worker's own: downloads wait while the store has less free
+    space (0: never), and parses below 2.5 GB. Shown on the admin's health page."""
     clip_store: clips.ClipStore | None = None
     """Where a team's clips are (`UNTRADED_CLIPS_STORE`, `untraded_store.clips.from_env`): the
     store's directory by default. None: clips are off here."""

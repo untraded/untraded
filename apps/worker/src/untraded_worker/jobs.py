@@ -7,8 +7,6 @@
 `demos/{sha256}{suffix}` (sha256 of the decompressed demo, ADR 0009), and queues its `parse`.
 A demo the server no longer has (404, 410) makes the match `unavailable`.
 
-Both wait while the disk is short of space (`disk.DiskGuard`): the job goes back to the queue.
-
 `parse` (payload `{"match_id": "<uuid>"}`): the match's raw demo is in the store (`demo_key`).
 The worker parses it, derives the round model, computes the metrics, writes the Parquet tables
 under `matches/{id}/`, loads the SQL tables, refreshes who sees the match, and marks it `ready`.
@@ -19,6 +17,8 @@ analyse (a Competitive or Wingman match in Valve's share-code chain) makes the m
 nothing else brought it (`not_a_player`), and a demo sent for a team where fewer than 3 players
 of its roster on the date of the match played on the same side (`not_enough_roster`).
 
+Both wait while the disk is short of space (`disk`): the job goes back to the queue.
+
 `ingest_upload` (a demo a player or a team sent) is in `uploads`; `refresh_team_access` (who
 sees a player's matches, after a team change) in `team_access`; `drop_team_matches` (the matches
 a deleted team sent) in `erase`.
@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-import tempfile
 import urllib.parse
 import uuid
 from collections.abc import Callable
@@ -43,7 +42,7 @@ from untraded.parsing import CanonicalMatch, UnsupportedModeError
 from untraded_store.clips import ClipStore
 from untraded_worker import clips, erase, load, queue, replays, sessions, team_access, uploads
 from untraded_worker.analysis import analyze
-from untraded_worker.disk import DiskGuard, parse_paths
+from untraded_worker.disk import DiskGuard, parse_min_free
 from untraded_worker.download import BlockedAddressError, DemoGone, fetch
 from untraded_worker.isolated import IsolatedParse, ParseTimeoutError
 from untraded_worker.queue import Job
@@ -98,8 +97,7 @@ class ParseJob:
     parse: Parse = field(default_factory=IsolatedParse)
     """`untraded.parsing.parse_demo` in a child process, with a deadline; tests replace it."""
     space: DiskGuard | None = None
-    """Checked before the parse: the store's disk, and the temporary directory (where the demo is
-    decompressed) when it is on the same disk. None: no guard."""
+    """Checked before the parse: the store's disk. None: no guard."""
 
     def __call__(self, conn: psycopg.Connection[Any], job: Job) -> None:
         if self.space is not None:
@@ -148,14 +146,11 @@ class ParseJob:
             return
 
         known = conn.execute(
-            "SELECT id, demo_key, demo_deleted_at IS NOT NULL FROM match "
-            "WHERE sha256 = %s AND id <> %s FOR UPDATE",
+            "SELECT id FROM match WHERE sha256 = %s AND id <> %s FOR UPDATE",
             (canonical.match_id, match_id),
         ).fetchone()
         if known is not None:
-            # A demo retention already took: this copy brought the file back under the same key.
-            kept = None if known[2] else known[1]
-            self._merge(conn, match_id, known[0], demo_key, kept)
+            self._merge(conn, match_id, known[0], demo_key)
             return
 
         analysis = analyze(canonical.tables())
@@ -225,12 +220,17 @@ class ParseJob:
             (reason, match_id),
         )
         conn.execute("DELETE FROM workspace_match WHERE match_id = %s", (match_id,))
-        shared = conn.execute(
-            "SELECT 1 FROM match WHERE demo_key = %s AND id <> %s AND demo_deleted_at IS NULL",
-            (demo_key, match_id),
+        self._drop_demo(conn, demo_key)
+
+    def _drop_demo(self, conn: psycopg.Connection[Any], demo_key: str) -> None:
+        """Deletes a raw demo, unless a match still has it: another copy of it, sent meanwhile,
+        may be waiting for its parse. Last: a file deletion is not transactional, and nothing
+        after it can fail but the commit."""
+        needed = conn.execute(
+            "SELECT 1 FROM match WHERE demo_key = %s AND demo_deleted_at IS NULL", (demo_key,)
         ).fetchone()
-        if shared is None:
-            self.store.delete(demo_key)  # last: not transactional
+        if needed is None:
+            self.store.delete(demo_key)
 
     def _merge(
         self,
@@ -238,7 +238,6 @@ class ParseJob:
         duplicate: uuid.UUID,
         known: uuid.UUID,
         duplicate_demo: str,
-        known_demo: str | None,
     ) -> None:
         """The demo is a match we already have: its sources move to it, the duplicate goes.
 
@@ -267,10 +266,7 @@ class ParseJob:
         conn.execute("DELETE FROM match WHERE id = %s", (duplicate,))
         load.refresh_access(conn, known)
         sessions.queue_sessions(conn, known)
-        if duplicate_demo != known_demo:
-            # Last: a file deletion is not transactional, and nothing after it can fail but
-            # the commit.
-            self.store.delete(duplicate_demo)
+        self._drop_demo(conn, duplicate_demo)
 
 
 @dataclass(frozen=True)
@@ -338,15 +334,13 @@ def handlers(
     min_free: int = 0,
 ) -> dict[str, Handler]:
     """Every job kind the worker runs. Without a clip store (`UNTRADED_CLIPS_*`), the clips' jobs
-    fail: a clip is rejected rather than left waiting with its upload. Downloads and parses wait
-    while a disk they write to has less than `min_free` bytes free (0: never)."""
+    fail: a clip is rejected rather than left waiting with its upload. Downloads wait while the
+    store's disk has less than `min_free` bytes free (0: never), and parses below
+    `disk.parse_min_free`."""
     found: dict[str, Handler] = {
         "download": DownloadJob(store, space=DiskGuard(min_free, (store.root,))),
         "ingest_upload": uploads.IngestUploadJob(store, uploads_dir, uploads.max_demo_bytes()),
-        "parse": ParseJob(
-            store,
-            space=DiskGuard(min_free, parse_paths(store.root, Path(tempfile.gettempdir()))),
-        ),
+        "parse": ParseJob(store, space=DiskGuard(parse_min_free(min_free), (store.root,))),
         "session": sessions.SessionJob(store),
         "erase_player": erase.ErasePlayerJob(store),
         "drop_team_matches": erase.DropTeamMatchesJob(store),

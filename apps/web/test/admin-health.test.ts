@@ -83,11 +83,15 @@ describe("workerGuard", () => {
   it("holds downloads and analyses below the threshold, and fails the disk panel", () => {
     expect(workerGuard(null)).toBeNull();
     expect(workerGuard(undefined)).toBeNull();
-    expect(workerGuard({ total: 100, free: 1, min_free: 0 })).toBeNull(); // guard off
-    const fine = workerGuard({ total: 100, free: 50, min_free: 5 });
-    expect(fine).toEqual({ held: false, free: 50, minFree: 5 });
-    const held = workerGuard({ total: 100, free: 4, min_free: 5 });
-    expect(held?.held).toBe(true);
+    const at = (free: number, min_free = 5, parse_min_free = 2) =>
+      workerGuard({ total: 100, free, min_free, parse_min_free });
+    expect(at(1, 0, 0)).toBeNull(); // guard off
+    const fine = at(5);
+    expect(fine).toEqual({ held: null, free: 5, minFree: 5, parseMinFree: 2 });
+    const held = at(4);
+    expect(held?.held).toBe("downloads");
+    expect(at(2)?.held).toBe("downloads");
+    expect(at(1)?.held).toBe("all");
     expect(diskPanelState("ok", fine)).toBe("ok");
     expect(diskPanelState("warn", null)).toBe("warn");
     expect(diskPanelState("ok", held)).toBe("fail");

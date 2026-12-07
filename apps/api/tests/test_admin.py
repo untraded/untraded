@@ -221,6 +221,7 @@ def test_the_health_page_shows_the_workers_free_space_threshold(
         client.cookies.set(COOKIE, add_user(db, ADMIN))
         disk = client.get("/admin/health").json()["store_disk"]
         assert disk["min_free"] == 7_000_000_000
+        assert disk["parse_min_free"] == 2_500_000_000
         assert 0 <= disk["free"] <= disk["total"]
 
 

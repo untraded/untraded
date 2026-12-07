@@ -3,17 +3,20 @@
 """Disk space: the worker's guard, and the leftovers of interrupted downloads.
 
 On one server, PostgreSQL usually shares its disk with the store: a disk that fills up stops the
-database, and the whole site with it. So a `download` (a Valve demo: up to about 250 MB) or a
-`parse` (the demo decompressed in a temporary directory: over 1 GB) does not start while the
-store's disk has less than `UNTRADED_WORKER_MIN_FREE_GB` free (5 by default; 0 turns the guard
-off). For a parse, the temporary directory counts too when it is on the same filesystem: a
-`/tmp` in memory, smaller than the threshold, must not hold every parse. In a container, `/tmp`
-is on the overlay filesystem, never the store's volume, even on the same physical disk: there
-the threshold on the store leaves room for the decompressed demo (1.5 GB at most).
-The job is not failed: it goes back to the queue, without counting as an attempt, and comes
-back after `RETRY_AFTER`;
-meanwhile the worker claims no other job of that kind and runs the rest (the retention sweep and
-an erasure free space). The API reads the same variable for the admin's health page.
+database, and the whole site with it. So a job that needs space does not start while the store's
+disk has too little of it:
+
+- a `download` (a Valve demo: up to about 250 MB) below `UNTRADED_WORKER_MIN_FREE_GB` (5 by
+  default; 0 turns the guard off);
+- a `parse` (the demo decompressed for a minute in a temporary directory: 1.5 GB at most) below
+  `PARSE_MIN_FREE`, lower. Parses empty what downloads and uploads fill: retention only deletes
+  the raw demo of a match already parsed. Held at the same threshold, demos waiting for their parse
+  could fill the disk down to it and nothing would ever free it.
+
+The job is not failed: it goes back to the queue, without counting as an attempt, and comes back
+after `RETRY_AFTER`; meanwhile the worker claims no other job of that kind and runs the rest (the
+retention sweep and an erasure free space). The API reads the same variable for the admin's health
+page.
 
 A download writes `incoming/{match_id}{suffix}.part` and keeps it between attempts, to resume.
 When its match no longer waits for that download (deleted, gone from Valve's servers, its job
@@ -42,6 +45,9 @@ from untraded_worker.store import LocalStore
 
 VARIABLE = "UNTRADED_WORKER_MIN_FREE_GB"
 DEFAULT_GB = 5.0
+PARSE_MIN_FREE = 2_500_000_000
+"""What a parse needs free, in bytes: the largest demo decompressed (1.5 GB), and 1 GB for the
+database. The API has it too (`untraded_api.admin`)."""
 RETRY_AFTER = dt.timedelta(minutes=5)
 """How long a job postponed for disk space waits, and its kind with it."""
 INCOMING = "incoming"
@@ -64,6 +70,11 @@ def min_free_bytes() -> int:
     return int(gigabytes * 1e9)
 
 
+def parse_min_free(min_free: int) -> int:
+    """The threshold of a parse, from the worker's: `PARSE_MIN_FREE`, never above `min_free`."""
+    return min(min_free, PARSE_MIN_FREE)
+
+
 def _existing(path: Path) -> Path:
     """`path`, or its nearest parent that exists: a store not created yet is measured on the
     disk it will be created on."""
@@ -71,19 +82,6 @@ def _existing(path: Path) -> Path:
         if candidate.exists():
             return candidate
     return path
-
-
-def same_disk(path: Path, other: Path) -> bool:
-    """Whether two paths (or their nearest existing parents) are on the same filesystem."""
-    return _existing(path).stat().st_dev == _existing(other).stat().st_dev
-
-
-def parse_paths(store_root: Path, temporary: Path) -> tuple[Path, ...]:
-    """What a parse's guard measures: the store, and the temporary directory if it is on the same
-    disk (a parse fills it for a minute)."""
-    if temporary != store_root and same_disk(temporary, store_root):
-        return (store_root, temporary)
-    return (store_root,)
 
 
 @dataclass(frozen=True)
@@ -103,8 +101,8 @@ class DiskGuard:
             free = self.free(_existing(path))
             if free < self.min_free:
                 raise Postponed(
-                    f"low disk space: {free / 1e9:.1f} GB free for {path}, the worker waits for "
-                    f"{self.min_free / 1e9:.1f} GB ({VARIABLE})",
+                    f"low disk space: {free / 1e9:.1f} GB free for {path}, "
+                    f"{self.min_free / 1e9:.1f} GB needed",
                     RETRY_AFTER,
                 )
 

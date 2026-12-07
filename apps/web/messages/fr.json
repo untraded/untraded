@@ -1278,8 +1278,11 @@
     "disk": "Disque",
     "diskLine": "{free} libres sur {total}",
     "noDisk": "Pas de dossier de sauvegardes : taille du disque inconnue.",
-    "workerGuard": "Téléchargements et analyses attendent tant que le stockage des démos a moins de {min} libres.",
-    "workerHeld": "Téléchargements et analyses en pause : {free} libres sur le stockage des démos, il en faut {min}.",
+    "workerGuard": {
+      "none": "Téléchargements en pause sous {min} libres sur le stockage des démos, analyses sous {parse}.",
+      "downloads": "Téléchargements en pause : {free} libres sur le stockage des démos, il en faut {min}. Les analyses continuent jusqu'à {parse}.",
+      "all": "Téléchargements et analyses en pause : {free} libres sur le stockage des démos, il en faut {min} ({parse} pour les analyses)."
+    },
     "erase": "Effacer",
     "eraseConfirm": "Effacer {name} et toutes ses données ? C'est définitif.",
     "eraseYes": "Oui, effacer",

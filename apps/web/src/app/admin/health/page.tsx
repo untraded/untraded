@@ -152,12 +152,11 @@ export default async function AdminHealth() {
             )}
             {guard && (
               <p className={cn("mt-2", guard.held ? "text-destructive" : "text-muted-foreground")}>
-                {guard.held
-                  ? t("workerHeld", {
-                      free: bytes(guard.free, locale),
-                      min: bytes(guard.minFree, locale),
-                    })
-                  : t("workerGuard", { min: bytes(guard.minFree, locale) })}
+                {t(`workerGuard.${guard.held ?? "none"}`, {
+                  free: bytes(guard.free, locale),
+                  min: bytes(guard.minFree, locale),
+                  parse: bytes(guard.parseMinFree, locale),
+                })}
               </p>
             )}
           </Panel>

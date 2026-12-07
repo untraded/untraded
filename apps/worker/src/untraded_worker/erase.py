@@ -226,12 +226,14 @@ Row = tuple[Any, str | None, str | None]
 
 
 def _unused_demos(conn: psycopg.Connection[Any], deleted: list[Row]) -> list[str]:
-    """The raw demos of the deleted matches that no remaining match uses (two can share one)."""
+    """The raw demos of the deleted matches that no remaining match uses (two can share one). A
+    match whose demo retention took uses none: a copy sent since is back under the same key."""
     demos = sorted({row[1] for row in deleted if row[1]})
     used = {
         row[0]
         for row in conn.execute(
-            "SELECT demo_key FROM match WHERE demo_key = ANY(%s)", (demos,)
+            "SELECT demo_key FROM match WHERE demo_key = ANY(%s) AND demo_deleted_at IS NULL",
+            (demos,),
         ).fetchall()
     }
     return [key for key in demos if key not in used]

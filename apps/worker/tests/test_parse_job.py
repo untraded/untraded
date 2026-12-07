@@ -279,6 +279,30 @@ def test_a_known_demo_is_merged_into_its_match(
     assert not store.exists("demos/b.dem")
 
 
+def test_a_demo_another_parse_waits_for_survives_a_merge(
+    db: psycopg.Connection[Any], tmp_path: Path, fake: FakeParser
+) -> None:
+    """Retention took the demo of a match, then two players send it again: the first copy merged
+    must not delete the file the second one waits for."""
+    store = LocalStore(tmp_path)
+    job = ParseJob(store, fake)
+
+    def parse(match_id: uuid.UUID) -> None:
+        job(db, queue.Job(1, "parse", {"match_id": str(match_id)}, 1, 5))
+
+    known = _match(db)
+    parse(known)
+    db.execute("UPDATE match SET demo_deleted_at = now() WHERE id = %s", (known,))
+    (tmp_path / "demos").mkdir(exist_ok=True)
+    (tmp_path / "demos" / "a.dem").write_bytes(b"sent again")
+    second, third = _match(db), _match(db)
+    parse(second)
+    assert store.exists("demos/a.dem")
+    parse(third)
+    assert not store.exists("demos/a.dem")
+    assert db.execute("SELECT id FROM match").fetchall() == [(known,)]
+
+
 def test_a_dead_parse_marks_the_match_failed(
     db: psycopg.Connection[Any], tmp_path: Path, fake: FakeParser
 ) -> None:

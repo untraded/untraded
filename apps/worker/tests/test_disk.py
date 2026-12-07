@@ -17,11 +17,11 @@ import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
-from untraded_worker import disk, queue
-from untraded_worker.disk import DiskGuard, parse_paths, same_disk, sweep_incoming
+from untraded_worker import disk, faceit_links, queue
+from untraded_worker.disk import DiskGuard, sweep_incoming
 from untraded_worker.jobs import DownloadJob, ParseJob, handlers
 from untraded_worker.queue import Job
-from untraded_worker.runner import Postponed, Worker
+from untraded_worker.runner import Periodic, Postponed, Worker
 from untraded_worker.store import LocalStore
 
 GB = 1_000_000_000
@@ -111,25 +111,22 @@ def test_the_worker_guards_downloads_and_parses(tmp_path: Path) -> None:
     assert download.space.min_free == 7 * GB
     assert list(download.space.paths) == [store.root]
     assert parse.space is not None
-    assert parse.space.paths[0] == store.root
+    assert parse.space.min_free == disk.PARSE_MIN_FREE
+    assert list(parse.space.paths) == [store.root]
     unguarded = handlers(store, tmp_path / "uploads", None)["download"]
     assert isinstance(unguarded, DownloadJob)
     assert unguarded.space is not None
     assert unguarded.space.min_free == 0
 
 
-def test_the_temporary_directory_counts_on_the_stores_disk_only(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    store, temporary = tmp_path / "store", tmp_path / "tmp"
-    temporary.mkdir()
-    assert same_disk(store, temporary)  # `store` does not exist yet: measured on its parent
-    assert parse_paths(store, temporary) == (store, temporary)
-    assert parse_paths(store, store) == (store,)
-    # A `/tmp` in memory (tmpfs) or on another disk: smaller than the threshold maybe, and the
-    # database is not on it.
-    monkeypatch.setattr(disk, "same_disk", lambda _a, _b: False)
-    assert parse_paths(store, temporary) == (store,)
+@pytest.mark.parametrize(
+    ("min_free", "expected"),
+    [(5 * GB, 2.5e9), (20 * GB, 2.5e9), (2.5e9, 2.5e9), (1 * GB, 1e9), (0, 0)],
+)
+def test_parses_stop_after_what_they_empty(min_free: float, expected: float) -> None:
+    # A disk filled by demos waiting for their parse, down to the downloads' threshold, must not
+    # stop the parses: retention frees only the demos already parsed.
+    assert disk.parse_min_free(int(min_free)) == int(expected)
 
 
 def test_a_held_kind_is_not_claimed() -> None:
@@ -247,3 +244,37 @@ def test_recent_incoming_files_need_no_query(tmp_path: Path) -> None:
     store = LocalStore(tmp_path)
     _incoming(store, f"{uuid.uuid4()}.dem.bz2.part", age=dt.timedelta(minutes=5))
     assert sweep_incoming(NO_DB, store) == 0
+
+
+@pytest.mark.db
+def test_the_housekeeping_runs_while_jobs_wait_for_space(
+    conn: psycopg.Connection[Any], conninfo: str
+) -> None:
+    swept: list[object] = []
+    worker = Worker(
+        conninfo,
+        {"download": _postponing, "parse": _postponing},
+        periodic=[Periodic(dt.timedelta(minutes=10), swept.append)],  # e.g. the retention sweep
+        name="test",
+    )
+    for kind in ("download", "download", "parse", "parse"):
+        queue.enqueue(conn, kind)
+    assert worker.run(once=True) == 2  # one of each kind postponed, the others left alone
+    assert len(swept) == 1
+
+
+@pytest.mark.db
+def test_an_upload_put_off_is_not_swept_as_nobodys(
+    conn: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    name = f"{uuid.uuid4()}.dem.zst"
+    path = tmp_path / name
+    path.write_bytes(b"a demo")
+    stamp = time.time() - dt.timedelta(days=2).total_seconds()
+    os.utime(path, (stamp, stamp))
+    queue.enqueue(conn, "ingest_upload", {"match_id": str(uuid.uuid4()), "file": name})
+    job = queue.claim(conn, ["ingest_upload"], "test")
+    assert job is not None
+    queue.postpone(conn, job, disk.RETRY_AFTER)
+    faceit_links.Sweep(tmp_path)(conn)
+    assert path.exists()

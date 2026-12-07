@@ -24,7 +24,8 @@ a 422 on `auth_code`), the share code `CSGO-00000-00000-00000-00000-00000` too (
 and `STEA-MDOWN-0503` stands for Steam not answering (503). As in the API, codes are found in
 what is pasted, and two codes pasted the other way round are put back in place.
 `/api/mock/health/<state>` switches the admin's health page: `good` (the default), `late` (old
-dump and copy, disk filling up) or `failing` (no dump, the copy failed, disk nearly full).
+dump and copy, disk filling up), `low` (disk short: downloads wait) or `failing` (no dump, the copy
+failed, disk nearly full: analyses wait too).
 `/api/mock/signup/<mode>` switches how newcomers get in (`GET /signup`, the landing's texts):
 `invite` (the default), `open` or `full` (open, cap reached: `/api/auth/steam` then comes back
 with `?signin=full` and no session, to show the request for a place).
@@ -1243,6 +1244,17 @@ PLAYERS: list[dict[str, Any]] = [
     demo_account(76561190000150002, "Lumen", 28),
 ]
 
+
+def store_disk(free: int) -> dict[str, int]:
+    """The worker's thresholds on the store's disk: downloads wait below 5 GB, analyses 2.5."""
+    return {
+        "total": 48_000_000_000,
+        "free": free,
+        "min_free": 5_000_000_000,
+        "parse_min_free": 2_500_000_000,
+    }
+
+
 HEALTH: dict[str, Any] = {
     "database_bytes": 412_000_000,
     "jobs": {"done": 1284, "queued": 3, "running": 1, "failed": 2},
@@ -1273,11 +1285,15 @@ HEALTH: dict[str, Any] = {
         "offsite": {"ok": True, "at": iso(NOW - dt.timedelta(hours=18)), "target": "storage box"},
     },
     "disk": {"total": 48_000_000_000, "free": 21_500_000_000},
-    "store_disk": {"total": 48_000_000_000, "free": 21_500_000_000, "min_free": 5_000_000_000},
+    "store_disk": store_disk(21_500_000_000),
 }
 HEALTH_GOOD = json.loads(json.dumps(HEALTH))
 HEALTH_STATES: dict[str, dict[str, Any]] = {
     "good": {},
+    "low": {
+        "disk": {"total": 48_000_000_000, "free": 4_000_000_000},
+        "store_disk": store_disk(4_000_000_000),
+    },
     "late": {
         "backups": HEALTH_GOOD["backups"]
         | {
@@ -1289,7 +1305,7 @@ HEALTH_STATES: dict[str, dict[str, Any]] = {
             },
         },
         "disk": {"total": 48_000_000_000, "free": 8_000_000_000},
-        "store_disk": {"total": 48_000_000_000, "free": 8_000_000_000, "min_free": 5_000_000_000},
+        "store_disk": store_disk(8_000_000_000),
     },
     "failing": {
         "failed_jobs": [],
@@ -1304,8 +1320,8 @@ HEALTH_STATES: dict[str, dict[str, Any]] = {
             },
         },
         "disk": {"total": 48_000_000_000, "free": 2_000_000_000},
-        # Under the worker's threshold: downloads and analyses wait.
-        "store_disk": {"total": 48_000_000_000, "free": 2_000_000_000, "min_free": 5_000_000_000},
+        # Under both of the worker's thresholds: downloads and analyses wait.
+        "store_disk": store_disk(2_000_000_000),
     },
 }
 

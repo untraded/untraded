@@ -141,6 +141,20 @@ def test_a_player_is_erased_and_shared_matches_stay(
     assert erase_player(db, store, GONE).matches == 0
 
 
+def test_a_demo_sent_again_after_its_retention_goes_with_them(
+    db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    store = LocalStore(tmp_path)
+    user(db, GONE)
+    user(db, OTHER)
+    kept = match(db, store, [GONE, OTHER], "demos/a.dem.bz2")
+    db.execute("UPDATE match SET demo_deleted_at = now() WHERE id = %s", (kept,))
+    match(db, store, [GONE], "demos/a.dem.bz2")  # the same demo, back, waiting for its parse
+    db.execute("SELECT request_erasure(%s)", (GONE,))
+    erase_player(db, store, GONE)
+    assert not store.exists("demos/a.dem.bz2")
+
+
 def test_an_invitation_alone_is_withdrawn(db: psycopg.Connection[Any], tmp_path: Path) -> None:
     db.execute("INSERT INTO invitation (steam_id, display_name) VALUES (%s, 'i')", (GONE,))
     db.execute("SELECT request_erasure(%s)", (GONE,))
