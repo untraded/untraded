@@ -1,0 +1,19 @@
+{
+  "name": "@untraded/extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "bench": "node build.mjs && node bench/run.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.3.10",
+    "@types/node": "26",
+    "esbuild": "0.28.2",
+    "vitest": "5.1.2"
+  }
+}

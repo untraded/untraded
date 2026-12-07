@@ -1,0 +1,174 @@
+/*
+ * SPDX-FileCopyrightText: 2026 The Untraded Authors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+:root {
+  color-scheme: light dark;
+  --background: #edf0f3;
+  --card: #ffffff;
+  --text: #111821;
+  --muted: #536072;
+  --line: #d6dce3;
+  --input: #7a8594;
+  --primary: #d4a72c;
+  --primary-text: #111821;
+  --ring: #9a7400;
+  --error: #b83226;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #161819;
+    --card: #1f2224;
+    --text: #eeeeee;
+    --muted: #a4a9ab;
+    --line: #2e3336;
+    --input: #757c80;
+    --primary: #d9b44a;
+    --primary-text: #1b1d1e;
+    --ring: #e3c46a;
+    --error: #ff7b6b;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+p:empty {
+  display: none;
+}
+body {
+  width: 360px;
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font:
+    14px / 1.45 "IBM Plex Sans",
+    system-ui,
+    sans-serif;
+}
+header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+#instance {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+main {
+  display: grid;
+  gap: 14px;
+  padding: 14px 16px 16px;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 15px;
+}
+h2 {
+  font-size: 16px;
+}
+section,
+form {
+  display: grid;
+  gap: 8px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.muted {
+  color: var(--muted);
+}
+#alert,
+.warn {
+  color: var(--error);
+}
+ol,
+ul {
+  max-height: 180px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--card);
+  list-style: none;
+}
+ol:empty,
+ul:empty {
+  display: none;
+}
+li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+}
+li + li {
+  border-top: 1px solid var(--line);
+}
+button,
+input[type="text"],
+input[type="password"] {
+  padding: 7px 10px;
+  border: 1px solid var(--input);
+  border-radius: 4px;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+button.primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-text);
+  font-weight: 600;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+button.quiet {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  text-decoration: underline;
+}
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+summary {
+  cursor: pointer;
+}
+form {
+  margin-top: 8px;
+}
+.options {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: start;
+}
+/* Last: over any display set above. */
+[hidden] {
+  display: none;
+}
