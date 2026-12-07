@@ -196,6 +196,7 @@ export async function firefox(extension, folder, proxyPort) {
       await call("browsingContext.navigate", { context, url, wait: "complete" });
       return context;
     },
+    closeTab: (context) => call("browsingContext.close", { context }),
     evaluate: async (context, expression) => {
       const { value } = await evaluate(
         context,
@@ -219,7 +220,8 @@ export async function firefox(extension, folder, proxyPort) {
       );
     },
     pressBox: (context, button) => press(context, { sharedId: button.node }),
-    screenshot: async (context, file) => {
+    screenshot: async (context, file, scheme) => {
+      if (scheme === "dark") return; // it has no way to ask for it
       const { data } = await call("browsingContext.captureScreenshot", { context });
       writeFileSync(file, Buffer.from(data, "base64"));
     },
@@ -257,7 +259,7 @@ export async function chromium(extension, folder, proxyPort) {
       `--proxy-server=http://127.0.0.1:${proxyPort}`,
       "--ignore-certificate-errors",
       "--no-first-run",
-      "--lang=fr",
+      `--lang=${process.env.BENCH_LANG ?? "fr"}`,
       "--window-size=1200,800",
       "about:blank",
     ],
@@ -334,6 +336,7 @@ export async function chromium(extension, folder, proxyPort) {
       );
       return targetId;
     },
+    closeTab: (tab) => call("Target.closeTarget", { targetId: tab }),
     evaluate,
     click: async (tab, selector) => {
       const [x, y] = await evaluate(
@@ -359,7 +362,13 @@ export async function chromium(extension, folder, proxyPort) {
         const features = [{ name: "prefers-color-scheme", value: scheme }];
         await inTab(tab, "Emulation.setEmulatedMedia", { features });
       }
-      const { data } = await inTab(tab, "Page.captureScreenshot");
+      // Of the popup, opened in a tab, only what the popup shows.
+      const height = await evaluate(
+        tab,
+        "location.protocol === 'chrome-extension:' && document.body.offsetHeight",
+      );
+      const clip = height ? { clip: { x: 0, y: 0, width: 340, height, scale: 2 } } : {};
+      const { data } = await inTab(tab, "Page.captureScreenshot", clip);
       writeFileSync(file, Buffer.from(data, "base64"));
     },
     stopBackground: async () => {

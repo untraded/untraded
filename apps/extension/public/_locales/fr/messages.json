@@ -3,19 +3,19 @@
     "message": "fr"
   },
   "name": {
-    "message": "Untraded : import des démos FACEIT"
+    "message": "Untraded : import des démos FACEIT"
   },
   "description": {
-    "message": "Envoie tes démos FACEIT à Untraded quand tu cliques sur « Watch demo » : ni fichier à garder, ni formulaire à remplir."
+    "message": "Envoie tes démos FACEIT à Untraded quand tu cliques sur « Watch demo » : ni fichier à garder, ni formulaire à remplir."
   },
   "click_title": {
-    "message": "Clique sur « Watch demo » sur cette page"
+    "message": "Clique sur « Watch demo » sur cette page"
   },
   "away_title": {
-    "message": "Reviens au match et clique sur « Watch demo »"
+    "message": "Reviens au match et clique sur « Watch demo »"
   },
   "click_text": {
-    "message": "Passe la vérification de FACEIT s'il y en a une. Untraded prend la démo, puis le match suivant s'ouvre."
+    "message": "Passe la vérification de FACEIT s'il y en a une."
   },
   "sending_title": {
     "message": "Envoi de la démo à Untraded…"
@@ -24,13 +24,13 @@
     "message": "Attends avant de cliquer"
   },
   "busy_text": {
-    "message": "Untraded traite encore tes dernières démos. Cette page te dira quand cliquer."
+    "message": "Untraded traite encore tes dernières démos. La page du match te dira quand cliquer : garde-la ouverte."
   },
   "down_title": {
     "message": "Untraded ne répond pas"
   },
   "down_text": {
-    "message": "Ne clique pas encore : l'extension réessaie et te dira quand cliquer."
+    "message": "Ne clique pas encore. L'extension réessaie, et la page du match te dira quand cliquer : garde-la ouverte."
   },
   "progress": {
     "message": "Match $1 sur $2"
@@ -51,13 +51,10 @@
     "message": "$1 démos envoyées à Untraded."
   },
   "demos_failed_one": {
-    "message": "$1 démo envoyée n'a pas pu être prise par Untraded : vois la page d'envoi."
+    "message": "$1 démo envoyée n'a pas pu être prise par Untraded : vois la page d'envoi."
   },
   "demos_failed_other": {
-    "message": "$1 démos envoyées n'ont pas pu être prises par Untraded : vois la page d'envoi."
-  },
-  "single_sent": {
-    "message": "Démo envoyée à Untraded"
+    "message": "$1 démos envoyées n'ont pas pu être prises par Untraded : vois la page d'envoi."
   },
   "single_not_sent": {
     "message": "Démo pas envoyée à Untraded"
@@ -69,28 +66,28 @@
     "message": "Démo précédente envoyée."
   },
   "notice_already": {
-    "message": "Le match précédent était déjà sur Untraded : ton navigateur continue son téléchargement."
+    "message": "Le match précédent était déjà sur Untraded : ton navigateur continue son téléchargement."
   },
   "notice_other_match": {
-    "message": "Cette démo est celle d'un autre match : elle n'est pas envoyée, et ton navigateur la télécharge."
+    "message": "Cette démo est celle d'un autre match : elle n'est pas envoyée, et ton navigateur la télécharge."
   },
   "notice_busy_kept": {
-    "message": "La dernière démo n'a pas été prise : ton navigateur continue son téléchargement."
+    "message": "La dernière démo n'a pas été prise : ton navigateur continue son téléchargement."
   },
   "notice_interrupted": {
-    "message": "Le dernier essai a été interrompu. Clique à nouveau : une démo déjà envoyée n'est pas comptée deux fois."
+    "message": "Le dernier essai a été interrompu. Clique à nouveau : une démo déjà envoyée n'est pas comptée deux fois."
   },
   "reason_off": {
     "message": "Cette instance ne prend pas les démos FACEIT pour l'instant."
   },
   "reason_consent": {
-    "message": "Untraded a d'abord besoin de ton accord : ouvre le site."
+    "message": "Untraded a d'abord besoin de ton accord : ouvre le site."
   },
   "reason_quota": {
     "message": "Tu as atteint la limite du jour. Reviens demain."
   },
   "reason_busy": {
-    "message": "Untraded traite encore tes dernières démos : l'import attendra."
+    "message": "Untraded traite encore tes dernières démos : l'import attendra."
   },
   "reason_disk_full": {
     "message": "Untraded n'a plus de place pour l'instant. Réessaie plus tard."
@@ -105,13 +102,13 @@
     "message": "Le compte de démonstration ne peut pas importer de match."
   },
   "reason_unauthorized": {
-    "message": "Le lien avec Untraded n'est plus valable : délie l'extension, puis relie-la."
+    "message": "Le lien avec Untraded n'est plus valable : relie à nouveau l'extension dans les réglages d'Untraded."
   },
   "reason_unreachable": {
     "message": "Untraded ne répond pas."
   },
   "reason_no_access": {
-    "message": "Ton navigateur ne laisse pas l'extension joindre Untraded : ouvre l'extension pour l'autoriser."
+    "message": "Ton navigateur ne laisse pas l'extension joindre Untraded : ouvre l'extension pour l'autoriser."
   },
   "reason_unknown": {
     "message": "Untraded a refusé."
@@ -120,7 +117,7 @@
     "message": "Aller au match"
   },
   "button_skip": {
-    "message": "Passer ce match"
+    "message": "Passer"
   },
   "button_stop": {
     "message": "Arrêter"
@@ -135,16 +132,10 @@
     "message": "Recherche de tes matchs…"
   },
   "to_import_one": {
-    "message": "$1 match à importer"
+    "message": "match FACEIT à importer"
   },
   "to_import_other": {
-    "message": "$1 matchs à importer"
-  },
-  "none_to_import": {
-    "message": "Aucun match à importer"
-  },
-  "import_button": {
-    "message": "Importer"
+    "message": "matchs FACEIT à importer"
   },
   "faceit_ok": {
     "message": ""
@@ -162,40 +153,40 @@
     "message": "Relie ton compte"
   },
   "link_text": {
-    "message": "Dans les réglages d'Untraded, sous « Extension FACEIT », appuie sur « Relier »."
+    "message": "Dans les réglages d'Untraded, sous « Extension FACEIT », appuie sur « Relier »."
   },
   "link_button": {
     "message": "Ouvrir les réglages"
   },
   "manual_title": {
-    "message": "Relier à la main, ou une autre instance"
+    "message": "Relier à la main, ou un autre site"
   },
   "manual_address": {
-    "message": "Adresse de l'instance"
+    "message": "Adresse du site"
   },
   "manual_token": {
-    "message": "Jeton"
+    "message": "Code de liaison"
   },
   "manual_token_help": {
-    "message": "Affiché dans les réglages. Laisse vide pour y appuyer ensuite sur « Relier »."
+    "message": "Affiché dans les réglages du site. Laisse vide pour y appuyer ensuite sur « Relier »."
   },
   "manual_button": {
     "message": "Enregistrer"
   },
   "plain_http": {
-    "message": "Cette adresse n'est pas chiffrée : le jeton peut être lu sur le réseau."
+    "message": "Cette adresse n'est pas chiffrée : le code de liaison peut être lu sur le réseau."
   },
   "bad_address": {
     "message": "Ce n'est pas une adresse web."
   },
   "bad_token": {
-    "message": "Un jeton commence par utx_."
+    "message": "Un code de liaison commence par utx_."
   },
   "access_title": {
     "message": "Il manque un accès"
   },
   "access_text": {
-    "message": "Ton navigateur n'a pas autorisé l'extension sur :"
+    "message": "Ton navigateur n'a pas autorisé l'extension sur :"
   },
   "access_button": {
     "message": "Autoriser"
@@ -211,5 +202,95 @@
   },
   "single_failed": {
     "message": "Une démo n'est pas arrivée sur Untraded"
+  },
+  "click_title_popup": {
+    "message": "Clique sur « Watch demo »"
+  },
+  "keep_tab": {
+    "message": "Garde cet onglet ouvert jusqu'à la confirmation."
+  },
+  "keep_match_tab": {
+    "message": "Garde l'onglet du match ouvert jusqu'à la confirmation."
+  },
+  "sent_title": {
+    "message": "Démo envoyée"
+  },
+  "close_tab": {
+    "message": "Tu peux fermer cet onglet."
+  },
+  "opening_title": {
+    "message": "Un instant…"
+  },
+  "opening_text": {
+    "message": "Le match suivant s'ouvre dans un nouvel onglet."
+  },
+  "opening_closes": {
+    "message": "Le match suivant s'ouvre dans un nouvel onglet, et celui-ci se ferme tout seul."
+  },
+  "sent_count_one": {
+    "message": "démo envoyée à Untraded"
+  },
+  "sent_count_other": {
+    "message": "démos envoyées à Untraded"
+  },
+  "passed_one": {
+    "message": "$1 match passé, ou déjà sur Untraded."
+  },
+  "passed_other": {
+    "message": "$1 matchs passés, ou déjà sur Untraded."
+  },
+  "left_one": {
+    "message": "Il reste $1 match à importer."
+  },
+  "left_other": {
+    "message": "Il reste $1 matchs à importer."
+  },
+  "more_button": {
+    "message": "Importer la suite"
+  },
+  "ready_text": {
+    "message": "Pour chaque match, tu cliques sur « Watch demo » sur FACEIT. Untraded fait le reste."
+  },
+  "none_title": {
+    "message": "Aucun match FACEIT à importer"
+  },
+  "none_text": {
+    "message": "Tes prochains matchs apparaîtront ici."
+  },
+  "import_recent": {
+    "message": "Importer les $1 derniers"
+  },
+  "import_all_one": {
+    "message": "Importer"
+  },
+  "import_all_other": {
+    "message": "Importer les $1"
+  },
+  "all_button": {
+    "message": "Tous"
+  },
+  "all_label": {
+    "message": "Tous les $1 matchs"
+  },
+  "retry_button": {
+    "message": "Réessayer"
+  },
+  "settings": {
+    "message": "Réglages"
+  },
+  "back": {
+    "message": "Retour"
+  },
+  "account": {
+    "message": "Ton compte"
+  },
+  "linked_to": {
+    "message": "Relié à $1"
+  },
+  "not_linked": {
+    "message": "Pas encore relié."
+  },
+  "access_stop": {
+    "message": "Arrêter l'import"
   }
 }

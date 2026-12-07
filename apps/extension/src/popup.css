@@ -1,172 +1,183 @@
 /*
  * SPDX-FileCopyrightText: 2026 The Untraded Authors
  * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * The popup, on top of ui.css.
  */
-:root {
-  color-scheme: light dark;
-  --background: #edf0f3;
-  --card: #ffffff;
-  --text: #111821;
-  --muted: #536072;
-  --line: #d6dce3;
-  --input: #7a8594;
-  --primary: #d4a72c;
-  --primary-text: #111821;
-  --ring: #9a7400;
-  --error: #b83226;
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 400;
+  src: url("fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2");
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #161819;
-    --card: #1f2224;
-    --text: #eeeeee;
-    --muted: #a4a9ab;
-    --line: #2e3336;
-    --input: #757c80;
-    --primary: #d9b44a;
-    --primary-text: #1b1d1e;
-    --ring: #e3c46a;
-    --error: #ff7b6b;
-  }
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 500;
+  src: url("fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 600;
+  src: url("fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2");
 }
 * {
   box-sizing: border-box;
 }
-p:empty {
-  display: none;
+html {
+  background: var(--background);
+  color: var(--foreground);
 }
 body {
-  width: 360px;
+  width: 340px;
   margin: 0;
-  background: var(--background);
-  color: var(--text);
-  font:
-    14px / 1.45 "IBM Plex Sans",
-    system-ui,
-    sans-serif;
+  font: inherit; /* Chrome gives an extension's pages another one, smaller. */
 }
-header {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--line);
-  background: var(--card);
+h1,
+h3 {
+  margin: 0;
+  font-size: inherit;
 }
-#instance {
-  overflow: hidden;
-  color: var(--muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.bar button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  min-height: 32px;
+  margin-right: -7px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--chrome-muted);
+}
+.bar button:hover,
+.bar button[aria-expanded="true"] {
+  color: var(--chrome-foreground);
+}
+/* On the dark bar, the dark theme's. */
+.bar :focus-visible {
+  outline-color: #e3c46a;
 }
 main {
   display: grid;
+  gap: 12px;
+  align-content: start;
+  min-height: 180px;
+  padding: 12px;
+}
+main > section {
+  display: grid;
+  gap: 12px;
+}
+.panel {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--card);
+}
+.head {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border);
+  border-radius: 3px 3px 0 0;
+  background: var(--panel-head);
+  font-size: 13px;
+  font-weight: 600;
+}
+.body {
+  display: grid;
   gap: 14px;
-  padding: 14px 16px 16px;
+  padding: 14px;
 }
-h1,
-h2,
-p {
-  margin: 0;
+.words {
+  display: grid;
+  gap: 6px;
 }
-h1 {
-  font-size: 15px;
+/* An empty live region takes no room. */
+p[role]:empty {
+  position: absolute;
 }
-h2 {
-  font-size: 16px;
+.count {
+  display: block;
+  font-size: 44px;
+  line-height: 1.1;
 }
-section,
-form {
+.actions {
   display: grid;
   gap: 8px;
 }
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.muted {
-  color: var(--muted);
-}
-#alert,
-.warn {
-  color: var(--error);
-}
-ol,
-ul {
-  max-height: 180px;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--card);
-  list-style: none;
-}
-ol:empty,
-ul:empty {
+.actions:not(:has(> :not([hidden]))) {
   display: none;
 }
-li {
+.actions .quiet {
+  justify-self: center;
+  min-height: 28px;
+}
+.title {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
+  align-items: center;
+}
+#back {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  min-height: 28px;
+  text-decoration: none;
+}
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+li,
+#linked {
+  overflow-wrap: anywhere;
+}
+.check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  align-items: start;
+  cursor: pointer;
+}
+input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--foreground);
+}
+input:not([type="checkbox"]) {
+  width: 100%;
+  min-height: 36px;
   padding: 6px 10px;
-}
-li + li {
-  border-top: 1px solid var(--line);
-}
-button,
-input[type="text"],
-input[type="password"] {
-  padding: 7px 10px;
-  border: 1px solid var(--input);
+  border: 1px solid var(--muted-foreground);
   border-radius: 4px;
   background: var(--card);
   color: inherit;
   font: inherit;
 }
-button {
-  cursor: pointer;
+label:not(.check) {
+  margin-bottom: -6px;
+  font-weight: 500;
 }
-button.primary {
-  border-color: var(--primary);
-  background: var(--primary);
-  color: var(--primary-text);
-  font-weight: 600;
+.small {
+  font-size: 13px;
 }
-button:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-button.quiet {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  text-decoration: underline;
-}
-:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+.start {
+  justify-self: start;
 }
 summary {
+  padding: 12px 14px;
   cursor: pointer;
 }
 form {
-  margin-top: 8px;
-}
-.options {
   display: grid;
-  gap: 8px;
-  justify-items: start;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+  gap: 10px;
+  padding: 2px 14px 14px;
 }
-.check {
-  display: flex;
-  gap: 8px;
-  align-items: start;
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 /* Last: over any display set above. */
 [hidden] {

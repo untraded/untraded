@@ -90,19 +90,28 @@ async function check(link: Link, run: Run): Promise<{ run: Run; final: string | 
 
 /** Goes on with what is left to import, in a new tab. */
 async function next(link: Link, run: Run): Promise<void> {
-  if (!(await put(run))) return;
-  if (run.todo.length === 0) return end("done");
+  if (run.todo.length === 0) {
+    if (await put(run)) await end("done");
+    return;
+  }
+  if (!(await put({ ...run, phase: "opening" }))) return;
   const checked = await check(link, run);
-  if (!(await put(checked.run))) return;
+  if (!(await put({ ...checked.run, phase: "opening" }))) return;
   if (checked.final !== null) return end(checked.final);
   if (checked.run.todo.length === 0) return end("done");
-  await openMatch(checked.run);
+  try {
+    await openMatch(checked.run);
+  } finally {
+    await patchRun({ phase: checked.run.phase });
+  }
 }
 
-export async function start(): Promise<void> {
+/** Starts with the `count` most recent matches: the instance lists them in that order. */
+export async function start(count: number): Promise<void> {
   const { link, run } = await load();
   if (!link || run) return;
-  const { items, refusal } = await getMatches(link);
+  const { items: all, refusal } = await getMatches(link);
+  const items = all.slice(0, count);
   if (refusal !== null && FINAL.has(refusal)) throw new Refused(refusal);
   if (items.length === 0) return;
   const fresh: Run = {
@@ -117,7 +126,13 @@ export async function start(): Promise<void> {
   const begun = await update((now) =>
     now.run || now.token !== link.token
       ? null
-      : { run: fresh, ended: null, single: null, sent: [] },
+      : {
+          run: fresh,
+          ended: null,
+          single: null,
+          // Those of the import before may still be on their way.
+          sent: now.sent.filter((demo) => demo.failed === null),
+        },
   );
   if (begun) await openMatch(fresh);
 }
@@ -127,7 +142,8 @@ export const stop = (): Promise<void> => end("stopped");
 /** Skips the current match. `asked`: when the player did, so that a double click skips one. */
 export async function skip(asked: number): Promise<void> {
   const { link, run } = await load();
-  if (!link || !run || run.phase === "sending" || asked - run.touched < DOUBLE_CLICK) return;
+  if (!link || !run || run.phase === "sending" || run.phase === "opening") return;
+  if (asked - run.touched < DOUBLE_CLICK) return;
   await next(link, { ...run, todo: run.todo.slice(1), notice: null, touched: Date.now() });
 }
 
@@ -172,8 +188,8 @@ export async function onDownload(item: chrome.downloads.DownloadItem): Promise<v
   const again = (demo: Sent) =>
     demo.file === file && demo.failed === null && Date.now() - demo.at < AGAIN;
   const importing = run !== null || always || ended?.why === "done";
-  if (importing && before.some(again)) return dropDownload(item.id);
   const expected = run?.todo[0]?.id === faceitId;
+  if (importing && !expected && before.some(again)) return dropDownload(item.id);
   if (run && !expected && !always) {
     await patchRun({ notice: "other_match" });
     return;
@@ -229,7 +245,7 @@ async function refused(
   else await patchRun({ phase: "click", notice: reason });
 }
 
-/** Ends a run nobody has moved for long, and takes back one caught while sending when the
+/** Ends a run nobody has moved for long, and takes back one caught between two steps when the
  * background script was stopped. */
 async function expire(): Promise<void> {
   const { run } = await load();
@@ -238,6 +254,8 @@ async function expire(): Promise<void> {
   if (idle > RUN_LIMIT) await end("timeout");
   else if (run.phase === "sending" && idle > SENDING_LIMIT) {
     await patchRun({ phase: "click", notice: "interrupted" });
+  } else if (run.phase === "opening" && idle > SENDING_LIMIT) {
+    await patchRun({ phase: "busy", notice: null }); // the tick that follows asks the instance
   }
 }
 
@@ -298,8 +316,10 @@ export async function active(): Promise<boolean> {
 
 export async function setLink(instance: string, token: string | null): Promise<void> {
   await end("stopped");
-  // "Always send" was chosen for one account's instance, not for the next.
-  const same = token !== null && (await load()).instance === instance;
-  const always = same ? {} : { always: false };
-  await save({ instance, token, sent: [], single: null, ended: null, ...always });
+  await update((now) => {
+    // "Always send" and the theme were chosen for one account's instance, not for the next.
+    const same = token !== null && now.instance === instance;
+    const choices = same ? {} : { always: false, theme: null };
+    return { instance, token, sent: [], single: null, ended: null, ...choices };
+  });
 }
