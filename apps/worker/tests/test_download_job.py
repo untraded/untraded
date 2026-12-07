@@ -8,6 +8,7 @@ from __future__ import annotations
 import bz2
 import datetime as dt
 import hashlib
+import os
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,7 +18,7 @@ import psycopg
 import pytest
 
 from untraded.demofile import DEMO_MAGIC, CorruptDemoError, NotADemoError
-from untraded_worker import queue, retention
+from untraded_worker import faceit_links, queue, retention
 from untraded_worker.download import BlockedAddressError, DemoGone
 from untraded_worker.jobs import DownloadJob, JobError
 from untraded_worker.store import LocalStore
@@ -178,3 +179,45 @@ def test_slow_kinds_are_not_taken_back_early(conn: psycopg.Connection[Any]) -> N
     conn.execute("UPDATE job SET locked_at = now() - interval '1 hour'")
     with conn.transaction():
         assert [job.id for job in queue.abandoned(conn)] == [parse]
+
+
+def test_the_demos_players_send_may_be_kept_less_time(
+    db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    store = LocalStore(tmp_path)
+
+    def sent(key: str, *kinds: str) -> str:
+        match_id = _parsed(db, store, key, 3)
+        # `_match` may have given it a source already: only these count here.
+        db.execute("DELETE FROM match_source WHERE match_id = %s", (match_id,))
+        for kind in kinds:
+            db.execute(
+                "INSERT INTO match_source (match_id, kind, external_id) VALUES (%s, %s, %s)",
+                (match_id, kind, str(uuid.uuid4())),
+            )
+        return key
+
+    upload = sent("demos/upload.dem.zst", "upload")
+    both = sent("demos/both.dem.zst", "upload", "valve_bot")
+    valve = sent("demos/valve.dem.bz2", "valve_bot")
+    days = dt.timedelta
+    assert retention.sweep(db, store, days(7)) == 0  # unset: like the others
+    assert retention.sweep(db, store, None, days(4)) == 0
+    assert retention.sweep(db, store, days(7), days(30)) == 0  # the shorter of the two
+    assert retention.sweep(db, store, None, days(2)) == 1
+    assert [store.exists(k) for k in (upload, both, valve)] == [False, True, True]
+    assert retention.sweep(db, store, days(1), days(2)) == 2
+
+
+def test_what_the_api_did_not_finish_goes(db: psycopg.Connection[Any], tmp_path: Path) -> None:
+    old, recent = (tmp_path / f"{uuid.uuid4()}.dem.zst.part" for _ in range(2))
+    other = tmp_path / "notes.part"
+    orphan, waiting = (tmp_path / f"{uuid.uuid4()}.dem.zst" for _ in range(2))
+    queue.enqueue(db, "ingest_upload", {"match_id": str(uuid.uuid4()), "file": waiting.name})
+    for path in (old, recent, other, orphan, waiting):
+        path.write_bytes(b"x")
+        if path != recent:
+            os.utime(path, (0, 0))
+    faceit_links.Sweep(tmp_path)(db)
+    assert sorted(tmp_path.iterdir()) == sorted([recent, other, waiting])
+    faceit_links.Sweep(tmp_path / "missing")(db)

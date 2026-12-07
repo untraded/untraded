@@ -34,6 +34,7 @@ from untraded_worker import (
     demo,
     demo_dates,
     demo_team,
+    faceit_links,
     isolated,
     levels,
     reanalyze,
@@ -184,13 +185,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not kinds:
         parser.error("no job kind left to run")
     keep = retention.configured()
+    keep_uploads = retention.configured(retention.UPLOADS_VARIABLE)
     periodic = [
         Periodic(levels.EVERY, levels.compute_levels),
         Periodic(RETENTION_EVERY, retention.purge_sessions),
         Periodic(demo_dates.EVERY, demo_dates.shift),
+        Periodic(RETENTION_EVERY, faceit_links.Sweep(uploads)),
     ]
-    if keep is not None:
-        periodic.append(Periodic(RETENTION_EVERY, retention.Sweep(store, keep)))
+    if keep is not None or keep_uploads is not None:
+        periodic.append(Periodic(RETENTION_EVERY, retention.Sweep(store, keep, keep_uploads)))
     if args.no_housekeeping:
         periodic = []
     worker = Worker(

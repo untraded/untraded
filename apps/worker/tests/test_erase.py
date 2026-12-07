@@ -286,3 +286,26 @@ def test_their_review_comments_stay_anonymised(db: psycopg.Connection[Any], tmp_
         ("GONE: rotate earlier", None, None),
         ("agreed", other, "Other"),
     ]
+
+
+def test_the_extension_token_and_faceit_ids_go(db: psycopg.Connection[Any], tmp_path: Path) -> None:
+    store = LocalStore(tmp_path)
+    gone = user(db, GONE)
+    user(db, OTHER)
+    shared = match(db, store, [GONE, OTHER], "demos/shared.dem")
+    db.execute(
+        "INSERT INTO match_source (match_id, kind, external_id) VALUES (%s, 'upload', %s)",
+        (shared, str(uuid.uuid4())),
+    )
+    db.execute(
+        "INSERT INTO upload_faceit (external_id, user_id, faceit_id) SELECT external_id, %s, %s "
+        "FROM match_source WHERE kind = 'upload'",
+        (gone, f"1-{uuid.uuid4()}"),
+    )
+    db.execute(
+        "INSERT INTO extension_token (user_id, token_hash) VALUES (%s, sha256('x'))", (gone,)
+    )
+    erase_player(db, store, GONE)
+    for table in ("upload_faceit", "extension_token"):
+        assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
+    assert db.execute("SELECT count(*) FROM match WHERE id = %s", (shared,)).fetchone() == (1,)

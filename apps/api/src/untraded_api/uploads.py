@@ -11,7 +11,8 @@ weighs up to 300 MB. Everything that can refuse it cheaply is checked before the
 
 Refusals are `{"reason": code}`, codes the site translates: `not_a_demo`, `too_large`,
 `disk_full`, `consent`, `quota`, `busy`, and, once received, `corrupt`, `unsupported_mode`,
-`not_a_player`, `parse_failed`.
+`not_a_player`, `parse_failed`; `expired` and `download_failed` for a FACEIT link
+(`extension`).
 
 A member with `matches.upload` sends a demo for their team with `?team=<slug>` (migration 0018):
 the match counts for the team alone, never for a player's own account, and needs 3 players of
@@ -109,9 +110,7 @@ class UploadList(BaseModel):
     """The largest file the player may send: the site checks it first too."""
 
 
-def _limits(
-    conn: psycopg.Connection[Any], settings: Settings, team: uuid.UUID | None
-) -> str | None:
+def limits(conn: psycopg.Connection[Any], settings: Settings, team: uuid.UUID | None) -> str | None:
     """Why the user may not send a demo now (for the team, if given), or None."""
     if team is None:
         row = conn.execute(
@@ -141,7 +140,7 @@ def _refusal(
     with db.transaction(user) as conn:
         team = None if slug is None else _team(conn, slug)
         try:
-            return _limits(conn, settings, team), team
+            return limits(conn, settings, team), team
         except psycopg.Error as error:  # left the team meanwhile
             if error.sqlstate != REFUSAL or error.diag.message_primary != "team_not_found":
                 raise
@@ -157,19 +156,26 @@ def _record(
     mode: str,
     played_at: dt.datetime,
     team: uuid.UUID | None,
+    name: str,
 ) -> str | None:
-    limits = (settings.uploads_per_day, settings.uploads_in_flight)
+    bounds = (settings.uploads_per_day, settings.uploads_in_flight)
     try:
         with db.transaction(user) as conn:
             if team is None:
                 row = conn.execute(
                     "SELECT add_my_upload(%s, %s, %s::match_mode, %s, %s, %s)",
-                    (upload, file, mode, played_at, *limits),
+                    (upload, file, mode, played_at, *bounds),
                 ).fetchone()
+                found = faceit.demo(name)  # whatever the mode: ESEA plays on FACEIT too
+                if found is not None and row is not None and row[0] is None:
+                    # The match leaves the list of those to import (`GET /faceit/matches`).
+                    conn.execute(
+                        "SELECT note_my_faceit_upload(%s, %s, %s::smallint)", (upload, *found)
+                    )
             else:
                 row = conn.execute(
                     "SELECT add_team_upload(%s, %s, %s, %s::match_mode, %s, %s, %s)",
-                    (team, upload, file, mode, played_at, *limits),
+                    (team, upload, file, mode, played_at, *bounds),
                 ).fetchone()
     except psycopg.Error as error:
         # A team function's refusal: the sender left the team meanwhile (`team_not_found`).
@@ -224,7 +230,7 @@ async def send_demo(
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > settings.upload_max_bytes:
         raise Refused(status.HTTP_413_CONTENT_TOO_LARGE, "too_large")
-    if _disk_full(settings.uploads_dir, settings):
+    if disk_full(settings.uploads_dir, settings):
         raise Refused(status.HTTP_507_INSUFFICIENT_STORAGE, "disk_full")
     folder = Path(settings.uploads_dir)
     refusal, team_ws = await run_in_threadpool(_refusal, db, user, settings, team)
@@ -246,7 +252,7 @@ async def send_demo(
             )
             played_at = started or played_at
         refusal = await run_in_threadpool(
-            _record, db, user, settings, upload, target.name, mode, played_at, team_ws
+            _record, db, user, settings, upload, target.name, mode, played_at, team_ws, name
         )
     except BaseException:
         partial.unlink(missing_ok=True)
@@ -280,21 +286,28 @@ async def _receive(request: Request, partial: Path, magic: bytes, limit: int) ->
         raise Refused(status.HTTP_422_UNPROCESSABLE_CONTENT, "not_a_demo")
 
 
+State = Literal["processing", "ready", "refused", "failed"]
+NOT_FETCHED = frozenset({"expired", "download_failed"})
+"""A FACEIT link whose download failed (`extension`): it may be sent again."""
+
+
+def outcome(match_status: str, rejected: str | None) -> tuple[State, str | None]:
+    """What became of an upload, and why when it was refused or failed."""
+    if rejected is not None:
+        return ("failed" if rejected in NOT_FETCHED else "refused"), rejected
+    if match_status == "ready":
+        return "ready", None
+    if match_status == "failed":
+        return "failed", "parse_failed"
+    if match_status == "unavailable":
+        return "refused", "unsupported_mode"
+    return "processing", None
+
+
 def _line(row: tuple[Any, ...]) -> UploadLine:
     upload_id, match_id, received_at, mode, match_status, rejected, map_name, played_at = row[:8]
     sent_by = row[8] if len(row) > 8 else None
-    state: Literal["processing", "ready", "refused", "failed"]
-    reason = rejected
-    if rejected is not None:
-        state = "refused"
-    elif match_status == "ready":
-        state = "ready"
-    elif match_status == "failed":
-        state, reason = "failed", "parse_failed"
-    elif match_status == "unavailable":
-        state, reason = "refused", "unsupported_mode"
-    else:
-        state = "processing"
+    state, reason = outcome(match_status, rejected)
     return UploadLine(
         upload_id=upload_id,
         match_id=match_id,
@@ -338,10 +351,10 @@ def _list(
     refusal: str | None
     if settings.uploads_dir is None:
         refusal = "off"
-    elif _disk_full(settings.uploads_dir, settings):
+    elif disk_full(settings.uploads_dir, settings):
         refusal = "disk_full"
     else:
-        refusal = _limits(conn, settings, team)
+        refusal = limits(conn, settings, team)
     return UploadList(
         items=[_line(tuple(row)) for row in rows],
         refusal=refusal,
@@ -349,7 +362,7 @@ def _list(
     )
 
 
-def _disk_full(uploads_dir: str, settings: Settings) -> bool:
+def disk_full(uploads_dir: str, settings: Settings) -> bool:
     folder = Path(uploads_dir)
     folder.mkdir(parents=True, exist_ok=True)
     return shutil.disk_usage(folder).free < settings.upload_min_free_bytes

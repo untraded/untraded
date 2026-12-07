@@ -84,3 +84,68 @@ def test_an_answer_is_kept_and_calls_are_bounded() -> None:
         for _ in range(faceit.CONCURRENT):
             faceit._slots.release()
     assert len(calls) == 1
+
+
+def account(answers: dict[str, httpx.Response], calls: list[str] | None = None) -> httpx.Client:
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == "Bearer key"
+        if calls is not None:
+            calls.append(request.url.path)
+        return answers[request.url.path.removeprefix("/data/v4")]
+
+    return httpx.Client(transport=httpx.MockTransport(handle))
+
+
+def test_the_demo_of_a_file_name() -> None:
+    assert faceit.demo(f"{FACEIT_ID}-1-1.dem.zst") == (FACEIT_ID, 1)
+    assert faceit.demo(f"x {FACEIT_ID.upper()}-2-1.DEM.GZ") == (FACEIT_ID, 2)
+    assert faceit.demo(f"{FACEIT_ID} (1).dem") == (FACEIT_ID, 1)
+    assert faceit.demo("scrim.dem") is None
+
+
+def test_the_history_keeps_what_was_played() -> None:
+    def item(n: int, **changed: object) -> dict[str, object]:
+        base = {"match_id": f"{FACEIT_ID[:-1]}{n}", "finished_at": 1761510000 + n}
+        return {**base, "status": "finished", **changed}
+
+    items = [
+        item(1),
+        item(2, finished_at=1761510002000),  # milliseconds
+        item(3, status="CANCELLED"),
+        item(4, finished_at=None),
+        item(5, match_id="../../x"),
+        item(6, finished_at=10**30),
+        item(7, finished_at=True),
+        "x",
+    ]
+    client = account(
+        {
+            "/players": httpx.Response(200, json={"player_id": "p-1"}),
+            "/players/p-1/history": httpx.Response(200, json={"items": items}),
+        }
+    )
+    found = faceit.history(client, "key", 1)
+    assert found.state == "ok"
+    assert [(m.faceit_id[-1], int(m.ended.timestamp())) for m in found.matches] == [
+        ("2", 1761510002),
+        ("1", 1761510001),
+    ]
+
+
+def test_the_history_that_does_not_come() -> None:
+    ok = httpx.Response(200, json={"player_id": "p-1"})
+    cases = [
+        ({"/players": httpx.Response(404, json={})}, "not_found"),
+        ({"/players": httpx.Response(429, json={})}, "unavailable"),
+        ({"/players": httpx.Response(200, text="x")}, "unavailable"),
+        ({"/players": httpx.Response(200, json={"player_id": "../x"})}, "unavailable"),
+        ({"/players": ok, "/players/p-1/history": httpx.Response(503)}, "unavailable"),
+        ({"/players": ok, "/players/p-1/history": httpx.Response(200, json=[])}, "unavailable"),
+    ]
+    for steam_id, (answers, state) in enumerate(cases):
+        calls: list[str] = []
+        client = account(answers, calls)
+        assert faceit.history(client, "key", steam_id).state == state
+        asked = len(calls)
+        assert faceit.history(client, "key", steam_id).state == state
+        assert len(calls) == asked  # a failure is kept too

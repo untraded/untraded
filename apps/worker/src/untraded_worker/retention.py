@@ -5,6 +5,10 @@
 `UNTRADED_DEMO_RETENTION_DAYS` sets how long a raw demo is kept after its match is parsed (or
 failed): unset keeps them (self-hosting default), 0 deletes them at the next sweep after the
 parse (the beta server), 30 is the hosted default. The worker sweeps when idle, every 10 minutes.
+
+`UNTRADED_UPLOAD_RETENTION_DAYS` keeps the demos players send (files and FACEIT links) for less
+time: they weigh about twice a Valve demo. The shorter of the two applies; unset, they are kept
+like the others.
 """
 
 from __future__ import annotations
@@ -20,39 +24,56 @@ import psycopg
 from untraded_worker.store import LocalStore
 
 VARIABLE = "UNTRADED_DEMO_RETENTION_DAYS"
+UPLOADS_VARIABLE = "UNTRADED_UPLOAD_RETENTION_DAYS"
 log = logging.getLogger("untraded.worker")
 
 
-def configured() -> dt.timedelta | None:
+def configured(variable: str = VARIABLE) -> dt.timedelta | None:
     """The retention from the environment; None keeps raw demos."""
-    days = os.environ.get(VARIABLE, "").strip()
+    days = os.environ.get(variable, "").strip()
     if not days:
         return None
     value = float(days)
     if value < 0:
-        raise ValueError(f"{VARIABLE} must be >= 0, got {days}")
+        raise ValueError(f"{variable} must be >= 0, got {days}")
     return dt.timedelta(days=value)
 
 
-def sweep(conn: psycopg.Connection[Any], store: LocalStore, keep: dt.timedelta) -> int:
-    """Deletes the raw demos past `keep`; returns how many. A demo still needed by another
-    match (not parsed yet, or kept longer) stays."""
+def _past(match: str) -> str:
+    """A SQL condition: the match's raw demo is past its retention; null when it is kept."""
+    return f"""coalesce({match}.parsed_at, {match}.created_at) <= now() - CASE
+        WHEN EXISTS (SELECT 1 FROM match_source up
+                     WHERE up.match_id = {match}.id AND up.kind = 'upload')
+         AND NOT EXISTS (SELECT 1 FROM match_source other
+                         WHERE other.match_id = {match}.id AND other.kind <> 'upload')
+        THEN least(%(uploads)s::interval, %(keep)s::interval) ELSE %(keep)s::interval END"""
+
+
+def sweep(
+    conn: psycopg.Connection[Any],
+    store: LocalStore,
+    keep: dt.timedelta | None,
+    uploads: dt.timedelta | None = None,
+) -> int:
+    """Deletes the raw demos past `keep`, or past `uploads` for those only players sent; returns how
+    many (None: no such limit). A demo still needed by another match (not parsed yet, or kept
+    longer) stays."""
     with conn.transaction():
         rows = conn.execute(
-            """
+            f"""
             SELECT m.id, m.demo_key FROM match m
             WHERE m.demo_key IS NOT NULL AND m.demo_deleted_at IS NULL
               AND m.status IN ('ready', 'failed')
-              AND coalesce(m.parsed_at, m.created_at) <= now() - %(keep)s
+              AND {_past("m")}
               AND NOT EXISTS (
                   SELECT 1 FROM match o
                   WHERE o.demo_key = m.demo_key AND o.id <> m.id AND o.demo_deleted_at IS NULL
                     AND (o.status NOT IN ('ready', 'failed')
-                         OR coalesce(o.parsed_at, o.created_at) > now() - %(keep)s)
+                         OR ({_past("o")}) IS NOT TRUE)
               )
             FOR UPDATE OF m SKIP LOCKED
             """,
-            {"keep": keep},
+            {"keep": keep, "uploads": uploads},
         ).fetchall()
         for match_id, _ in rows:
             conn.execute("UPDATE match SET demo_deleted_at = now() WHERE id = %s", (match_id,))
@@ -74,7 +95,8 @@ class Sweep:
     """`sweep` as a periodic task of the worker."""
 
     store: LocalStore
-    keep: dt.timedelta
+    keep: dt.timedelta | None
+    uploads: dt.timedelta | None = None
 
     def __call__(self, conn: psycopg.Connection[Any]) -> int:
-        return sweep(conn, self.store, self.keep)
+        return sweep(conn, self.store, self.keep, self.uploads)
