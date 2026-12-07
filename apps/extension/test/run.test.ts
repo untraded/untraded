@@ -509,13 +509,14 @@ describe("the theme", () => {
   const site = faceit(7, `${INSTANCE}/`);
   const tell = (theme: unknown, sender: object = site) => ask({ type: "theme", theme }, sender);
 
-  test("is the one the linked instance shows", async () => {
+  test("is the one the linked instance last showed", async () => {
     for (const [told, theme] of [
       ["light", "light"],
       ["dark", "dark"],
-      ["neon", null],
-      ["dark", "dark"],
-      [{ toString: "light" }, null],
+      ["neon", "dark"],
+      ["light", "light"],
+      [{ toString: "dark" }, "light"],
+      [null, "light"],
     ]) {
       await tell(told);
       expect(browser.local.theme).toBe(theme);

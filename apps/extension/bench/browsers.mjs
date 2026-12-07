@@ -81,6 +81,8 @@ function readBox(nodes) {
   };
 }
 
+const THEME_PREFS = ["layout.css.prefers-color-scheme.content-override", "ui.systemUsesDarkTheme"];
+
 export async function firefox(extension, folder, proxyPort) {
   const binary = findBinary("FIREFOX_BIN", [
     "C:/Program Files/Mozilla Firefox/firefox.exe",
@@ -100,6 +102,7 @@ export async function firefox(extension, folder, proxyPort) {
     // Stopped after 2 s instead of 30: every scenario runs with a background script that comes
     // and goes.
     "extensions.background.idle.timeout": 2000,
+    "extensions.openPopupWithoutUserGesture.enabled": true,
     "extensions.webextensions.uuids": JSON.stringify({ "faceit@untraded.gg": uuid }),
     "extensions.webextOptionalPermissionPrompts": false,
     "network.proxy.type": 1,
@@ -134,6 +137,11 @@ export async function firefox(extension, folder, proxyPort) {
     });
     if (answer.type === "exception") throw new Error(answer.exceptionDetails.text);
     return answer.result;
+  };
+  /** In the browser's own window. */
+  const inBrowser = async (expression) => {
+    const { contexts } = await call("browsingContext.getTree", { "moz:scope": "chrome" });
+    await evaluate(contexts[0].context, `void ${expression}`);
   };
   const press = (context, element) =>
     call("input.performActions", {
@@ -180,11 +188,9 @@ export async function firefox(extension, folder, proxyPort) {
     open: async (url) => {
       // A test may not navigate to an extension's page: the browser itself opens it.
       if (url.startsWith("moz-extension:")) {
-        const { contexts } = await call("browsingContext.getTree", { "moz:scope": "chrome" });
         const before = new Set((await tabs()).map(({ id }) => id));
-        await evaluate(
-          contexts[0].context,
-          `void (gBrowser.selectedTab = gBrowser.addTab(${JSON.stringify(url)}, { triggeringPrincipal:
+        await inBrowser(
+          `(gBrowser.selectedTab = gBrowser.addTab(${JSON.stringify(url)}, { triggeringPrincipal:
             WebExtensionPolicy.getByID("faceit@untraded.gg").extension.principal }))`,
         );
         const opened = await until(url, async () =>
@@ -195,6 +201,25 @@ export async function firefox(extension, folder, proxyPort) {
       const { context } = await call("browsingContext.create", { type: "tab" });
       await call("browsingContext.navigate", { context, url, wait: "complete" });
       return context;
+    },
+    /** Gives the pages one theme and the popup the other, as Firefox's own settings can: "website
+     * appearance" for the pages, the toolbar's theme for the popup, a real one here. Returns where
+     * the popup is, seen from the extension's tab. */
+    opposite: async (site, popup, scheme) => {
+      const isDark = scheme === "dark";
+      await inBrowser(
+        `(Services.prefs.setIntPref("layout.css.prefers-color-scheme.content-override", ${isDark ? 0 : 1}),
+          Services.prefs.setIntPref("ui.systemUsesDarkTheme", ${isDark ? 0 : 1}))`,
+      );
+      await call("browsingContext.activate", { context: site });
+      await evaluate(popup, "chrome.action.openPopup()");
+      const view = "chrome.extension.getViews({ type: 'popup' })[0]";
+      await until("the popup", async () => (await evaluate(popup, `!!${view}`)).value);
+      return view;
+    },
+    alike: async (_site, popup) => {
+      await evaluate(popup, "chrome.extension.getViews({ type: 'popup' })[0]?.close()");
+      for (const name of THEME_PREFS) await inBrowser(`Services.prefs.clearUserPref("${name}")`);
     },
     closeTab: (context) => call("browsingContext.close", { context }),
     evaluate: async (context, expression) => {
@@ -298,6 +323,10 @@ export async function chromium(extension, folder, proxyPort) {
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description);
     return result.value;
   };
+  const emulate = (tab, scheme) =>
+    inTab(tab, "Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-color-scheme", value: scheme }],
+    });
   const press = async (tab, x, y) => {
     await inTab(tab, "Target.activateTarget", { targetId: tab }).catch(() => {});
     for (const type of ["mousePressed", "mouseReleased"]) {
@@ -336,6 +365,15 @@ export async function chromium(extension, folder, proxyPort) {
       );
       return targetId;
     },
+    opposite: async (site, popup, scheme) => {
+      await emulate(site, scheme);
+      await emulate(popup, scheme === "dark" ? "light" : "dark");
+      await call("Target.activateTarget", { targetId: site });
+      return "window";
+    },
+    alike: async (site, popup) => {
+      for (const tab of [site, popup]) await emulate(tab, "");
+    },
     closeTab: (tab) => call("Target.closeTarget", { targetId: tab }),
     evaluate,
     click: async (tab, selector) => {
@@ -358,10 +396,7 @@ export async function chromium(extension, folder, proxyPort) {
       await press(tab, (x1 + x3) / 2, (y1 + y3) / 2);
     },
     screenshot: async (tab, file, scheme) => {
-      if (scheme) {
-        const features = [{ name: "prefers-color-scheme", value: scheme }];
-        await inTab(tab, "Emulation.setEmulatedMedia", { features });
-      }
+      if (scheme) await emulate(tab, scheme);
       // Of the popup, opened in a tab, only what the popup shows.
       const height = await evaluate(
         tab,

@@ -169,7 +169,9 @@ async function fromInstance(request: InstanceRequest, origin: string): Promise<b
   if (request.type === "theme") {
     const theme = asTheme(request.theme);
     await update((now) =>
-      now.token === null || now.instance !== origin || now.theme === theme ? null : { theme },
+      theme === null || now.token === null || now.instance !== origin || now.theme === theme
+        ? null
+        : { theme },
     );
     return true;
   }

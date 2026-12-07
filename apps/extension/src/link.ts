@@ -3,7 +3,7 @@
 //
 // On the linked instance's pages: the "Link" button of its settings hands the token over
 // (`untraded:link`), and the site asks whether the extension is there (`untraded:hello`). The theme
-// the player chose there is the extension's too.
+// the site shows is the extension's too.
 
 import { isToken } from "./api";
 import { ask } from "./messages";
@@ -12,13 +12,19 @@ import { asTheme } from "./state";
 /** What an earlier script set on this page: the extension may have been updated since. */
 const shared = globalThis as {
   untradedLink?: (event: MessageEvent<unknown>) => void;
-  untradedTheme?: MutationObserver;
+  untradedTheme?: { disconnect(): void };
 };
 
 const root = document.documentElement;
 
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+
+/** The theme this page shows: the player's choice, or else the browser's. Not left to the popup to
+ * find out: a browser may give it another one than the pages (Firefox's follows the toolbar). */
 async function tellTheme(): Promise<void> {
-  await ask({ type: "theme", theme: asTheme(root.getAttribute("data-theme")) });
+  if (document.visibilityState !== "visible") return; // it may be out of date: once it is seen
+  const theme = asTheme(root.getAttribute("data-theme")) ?? (systemDark.matches ? "dark" : "light");
+  await ask({ type: "theme", theme });
 }
 
 async function listen(event: MessageEvent<unknown>): Promise<void> {
@@ -44,10 +50,21 @@ window.addEventListener("message", listen);
 shared.untradedTheme?.disconnect();
 if (document.contentType === "text/html") {
   let soon: ReturnType<typeof setTimeout> | undefined;
-  shared.untradedTheme = new MutationObserver(() => {
+  const later = () => {
     clearTimeout(soon); // a page that keeps changing it says nothing
     soon = setTimeout(tellTheme, 300);
-  });
-  shared.untradedTheme.observe(root, { attributeFilter: ["data-theme"] });
+  };
+  const observer = new MutationObserver(later);
+  observer.observe(root, { attributeFilter: ["data-theme"] });
+  systemDark.addEventListener("change", later);
+  document.addEventListener("visibilitychange", later);
+  shared.untradedTheme = {
+    disconnect() {
+      clearTimeout(soon);
+      observer.disconnect();
+      systemDark.removeEventListener("change", later);
+      document.removeEventListener("visibilitychange", later);
+    },
+  };
   void tellTheme();
 }

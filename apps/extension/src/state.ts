@@ -12,7 +12,7 @@ import { DEFAULT_INSTANCE, type Link, type Match } from "./api";
  * takes no link for now, the player waits. */
 export type Phase = "click" | "sending" | "opening" | "busy";
 
-/** The theme the player chose on Untraded. Without one, the browser's. */
+/** The theme Untraded last showed. Until it has, the browser's. */
 export type Theme = "light" | "dark";
 
 export const asTheme = (value: unknown): Theme | null =>
