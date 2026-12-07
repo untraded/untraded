@@ -53,12 +53,20 @@ export function decoded(contentEncoding: string | null): boolean {
     .every((coding) => DECODED.has(coding.trim().toLowerCase()));
 }
 
+/** The FACEIT extension's token, its only way in. Any other credentials (a reverse proxy's Basic
+ * authentication in front of the site) are not the API's business. */
+const EXTENSION_TOKEN = /^Bearer utx_[\w-]+$/i;
+
 /** The headers of the request sent on to the API. */
 export function requestHeaders(incoming: Headers): Headers {
   const headers = new Headers();
   for (const name of REQUEST_HEADERS) {
     const value = incoming.get(name);
     if (value) headers.set(name, value);
+  }
+  const authorization = incoming.get("authorization");
+  if (authorization && EXTENSION_TOKEN.test(authorization)) {
+    headers.set("authorization", authorization);
   }
   return headers;
 }

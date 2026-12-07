@@ -18,6 +18,7 @@ import { Panel } from "@/components/ui/panel";
 import type { Locale, Tone } from "@/i18n/locale";
 import {
   type Advice,
+  findExtension,
   findMatches,
   findSession,
   findSessions,
@@ -163,6 +164,8 @@ async function Sessions({ tone, followed }: { tone: Tone; followed: boolean }) {
   if (latest && !report) return null;
 
   if (!report) {
+    // Where the instance takes FACEIT links, its players start there, not with a file.
+    const faceit = (await findExtension())?.enabled === true;
     return (
       <>
         <Panel title={t(followed ? "waiting" : "notFollowed")} bodyClassName={HEAD_BODY}>
@@ -175,9 +178,12 @@ async function Sessions({ tone, followed }: { tone: Tone; followed: boolean }) {
             </Link>
           )}
           <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-            {t("waitingUpload")}
-            <Link href="/upload" className={buttonVariants({ variant: "outline", size: "sm" })}>
-              {t("waitingUploadLink")}
+            {t(faceit ? "waitingFaceit" : "waitingUpload")}
+            <Link
+              href={faceit ? "/upload#faceit" : "/upload"}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              {t(faceit ? "waitingFaceitLink" : "waitingUploadLink")}
             </Link>
           </p>
         </Panel>

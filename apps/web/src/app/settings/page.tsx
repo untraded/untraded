@@ -22,6 +22,7 @@ import { CodesForm } from "@/components/codes-form";
 import { codesLabels } from "@/components/codes-labels";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { ConsentText } from "@/components/consent-text";
+import { ExtensionPanel } from "@/components/extension/extension-panel";
 import { InstallSetting } from "@/components/pwa/install-setting";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
@@ -34,7 +35,7 @@ import {
   TONE_COOKIE,
   TONES,
 } from "@/i18n/locale";
-import { findTeam, getMe, type Me } from "@/lib/api";
+import { findExtension, findTeam, getMe, type Me } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { dateTime } from "@/lib/format";
 import { onboardingStep } from "@/lib/onboarding";
@@ -46,8 +47,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * The player's settings, one panel per subject: the preferences this browser keeps, then (not in
- * the read-only demo) their consent and how their matches are followed, their Steam account, and
- * last the erasure, which the consent panel points down to. No context bar: the page is about no
+ * the read-only demo) their consent and how their matches are followed, the FACEIT extension,
+ * their Steam account, and last the erasure, which the consent panel points down to. No context bar: the page is about no
  * session or match, and has no figures to keep in view.
  */
 export default async function Settings({
@@ -55,13 +56,14 @@ export default async function Settings({
 }: {
   searchParams: Promise<{ erase?: string; share?: string; withdraw?: string }>;
 }) {
-  const [me, t, advice, store, locale, params] = await Promise.all([
+  const [me, t, advice, store, locale, params, extension] = await Promise.all([
     getMe(),
     getTranslations("settings"),
     getTranslations("advice"),
     cookies(),
     getLocale(),
     searchParams,
+    findExtension(),
   ]);
   if (!me) redirect("/");
   const [demo, install] = await Promise.all([getTranslations("demo"), getTranslations("install")]);
@@ -116,6 +118,7 @@ export default async function Settings({
           {teamsOf(me).length > 0 && <TeamsPanel me={me} failed={params.share === "failed"} />}
         </>
       )}
+      <ExtensionPanel extension={extension} demo={me.demo === true} />
       <Panel title={t("account")}>
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <p className="min-w-0 text-sm break-words text-muted-foreground">

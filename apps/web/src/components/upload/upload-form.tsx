@@ -71,12 +71,15 @@ export function UploadForm({
   locale,
   labels,
   team,
+  secondary = false,
 }: {
   maxBytes: number;
   disabled: boolean;
   locale: Locale;
   labels: UploadLabels;
   team?: string;
+  /** Another way comes first on the page: choosing a file is not its main action. */
+  secondary?: boolean;
 }) {
   const router = useRouter();
   const ids = useId();
@@ -232,6 +235,7 @@ export function UploadForm({
           />
           <Button
             type="button"
+            variant={secondary ? "outline" : "default"}
             disabled={disabled}
             aria-describedby={fileError}
             onClick={() => input.current?.click()}
