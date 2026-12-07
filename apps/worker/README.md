@@ -31,6 +31,7 @@ after a new replay format or a new win-probability model. Both log and skip a ma
 | `UNTRADED_DATABASE_URL` | the `compose.dev.yaml` database | PostgreSQL |
 | `UNTRADED_STORE_DIR` | `store` | object store: raw demos and Parquet tables (ADR 0009) |
 | `UNTRADED_DEMO_RETENTION_DAYS` | unset (kept) | raw demo retention after the parse (ADR 0009) |
+| `UNTRADED_UPLOAD_RETENTION_DAYS` | unset | the same for the demos players send, when shorter |
 | `UNTRADED_UPLOADS_DIR` | `uploads` | where the API writes the demos players send (shared with the API) |
 | `UNTRADED_UPLOAD_MAX_DEMO_GB` | `1.5` | the largest decompressed demo a player may send |
 | `UNTRADED_PARSE_TIMEOUT_SECONDS` | `600` | a parse (in a child process) still running after this is stopped, and its job fails |

@@ -1,0 +1,514 @@
+// SPDX-FileCopyrightText: 2026 The Untraded Authors
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// The background script, whole, from its listeners: what it does to downloads and tabs.
+
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { Run } from "../src/state";
+import type { View } from "../src/view";
+import { demo, fakeBrowser, fakeInstance, id, room, TOKEN } from "./fake";
+
+const INSTANCE = "https://app.untraded.gg";
+const POPUP = { id: "extension", url: "chrome-extension://extension/popup.html" };
+
+let browser: ReturnType<typeof fakeBrowser>;
+let instance: ReturnType<typeof fakeInstance>;
+let downloadId = 0;
+
+/** Loads the background script afresh, as a browser does after it stopped it. */
+async function wake(): Promise<void> {
+  vi.resetModules();
+  const old = browser;
+  browser = fakeBrowser();
+  if (old) {
+    Object.assign(browser.local, old.local);
+    Object.assign(browser.session, old.session);
+    for (const [tab, url] of old.tabs) browser.tabs.set(tab + 100, url);
+    if (typeof old.session.tab === "number") browser.session.tab = old.session.tab + 100;
+  }
+  vi.stubGlobal("chrome", browser.chrome);
+  await import("../src/background");
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 100; i++) await new Promise((resolve) => setImmediate(resolve));
+}
+
+function ask(message: unknown, sender: object = POPUP): Promise<unknown> {
+  return new Promise((resolve) => {
+    browser.chrome.runtime.onMessage.emit(message, sender, resolve);
+  });
+}
+
+const faceit = (tab: number, url: string) => ({
+  id: "extension",
+  url,
+  frameId: 0,
+  tab: { id: tab },
+});
+
+const boxOf = (sender: { url: string }) => ask({ type: "box", url: sender.url }, sender);
+
+async function download(url: string, more: object = {}): Promise<number> {
+  downloadId += 1;
+  const startTime = new Date().toISOString();
+  const item = { id: downloadId, url, state: "in_progress", incognito: false, startTime, ...more };
+  browser.downloads.set(downloadId, item);
+  browser.chrome.downloads.onCreated.emit(item);
+  await settle();
+  return downloadId;
+}
+
+async function tick(): Promise<void> {
+  browser.chrome.alarms.onAlarm.emit({ name: "untraded" });
+  await settle();
+}
+
+/** A moment later: not a double click. */
+const later = () => vi.setSystemTime(Date.now() + 5000);
+
+async function startRun(): Promise<void> {
+  await ask({ type: "start" });
+  await settle();
+  later();
+}
+
+async function setRestart(): Promise<void> {
+  Object.assign(browser.session, { tab: null, match: "" });
+  browser.chrome.runtime.onStartup.emit();
+  await settle();
+}
+
+const run = () => browser.local.run as Run | null;
+const ended = () => browser.local.ended as { why: string; sent: number } | null;
+const kept = (download: number) =>
+  browser.downloads.get(download)?.state === "in_progress" &&
+  browser.chrome.downloads.cancel.mock.calls.every(([cancelled]) => cancelled !== download);
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.stubGlobal("FIREFOX", true);
+  instance = fakeInstance(3);
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) => instance.fetch(url, init));
+  browser = undefined as never;
+  await wake();
+  Object.assign(browser.local, { instance: INSTANCE, token: TOKEN });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("an import", () => {
+  test("sends each demo, cancels its download and opens the next match in a new tab", async () => {
+    await startRun();
+    expect([...browser.tabs.values()]).toEqual([room(1)]);
+    for (const n of [1, 2, 3]) {
+      const started = await download(demo(n));
+      expect(browser.erased).toContain(started);
+      expect([...browser.tabs.values()]).toEqual([room(Math.min(n + 1, 3))]);
+    }
+    expect(instance.links).toEqual([demo(1), demo(2), demo(3)]);
+    expect(run()).toBeNull();
+    expect(ended()).toMatchObject({ why: "done", sent: 3 });
+    expect(JSON.stringify(browser.local)).not.toContain("Signature"); // the link is a secret
+  });
+
+  test("sends the token to the instance only, without cookies or redirects", async () => {
+    await startRun();
+    await download(demo(1));
+    for (const { url, init } of instance.calls) {
+      expect(new URL(url).origin).toBe(INSTANCE);
+      expect(init).toMatchObject({ credentials: "omit", redirect: "error" });
+      expect(init.headers).toMatchObject({ Authorization: `Bearer ${TOKEN}` });
+    }
+  });
+
+  test("cancels nothing before the instance accepted", async () => {
+    await startRun();
+    instance.during = async () => {
+      expect(browser.chrome.downloads.cancel).not.toHaveBeenCalled();
+      expect(run()?.phase).toBe("sending");
+    };
+    await download(demo(1));
+    expect(browser.chrome.downloads.cancel).toHaveBeenCalledOnce();
+  });
+
+  test("leaves a file already complete, a private window's download and any other file", async () => {
+    await startRun();
+    await download(demo(1), { incognito: true });
+    await download("https://example.com/setup.exe");
+    expect(instance.links).toEqual([]);
+    const complete = await download(demo(1), { state: "complete" });
+    expect(instance.links).toHaveLength(1);
+    expect(browser.downloads.has(complete)).toBe(true);
+    expect(browser.chrome.downloads.cancel).not.toHaveBeenCalled();
+  });
+
+  test("leaves the demo of another match alone, and says so", async () => {
+    await startRun();
+    expect(kept(await download(demo(9)))).toBe(true);
+    expect(instance.links).toEqual([]);
+    expect(run()).toMatchObject({ notice: "other_match", sent: 0 });
+  });
+
+  test("drops the second download of a double click", async () => {
+    await startRun();
+    await download(demo(1));
+    const second = await download(demo(1));
+    expect(browser.erased).toContain(second);
+    expect(instance.links).toHaveLength(1);
+    expect(run()).toMatchObject({ notice: "sent", sent: 1 });
+  });
+
+  test("leaves the demo alone when it is downloaded again after a stop", async () => {
+    await startRun();
+    await download(demo(1));
+    await ask({ type: "stop" });
+    expect(kept(await download(demo(1)))).toBe(true);
+  });
+
+  test("leaves what it did not send: another map, a history, another site's file", async () => {
+    await ask({ type: "always", on: true });
+    await startRun();
+    await download(demo(1));
+    const second = demo(1).replace("-1-1.dem", "-2-1.dem");
+    await download(second);
+    expect(instance.links).toEqual([demo(1), second]);
+    const old = { startTime: new Date(Date.now() - 3_600_000).toISOString() };
+    expect(kept(await download(demo(2), old))).toBe(true);
+    expect(kept(await download(demo(2), { referrer: "https://evil.example/" }))).toBe(true);
+    expect(instance.links).toHaveLength(2);
+    await download(demo(2), { referrer: "https://www.faceit.com/" });
+    expect(instance.links).toHaveLength(3);
+  });
+
+  test("skips one match at a double click", async () => {
+    await startRun();
+    const first = ask({ type: "skip" });
+    await new Promise((resolve) => setImmediate(resolve));
+    await Promise.all([first, ask({ type: "skip" })]);
+    expect(run()?.todo[0]?.id).toBe(id(2));
+    later();
+    await ask({ type: "skip" });
+    expect(run()?.todo[0]?.id).toBe(id(3));
+  });
+
+  test("keeps the tab the player took to another FACEIT page", async () => {
+    await startRun();
+    browser.tabs.set(1, "https://www.faceit.com/fr/matchmaking");
+    await download(demo(1));
+    expect(browser.tabs.size).toBe(2);
+  });
+
+  test("keeps the tab the player took elsewhere", async () => {
+    await startRun();
+    browser.tabs.set(1, "https://example.com/");
+    await download(demo(1));
+    expect([...browser.tabs.values()]).toEqual(["https://example.com/", room(2)]);
+  });
+
+  test("skips a match, and leaves out one imported by another way", async () => {
+    await startRun();
+    instance.items = [1, 3];
+    await ask({ type: "skip" });
+    await settle();
+    expect(run()?.todo.map((match) => match.id)).toEqual([id(3)]);
+  });
+
+  test("stops at once, even while a link is on its way", async () => {
+    await startRun();
+    instance.during = async () => {
+      await ask({ type: "stop" });
+    };
+    const started = await download(demo(1));
+    expect(run()).toBeNull();
+    expect(ended()?.why).toBe("stopped");
+    expect(browser.erased).toContain(started); // the instance has it
+    expect(browser.tabs.size).toBe(1); // no next match
+    expect(await boxOf(faceit(1, room(1)))).toMatchObject({ tone: "ok" }); // and it is told
+  });
+});
+
+describe("a refusal", () => {
+  test.each(["off", "consent", "quota", "disk_full"])("%s ends the run", async (reason) => {
+    await startRun();
+    instance.refuse = [429, reason];
+    expect(kept(await download(demo(1)))).toBe(true);
+    expect(ended()?.why).toBe(reason);
+  });
+
+  test("a token no longer valid ends the run", async () => {
+    await startRun();
+    instance.refuse = [401, "whatever"];
+    expect(kept(await download(demo(1)))).toBe(true);
+    expect(ended()?.why).toBe("unauthorized");
+  });
+
+  test("already: the next match", async () => {
+    await startRun();
+    instance.refuse = [409, "already"];
+    expect(kept(await download(demo(1)))).toBe(true);
+    expect(run()).toMatchObject({ notice: "already", sent: 0, phase: "click" });
+    expect(run()?.todo[0]?.id).toBe(id(2));
+  });
+
+  test.each([
+    [422, "bad_link"],
+    [500, "unreachable"],
+  ])("%s lets the player try again", async (status, reason) => {
+    await startRun();
+    instance.refuse = [status, reason];
+    expect(kept(await download(demo(1)))).toBe(true);
+    expect(run()).toMatchObject({ notice: reason, phase: "click" });
+    instance.refuse = null;
+    await download(demo(1));
+    expect(run()).toMatchObject({ sent: 1 });
+  });
+
+  test("busy before a click: waits, then asks", async () => {
+    await startRun();
+    instance.refusal = "busy";
+    await download(demo(1));
+    expect(run()).toMatchObject({ phase: "busy", sent: 1 });
+    await tick();
+    expect(run()?.phase).toBe("busy");
+    instance.refusal = null;
+    await tick();
+    expect(run()?.phase).toBe("click");
+    expect(browser.tabs.size).toBe(1);
+  });
+
+  test("busy after a click: the download goes on, and the run waits", async () => {
+    await startRun();
+    instance.refuse = [429, "busy"];
+    expect(kept(await download(demo(1)))).toBe(true);
+    expect(run()).toMatchObject({ phase: "busy", notice: "busy_kept" });
+  });
+
+  test("an instance that goes down: the run waits for it", async () => {
+    await startRun();
+    instance.down = true;
+    expect(kept(await download(demo(1)))).toBe(true);
+    expect(run()).toMatchObject({ phase: "click", notice: "unreachable" });
+    later();
+    await ask({ type: "skip" });
+    expect(run()).toMatchObject({ phase: "busy", notice: "unreachable" });
+    instance.down = false;
+    await tick();
+    expect(run()).toMatchObject({ phase: "click", notice: null });
+  });
+
+  test("a final refusal, or no access to the address, starts nothing", async () => {
+    instance.refusal = "quota";
+    expect(await ask({ type: "start" })).toEqual({ error: "quota" });
+    browser.denied.add(`${INSTANCE}/*`);
+    expect(await ask({ type: "start" })).toEqual({ error: "no_access" });
+    expect(await ask({ type: "state" })).toMatchObject({ missing: [`${INSTANCE}/*`] });
+    expect(run()).toBeFalsy();
+    expect(browser.tabs.size).toBe(0);
+  });
+
+  test("a page that is not Untraded's answer accepts nothing", async () => {
+    await startRun();
+    vi.stubGlobal("fetch", async () => new Response("<html>", { status: 200 }));
+    expect(kept(await download(demo(1)))).toBe(true);
+  });
+
+  test("a demo the instance could not fetch afterwards is told", async () => {
+    await startRun();
+    await download(demo(1));
+    instance.upload = { state: "failed", reason: "expired" };
+    await tick();
+    const view = (await boxOf(faceit(2, room(2)))) as View;
+    expect(view.note).toContain("could not take it");
+  });
+});
+
+describe("outside an import", () => {
+  test("downloads are left alone", async () => {
+    expect(kept(await download(demo(1)))).toBe(true);
+    expect(instance.calls).toEqual([]);
+  });
+
+  test("unless the player chose to always send", async () => {
+    await ask({ type: "always", on: true });
+    const started = await download(demo(9));
+    expect(browser.erased).toContain(started);
+    expect(await boxOf(faceit(5, room(9)))).toMatchObject({ tone: "ok" });
+    instance.refuse = [429, "quota"];
+    expect(kept(await download(demo(8)))).toBe(true);
+    expect(await boxOf(faceit(5, room(9)))).toMatchObject({ tone: "error" });
+  });
+
+  test("always send, during an import: the other match goes too, the import stays put", async () => {
+    await ask({ type: "always", on: true });
+    await startRun();
+    await download(demo(2));
+    expect(instance.links).toEqual([demo(2)]);
+    expect(run()?.todo.map((match) => match.id)).toEqual([id(1), id(3)]);
+    expect(browser.tabs.size).toBe(1);
+  });
+
+  test("a demo that fails afterwards is told, on the page and in the popup", async () => {
+    await ask({ type: "always", on: true });
+    await download(demo(9));
+    instance.upload = { state: "failed", reason: "expired" };
+    await tick();
+    expect(await boxOf(faceit(5, room(9)))).toMatchObject({ tone: "error" });
+    expect(await ask({ type: "state" })).toMatchObject({ view: { tone: "error" } });
+  });
+
+  test("nothing is sent once unlinked", async () => {
+    await ask({ type: "always", on: true });
+    await ask({ type: "unlink" });
+    expect(kept(await download(demo(1)))).toBe(true);
+    expect(instance.calls).toEqual([]);
+    expect(browser.local).toMatchObject({ token: null, always: false });
+  });
+});
+
+describe("what survives", () => {
+  test("a background script stopped between two matches", async () => {
+    await startRun();
+    await download(demo(1));
+    await wake();
+    await download(demo(2));
+    expect(instance.links).toEqual([demo(1), demo(2)]);
+    expect([...browser.tabs.values()]).toEqual([room(3)]);
+  });
+
+  test("a background script stopped while sending", async () => {
+    await startRun();
+    browser.local.run = { ...run(), phase: "sending" };
+    await wake();
+    vi.setSystemTime(Date.now() + 61_000);
+    await tick();
+    expect(run()).toMatchObject({ phase: "click", notice: "interrupted" });
+    instance.refuse = [409, "already"];
+    await download(demo(1));
+    expect(run()?.todo[0]?.id).toBe(id(2));
+  });
+
+  test("a closed tab, and a browser restarted: the match opens again", async () => {
+    await startRun();
+    browser.tabs.delete(1);
+    browser.chrome.tabs.onRemoved.emit(1);
+    await settle();
+    expect(browser.session.tab).toBeNull();
+    await ask({ type: "resume" });
+    expect([...browser.tabs.values()]).toEqual([room(1)]);
+    browser.session = {};
+    browser.chrome.runtime.onStartup.emit();
+    await settle();
+    expect(run()?.todo).toHaveLength(3);
+  });
+
+  test("a restart: the match's tab is the import's again, and shows its end", async () => {
+    instance.items = [1];
+    await startRun();
+    await setRestart();
+    expect(await boxOf(faceit(42, room(1)))).toMatchObject({ tone: "ask" });
+    await download(demo(1));
+    expect(await boxOf(faceit(42, room(1)))).toMatchObject({ tone: "ok" });
+  });
+
+  test("not a run left for an hour", async () => {
+    await startRun();
+    vi.setSystemTime(Date.now() + 61 * 60_000);
+    expect(kept(await download(demo(1)))).toBe(true);
+    expect(ended()?.why).toBe("timeout");
+    expect(instance.links).toEqual([]);
+  });
+});
+
+describe("who may ask what", () => {
+  const link = (token: string) => ({ type: "link", token });
+  const other = "utx_another_token_0123456789";
+
+  test("the instance's page links", async () => {
+    const sender = faceit(7, `${INSTANCE}/settings`);
+    expect(await ask(link("nope"), sender)).toBe(false);
+    expect(await ask(link(other), sender)).toBe(true);
+    expect(browser.local).toMatchObject({ instance: INSTANCE, token: other });
+  });
+
+  test("no other page does, nor a frame, nor another extension", async () => {
+    for (const sender of [
+      faceit(7, room(1)),
+      faceit(7, "https://evil.example/settings"),
+      faceit(7, "https://app.untraded.gg.evil.example/settings"),
+      { ...faceit(7, `${INSTANCE}/settings`), frameId: 3 },
+      { ...faceit(7, `${INSTANCE}/settings`), id: "other" },
+    ]) {
+      expect(await ask(link(other), sender)).not.toBe(true);
+    }
+    expect(browser.local.token).toBe(TOKEN);
+  });
+
+  test("a FACEIT page cannot start an import, read the state or unlink", async () => {
+    for (const type of ["start", "state", "matches", "unlink", "always"]) {
+      expect((await ask({ type, on: true }, faceit(7, room(1)))) ?? null).toBeNull();
+    }
+    expect(browser.local).toMatchObject({ token: TOKEN });
+    expect(run()).toBeFalsy();
+  });
+
+  test("the instance's page only links", async () => {
+    await startRun();
+    for (const type of ["stop", "state", "unlink"]) {
+      expect(await ask({ type }, faceit(7, `${INSTANCE}/`))).toBe(false);
+    }
+    expect(run()).not.toBeNull();
+  });
+
+  test("the popup never gets the token", async () => {
+    expect(JSON.stringify(await ask({ type: "state" }))).not.toContain(TOKEN);
+  });
+
+  test("a self-hosted instance: its own address, page and permission", async () => {
+    const home = "http://192.168.1.10:3000";
+    await ask({ type: "link", instance: home, token: null });
+    await settle();
+    expect(browser.chrome.scripting.registerContentScripts).toHaveBeenCalledWith([
+      expect.objectContaining({ matches: ["http://192.168.1.10/*"], js: ["link.js"] }),
+    ]);
+    expect(await ask(link(other), faceit(7, "http://192.168.1.10:8080/"))).toBeNull();
+    expect(await ask(link(other), faceit(7, `${home}/settings`))).toBe(true);
+    // The public instance does not take its place by itself.
+    expect(await ask(link(TOKEN), faceit(7, `${INSTANCE}/settings`))).toBeNull();
+    await startRun();
+    expect(instance.calls[0]?.url).toBe(`${home}/api/faceit/matches`);
+    await ask({ type: "unlink" });
+    expect(browser.chrome.permissions.remove).toHaveBeenCalledWith({
+      origins: ["http://192.168.1.10/*"],
+    });
+  });
+});
+
+describe("the box", () => {
+  test("shows on the match's page and the import's tab, nowhere else", async () => {
+    await startRun();
+    const ours = (await boxOf(faceit(1, room(1)))) as View;
+    expect(ours).toMatchObject({
+      tone: "ask",
+      progress: "Match 1 of 3",
+      buttons: ["skip", "stop"],
+    });
+    expect(ours.title).toContain("Watch demo");
+    expect(await boxOf(faceit(8, room(1)))).toMatchObject({ tone: "ask" });
+    const away = await boxOf(faceit(1, "https://www.faceit.com/fr/home"));
+    expect(away).toMatchObject({ buttons: ["resume", "skip", "stop"] });
+    expect(await boxOf(faceit(9, "https://www.faceit.com/fr/home"))).toBeNull();
+  });
+
+  test("says when it is finished", async () => {
+    instance.items = [1];
+    await startRun();
+    await download(demo(1));
+    expect(await boxOf(faceit(1, room(1)))).toMatchObject({
+      tone: "ok",
+      note: "1 demo sent to Untraded.",
+    });
+  });
+});

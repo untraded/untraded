@@ -296,6 +296,39 @@ SELECT expect('Bob deletes a clip', denied('DELETE FROM team_clip'), 1);
 SELECT expect('Bob reads the day''s count', denied('SELECT count(*) FROM team_clip_sent'), 1);
 SET LOCAL app.user_id = '00000000-0000-0000-0000-0000000000ff';  -- nobody
 SELECT expect('clips seen by nobody', (SELECT count(*) FROM team_clip), 0);
+
+-- The extension's token and the FACEIT ids (migration 0026): functions only, each player their own.
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000b';  -- Bob
+SELECT expect('a token without consent',
+    (SELECT count(*) FROM (SELECT set_my_extension_token(sha256('x0')) AS r) s WHERE r = 'consent'), 1);
+SELECT expect('a link without consent', (SELECT count(*) FROM (SELECT begin_my_faceit_link(
+    '00000000-0000-0000-0000-0000000000b9', '1-00000000-0000-0000-0000-000000000001', 1::smallint,
+    '1 minute', 0, 0) AS r) s WHERE r = 'consent'), 1);
+INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) VALUES
+    ('00000000-0000-0000-0000-00000000000b', '2', true, false, 'site');
+SELECT expect('Bob''s token', (SELECT count(*) FROM (SELECT set_my_extension_token(sha256('x1')) AS r) s
+    WHERE r IS NULL), 1);
+SELECT expect('Bob from his token', (SELECT count(*) FROM (SELECT extension_token_user(sha256('x1')) AS u) s
+    WHERE u = '00000000-0000-0000-0000-00000000000b'), 1);
+SELECT expect('a token opens no session', (SELECT count(*) FROM (SELECT auth_session_user(sha256('x1')) AS u) s
+    WHERE u IS NOT NULL), 0);
+SELECT expect('Bob''s link', (SELECT count(*) FROM (SELECT begin_my_faceit_link(
+    '00000000-0000-0000-0000-0000000000b9', '1-00000000-0000-0000-0000-000000000001', 1::smallint,
+    '1 minute', 0, 0) AS r) s WHERE r IS NULL), 1);
+SELECT expect('Bob''s FACEIT matches', (SELECT count(*) FROM my_faceit_imports()), 1);
+SELECT expect('extension_token is not readable', denied('SELECT 1 FROM extension_token'), 1);
+SELECT expect('upload_faceit is not readable', denied('SELECT 1 FROM upload_faceit'), 1);
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000a';  -- Alice
+SELECT expect('Alice''s token', (SELECT count(*) FROM my_extension_token()), 0);
+SELECT expect('Alice''s FACEIT matches', (SELECT count(*) FROM my_faceit_imports()), 0);
+SELECT expect('Bob''s link seen by Alice',
+    (SELECT count(*) FROM my_faceit_link('00000000-0000-0000-0000-0000000000b9')), 0);
+SELECT fail_my_faceit_link('00000000-0000-0000-0000-0000000000b9', 'expired');
+SELECT expect('Alice finishes Bob''s link',
+    finish_my_faceit_link('00000000-0000-0000-0000-0000000000b9', 'x', now())::int, 0);
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000b';  -- Bob
+SELECT expect('Bob''s link still under way', (SELECT count(*)
+    FROM my_faceit_link('00000000-0000-0000-0000-0000000000b9') WHERE fetching), 1);
 ROLLBACK;
 
 \echo 'RLS check passed'

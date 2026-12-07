@@ -10,7 +10,7 @@ Untraded: open-source, self-hostable CS2 demo analyzer and coach. Phases 0 (de-r
 
 - `packages/untraded-py/` — Python library and CLI (parsing, metrics, references, advice rules, win-probability model, replays, radars), published as `untraded` on PyPI. **MIT.**
 - `packages/untraded-js/` — TypeScript helpers, published as `untraded` on npm. **MIT.**
-- `apps/` — product services: `collector` (TypeScript, Valve matches), `worker` (Python, job queue), `api` (FastAPI), `web` (Next.js). **AGPL-3.0-only.**
+- `apps/` — product services: `collector` (TypeScript, Valve matches), `worker` (Python, job queue), `api` (FastAPI), `web` (Next.js), `extension` (browser extension for FACEIT demos). **AGPL-3.0-only.**
 - `db/` — Alembic migrations (`untraded-db`); the schema is owned by Python (ADR 0006). **AGPL-3.0-only.**
 - `stores/` — object stores shared by the API and the worker (`untraded-store`): a team's clips, on the local disk or an SFTP server with a local cache. **AGPL-3.0-only.**
 - `docs/metrics/` — generated metric pages (`just docs`); never edit by hand.
@@ -31,7 +31,7 @@ Run `just check` before every commit.
 
 ## Rules
 
-1. **English** for code, comments, docs and commit messages. UI strings go through i18n: every string in `apps/web/messages/en.json` and `fr.json`.
+1. **English** for code, comments, docs and commit messages. UI strings go through i18n: every string in `apps/web/messages/en.json` and `fr.json` (the extension: `apps/extension/public/_locales`).
 2. **SPDX header on every source file**: `SPDX-License-Identifier: MIT` under `packages/`, `AGPL-3.0-only` elsewhere, plus `SPDX-FileCopyrightText: 2026 The Untraded Authors`. Exceptions are annotated in `REUSE.toml`: the radars (`apps/web/public/radars/`) are `CC-BY-4.0`, and the logo files are `LicenseRef-Untraded-Trademark` (never AGPL or MIT; see `TRADEMARKS.md`). Do not add Valve's radar images (`docs/replay-format.md`).
 3. **Conventional Commits** (`feat(metrics): …`, `fix(parsing): …`, `docs: …`, `chore: …`). One topic per PR.
 4. **Metrics** (see ADR 0003 and 0007):

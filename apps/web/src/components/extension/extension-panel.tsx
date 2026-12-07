@@ -1,0 +1,111 @@
+// SPDX-FileCopyrightText: 2026 The Untraded Authors
+// SPDX-License-Identifier: AGPL-3.0-only
+import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
+import { ExtensionLink } from "@/components/extension/extension-link";
+import { Button } from "@/components/ui/button";
+import { Panel } from "@/components/ui/panel";
+import type { Locale } from "@/i18n/locale";
+import type { ExtensionState } from "@/lib/api";
+import { LINK_ERRORS, type LinkError, safeLink } from "@/lib/extension";
+import { dateTime } from "@/lib/format";
+
+/**
+ * The FACEIT extension in the settings: what it does, whether it is in this browser, its link to
+ * the account. Nothing where the instance does not take its links, unless an extension is still
+ * linked: then why it stopped, and unlinking it. The read-only demo sees it disabled.
+ */
+export async function ExtensionPanel({
+  extension,
+  demo,
+}: {
+  extension: ExtensionState | null;
+  demo: boolean;
+}) {
+  if (!extension || (!extension.enabled && (demo || !extension.linked_at))) return null;
+  const [t, d, locale, timeZone] = await Promise.all([
+    getTranslations("extension"),
+    getTranslations("demo"),
+    getLocale() as Promise<Locale>,
+    getTimeZone(),
+  ]);
+  const { linked_at, last_used_at } = extension;
+  const status = !linked_at
+    ? t("notLinked")
+    : last_used_at
+      ? t("linkedUsed", {
+          since: dateTime(linked_at, locale, timeZone),
+          used: dateTime(last_used_at, locale, timeZone),
+        })
+      : t("linkedUnused", { since: dateTime(linked_at, locale, timeZone) });
+  return (
+    <section id="extension" aria-label={t("title")} className="scroll-mt-16">
+      <Panel title={t("title")} flush>
+        <div className="flex max-w-prose flex-col gap-1.5 px-3.5 py-3 text-sm text-muted-foreground">
+          <p>{t("lead")}</p>
+          <p className="text-[0.8125rem]">{t("asks")}</p>
+        </div>
+        {demo ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3">
+            <p className="text-[0.8125rem] text-muted-foreground">{d("uploadAvailable")}</p>
+            <Button type="button" variant="outline" disabled>
+              {t("link")}
+            </Button>
+          </div>
+        ) : (
+          <ExtensionLink
+            enabled={extension.enabled}
+            linked={linked_at !== null}
+            status={status}
+            install={{
+              firefox: safeLink(extension.install.firefox),
+              chrome: safeLink(extension.install.chrome),
+            }}
+            labels={{
+              browser: t("browser"),
+              checking: t("checking"),
+              found: t("found"),
+              foundVersion: t.raw("foundVersion") as string,
+              absent: t("absent"),
+              noInstall: t("noInstall"),
+              reload: t("reload"),
+              installFirefox: t("installFirefox"),
+              installChrome: t("installChrome"),
+              newTab: t("newTab"),
+              account: t("account"),
+              off: t("off"),
+              notLinked: t("notLinked"),
+              justLinked: t("justLinked"),
+              link: t("link"),
+              getCode: t("getCode"),
+              relink: t("relink"),
+              relinkAsk: t("relinkAsk"),
+              relinkYes: t("relinkYes"),
+              unlink: t("unlink"),
+              unlinkAsk: t("unlinkAsk"),
+              unlinkYes: t("unlinkYes"),
+              cancel: t("cancel"),
+              working: t("working"),
+              linkedNow: t("linkedNow"),
+              codeReady: t("codeReady"),
+              notTaken: t("notTaken"),
+              unlinked: t("unlinked"),
+              seeMatches: t("seeMatches"),
+              otherBrowser: t("otherBrowser"),
+              codeHint: t("codeHint"),
+              address: t("address"),
+              code: t("code"),
+              copyAddress: t("copyAddress"),
+              copyCode: t("copyCode"),
+              copied: t("copied"),
+              showCode: t("showCode"),
+              hideCode: t("hideCode"),
+              errors: Object.fromEntries(
+                LINK_ERRORS.map((key) => [key, t(`errors.${key}`)]),
+              ) as Record<LinkError, string>,
+            }}
+          />
+        )}
+      </Panel>
+    </section>
+  );
+}

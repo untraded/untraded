@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 The Untraded Authors
 # SPDX-License-Identifier: AGPL-3.0-only
-"""When a FACEIT match was played, from FACEIT's Data API.
+"""FACEIT's Data API: when a match was played, and a player's recent matches.
 
 A FACEIT demo downloaded from a match room is named after the match (`1-<uuid>-1-1.dem.zst`),
 and the demo itself carries no date: the API asks FACEIT for the match's start, so the player
@@ -9,7 +9,8 @@ without `FACEIT_API_KEY`, or when FACEIT does not answer, the date the player ga
 
 The calls are bounded: each answer (and each failure) is kept an hour, at most `CONCURRENT`
 calls run at once (a request that finds none free gets no date rather than waiting), and a call
-gives up after a few seconds. A player cannot make the server hammer FACEIT with its key.
+gives up after a few seconds. A player cannot make the server hammer FACEIT with its key: their
+list of matches (`history`, two calls) is kept a few minutes too.
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ import datetime as dt
 import re
 import threading
 import time
+from dataclasses import dataclass
+from typing import Any, Literal
 
 import httpx
 
@@ -92,7 +95,107 @@ def started_at(client: httpx.Client, api_key: str, faceit_id: str) -> dt.datetim
     return when
 
 
+PLAYERS = "https://open.faceit.com/data/v4/players"
+ROOM = "https://www.faceit.com/en/cs2/room/{}"
+DEMO_NUMBER = re.compile(r"-(\d{1,2})-\d{1,2}\.dem", re.ASCII)
+KEEP_HISTORY = 300.0
+KEEP_FAILURE = 60.0
+
+
+def demo(file_name: str) -> tuple[str, int] | None:
+    """The FACEIT match of a demo's file name, and which of its demos it is (1 unless the name
+    says otherwise): `1-<uuid>-2-1.dem.zst` is the second map of a best-of-three."""
+    found = MATCH_ID.search(file_name.lower())
+    if found is None:
+        return None
+    number = DEMO_NUMBER.match(file_name.lower(), found.end())
+    return found.group(0), int(number.group(1)) if number else 1
+
+
+@dataclass(frozen=True)
+class Played:
+    faceit_id: str
+    ended: dt.datetime
+
+
+@dataclass(frozen=True)
+class History:
+    state: Literal["ok", "not_found", "unavailable"]
+    matches: tuple[Played, ...] = ()
+    """Newest first."""
+
+
+_histories: dict[int, tuple[float, History]] = {}
+"""By Steam id: until when it is kept, and the answer."""
+
+
+def history(client: httpx.Client, api_key: str, steam_id: int) -> History:
+    """The CS2 matches the player's FACEIT account finished in the last month (FACEIT's default),
+    100 at most: `not_found` when no FACEIT account has this Steam id."""
+    now = time.monotonic()
+    with _cache_lock:
+        kept = _histories.get(steam_id)
+    if kept is not None and now < kept[0]:
+        return kept[1]
+    if not _slots.acquire(blocking=False):
+        return History("unavailable")
+    try:
+        found = _ask_history(client, api_key, steam_id)
+    finally:
+        _slots.release()
+    keep = KEEP_FAILURE if found.state == "unavailable" else KEEP_HISTORY
+    with _cache_lock:
+        # A player's list does not outlive its time, theirs least of all once they are erased.
+        for expired in [s for s, (until, _) in _histories.items() if until <= now]:
+            del _histories[expired]
+        _histories[steam_id] = (now + keep, found)
+    return found
+
+
+def _ask_history(client: httpx.Client, api_key: str, steam_id: int) -> History:
+    def get(url: str, params: dict[str, str]) -> httpx.Response:
+        headers = {"Authorization": f"Bearer {api_key}"}
+        return client.get(url, params=params, headers=headers, timeout=TIMEOUT)
+
+    try:
+        account = get(PLAYERS, {"game": "cs2", "game_player_id": str(steam_id)})
+        if account.status_code == 404:
+            return History("not_found")
+        player = account.json()["player_id"] if account.status_code == 200 else None
+        if not isinstance(player, str) or re.fullmatch(r"[0-9A-Za-z-]{1,64}", player) is None:
+            return History("unavailable")
+        answer = get(f"{PLAYERS}/{player}/history", {"game": "cs2", "limit": "100"})
+        items = answer.json()["items"] if answer.status_code == 200 else None
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        return History("unavailable")
+    if not isinstance(items, list):
+        return History("unavailable")
+    matches = {m.faceit_id: m for item in items if (m := _played(item)) is not None}
+    return History("ok", tuple(sorted(matches.values(), key=lambda m: m.ended, reverse=True)))
+
+
+def _played(item: Any) -> Played | None:
+    """A match of the history, if it was played to its end and has the form of a match room."""
+    if not isinstance(item, dict):
+        return None
+    faceit_id, ended, state = (item.get(k) for k in ("match_id", "finished_at", "status"))
+    if not isinstance(faceit_id, str) or MATCH_ID.fullmatch(faceit_id) is None:
+        return None
+    if isinstance(state, str) and state.lower() in ("cancelled", "canceled", "aborted"):
+        return None
+    if type(ended) is not int or ended <= 0:
+        return None
+    if ended > 100_000_000_000:  # milliseconds: FACEIT's documentation does not say
+        ended //= 1000
+    try:
+        when = plausible(dt.datetime.fromtimestamp(ended, dt.UTC))
+    except (OverflowError, OSError, ValueError):
+        return None
+    return Played(faceit_id, when) if when is not None else None
+
+
 def forget() -> None:
     """Empties the kept answers (tests)."""
     with _cache_lock:
         _cache.clear()
+        _histories.clear()

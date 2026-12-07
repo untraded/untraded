@@ -63,6 +63,11 @@ function api(): Server {
       });
       return response.end(CLIP.subarray(start, end + 1));
     }
+    if (request.url === "/faceit/matches") {
+      const known = request.headers.authorization === "Bearer utx_test";
+      response.writeHead(known ? 200 : 401, { "content-type": "application/json" });
+      return response.end("{}");
+    }
     if (request.url === "/zstd") {
       response.writeHead(200, { "content-type": "application/json", "content-encoding": "zstd" });
       return response.end("not really zstd");
@@ -192,6 +197,12 @@ describe("relay route, through Next's sendResponse", () => {
     expect(response.statusCode).toBe(303);
     expect(response.headers.location).toBe("http://web.test/");
     expect(response.headers["set-cookie"]).toEqual(["untraded_session=demo; Path=/; HttpOnly"]);
+  });
+
+  it("lets the extension in with its token alone", async () => {
+    const headers = { authorization: "Bearer utx_test" };
+    expect((await raw(`${base}/api/faceit/matches`, headers)).response.statusCode).toBe(200);
+    expect((await raw(`${base}/api/faceit/matches`)).response.statusCode).toBe(401);
   });
 
   it("refuses an encoding fetch does not decode, rather than send it undeclared", async () => {

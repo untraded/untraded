@@ -16,7 +16,14 @@ import { Pager } from "@/components/pager";
 import { buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
-import { getMatches, getMe, MATCH_LIST_PAGE, type MatchStatus, type MatchSummary } from "@/lib/api";
+import {
+  findExtension,
+  getMatches,
+  getMe,
+  MATCH_LIST_PAGE,
+  type MatchStatus,
+  type MatchSummary,
+} from "@/lib/api";
 import { cn } from "@/lib/cn";
 import {
   byPeriod,
@@ -64,6 +71,12 @@ export default async function Matches({
   const [list, me] = await Promise.all([getMatches(offset), getMe()]);
   if (!list) redirect("/");
   const page = pageOf(list.items, offset, MATCH_LIST_PAGE);
+  // Asked for an empty list only, which then leads to the FACEIT matches to import.
+  const faceit =
+    page.items.length === 0 &&
+    !page.beyond &&
+    !me?.demo &&
+    (await findExtension())?.enabled === true;
   const t = await getTranslations("matches");
   const s = await getTranslations("sessions");
   const u = await getTranslations("upload");
@@ -93,7 +106,14 @@ export default async function Matches({
         </div>
       </header>
       {page.items.length === 0 && (
-        <p className="text-muted-foreground">{page.beyond ? t("noMore") : t("empty")}</p>
+        <p className="text-muted-foreground">
+          {page.beyond ? t("noMore") : t("empty")}{" "}
+          {faceit && (
+            <Link href="/upload#faceit" className="text-link underline underline-offset-3">
+              {t("emptyFaceit")}
+            </Link>
+          )}
+        </p>
       )}
       {byPeriod(page.items, now, timeZone).map((group) => {
         const count = (result: "win" | "loss" | "tie") =>

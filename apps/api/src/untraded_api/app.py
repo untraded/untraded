@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The HTTP API: Steam sign-in (`auth`), the matches the user may see (`matches`), their play
 sessions with their report (`sessions`), what an invited player gives on the site
-(`onboarding`), the demos they send (`uploads`), their teams (`teams`), and the admin's routes
-(`admin`).
+(`onboarding`), the demos they send (`uploads`, `extension`), their teams (`teams`), and the
+admin's routes (`admin`).
 
 Every route that reads data runs in one transaction as `untraded_api`, seen as the signed-in
 user (`deps.as_user`): row-level security (ADR 0011) decides what it returns. The admin's
@@ -22,6 +22,7 @@ from untraded_api import (
     admin,
     auth,
     clips,
+    extension,
     feedback,
     matches,
     onboarding,
@@ -34,6 +35,7 @@ from untraded_api import (
 )
 from untraded_api.db import Database
 from untraded_api.deps import COOKIE, refuse_demo_writes
+from untraded_api.faceit_fetch import Downloads
 from untraded_api.settings import Settings
 
 __all__ = ["COOKIE", "create_app"]
@@ -42,6 +44,7 @@ __all__ = ["COOKIE", "create_app"]
 def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) -> FastAPI:
     db = Database(settings.database_url)
     client = steam_client or httpx.Client()
+    downloads = Downloads()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -49,6 +52,7 @@ def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) 
         try:
             yield
         finally:
+            downloads.close()  # before the database: each records that it was cut
             db.close()
             client.close()
 
@@ -61,6 +65,7 @@ def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) 
     app.state.db = db
     app.state.settings = settings
     app.state.steam_client = client
+    app.state.faceit_downloads = downloads
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -74,6 +79,7 @@ def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) 
     app.include_router(admin.router)
     app.include_router(uploads.router)
     app.include_router(uploads.team_router)
+    app.include_router(extension.router)
     app.include_router(teams.router)
     app.include_router(teams.admin_router)
     app.include_router(team_matches.router)

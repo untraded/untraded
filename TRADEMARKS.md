@@ -11,8 +11,8 @@ maintainers, so that people know what they are getting. This policy says how you
 It is inspired by the policies of Rust, Mozilla and Matrix.
 
 The marks covered: the name "Untraded", the "cote" logo (two squares linked by a diagonal) and the
-wordmark, in every version in this repository (`docs/brand/`, the site's icons and its `Logo`
-component). The Untraded Authors hold the rights to them. They are not covered by the code's
+wordmark, in every version in this repository (`docs/brand/`, the icons of the site and of
+the browser extension, and the site's `Logo` component). The Untraded Authors hold the rights to them. They are not covered by the code's
 licences: their files are marked `LicenseRef-Untraded-Trademark` (see `REUSE.toml`).
 
 ## You may, without asking

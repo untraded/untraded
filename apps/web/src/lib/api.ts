@@ -517,8 +517,9 @@ export interface UploadLine {
   mode: string;
   map: string | null;
   played_at: string | null;
-  state: "processing" | "ready" | "refused" | "failed";
-  /** Why it was refused or failed: `not_a_demo`, `corrupt`, `too_large`, `unsupported_mode`,
+  /** `fetching`: the server is downloading it from FACEIT (a link the extension sent). */
+  state: "fetching" | "processing" | "ready" | "refused" | "failed";
+  /** Why it was refused or failed: `expired`, `download_failed` (FACEIT links), `not_a_demo`, `corrupt`, `too_large`, `unsupported_mode`,
    * `not_a_player`, `parse_failed`; for a team's, `not_enough_roster` instead of `not_a_player`. */
   reason: string | null;
   /** Who sent a team's upload, read in a team's history only: null there once the sender's
@@ -531,6 +532,23 @@ export interface UploadList {
   refusal: UploadRefusal | null;
   /** The largest file the API takes. */
   max_bytes: number;
+}
+
+/** The FACEIT extension on this account: whether the instance takes its links, and its token. */
+export interface ExtensionState {
+  enabled: boolean;
+  linked_at: string | null;
+  last_used_at: string | null;
+  install: { firefox: string | null; chrome: string | null };
+}
+
+/** The player's FACEIT matches not imported yet, newest first. */
+export interface FaceitMatches {
+  /** No API key here; no FACEIT account for this Steam account; FACEIT does not answer. */
+  faceit: "ok" | "off" | "not_found" | "unavailable";
+  /** Why a link sent now would be refused. */
+  refusal: UploadRefusal | null;
+  items: { faceit_id: string; url: string; finished_at: string; map: string | null }[];
 }
 
 /** The cookie header to forward: only our session cookie. */
@@ -867,6 +885,8 @@ export const findSessions = (offset = 0) =>
 export const findMatches = (offset = 0) =>
   apiGetOptional<MatchList>(`/matches?limit=30&offset=${offset}`);
 export const getUploads = () => apiGet<UploadList>("/uploads");
+/** The FACEIT extension, `null` when the API predates it: the pages then do without. */
+export const findExtension = () => apiGetOptional<ExtensionState>("/extension");
 /** A team's uploads, for a member who reads its matches: the 404 page for anyone else. */
 export const getTeamUploads = (slug: string) =>
   apiGet<UploadList>(`/teams/${encodeURIComponent(slug)}/uploads`);

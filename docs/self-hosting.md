@@ -56,12 +56,15 @@ stack variables.
 | `BOT_ACCOUNT_NAME` | yes | the bot's account name |
 | `BOT_REFRESH_TOKEN` | first start | the bot's refresh token, if you have one (see below) |
 | `UNTRADED_DEMO_RETENTION_DAYS` | no | days to keep raw demos after parsing; unset keeps them, `0` deletes them once parsed |
+| `UNTRADED_UPLOAD_RETENTION_DAYS` | no | the same for the demos players send, files and FACEIT links, which weigh about twice a Valve demo: the shorter of the two applies. Unset, they are kept like the others |
 | `UNTRADED_ADMIN_STEAM_IDS` | for invitations | SteamID64s of the admins, comma-separated. From the site's admin pages (API: `/admin`) they invite players, pause, resume or remove a followed player, erase a player, and follow the jobs, the collector, the backups and the disk |
 | `UNTRADED_SIGNUP` | no | who may create an account. `invite` (the default): only a player an admin invited, or who comes by a team's invitation link; anyone else may ask for an invitation, which admins see at `/admin`. `open`: anyone who signs in with Steam gets an account. Either way, every new player agrees to the consent text before anything else, and nothing of theirs is collected until they give their codes. Keep `invite` for a private instance: `open` lets the whole internet in |
 | `UNTRADED_MAX_USERS` | no | with `UNTRADED_SIGNUP=open`, the most accounts open sign-up lets in; past it, a newcomer is told the beta is full and may ask for a place (admins' invitations and teams' links still work). Counted: real accounts not erased, whatever their consent (an account that has not consented yet, or withdrew, may consent at any time): only erasing an account frees its place (`/admin` shows the count). An erased player may sign up again once the erasure is done, as a new account. Unset or `0`: no cap. Mind the load: each new player's past month of Premier matches is downloaded and parsed, by a single worker |
 | `UNTRADED_TEAMS` | no | team mode: `off` (the default) or `on`. Off, an admin creates no team, nobody joins one and no invitation link is made; the teams that exist (the demo's included) stay readable. Turn it on only once the consent text your players agree to covers teams (see "Teams") |
 | `UNTRADED_DEMO_STEAM_ID` | no | the demo account's SteamID64 (`76561190000100001`), once loaded (`untraded-worker import-demo`, below): `/api/auth/demo` opens it to anyone, read-only, and the landing page offers it (give the web service the same value; `compose.yaml` does). Only a fake id (below `76561197960265728`) is accepted |
-| `FACEIT_API_KEY` | no | a FACEIT Data API key (server side, from FACEIT's developer portal): FACEIT demos sent from the site take the date of their match instead of the file's (the download's) |
+| `FACEIT_API_KEY` | no | a FACEIT Data API key (server side, from FACEIT's developer portal): FACEIT demos sent from the site take the date of their match instead of the file's (the download's), and the browser extension lists the matches to import |
+| `UNTRADED_FACEIT_LINKS` | no | `on` lets players import FACEIT matches with the browser extension ("FACEIT matches", below); `off`, the default, refuses every link and new token at once |
+| `UNTRADED_EXTENSION_FIREFOX_URL`, `UNTRADED_EXTENSION_CHROME_URL` | no | where players install the extension from (https), shown in their settings |
 | `UNTRADED_CONSENT_VERSION` | no | the version of the consent text invited players agree to on the site (`2`, which covers the demos players send). Change it when the text changes: players then agree again |
 | `UNTRADED_ALLOW_PRIVATE_DEMO_URLS` | no | `1` lets the worker download demos from private addresses (a server on your own network). Off by default: a demo URL never reaches a private, loopback or cloud metadata address |
 | `UNTRADED_BACKUP_HOUR`, `UNTRADED_BACKUP_KEEP_DAYS`, `UNTRADED_BACKUP_KEEP_WEEKS` | no | when the daily database dump runs (3, UTC) and how many are kept: 7 daily, plus 4 weekly (Sunday's) |
@@ -217,7 +220,7 @@ A match goes `downloading`, then `parsing`, then `ready` (a demo a player sent s
   why. A job that fails waits and retries (`queued` again, with its `last_error`) until then.
 - For a demo a player sent: `unavailable` also when it was refused, with the reason in
   `match_source.rejected` (`not_a_demo`, `corrupt`, `too_large`, `unsupported_mode`,
-  `not_a_player`).
+  `not_a_player`; `expired` or `download_failed` for a FACEIT link).
 - A match that stays `downloading` or `parsing` with nothing failing may be waiting for disk space
   (below, "Disk space").
 
@@ -298,6 +301,29 @@ worker deletes the file after 24 hours untouched; it looks every hour.
 | `uploads` | demos and clips players sent, until the worker moves them to `store` (minutes) | no |
 | `clips-cache` | with an SFTP clip store, the copies of the clips last watched (2 GB at most) | no |
 | `clips-sftp` | empty, unless you keep the SFTP clip store's key in it (see "Team clips") | no: keep the key elsewhere too |
+
+## FACEIT matches
+
+Players send FACEIT demos as files from the upload page. With `UNTRADED_FACEIT_LINKS=on`, the
+browser extension spares them the file: the player links it to their account once (Settings),
+opens a demo on FACEIT themselves ("Watch demo"), and the extension sends the demo's link, which
+the API downloads. Check that FACEIT's terms suit you before turning it on; `off` stops it at once,
+for the extensions already linked too.
+
+- **The link** is signed by FACEIT and lives 5 minutes, so the download starts at once, in the API,
+  whatever the worker is doing: 6 at a time, 2 per player. It is never stored or logged. The
+  API only downloads from FACEIT's demo hosts over HTTPS, never from a private address, and
+  follows no redirect. It needs outbound HTTPS, nothing inbound.
+- **Afterwards** it is an upload like any other: the same size limit, quotas and free disk
+  (`UNTRADED_UPLOAD*`), then the worker. A download cut short (a restart of the API, a lost
+  connection) fails, and the player opens the demo again; stop the API with it in mind.
+- **The list of matches to import** needs `FACEIT_API_KEY`: FACEIT is asked for the recent matches
+  of a player who consents and has linked the extension, at most every 5 minutes. Without the key,
+  the list is empty and sending a link still works, dated from the file.
+- **The token** the extension keeps opens the three `/faceit` routes alone. Linking again replaces
+  it, unlinking deletes it, and so does erasing the account.
+- **The disk**: a FACEIT demo weighs 200 to 300 MB, and 20 a day per player are allowed. On a small
+  disk, set `UNTRADED_UPLOAD_RETENTION_DAYS` (2, for example: long enough for a nightly copy).
 
 ## Team clips
 
@@ -415,6 +441,7 @@ followed by the collector. The worker's `erase_player` job then deletes:
 
 - their account, with their sources and encrypted codes, consents, sign-in sessions, votes,
   invitation and personal workspace;
+- the extension's token, and which FACEIT matches they imported;
 - their play sessions, advice and aggregates;
 - the matches no other user played in: rows, Parquet and raw demo;
 - their memberships and their rows of every roster (history included).

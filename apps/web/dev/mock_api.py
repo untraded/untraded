@@ -28,6 +28,8 @@ dump and copy, disk filling up) or `failing` (no dump, the copy failed, disk nea
 `/api/mock/signup/<mode>` switches how newcomers get in (`GET /signup`, the landing's texts):
 `invite` (the default), `open` or `full` (open, cap reached: `/api/auth/steam` then comes back
 with `?signin=full` and no session, to show the request for a place).
+`/api/mock/faceit/<state>` switches the FACEIT import: its extension, its matches, its refusals
+(see `FACEIT_STATES`).
 `/api/mock/team-mode/<mode>` switches team mode (`UNTRADED_TEAMS`): `on` (the default here, so
 that every team screen shows) or `off` (as a new instance: no team created or joined, existing
 teams readable).
@@ -45,6 +47,7 @@ import json
 import os
 import random
 import re
+import time
 import urllib.parse
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -854,11 +857,14 @@ def team_uploads_get(handler: Handler, path: str) -> bool:
 def upload_line(item: dict[str, Any]) -> dict[str, Any]:
     line = {"sent_by": None} | {k: v for k, v in item.items() if not k.startswith("_")}
     outcome = item["_outcome"]
-    if dt.datetime.now(dt.UTC) < item["_ready_at"]:
+    now = dt.datetime.now(dt.UTC)
+    if "_fetched_at" in item and now < item["_fetched_at"]:
+        return line | {"state": "fetching", "reason": None, "map": None}
+    if now < item["_ready_at"]:
         return line | {"state": "processing", "reason": None, "map": None}
     if outcome == "ready":
         return line | {"state": "ready", "reason": None}
-    state = "failed" if outcome == "parse_failed" else "refused"
+    state = "failed" if outcome in ("parse_failed", "expired", "download_failed") else "refused"
     return line | {"state": state, "reason": outcome}
 
 
@@ -919,6 +925,170 @@ def receive_upload(handler: Handler, query: str) -> None:
     if team is not None:
         TEAM_UPLOADS.setdefault(team["slug"], []).insert(0, item | {"sent_by": "you"})
         return handler.reply(202, {"upload_id": item["upload_id"]})
+    UPLOADS.insert(0, item)
+    return handler.reply(202, {"upload_id": item["upload_id"]})
+
+
+# The FACEIT import. `/mock/faceit/<state>` goes back to a fresh start in that state:
+# - the extension: `linked` (the default), `unlinked`, `noinstall` (unlinked, no install links),
+#   `disabled` (the instance takes no links), `cut` (the same, with an extension still linked),
+#   `missing` (an API without these routes: 404);
+# - FACEIT: `nokey`, `not_found`, `unavailable`, `empty` (nothing left), `slow`
+#   (6 s), `hang` (past the site's wait), `broken` (500);
+# - a refusal of the links: `consent`, `quota`, `busy`, `disk_full`;
+# - linking: `refuse_off`, `refuse_consent`, `refuse_error` (500).
+# `POST /faceit/links` takes the last token given; a link whose address holds `expired` or `broken`
+# is downloaded then fails, another one joins the uploads.
+FACEIT_STATES: dict[str, dict[str, Any]] = {
+    "linked": {},
+    "unlinked": {"linked": False},
+    "noinstall": {"linked": False, "install": False},
+    "disabled": {"linked": False, "enabled": False},
+    "cut": {"enabled": False},
+    "missing": {"missing": True},
+    "nokey": {"faceit": "off"},
+    "not_found": {"faceit": "not_found"},
+    "unavailable": {"faceit": "unavailable"},
+    "empty": {"count": 0},
+    "slow": {"wait": 6},
+    "hang": {"wait": 20},
+    "broken": {"broken": True},
+    "consent": {"refusal": "consent", "token": (409, "consent")},
+    "quota": {"refusal": "quota"},
+    "busy": {"refusal": "busy"},
+    "disk_full": {"refusal": "disk_full"},
+    "refuse_off": {"linked": False, "token": (503, "off")},
+    "refuse_consent": {"linked": False, "token": (409, "consent")},
+    "refuse_error": {"linked": False, "token": (500, None)},
+}
+FACEIT: dict[str, Any] = {}
+FACEIT_ROUTES = re.compile(r"/extension|/extension/token|/faceit/(matches|links(/[0-9a-f-]+)?)")
+FACEIT_LINK = re.compile(
+    r"https://(?:[a-z0-9-]+\.)+(?:faceit-cdn\.net|backblazeb2\.com)/[^?]*"
+    r"(1-[0-9a-f-]{36})[^?/]*\.dem\.(?:zst|gz)(?:\?.*)?"
+)
+
+
+def set_faceit(name: str) -> bool:
+    if name not in FACEIT_STATES:
+        return False
+    state = FACEIT_STATES[name]
+    items = []
+    for n in range(state.get("count", 8)):
+        faceit_id = f"1-{mock_id(6, n + 1)}"
+        items.append(
+            {
+                "faceit_id": faceit_id,
+                "url": f"https://www.faceit.com/en/cs2/room/{faceit_id}",
+                "finished_at": iso(NOW - dt.timedelta(hours=3 + 19 * n)),
+                "map": None,
+            }
+        )
+    linked = state.get("linked", True)
+    FACEIT.clear()
+    FACEIT.update(state)
+    FACEIT.update(
+        items=items,
+        linked_at=iso(NOW - dt.timedelta(days=3)) if linked else None,
+        last_used_at=iso(NOW - dt.timedelta(hours=20)) if linked else None,
+        bearer=None,
+    )
+    return True
+
+
+set_faceit("linked")
+
+
+def faceit_request(handler: Handler, method: str, path: str, body: dict[str, Any]) -> bool:
+    """The extension's and FACEIT's routes; `False` for any other path."""
+    if FACEIT.get("missing") or not FACEIT_ROUTES.fullmatch(path):
+        return False
+    session = handler.signed_in()
+    given = (handler.headers.get("authorization") or "").removeprefix("Bearer ")
+    token = given.startswith("utx_") and given == FACEIT["bearer"]
+    allowed = session if path.startswith("/extension") else token or session
+    if method == "POST" and path == "/faceit/links":
+        allowed = token
+    if not allowed:
+        handler.reply(401, {"detail": "not signed in"})
+        return True
+    now = iso(dt.datetime.now(dt.UTC).replace(microsecond=0))
+    if token:
+        FACEIT["last_used_at"] = now
+    enabled = FACEIT.get("enabled", True)
+    if (method, path) == ("GET", "/extension"):
+        shops = FACEIT.get("install", True)
+        install = {
+            "firefox": "https://addons.mozilla.org/" if shops else None,
+            "chrome": "https://chromewebstore.google.com/" if shops else None,
+        }
+        state = {k: FACEIT[k] for k in ("linked_at", "last_used_at")}
+        handler.reply(200, {"enabled": enabled, "install": install} | state)
+    elif (method, path) == ("POST", "/extension/token"):
+        status, reason = FACEIT.get("token", (201, None) if enabled else (503, "off"))
+        if status != 201:
+            handler.reply(status, {"detail": {"reason": reason}})
+        else:
+            FACEIT.update(bearer=f"utx_{uuid.uuid4().hex}", linked_at=now, last_used_at=None)
+            handler.reply(201, {"token": FACEIT["bearer"]})
+    elif (method, path) == ("DELETE", "/extension/token"):
+        FACEIT.update(bearer=None, linked_at=None, last_used_at=None)
+        handler.reply(204)
+    elif (method, path) == ("GET", "/faceit/matches"):
+        time.sleep(FACEIT.get("wait", 0))
+        refusal = FACEIT.get("refusal") if enabled else "off"
+        # As the API: FACEIT is asked only for a player who agreed and linked the extension.
+        asked = enabled and FACEIT["linked_at"] and refusal != "consent" and not handler.demo()
+        faceit = FACEIT.get("faceit", "ok") if asked else "off"
+        if FACEIT.get("broken"):
+            handler.reply(500, {"detail": "internal error"})
+        else:
+            items = FACEIT["items"] if faceit == "ok" else []
+            handler.reply(200, {"faceit": faceit, "refusal": refusal, "items": items})
+    elif (method, path) == ("POST", "/faceit/links"):
+        receive_link(handler, str(body.get("url", "")), enabled)
+    elif method == "GET" and path.startswith("/faceit/links/"):
+        found = next((u for u in UPLOADS if u["upload_id"] == path.rsplit("/", 1)[1]), None)
+        if found is None:
+            handler.reply(404, {"detail": {"reason": "not_found"}})
+        else:
+            line = upload_line(found)
+            match_id = line["match_id"] if line["state"] == "ready" else None
+            handler.reply(
+                200, {"state": line["state"], "reason": line["reason"], "match_id": match_id}
+            )
+    else:
+        handler.reply(405, {"detail": "method not allowed"})
+    return True
+
+
+def receive_link(handler: Handler, url: str, enabled: bool) -> None:
+    """`POST /faceit/links`: the checks of the API, then an upload that is first downloaded."""
+    refusal = FACEIT.get("refusal") if enabled else "off"
+    if refusal:
+        return handler.reply(UPLOAD_STATUS[refusal], {"detail": {"reason": refusal}})
+    found = FACEIT_LINK.fullmatch(url)
+    if found is None:
+        return handler.reply(422, {"detail": {"reason": "bad_link"}})
+    if any(u.get("_faceit_id") == found[1] for u in UPLOADS):
+        return handler.reply(409, {"detail": {"reason": "already"}})
+    FACEIT["items"] = [i for i in FACEIT["items"] if i["faceit_id"] != found[1]]
+    outcomes = {"expired": "expired", "broken": "download_failed"}
+    now = dt.datetime.now(dt.UTC)
+    n = len(UPLOADS)
+    match = MATCHES[1 + n % 10]
+    item = {
+        "upload_id": mock_id(5, 200 + n),
+        "match_id": match["id"],
+        "received_at": iso(now.replace(microsecond=0)),
+        "mode": "faceit",
+        "map": match["map"],
+        "played_at": match["played_at"],
+        "_faceit_id": found[1],
+        "_outcome": next((o for key, o in outcomes.items() if key in url), "ready"),
+        "_fetched_at": now + PROCESSING / 2,
+        "_ready_at": now + PROCESSING,
+    }
     UPLOADS.insert(0, item)
     return handler.reply(202, {"upload_id": item["upload_id"]})
 
@@ -2378,6 +2548,8 @@ class Handler(BaseHTTPRequestHandler):
             invite = invite if TEAM_MODE["open"] else ""
             back = f"{WEB}/join/{urllib.parse.quote(invite, safe='')}" if invite else f"{WEB}/"
             return self.reply(303, headers={"location": back, "set-cookie": cookie})
+        if faceit_request(self, "GET", path, {}):
+            return None
         if team_uploads_get(self, path):
             return None
         if team_get(self, path, query):
@@ -2393,6 +2565,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(404, {"detail": f"states: {', '.join(TEAM_STATES)}"})
             reset_teams(found[1])
             return self.reply(303, headers={"location": f"{WEB}/"})
+        if found := re.fullmatch(r"/mock/faceit/(\w+)", path):
+            if not set_faceit(found[1]):
+                return self.reply(404, {"detail": f"states: {', '.join(FACEIT_STATES)}"})
+            return self.reply(303, headers={"location": f"{WEB}/upload"})
         if found := re.fullmatch(r"/mock/team-mode/(\w+)", path):
             if found[1] not in ("on", "off"):
                 return self.reply(404, {"detail": "modes: on, off"})
@@ -2537,6 +2713,8 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(size) or b"{}")
         if self.path == "/auth/logout":
             return self.reply(204, headers={"set-cookie": f"{COOKIE}=; Path=/; Max-Age=0"})
+        if faceit_request(self, "POST", path, body):
+            return None
         if not self.signed_in():
             return self.reply(401, {"detail": "not signed in"})
         if team_write(self, "POST", path, body):
@@ -2634,6 +2812,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         if self.demo() and not self.path.startswith("/auth/logout"):
             return refused(self, 403, "demo")
+        if faceit_request(self, "DELETE", self.path, {}):
+            return None
         if not self.signed_in():
             return self.reply(401, {"detail": "not signed in"})
         if team_write(self, "DELETE", self.path, {}):

@@ -1,0 +1,75 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: 2026 The Untraded Authors
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width">
+    <title>Untraded</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <header>
+      <h1>Untraded</h1>
+      <span id="instance"></span>
+    </header>
+    <main>
+      <p id="alert" role="alert"></p>
+
+      <section id="access" hidden>
+        <h2 data-t="access_title">An access is missing</h2>
+        <p data-t="access_text">Your browser has not allowed the extension on:</p>
+        <ul id="missing"></ul>
+        <button type="button" class="primary" id="allow" data-t="access_button">Allow</button>
+      </section>
+
+      <section id="run" hidden>
+        <p class="muted" id="run-progress"></p>
+        <div role="status">
+          <h2 id="run-title">Untraded</h2>
+          <p id="run-text"></p>
+          <p class="muted" id="run-note"></p>
+        </div>
+        <div class="row" id="run-buttons">
+          <button type="button" class="primary" id="resume" data-t="button_resume">Go to the match</button>
+          <button type="button" id="skip" data-t="button_skip">Skip this match</button>
+          <button type="button" id="stop" data-t="button_stop">Stop</button>
+        </div>
+      </section>
+
+      <section id="matches" hidden>
+        <div role="status"><h2 id="count">Untraded</h2></div>
+        <p id="matches-text"></p>
+        <button type="button" class="primary" id="import" data-t="import_button">Import</button>
+        <ol id="list"></ol>
+      </section>
+
+      <section id="unlinked" hidden>
+        <h2 data-t="link_title">Link your account</h2>
+        <p data-t="link_text">In Untraded's settings, under “FACEIT extension”, press “Link”.</p>
+        <button type="button" class="primary" id="settings" data-t="link_button">Open the settings</button>
+      </section>
+
+      <details id="manual" hidden>
+        <summary data-t="manual_title">Link by hand, or another instance</summary>
+        <form id="form">
+          <label for="address" data-t="manual_address">Address of the instance</label>
+          <input id="address" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="plain">
+          <p class="warn" id="plain" role="status"></p>
+          <label for="token" data-t="manual_token">Token</label>
+          <input id="token" type="password" autocomplete="off" aria-describedby="token-help">
+          <p class="muted" id="token-help" data-t="manual_token_help">Shown in the settings. Leave it empty to press “Link” there afterwards.</p>
+          <button type="submit" data-t="manual_button">Save</button>
+        </form>
+      </details>
+
+      <div class="options" id="options" hidden>
+        <div class="check"><input type="checkbox" id="always"><label for="always" data-t="always">Always send the FACEIT demos I download, even outside an import</label></div>
+        <button type="button" class="quiet" id="unlink" data-t="unlink">Unlink this account</button>
+      </div>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

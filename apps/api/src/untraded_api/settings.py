@@ -88,6 +88,16 @@ class Settings:
     """`UNTRADED_MAX_USERS`, in open sign-up: past this many accounts (`signup_accounts()`), a
     new account asks for an invitation instead. Unset or 0: no cap. Invitations ignore it."""
 
+    faceit_links: bool = False
+    """`UNTRADED_FACEIT_LINKS=on`: players may send the link of a FACEIT demo with the browser
+    extension, and the API downloads it. `off`, the default, refuses new tokens and links at
+    once, an existing token's included."""
+    extension_firefox_url: str | None = None
+    """`UNTRADED_EXTENSION_FIREFOX_URL`: where the extension is installed from, shown on the
+    site."""
+    extension_chrome_url: str | None = None
+    """`UNTRADED_EXTENSION_CHROME_URL`, the same."""
+
     @classmethod
     def from_env(cls) -> Settings:
         url = os.environ.get(
@@ -119,6 +129,9 @@ class Settings:
             signup_open=signup_mode(os.environ.get("UNTRADED_SIGNUP")) == "open",
             max_users=max_users(os.environ.get("UNTRADED_MAX_USERS")),
             teams=teams_mode(os.environ.get("UNTRADED_TEAMS")) == "on",
+            faceit_links=on_off("UNTRADED_FACEIT_LINKS"),
+            extension_firefox_url=https_url("UNTRADED_EXTENSION_FIREFOX_URL"),
+            extension_chrome_url=https_url("UNTRADED_EXTENSION_CHROME_URL"),
             clip_store=clips.from_env(),
             clip_max_bytes=int(float(os.environ.get("UNTRADED_CLIP_MAX_MB", "30")) * 1e6),
             clip_max_seconds=round(float(os.environ.get("UNTRADED_CLIP_MAX_SECONDS", "30"))),
@@ -189,3 +202,20 @@ def teams_mode(value: str | None) -> str:
     if mode not in TEAMS_MODES:
         raise ValueError("UNTRADED_TEAMS must be `off` or `on`")
     return mode
+
+
+def on_off(variable: str) -> bool:
+    """A switch, `off` when unset; anything else than `on` or `off` is refused at start."""
+    value = os.environ.get(variable, "").strip().lower() or "off"
+    if value not in ("off", "on"):
+        raise ValueError(f"{variable} must be `off` or `on`")
+    return value == "on"
+
+
+def https_url(variable: str) -> str | None:
+    """A page the site links to, or None when unset; anything but https is refused at start (a
+    `javascript:` address, for one)."""
+    value = os.environ.get(variable, "").strip()
+    if value and not value.startswith("https://"):
+        raise ValueError(f"{variable} must be an https address")
+    return value or None
