@@ -26,6 +26,8 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `UNTRADED_ADMIN_STEAM_IDS` | unset (no admin) | SteamID64s of the admins, comma-separated: only they reach the `/admin` routes (403 otherwise) |
 | `UNTRADED_DEMO_STEAM_ID` | unset (no demo) | the demo account loaded by `untraded-worker import-demo` (`76561190000100001`): `/auth/demo` opens it to anyone, read-only. A real SteamID64 is refused at start |
 | `FACEIT_API_KEY` | unset | a FACEIT Data API key (server side): a FACEIT demo sent takes the date of its match, read from its file name (`1-<uuid>…`); unset, the date the player gives stays |
+| `UNTRADED_FACEIT_LINKS` | `off` | `on`: the browser extension may send the links of FACEIT demos, which the API downloads (`faceit_fetch.py`) |
+| `UNTRADED_EXTENSION_FIREFOX_URL`, `UNTRADED_EXTENSION_CHROME_URL` | unset | where the extension is installed from (https) |
 | `UNTRADED_CONSENT_VERSION` | `2` | the version of the consent text the site shows: a player agrees to this one, and again when it changes |
 | `UNTRADED_SECRET_KEY` | unset | the collector's key (32 bytes, base64): encrypts the authentication code a player gives on the site. Unset, players cannot give their codes (503) |
 | `STEAM_WEB_API_KEY` | unset | checks a player's codes with Steam before keeping them; unset, they are kept unchecked |
@@ -61,6 +63,11 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `POST /uploads?name=&mode=&played_at=` | a demo the player sends, as the request body (`.dem`, `.dem.bz2`, `.dem.gz` or `.dem.zst`), streamed to the uploads directory and checked as it arrives. `mode` is `faceit`, `esea` or `scrim`; the worker recognises a demo from Valve's servers as Premier whatever the choice. 202 with its id, then the worker's `ingest_upload`. Refusals name their reason: `not_a_demo` (422), `too_large` (413), `disk_full` (507), `consent` (409), `quota` or `busy` (429); 503 when uploads are off |
 | `GET /uploads/faceit/{match_id}` | when a FACEIT match started (`played_at`, null when FACEIT cannot say or no key is set), for the upload form |
 | `GET /uploads` | the player's uploads of the last 30 days, newest first (`processing`, `ready`, `refused` or `failed`, with the reason), the largest file accepted, and why a new one would be refused, if it would |
+| `GET /extension` | whether the browser extension may be used here, when it was linked and last used, and where to install it |
+| `POST /extension/token`, `DELETE /extension/token` | a new token for the extension (`utx_…`, shown once, replaces the previous one), and unlinking it. 503 `off`, 409 `consent` |
+| `GET /faceit/matches` | (session or token) the FACEIT matches of the last 28 days to import, 20 at most, and why a link would be refused now, if it would |
+| `POST /faceit/links` | (token only) `{"url"}`, the signed link of a FACEIT demo: downloaded at once, then an upload like any other. 202 with its id; 503 `off`, 422 `bad_link`, 409 `already` or `consent`, 429 `quota` or `busy`, 507 `disk_full` |
+| `GET /faceit/links/{upload_id}` | (session or token) what became of it: `fetching`, `processing`, `ready`, `refused` or `failed`, with the reason |
 | `GET /admin/players` | every player, newest first, with their state (`invited`, `joined`, `consented`, `followed`, `paused`, `withdrawn`), consent, source and matches |
 | `POST /admin/invitations` | invites a Steam account (`steam_id`, `display_name`): its first sign-in creates the user |
 | `GET /admin/invitation-requests`, `DELETE /admin/invitation-requests/{steam_id}` | the accounts that asked for an invitation, oldest first, and dismissing one; inviting an account (`POST /admin/invitations`) removes its request |
@@ -78,6 +85,8 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
   Admins invite from the site; the collector's `add-source` also creates a user.
 - The cookie (`untraded_session`, `HttpOnly`, `SameSite=Lax`, `Secure` over https) holds a
   random token; the database keeps its sha256 only.
+- The browser extension's token (`Authorization: Bearer utx_…`, kept as its sha256) opens the
+  routes marked (token) above and no other.
 - Every request runs in one transaction as `untraded_api`, with `app.user_id` set: row-level
   security (ADR 0011) decides what it sees. The role reads; it writes only the player's own
   consent and votes, and the rest (their codes, uploads and erasure) through database functions

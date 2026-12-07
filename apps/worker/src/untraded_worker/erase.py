@@ -4,7 +4,8 @@
 
 Afterwards the player is what any non-registered player of a match is:
 - their account goes with everything tied to it: sources and their encrypted codes, consents,
-  sign-in sessions, votes, invitation (or request for one) and personal workspace;
+  sign-in sessions, votes, invitation (or request for one), personal workspace, the browser
+  extension's token and the FACEIT ids of their uploads;
 - their play sessions, advice and aggregates go too;
 - they leave every team: memberships, roster rows (history included) and followed-player rows go,
   and the teams' access to the matches that stay is recomputed. An owner must hand their teams
