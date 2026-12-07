@@ -325,6 +325,18 @@ class Disk(BaseModel):
     free: int
 
 
+WORKER_PARSE_MIN_FREE = 2_500_000_000
+"""`untraded_worker.disk.PARSE_MIN_FREE`."""
+
+
+class StoreDisk(Disk):
+    min_free: int
+    """`UNTRADED_WORKER_MIN_FREE_GB`, in bytes: below it, the worker postpones downloads (0:
+    never)."""
+    parse_min_free: int
+    """Below it, the worker postpones parses too."""
+
+
 class Health(BaseModel):
     database_bytes: int
     jobs: dict[str, int]
@@ -339,6 +351,9 @@ class Health(BaseModel):
     backups: Backups
     disk: Disk | None
     """The disk the backups are on (on one server, the disk of every volume)."""
+    store_disk: StoreDisk | None = None
+    """The disk of the store (demos and Parquet), and the worker's thresholds on it; null without
+    a store here."""
 
 
 def _backups(directory: str | None) -> tuple[Backups, Disk | None]:
@@ -396,6 +411,15 @@ def health(conn: AdminDep, settings: SettingsDep) -> Health:
         "FROM ingest_source WHERE kind = 'valve_bot'"
     ).fetchone()
     backups, disk = _backups(settings.backups_dir)
+    store_disk = None
+    if settings.store_dir is not None and Path(settings.store_dir).is_dir():
+        usage = shutil.disk_usage(settings.store_dir)
+        store_disk = StoreDisk(
+            total=usage.total,
+            free=usage.free,
+            min_free=settings.worker_min_free_bytes,
+            parse_min_free=min(settings.worker_min_free_bytes, WORKER_PARSE_MIN_FREE),
+        )
     return Health(
         database_bytes=size[0] if size else 0,
         jobs=jobs,
@@ -408,4 +432,5 @@ def health(conn: AdminDep, settings: SettingsDep) -> Health:
         },
         backups=backups,
         disk=disk,
+        store_disk=store_disk,
     )

@@ -9,6 +9,7 @@ import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
 import {
   type CheckState,
+  diskPanelState,
   diskState,
   dumpState,
   jobsState,
@@ -16,6 +17,7 @@ import {
   offsiteState,
   overall,
   sourcesState,
+  workerGuard,
 } from "@/lib/admin-health";
 import { adminOnlyMetadata } from "@/lib/admin-metadata";
 import { getAdminHealth, getMe } from "@/lib/api";
@@ -48,9 +50,11 @@ export default async function AdminHealth() {
   const dump = dumpState(backups, now);
   const offsite = offsiteState(backups.offsite, now);
   const disk = diskState(health.disk);
+  const guard = workerGuard(health.store_disk);
+  const diskPanel = diskPanelState(disk.state, guard);
   const jobs = jobsState(health);
   const sources = sourcesState(health.sources);
-  const summary = overall([dump, offsite.state, disk.state, jobs, sources]);
+  const summary = overall([dump, offsite.state, diskPanel, jobs, sources]);
   const chip = (state: CheckState) => <CheckChip state={state} label={t(`checks.${state}`)} />;
   const ago = (at: string) => format.relativeTime(new Date(at), now);
   return (
@@ -119,7 +123,7 @@ export default async function AdminHealth() {
               <p className="text-muted-foreground">{t("noOffsite")}</p>
             )}
           </Panel>
-          <Panel title={t("disk")} aside={chip(disk.state)} bodyClassName="text-sm">
+          <Panel title={t("disk")} aside={chip(diskPanel)} bodyClassName="text-sm">
             {health.disk && disk.used !== null ? (
               <>
                 <p className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -145,6 +149,15 @@ export default async function AdminHealth() {
               </>
             ) : (
               <p className="text-muted-foreground">{t("noDisk")}</p>
+            )}
+            {guard && (
+              <p className={cn("mt-2", guard.held ? "text-destructive" : "text-muted-foreground")}>
+                {t(`workerGuard.${guard.held ?? "none"}`, {
+                  free: bytes(guard.free, locale),
+                  min: bytes(guard.minFree, locale),
+                  parse: bytes(guard.parseMinFree, locale),
+                })}
+              </p>
             )}
           </Panel>
           <Panel title={t("sources")} aside={chip(sources)} bodyClassName="text-sm">

@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 The Untraded Authors
 # SPDX-License-Identifier: AGPL-3.0-only
 """`untraded-worker run`: process the job queue (UNTRADED_DATABASE_URL, UNTRADED_STORE_DIR,
-UNTRADED_UPLOADS_DIR, UNTRADED_UPLOAD_MAX_DEMO_GB, UNTRADED_DEMO_RETENTION_DAYS); `--kinds` and
+UNTRADED_UPLOADS_DIR, UNTRADED_UPLOAD_MAX_DEMO_GB, UNTRADED_DEMO_RETENTION_DAYS,
+UNTRADED_WORKER_MIN_FREE_GB); `--kinds` and
 `--skip-kinds` split the kinds between workers (an optional second one for the downloads).
 `untraded-worker replays`: write the 2D viewer's round replays of the matches parsed before.
 `untraded-worker swings`: write the `swing` table of the matches parsed before.
@@ -34,6 +35,7 @@ from untraded_worker import (
     demo,
     demo_dates,
     demo_team,
+    disk,
     faceit_links,
     isolated,
     levels,
@@ -175,7 +177,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     clip_store = clips.from_env()
     if clip_store is None:
         logging.warning("no clip store (UNTRADED_CLIPS_STORE): team clips are not processed")
-    known = handlers(store, uploads, clip_store)
+    min_free = disk.min_free_bytes()
+    known = handlers(store, uploads, clip_store, min_free=min_free)
     kinds = _kinds(args.kinds) or list(known)
     skipped = _kinds(args.skip_kinds)
     unknown = (set(kinds) | set(skipped)) - set(known)
@@ -190,6 +193,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         Periodic(levels.EVERY, levels.compute_levels),
         Periodic(RETENTION_EVERY, retention.purge_sessions),
         Periodic(demo_dates.EVERY, demo_dates.shift),
+        Periodic(disk.SWEEP_EVERY, disk.SweepIncoming(store)),
         Periodic(RETENTION_EVERY, faceit_links.Sweep(uploads)),
     ]
     if keep is not None or keep_uploads is not None:
@@ -201,6 +205,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     if args.name:
         worker.name = args.name
+    if min_free <= 0:
+        logging.warning("no free space guard (%s=0): a full disk stops the database", disk.VARIABLE)
     if isolated.sweep_leftovers():
         logging.info("temporary files of interrupted parses deleted")
     processed = worker.run(once=args.once)

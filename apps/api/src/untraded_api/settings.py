@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import math
 import os
 from dataclasses import dataclass
 
@@ -53,6 +54,9 @@ class Settings:
     """`UNTRADED_UPLOADS_IN_FLIGHT`: a player's uploads not yet analysed; 0 for no limit."""
     upload_min_free_bytes: int = 5_000_000_000
     """`UNTRADED_UPLOAD_MIN_FREE_GB`: uploads are refused when the disk has less free space."""
+    worker_min_free_bytes: int = 5_000_000_000
+    """`UNTRADED_WORKER_MIN_FREE_GB`, the worker's own: downloads wait while the store has less free
+    space (0: never), and parses below 2.5 GB. Shown on the admin's health page."""
     clip_store: clips.ClipStore | None = None
     """Where a team's clips are (`UNTRADED_CLIPS_STORE`, `untraded_store.clips.from_env`): the
     store's directory by default. None: clips are off here."""
@@ -137,7 +141,16 @@ class Settings:
             upload_min_free_bytes=int(
                 float(os.environ.get("UNTRADED_UPLOAD_MIN_FREE_GB", "5")) * 1e9
             ),
+            worker_min_free_bytes=worker_min_free(os.environ.get("UNTRADED_WORKER_MIN_FREE_GB")),
         )
+
+
+def worker_min_free(value: str | None) -> int:
+    """`UNTRADED_WORKER_MIN_FREE_GB` in bytes (5 GB unset), checked as the worker checks it."""
+    gigabytes = float(value) if value and value.strip() else 5.0
+    if not (math.isfinite(gigabytes) and gigabytes >= 0):
+        raise ValueError(f"UNTRADED_WORKER_MIN_FREE_GB must be >= 0, got {value}")
+    return int(gigabytes * 1e9)
 
 
 FIRST_REAL_STEAM_ID = 76561197960265728

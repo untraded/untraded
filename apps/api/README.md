@@ -38,6 +38,7 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `UNTRADED_UPLOADS_PER_DAY` | `20` | uploads per player in 24 hours; `0` for no limit |
 | `UNTRADED_UPLOADS_IN_FLIGHT` | `3` | a player's uploads not analysed yet; `0` for no limit |
 | `UNTRADED_UPLOAD_MIN_FREE_GB` | `5` | uploads are refused while the uploads disk has less free space |
+| `UNTRADED_WORKER_MIN_FREE_GB` | `5` | the worker's threshold (downloads wait below it on the store's disk, and parses below 2.5 GB), shown by `/admin/health` (`store_disk`); give it the worker's value |
 
 ## Routes
 

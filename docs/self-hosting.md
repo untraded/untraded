@@ -79,6 +79,7 @@ stack variables.
 | `UNTRADED_PARSE_TIMEOUT_SECONDS`, `UNTRADED_WORKER_MEMORY` | no | a parse still running after 600 s is stopped; the worker's memory limit (`6g`): a demo that eats all the memory kills its parse, not the database |
 | `UNTRADED_UPLOADS_PER_DAY`, `UNTRADED_UPLOADS_IN_FLIGHT` | no | uploads per player in 24 hours (20) and still being analysed (3); `0` lifts a limit |
 | `UNTRADED_UPLOAD_MIN_FREE_GB` | no | uploads are refused while the disk has less free space (5) |
+| `UNTRADED_WORKER_MIN_FREE_GB` | no | Valve downloads wait while the `store` volume's disk has less free space (5), and parses below 2.5 GB: see "Disk space" below. `0` turns the guard off |
 | `UNTRADED_CLIPS_STORE` | no | where a team's clips are kept: `local` (the default, the `store` volume) or `sftp` (below, "Team clips") |
 | `UNTRADED_CLIP_MAX_MB`, `UNTRADED_CLIP_MAX_SECONDS` | no | the largest clip a member may send (30 MB) and the longest (30 s) |
 | `UNTRADED_CLIPS_PER_TEAM`, `UNTRADED_CLIPS_TEAM_GB`, `UNTRADED_CLIPS_PER_DAY` | no | clips a team keeps (200) and their size (5 GB), clips it sends in 24 hours (20); `0` lifts a limit |
@@ -220,6 +221,8 @@ A match goes `downloading`, then `parsing`, then `ready` (a demo a player sent s
 - For a demo a player sent: `unavailable` also when it was refused, with the reason in
   `match_source.rejected` (`not_a_demo`, `corrupt`, `too_large`, `unsupported_mode`,
   `not_a_player`; `expired` or `download_failed` for a FACEIT link).
+- A match that stays `downloading` or `parsing` with nothing failing may be waiting for disk space
+  (below, "Disk space").
 
 Admins see the same from the site, on the admin's health page (`/admin/health`): jobs by status
 and the last failed ones, the matches of the last 7 days, the sources in error, the last dump
@@ -263,6 +266,37 @@ COMPOSE_PROFILES=downloads UNTRADED_WORKER_SKIP_KINDS=download docker compose up
 (or both variables in your `.env`). It needs little memory (no parse), but downloads then run
 ahead of the parses: the raw demos waiting for their parse take disk space, up to about 125 MB
 per match on its way (`MAX_MATCHES_IN_FLIGHT` per player). Leave it off on a small server.
+
+## Disk space
+
+On one machine the database shares its disk with the demos: a full disk stops PostgreSQL, and the
+whole site with it. So less and less starts as the disk fills:
+
+| Free space below | What stops |
+|---|---|
+| `UNTRADED_UPLOAD_MIN_FREE_GB` (5) | players' demos, files and FACEIT links, are refused |
+| `UNTRADED_WORKER_MIN_FREE_GB` (5) | the worker starts no Valve download |
+| 2.5 GB (or the threshold above, if lower) | it starts no parse, which decompresses a demo to over 1 GB for a minute |
+
+Parses stop last because they empty what the rest fills: with a retention set, the sweep only
+deletes the demos already parsed. A job held back does not fail: it goes back to the queue for 5
+minutes, without using one of its attempts, and the worker leaves the other jobs of that kind until
+then (its log says `postponed ... low disk space`). The rest goes on: sessions, erasures and the
+retention sweep.
+The admin's health page (`/admin/health`, "Disk") shows the worker's thresholds, and fails while
+jobs wait; give the API the same value (`compose.yaml` does).
+
+Transfers already under way when a threshold is crossed go on: up to 6 FACEIT downloads, and the
+files players are sending. They can take several GB: on an instance open to many players, set
+`UNTRADED_UPLOAD_MIN_FREE_GB` to 10 or more. Keep both variables well above 2.5: once demos waiting
+for their parse fill the disk past that point, only you can free it.
+
+To free space: lower `UNTRADED_DEMO_RETENTION_DAYS` or `UNTRADED_UPLOAD_RETENTION_DAYS`, delete old
+dumps from `backups`, or grow the disk. The worker picks up again on its own within 5 minutes.
+
+A download keeps its partial file (`store/incoming/*.part`) between attempts, to resume. Once its
+match waits for no download any more (deleted, gone from Valve's servers, or its job `dead`), the
+worker deletes the file after 24 hours untouched; it looks every hour.
 
 ## Data
 

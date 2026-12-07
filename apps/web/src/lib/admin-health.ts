@@ -73,6 +73,27 @@ export function diskState(disk: Health["disk"]): { state: CheckState; used: numb
   return { state: used >= DISK_FAIL ? "fail" : used >= DISK_WARN ? "warn" : "ok", used };
 }
 
+/** The worker's free space guard on the store's disk: null when there is none (no store, or the
+ * guard off). `held`: what waits for space, the downloads first, then the analyses too. */
+export interface WorkerGuard {
+  held: "downloads" | "all" | null;
+  free: number;
+  minFree: number;
+  parseMinFree: number;
+}
+
+export function workerGuard(store: Health["store_disk"]): WorkerGuard | null {
+  if (!store || !(store.min_free > 0)) return null;
+  const { free, min_free: minFree, parse_min_free: parseMinFree } = store;
+  const held = free < parseMinFree ? "all" : free < minFree ? "downloads" : null;
+  return { held, free, minFree, parseMinFree };
+}
+
+/** The disk panel's state: by the used share, and failing while the worker holds jobs back. */
+export function diskPanelState(disk: CheckState, guard: WorkerGuard | null): CheckState {
+  return guard?.held ? "fail" : disk;
+}
+
 /** Jobs: any recent failure (dead, or waiting to retry after an error) is worth a look. */
 export function jobsState(health: Health): CheckState {
   return health.failed_jobs.length > 0 ? "warn" : "ok";
