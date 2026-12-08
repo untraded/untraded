@@ -31,6 +31,7 @@ import {
   percent,
   period,
   placeName,
+  pluralLabel,
   referenceGap,
   relative,
   relativeGap,
@@ -56,6 +57,15 @@ const line = {
 };
 
 describe("format", () => {
+  it("puts a number in a label", () => {
+    const label = { one: "{count} autre match", other: "{count} autres matchs" };
+    const said = [0, 1, 2, 64].map((count) => pluralLabel(label, count, "fr"));
+    expect(said).toEqual(["0 autre match", "1 autre match", "2 autres matchs", "64 autres matchs"]);
+    expect(pluralLabel({ one: "{count} match", other: "{count} matches" }, 0, "en")).toBe(
+      "0 matches",
+    );
+  });
+
   it("formats numbers per language, with a dash when undefined", () => {
     expect(number(1.184, "en", 2)).toBe("1.18");
     expect(number(1.184, "fr", 2)).toBe("1,18");

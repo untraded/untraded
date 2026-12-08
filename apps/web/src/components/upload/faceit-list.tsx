@@ -13,7 +13,7 @@ import type { FaceitMatches } from "@/lib/api";
 import { PUBLIC_API_PATH } from "@/lib/api-path";
 import { cn } from "@/lib/cn";
 import { safeLink } from "@/lib/extension";
-import { mapName, time, weekdayDay } from "@/lib/format";
+import { mapName, type PluralLabel, pluralLabel, time, weekdayDay } from "@/lib/format";
 
 /** The matches shown at once; the others are folded, so the form below stays near. */
 const SHOWN = 5;
@@ -37,9 +37,8 @@ export interface FaceitLabels {
   open: string;
   /** With `{date}`. */
   openLabel: string;
-  /** "n matches" and "n more matches", by `n`. */
-  counts: string[];
-  more: string[];
+  count: PluralLabel;
+  more: PluralLabel;
 }
 
 /**
@@ -125,7 +124,10 @@ export function FaceitList({
     return () => document.removeEventListener("visibilitychange", onShow);
   }, [load]);
 
-  const { faceit, items, refusal } = list ?? UNAVAILABLE;
+  const { faceit, items: newest, refusal } = list ?? UNAVAILABLE;
+  // The oldest first, as the extension imports them: they are the first to go.
+  const items = newest.toReversed();
+  const count = pluralLabel(labels.count, items.length, locale);
   const listed = faceit === "ok" && items.length > 0;
   // Without consent or with the import off, the API does not ask FACEIT: the refusal says it all.
   const held = refusal === "consent" || refusal === "off";
@@ -171,16 +173,14 @@ export function FaceitList({
       <p role="status" className="sr-only">
         {loading && !listed
           ? labels.loading
-          : [refused, told && next, listed && labels.counts[items.length]]
-              .filter(Boolean)
-              .join(" ")}
+          : [refused, told && next, listed && count].filter(Boolean).join(" ")}
       </p>
       {list === null ? (
         skeleton
       ) : (
         <Panel
           title={labels.title}
-          aside={listed && <span className="tabular-nums">{labels.counts[items.length]}</span>}
+          aside={listed && <span className="tabular-nums">{count}</span>}
           flush
         >
           <div
@@ -219,9 +219,10 @@ export function FaceitList({
               {items.length > SHOWN && (
                 <details className="border-t border-line-soft">
                   <summary className="cursor-pointer px-3.5 py-2.5 text-[0.8125rem] font-medium hover:bg-muted">
-                    {labels.more[items.length - SHOWN]}
+                    {pluralLabel(labels.more, items.length - SHOWN, locale)}
                   </summary>
-                  <ul>{items.slice(SHOWN).map(row)}</ul>
+                  {/* It may be long: it scrolls by itself, and the form below stays near. */}
+                  <ul className="max-h-96 overflow-y-auto">{items.slice(SHOWN).map(row)}</ul>
                 </details>
               )}
             </>

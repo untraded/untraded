@@ -4,8 +4,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { instanceOrigin, instancePattern, isPlainHttp, isToken } from "../src/api";
+import { cellsOf } from "../src/cells";
 import { demoMatch, roomUrl } from "../src/faceit";
-import { badge, readyView } from "../src/view";
+import { badge, leftText, readyView } from "../src/view";
 import { demo, fakeBrowser, id, room } from "./fake";
 
 describe("a FACEIT demo", () => {
@@ -128,16 +129,36 @@ describe("what is ready", () => {
     return readyView(matches as never);
   };
 
-  test("the last five or all, and a single choice up to five", () => {
-    expect(list(6)).toMatchObject({ count: 6, actions: ["recent", "all"] });
+  test("the five oldest or all, and a single choice up to five", () => {
+    expect(list(6)).toMatchObject({ count: 6, actions: ["oldest", "all"] });
     expect(list(5)).toMatchObject({ count: 5, actions: ["all"] });
     expect(list(1)).toMatchObject({ title: "FACEIT match to import", actions: ["all"] });
-    expect(list(6, { refusal: "busy" })).toMatchObject({ actions: ["recent", "all"] });
+    expect(list(6, { refusal: "busy" })).toMatchObject({ actions: ["oldest", "all"] });
+  });
+
+  test("what is left after an import, and why it has to wait", () => {
+    const left = (text: string, more: object) => {
+      list(0);
+      const items = Array(23).fill({ id: id(1), url: room(1), map: null, finished: null });
+      const matches = { faceit: "ok", refusal: null, items, ...more };
+      return leftText({ title: "", count: 5, label: "", text, note: "" }, matches as never);
+    };
+    expect(left("", {})).toBe("23 matches left to import.");
+    // The limit came with the last demo of a batch: the import itself ended well.
+    const limit = "You reached today's limit. Come back tomorrow.";
+    expect(left("", { refusal: "quota" })).toBe(`23 matches left to import. ${limit}`);
+    expect(left(limit, { refusal: "quota" })).toBe("23 matches left to import.");
+    expect(left("", { refusal: "busy" })).toBe("23 matches left to import.");
+    expect(left("", { items: [] })).toBe("");
   });
 
   test("or why nothing is, and what to do", () => {
     expect(list(0)).toMatchObject({ count: null, actions: ["open"] });
-    expect(list(6, { refusal: "quota" })).toMatchObject({ count: null, actions: [] });
+    expect(list(64, { refusal: "quota" })).toMatchObject({
+      count: 64, // how many are left for tomorrow
+      text: expect.stringContaining("today's limit"),
+      actions: [],
+    });
     expect(list(6, { refusal: "consent" })).toMatchObject({ actions: ["open"] });
     expect(list(0, { faceit: "unavailable" })).toMatchObject({ actions: ["retry"] });
     expect(list(0, { faceit: "not_found" })).toMatchObject({ actions: [] });
@@ -145,6 +166,14 @@ describe("what is ready", () => {
     expect(readyView("unauthorized")).toMatchObject({ actions: ["settings"] });
     for (const refusal of ["off", "new_code"]) expect(list(0, { refusal }).title).not.toBe("");
   });
+});
+
+test("the cells: one per match, or a bar when they are many", () => {
+  expect(cellsOf(1, 3).map(({ look }) => look)).toEqual(["done", "now", ""]);
+  expect(cellsOf(5, 5)).toHaveLength(5);
+  expect(cellsOf(10, 64).map(({ size }) => size)).toEqual([10, 1, 53]);
+  expect(cellsOf(0, 64).map(({ size }) => size)).toEqual([1, 63]);
+  expect(cellsOf(63, 64).map(({ size }) => size)).toEqual([63, 1]);
 });
 
 test("the badge fits", () => {

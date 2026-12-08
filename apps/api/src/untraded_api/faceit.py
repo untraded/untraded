@@ -10,7 +10,7 @@ without `FACEIT_API_KEY`, or when FACEIT does not answer, the date the player ga
 The calls are bounded: each answer (and each failure) is kept an hour, at most `CONCURRENT`
 calls run at once (a request that finds none free gets no date rather than waiting), and a call
 gives up after a few seconds. A player cannot make the server hammer FACEIT with its key: their
-list of matches (`history`, two calls) is kept a few minutes too.
+list of matches (`history`, two calls, four for those who play most) is kept a few minutes too.
 """
 
 from __future__ import annotations
@@ -98,6 +98,11 @@ def started_at(client: httpx.Client, api_key: str, faceit_id: str) -> dt.datetim
 PLAYERS = "https://open.faceit.com/data/v4/players"
 ROOM = "https://www.faceit.com/en/cs2/room/{}"
 DEMO_NUMBER = re.compile(r"-(\d{1,2})-\d{1,2}\.dem", re.ASCII)
+PAGE = 100
+"""Matches FACEIT gives in one answer, at most."""
+PAGES = 3
+PATIENCE = 6.0
+"""Seconds after which no further page is asked for: those who wait for the list give up at 10."""
 KEEP_HISTORY = 300.0
 KEEP_FAILURE = 60.0
 
@@ -131,7 +136,8 @@ _histories: dict[int, tuple[float, History]] = {}
 
 def history(client: httpx.Client, api_key: str, steam_id: int) -> History:
     """The CS2 matches the player's FACEIT account finished in the last month (FACEIT's default),
-    100 at most: `not_found` when no FACEIT account has this Steam id."""
+    all of them up to `PAGES` pages: `not_found` when no FACEIT account has this Steam id, and
+    `unavailable` when any page is missing, never a part of the list."""
     now = time.monotonic()
     with _cache_lock:
         kept = _histories.get(steam_id)
@@ -157,6 +163,8 @@ def _ask_history(client: httpx.Client, api_key: str, steam_id: int) -> History:
         headers = {"Authorization": f"Bearer {api_key}"}
         return client.get(url, params=params, headers=headers, timeout=TIMEOUT)
 
+    started = time.monotonic()
+    matches: dict[str, Played] = {}
     try:
         account = get(PLAYERS, {"game": "cs2", "game_player_id": str(steam_id)})
         if account.status_code == 404:
@@ -164,13 +172,22 @@ def _ask_history(client: httpx.Client, api_key: str, steam_id: int) -> History:
         player = account.json()["player_id"] if account.status_code == 200 else None
         if not isinstance(player, str) or re.fullmatch(r"[0-9A-Za-z-]{1,64}", player) is None:
             return History("unavailable")
-        answer = get(f"{PLAYERS}/{player}/history", {"game": "cs2", "limit": "100"})
-        items = answer.json()["items"] if answer.status_code == 200 else None
+        for page in range(PAGES):
+            if page > 0 and time.monotonic() - started > PATIENCE:
+                return History("unavailable")
+            params = {"game": "cs2", "limit": str(PAGE)}
+            if page > 0:
+                params["offset"] = str(page * PAGE)
+            answer = get(f"{PLAYERS}/{player}/history", params)
+            items = answer.json()["items"] if answer.status_code == 200 else None
+            if not isinstance(items, list):
+                return History("unavailable")
+            # A match finished meanwhile moves the others down: one may come twice.
+            matches.update({m.faceit_id: m for item in items if (m := _played(item)) is not None})
+            if len(items) < PAGE:
+                break
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         return History("unavailable")
-    if not isinstance(items, list):
-        return History("unavailable")
-    matches = {m.faceit_id: m for item in items if (m := _played(item)) is not None}
     return History("ok", tuple(sorted(matches.values(), key=lambda m: m.ended, reverse=True)))
 
 

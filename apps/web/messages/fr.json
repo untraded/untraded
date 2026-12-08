@@ -156,15 +156,21 @@
   },
   "faceit": {
     "title": "Matchs FACEIT à importer",
-    "count": "{count, plural, one {# match} other {# matchs}}",
+    "count": {
+      "one": "{count} match",
+      "other": "{count} matchs"
+    },
     "how": "Sur ton ordinateur, relie l'extension une fois pour toutes. Ensuite, lance l'import depuis l'extension : elle ouvre tes matchs un par un, et tu cliques sur « Watch demo » sur chacun.",
-    "howLinked": "Sur ton ordinateur, clique sur l'icône de l'extension, puis sur « Importer » : elle ouvre tes matchs un par un. Sur chacun, clique sur « Watch demo », et la démo part toute seule.",
+    "howLinked": "Sur ton ordinateur, clique sur l'icône de l'extension, puis lance l'import : elle ouvre tes matchs un par un, les plus anciens d'abord, avant qu'ils ne soient plus disponibles. Sur chacun, clique sur « Watch demo », et la démo part toute seule.",
     "nothing": "Rien à importer : aucun nouveau match FACEIT ces 28 derniers jours.",
     "setUp": "Relier l'extension",
     "retry": "Réessayer",
     "open": "Voir sur FACEIT",
     "openLabel": "Voir sur FACEIT : match du {date} (nouvel onglet)",
-    "more": "{count, plural, one {# autre match} other {# autres matchs}}",
+    "more": {
+      "one": "{count} autre match",
+      "other": "{count} autres matchs"
+    },
     "openSettings": "Ouvrir les Réglages",
     "refusals": {
       "off": "L'import est désactivé sur ce serveur pour le moment.",

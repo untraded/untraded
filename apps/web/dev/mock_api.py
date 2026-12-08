@@ -934,7 +934,7 @@ def receive_upload(handler: Handler, query: str) -> None:
 # - the extension: `linked` (the default), `unlinked`, `noinstall` (unlinked, no install links),
 #   `disabled` (the instance takes no links), `cut` (the same, with an extension still linked),
 #   `missing` (an API without these routes: 404);
-# - FACEIT: `nokey`, `not_found`, `unavailable`, `empty` (nothing left), `slow`
+# - FACEIT: `nokey`, `not_found`, `unavailable`, `empty` (nothing left), `many` (64 matches), `slow`
 #   (6 s), `hang` (past the site's wait), `broken` (500);
 # - a refusal of the links: `consent`, `quota`, `busy`, `disk_full`;
 # - linking: `refuse_off`, `refuse_consent`, `refuse_error` (500).
@@ -951,6 +951,7 @@ FACEIT_STATES: dict[str, dict[str, Any]] = {
     "not_found": {"faceit": "not_found"},
     "unavailable": {"faceit": "unavailable"},
     "empty": {"count": 0},
+    "many": {"count": 64, "hours": 10},
     "slow": {"wait": 6},
     "hang": {"wait": 20},
     "broken": {"broken": True},
@@ -981,7 +982,7 @@ def set_faceit(name: str) -> bool:
             {
                 "faceit_id": faceit_id,
                 "url": f"https://www.faceit.com/en/cs2/room/{faceit_id}",
-                "finished_at": iso(NOW - dt.timedelta(hours=3 + 19 * n)),
+                "finished_at": iso(NOW - dt.timedelta(hours=3 + state.get("hours", 19) * n)),
                 "map": None,
             }
         )

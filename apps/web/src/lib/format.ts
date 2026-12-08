@@ -545,3 +545,14 @@ export function byPeriod<T extends { played_at: string | null }>(
   }
   return groups;
 }
+
+/** A message with a number in it, for a client component: `one` and `other`, with `{count}`. */
+export interface PluralLabel {
+  one: string;
+  other: string;
+}
+
+export function pluralLabel(label: PluralLabel, count: number, locale: Locale): string {
+  const one = new Intl.PluralRules(locale).select(count) === "one";
+  return (one ? label.one : label.other).replace("{count}", String(count));
+}

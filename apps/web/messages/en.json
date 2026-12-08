@@ -156,15 +156,21 @@
   },
   "faceit": {
     "title": "FACEIT matches to import",
-    "count": "{count, plural, one {# match} other {# matches}}",
+    "count": {
+      "one": "{count} match",
+      "other": "{count} matches"
+    },
     "how": "On your computer, link the extension once. Then start the import from the extension: it opens your matches one by one, and you click “Watch demo” on each.",
-    "howLinked": "On your computer, click the extension's icon, then “Import”: it opens your matches one by one. On each, click “Watch demo”, and the demo is sent for you.",
+    "howLinked": "On your computer, click the extension's icon, then start the import: it opens your matches one by one, the oldest first, before they are no longer available. On each, click “Watch demo”, and the demo is sent for you.",
     "nothing": "Nothing to import: no new FACEIT match in the last 28 days.",
     "setUp": "Link the extension",
     "retry": "Try again",
     "open": "View on FACEIT",
     "openLabel": "View on FACEIT: match of {date} (new tab)",
-    "more": "{count, plural, one {# more match} other {# more matches}}",
+    "more": {
+      "one": "{count} more match",
+      "other": "{count} more matches"
+    },
     "openSettings": "Open the Settings",
     "refusals": {
       "off": "Importing is off on this server for now.",

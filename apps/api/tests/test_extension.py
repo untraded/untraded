@@ -499,8 +499,9 @@ def test_the_matches_to_import(
     assert ids() == [faceit_id(1), faceit_id(3)]
 
 
-def test_twenty_at_most(settings: Settings, start: Any) -> None:
+def test_all_of_them(settings: Settings, start: Any) -> None:
     keyed = dataclasses.replace(settings, faceit_api_key="key")
     me = start(keyed, client=history(list(range(1, 27))))
     me.link()
-    assert len(me.ext.get("/faceit/matches").json()["items"]) == 20
+    listed = [i["faceit_id"] for i in me.ext.get("/faceit/matches").json()["items"]]
+    assert listed == [faceit_id(n) for n in range(1, 27)]

@@ -120,6 +120,7 @@ h2 {
 }
 .cells i {
   flex: 1;
+  min-width: 2px;
   height: 4px;
   border-radius: 1px;
   background: var(--band);
@@ -128,6 +129,7 @@ h2 {
   background: var(--muted-foreground);
 }
 .cells .now {
+  min-width: 8px;
   height: 8px;
   background: var(--highlight);
 }

@@ -36,6 +36,8 @@ export interface Ended {
   sent: number;
   total: number;
   at: number;
+  /** Matches left to import, when the instance had just listed them. Not in older versions' data. */
+  left?: number | null;
 }
 
 /** A demo the server took: followed until it is fetched, to say so when that fails. */
@@ -62,6 +64,8 @@ interface Stored {
   sent: Sent[];
   single: Single | null;
   theme: Theme | null;
+  /** Matches to leave for last, by id: the player skipped them, or their demo is no good. */
+  last: string[];
 }
 
 export interface Local extends Stored {
@@ -77,6 +81,7 @@ const EMPTY: Stored = {
   sent: [],
   single: null,
   theme: null,
+  last: [],
 };
 
 export async function load(): Promise<Local> {

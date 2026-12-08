@@ -149,3 +149,59 @@ def test_the_history_that_does_not_come() -> None:
         asked = len(calls)
         assert faceit.history(client, "key", steam_id).state == state
         assert len(calls) == asked  # a failure is kept too
+
+
+def pages(total: int, asked: list[str], *, broken: int | None = None) -> httpx.Client:
+    """An account with `total` matches, newest first, 100 at a time; the page `broken` fails."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/data/v4/players":
+            return httpx.Response(200, json={"player_id": "p-1"})
+        offset = request.url.params.get("offset", "0")
+        asked.append(offset)
+        if broken is not None and int(offset) == broken * 100:
+            return httpx.Response(503)
+        items = [
+            {"match_id": f"{FACEIT_ID[:-4]}{n:04}", "finished_at": 1761510000 - n}
+            for n in range(int(offset), min(total, int(offset) + 100))
+        ]
+        return httpx.Response(200, json={"items": items})
+
+    return httpx.Client(transport=httpx.MockTransport(handle))
+
+
+@pytest.mark.parametrize(
+    ("total", "offsets"),
+    [
+        (0, ["0"]),
+        (99, ["0"]),
+        (100, ["0", "100"]),
+        (237, ["0", "100", "200"]),
+        (300, ["0", "100", "200"]),
+    ],
+)
+def test_the_history_page_by_page(total: int, offsets: list[str]) -> None:
+    asked: list[str] = []
+    found = faceit.history(pages(total, asked), "key", 1)
+    assert (found.state, len(found.matches), asked) == ("ok", total, offsets)
+    assert [m.ended for m in found.matches] == sorted(
+        (m.ended for m in found.matches), reverse=True
+    )
+
+
+@pytest.mark.parametrize("broken", [0, 1, 2])
+def test_a_history_with_a_page_missing_is_no_history(broken: int) -> None:
+    asked: list[str] = []
+    client = pages(237, asked, broken=broken)
+    assert faceit.history(client, "key", 1) == faceit.History("unavailable")
+    assert len(asked) == broken + 1
+    faceit.history(client, "key", 1)
+    assert len(asked) == broken + 1  # kept
+
+
+def test_a_history_too_slow_to_come_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[str] = []
+    monkeypatch.setattr(faceit, "PATIENCE", -1.0)
+    assert faceit.history(pages(50, asked), "key", 1).state == "ok"
+    assert faceit.history(pages(237, asked), "key", 2).state == "unavailable"
+    assert asked == ["0", "0"]

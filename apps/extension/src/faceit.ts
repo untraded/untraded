@@ -34,6 +34,10 @@ export function demoMatch(text: string): string | null {
 /** The file a link leads to, without what makes the link a secret. */
 export const demoFile = (text: string): string => parse(text)?.pathname.split("/").pop() ?? "";
 
+/** The match of such a file. */
+export const fileMatch = (file: string): string | null =>
+  DEMO_FILE.exec(`/${file}`)?.[1]?.toLowerCase() ?? null;
+
 /** Whether a download may come from FACEIT: from its pages, or from a place the browser does not
  * tell. Another site must not pass its files off as a match's demo. */
 export function mayComeFromFaceit(referrer: string | undefined): boolean {

@@ -257,9 +257,6 @@
   "none_text": {
     "message": "Your next matches will show up here."
   },
-  "import_recent": {
-    "message": "Import the last $1"
-  },
   "import_all_one": {
     "message": "Import"
   },
@@ -292,5 +289,14 @@
   },
   "access_stop": {
     "message": "Stop the import"
+  },
+  "import_oldest": {
+    "message": "Import the $1 oldest"
+  },
+  "oldest_first": {
+    "message": "The oldest come first, before they are no longer available."
+  },
+  "gone_text": {
+    "message": "Demo no longer on FACEIT? Choose “Skip”."
   }
 }

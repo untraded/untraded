@@ -5,8 +5,8 @@
 // this only sees the download that starts, hands its link to the linked instance, and cancels the
 // download once the instance took it. It never acts on FACEIT's page.
 
-import { getMatches, getUpload, type Link, Refused, sendLink } from "./api";
-import { demoFile, demoMatch, mayComeFromFaceit } from "./faceit";
+import { getMatches, getUpload, type Link, type Match, Refused, sendLink } from "./api";
+import { demoFile, demoMatch, fileMatch, mayComeFromFaceit } from "./faceit";
 import {
   type Ended,
   load,
@@ -31,6 +31,24 @@ const SENDING_LIMIT = 60_000; // longer than a call: the background script was s
 /** Nothing more can be sent for now: the run ends. Any other refusal lets the player try again. */
 const FINAL = new Set(["off", "consent", "quota", "disk_full", "unauthorized", "no_access"]);
 
+/** A demo that will not do better another time. */
+const HOPELESS = new Set(["corrupt", "not_a_demo"]);
+const LAST = 300; // matches remembered at most
+
+const addLast = (last: string[], ids: string[]): string[] =>
+  [...last.filter((id) => !ids.includes(id)), ...ids].slice(-LAST);
+
+/** The oldest first, before they are gone: an instance lists the newest first. Those to leave for
+ * last would otherwise come first again at each import, and hold the others back. */
+function inOrder(items: Match[], last: string[]): Match[] {
+  const oldest = items.toReversed();
+  const put = new Set(last);
+  return [
+    ...oldest.filter((match) => !put.has(match.id)),
+    ...oldest.filter((match) => put.has(match.id)),
+  ];
+}
+
 const reasonOf = (error: unknown): string => {
   if (error instanceof Refused) return error.reason;
   console.error(error);
@@ -49,10 +67,10 @@ async function faceitPath(tab: number): Promise<string | null> {
   return typeof path === "string" ? path : null;
 }
 
-async function end(why: string): Promise<void> {
+async function end(why: string, left: number | null = null): Promise<void> {
   await update(({ run }) => {
     if (!run) return null;
-    const ended: Ended = { why, sent: run.sent, total: run.total, at: Date.now() };
+    const ended: Ended = { why, sent: run.sent, total: run.total, at: Date.now(), left };
     return { run: null, ended };
   });
 }
@@ -73,10 +91,15 @@ async function openMatch(run: Run): Promise<void> {
 }
 
 /** Asks the instance whether it takes a link now, and what is still to import. */
-async function check(link: Link, run: Run): Promise<{ run: Run; final: string | null }> {
+async function check(
+  link: Link,
+  run: Run,
+): Promise<{ run: Run; final: string | null; left?: number | null }> {
   try {
     const now = await getMatches(link);
-    if (now.refusal !== null && FINAL.has(now.refusal)) return { run, final: now.refusal };
+    if (now.refusal !== null && FINAL.has(now.refusal)) {
+      return { run, final: now.refusal, left: now.faceit === "ok" ? now.items.length : null };
+    }
     const left = new Set(now.items.map((item) => item.id));
     const todo = now.faceit === "ok" ? run.todo.filter((match) => left.has(match.id)) : run.todo;
     return { run: { ...run, todo, phase: now.refusal === null ? "click" : "busy" }, final: null };
@@ -97,7 +120,7 @@ async function next(link: Link, run: Run): Promise<void> {
   if (!(await put({ ...run, phase: "opening" }))) return;
   const checked = await check(link, run);
   if (!(await put({ ...checked.run, phase: "opening" }))) return;
-  if (checked.final !== null) return end(checked.final);
+  if (checked.final !== null) return end(checked.final, checked.left);
   if (checked.run.todo.length === 0) return end("done");
   try {
     await openMatch(checked.run);
@@ -106,12 +129,12 @@ async function next(link: Link, run: Run): Promise<void> {
   }
 }
 
-/** Starts with the `count` most recent matches: the instance lists them in that order. */
+/** Starts with the first `count` matches, in the order above. */
 export async function start(count: number): Promise<void> {
-  const { link, run } = await load();
+  const { link, run, last } = await load();
   if (!link || run) return;
   const { items: all, refusal } = await getMatches(link);
-  const items = all.slice(0, count);
+  const items = inOrder(all, last).slice(0, count);
   if (refusal !== null && FINAL.has(refusal)) throw new Refused(refusal);
   if (items.length === 0) return;
   const fresh: Run = {
@@ -132,6 +155,8 @@ export async function start(count: number): Promise<void> {
           single: null,
           // Those of the import before may still be on their way.
           sent: now.sent.filter((demo) => demo.failed === null),
+          // Those gone from the list, for good or for an import.
+          last: now.last.filter((id) => all.some((match) => match.id === id)),
         },
   );
   if (begun) await openMatch(fresh);
@@ -144,6 +169,8 @@ export async function skip(asked: number): Promise<void> {
   const { link, run } = await load();
   if (!link || !run || run.phase === "sending" || run.phase === "opening") return;
   if (asked - run.touched < DOUBLE_CLICK) return;
+  const skipped = run.todo.slice(0, 1).map((match) => match.id);
+  await update((now) => now.run && { last: addLast(now.last, skipped) });
   await next(link, { ...run, todo: run.todo.slice(1), notice: null, touched: Date.now() });
 }
 
@@ -289,6 +316,13 @@ export async function follow(): Promise<void> {
           sent: now.sent
             .filter(({ upload }) => news.get(upload) !== null)
             .map((demo) => ({ ...demo, failed: news.get(demo.upload) ?? demo.failed })),
+          last: addLast(
+            now.last,
+            now.sent.flatMap(({ upload, file }) => {
+              const id = fileMatch(file);
+              return id !== null && HOPELESS.has(news.get(upload) ?? "") ? [id] : [];
+            }),
+          ),
           ...(failures && !now.run ? { single: { what: "failed", at: Date.now() } } : {}),
         },
   );
@@ -301,7 +335,7 @@ export async function tick(): Promise<void> {
   if (!link || run?.phase !== "busy") return;
   const checked = await check(link, { ...run, notice: null });
   if (!(await put(checked.run))) return;
-  if (checked.final !== null) return end(checked.final);
+  if (checked.final !== null) return end(checked.final, checked.left);
   const match = checked.run.todo[0];
   if (!match) return end("done");
   // The match on screen came by another way meanwhile: show the next one.
@@ -316,10 +350,11 @@ export async function active(): Promise<boolean> {
 
 export async function setLink(instance: string, token: string | null): Promise<void> {
   await end("stopped");
+  await setRunTab(null);
   await update((now) => {
     // "Always send" and the theme were chosen for one account's instance, not for the next.
     const same = token !== null && now.instance === instance;
     const choices = same ? {} : { always: false, theme: null };
-    return { instance, token, sent: [], single: null, ended: null, ...choices };
+    return { instance, token, sent: [], single: null, ended: null, last: [], ...choices };
   });
 }
