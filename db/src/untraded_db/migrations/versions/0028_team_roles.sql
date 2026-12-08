@@ -121,7 +121,7 @@ BEGIN
     IF '*' = ANY (theirs)
        OR EXISTS (SELECT 1 FROM membership m
                   WHERE m.workspace_id = w AND m.user_id = me AND m.role_id = target)
-       OR NOT role_within(theirs, my_permissions(w)) THEN
+       OR role_within(theirs, my_permissions(w)) IS NOT TRUE THEN
         PERFORM team_refuse('role_too_high');
     END IF;
 END;
@@ -145,7 +145,7 @@ BEGIN
         PERFORM team_refuse('forbidden');
     END IF;
     granted := team_role_permissions(wanted);
-    IF NOT role_within(granted, my_permissions(w)) THEN
+    IF role_within(granted, my_permissions(w)) IS NOT TRUE THEN
         PERFORM team_refuse('role_too_high');
     END IF;
     cleaned := team_role_name(w, role_name, NULL);
@@ -174,7 +174,7 @@ BEGIN
     PERFORM team_role_within_reach(w, target, me);
     IF wanted IS NOT NULL THEN
         granted := team_role_permissions(wanted);
-        IF NOT role_within(granted, my_permissions(w)) THEN
+        IF role_within(granted, my_permissions(w)) IS NOT TRUE THEN
             PERFORM team_refuse('role_too_high');
         END IF;
     END IF;
