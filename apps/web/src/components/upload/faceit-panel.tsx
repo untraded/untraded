@@ -8,9 +8,8 @@ import { Panel } from "@/components/ui/panel";
 import { FaceitList } from "@/components/upload/faceit-list";
 import type { Locale } from "@/i18n/locale";
 import type { UploadList } from "@/lib/api";
+import type { PluralLabel } from "@/lib/format";
 
-/** The most matches the API lists. */
-const MOST = 20;
 const REFUSALS = ["off", "consent", "quota", "busy", "disk_full"] as const;
 
 /**
@@ -23,7 +22,6 @@ export async function FaceitPanel({ linked, uploads }: { linked: boolean; upload
     getLocale() as Promise<Locale>,
     getTimeZone(),
   ]);
-  const numbers = Array.from({ length: MOST + 1 }, (_, count) => count);
   return (
     <section id="faceit" aria-label={t("title")} className="scroll-mt-16">
       {linked ? (
@@ -51,8 +49,8 @@ export async function FaceitPanel({ linked, uploads }: { linked: boolean; upload
             retry: t("retry"),
             open: t("open"),
             openLabel: t.raw("openLabel") as string,
-            counts: numbers.map((count) => t("count", { count })),
-            more: numbers.map((count) => t("more", { count })),
+            count: t.raw("count") as PluralLabel,
+            more: t.raw("more") as PluralLabel,
           }}
           skeleton={
             <PanelSkeleton title={t("title")} flush>

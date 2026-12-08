@@ -8,10 +8,11 @@ import { drawCells } from "./cells";
 import { logo } from "./logo";
 import { ask, type Failure, type PopupRequest } from "./messages";
 import {
+  BATCH,
   isPrimary,
+  leftText,
   type PopupState,
   plural,
-  RECENT,
   type ReadyAction,
   readyView,
   reasonText,
@@ -66,7 +67,7 @@ async function start(count: number): Promise<void> {
 }
 
 const ACTIONS: Record<ReadyAction, () => unknown> = {
-  recent: () => start(RECENT),
+  oldest: () => start(BATCH),
   all: () => start(toImport()),
   retry: () => loadMatches(),
   open: () => openSite("/matches"),
@@ -74,7 +75,7 @@ const ACTIONS: Record<ReadyAction, () => unknown> = {
 };
 
 function actionLabel(action: ReadyAction, alone: boolean, count: number): string {
-  if (action === "recent") return t("import_recent", RECENT);
+  if (action === "oldest") return t("import_oldest", BATCH);
   if (action === "all") return alone ? plural("import_all", count) : t("all_button");
   if (action === "retry") return t("retry_button");
   return t(action === "open" ? "button_open" : "link_button");
@@ -136,11 +137,10 @@ function drawEnd(): void {
   setText("end-label", end.label);
   setText("end-text", end.text);
   setText("end-note", end.note);
-  // Not when the instance would refuse them. Without the list, the next screen says why.
   const ready = matches === null ? null : readyView(matches);
-  const left = ready?.count ?? null;
-  setText("end-left", left === null ? "" : plural("left", left));
-  get("end-more").hidden = left === null && !ready?.actions.includes("retry");
+  setText("end-left", leftText(end, matches));
+  // Not when the instance would refuse them. Without the list, the next screen says why.
+  get("end-more").hidden = !ready?.actions.some((action) => action === "all" || action === "retry");
 }
 
 function drawSettings({ linked, instance, always: on }: PopupState): void {
@@ -163,10 +163,11 @@ function words(): string {
   }
   if (screen === "end" && state?.end) {
     const { title, count, label, text, note } = state.end;
-    return `${title}. ${count} ${label}. ${text} ${note}`;
+    return `${title}. ${count} ${label}. ${text} ${note} ${get("end-left").textContent}`;
   }
   if (screen === "settings" || screen === null) return "";
-  return get(screen).querySelector("h2")?.textContent?.trim() ?? "";
+  const title = get(screen).querySelector("h2")?.textContent?.trim() ?? "";
+  return screen === "ready" ? `${title}. ${get("ready-text").textContent}` : title;
 }
 
 function wanted({ missing, run, end, linked }: PopupState): Screen {

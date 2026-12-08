@@ -129,7 +129,7 @@ export function fakeBrowser() {
   return { chrome, local: local.data, session: session.data, tabs, downloads, denied, erased };
 }
 
-/** An instance with matches 1 to `count`. Set `refuse` (status, reason) or `down`. */
+/** An instance with matches 1, the oldest, to `count`, listed newest first as the real one does. Set `refuse` (status, reason) or `down`. */
 export function fakeInstance(count: number) {
   const calls: { url: string; init: RequestInit }[] = [];
   const instance = {
@@ -152,7 +152,7 @@ export function fakeInstance(count: number) {
         return Response.json({
           faceit: "ok",
           refusal: instance.refusal,
-          items: instance.items.map((n) => ({
+          items: instance.items.toReversed().map((n) => ({
             faceit_id: id(n),
             url: room(n),
             finished_at: "2026-12-07T10:00:00Z",

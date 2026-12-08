@@ -206,7 +206,7 @@ async function bench(target) {
 
     await scenario("says what is ready, or why nothing is", async () => {
       await fresh([7, 6, 5, 4, 3, 2, 1]);
-      await until("two choices", () => inPopup("!!document.querySelector('#do-recent')"));
+      await until("two choices", () => inPopup("!!document.querySelector('#do-oldest')"));
       await shot(popup, "popup-2-ready");
       await browser.click(popup, "#gear");
       await shot(popup, "popup-5-settings");
@@ -237,10 +237,10 @@ async function bench(target) {
       await until("the list again", () => inPopup("!!document.querySelector('#do-all')"));
     });
 
-    await scenario("imports the last five, a tab closed at each step", async () => {
+    await scenario("imports the five oldest, a tab closed at each step", async () => {
       await fresh([7, 6, 5, 4, 3, 2, 1]);
-      await until("two choices", () => inPopup("!!document.querySelector('#do-recent')"));
-      await browser.click(popup, "#do-recent");
+      await until("two choices", () => inPopup("!!document.querySelector('#do-oldest')"));
+      await browser.click(popup, "#do-oldest");
       const first = await matchTab(7);
       await boxSays(first, "keep_tab");
       assert.deepEqual(
@@ -291,6 +291,40 @@ async function bench(target) {
       await until("five left", () =>
         inPopup("document.getElementById('ready-count').textContent === '5'"),
       );
+    });
+
+    await scenario("shows 64 matches, and stops at the day's limit", async () => {
+      await fresh(Array.from({ length: 64 }, (_, i) => i + 11));
+      await until("64 matches", () =>
+        inPopup("document.getElementById('ready-count').textContent === '64'"),
+      );
+      await shot(popup, "popup-2-many");
+      await importAll();
+      await watch(11);
+      await watch(12);
+      await boxSays(await matchTab(13), "click_title");
+      assert.equal((await stored()).run.todo.length, 62);
+      await shot(await matchTab(13), "box-1-many");
+      await shot(popup, "popup-3-run-many");
+      // A demo FACEIT no longer has.
+      await sleep(1500); // sooner, it would pass for a double click
+      await browser.click(popup, "#skip");
+      await boxSays(await matchTab(14), "click_title");
+      world.refusal = "quota";
+      const tab = await watch(14);
+      await boxSays(tab, "reason_quota");
+      const { ended } = await stored();
+      assert.deepEqual([ended.why, ended.sent, ended.left], ["quota", 3, 61]);
+      await shot(tab, "box-5-limit");
+      await screen("end");
+      await until("the rest", () => inPopup("!!document.getElementById('end-left').textContent"));
+      assert.ok(await hidden("end-more"));
+      await shot(popup, "popup-4-end-limit");
+      // Tomorrow: the match skipped comes last.
+      await fresh([13, 15, 16, 17, 18, 19]);
+      await until("two choices", () => inPopup("!!document.querySelector('#do-oldest')"));
+      await browser.click(popup, "#do-oldest");
+      await matchTab(15);
     });
 
     await scenario(

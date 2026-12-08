@@ -50,7 +50,6 @@ log = logging.getLogger("untraded.api")
 TOKEN = re.compile(r"Bearer (utx_[A-Za-z0-9_-]{43})")
 KEPT = dt.timedelta(days=28)
 """How long FACEIT keeps a demo, about."""
-LISTED = 20
 
 
 def token_user(request: Request, db: DatabaseDep, settings: SettingsDep) -> uuid.UUID | None:
@@ -199,8 +198,8 @@ def faceit_matches(
     user: EitherUser,
     running: DownloadsDep,
 ) -> FaceitMatches:
-    """The player's FACEIT matches of the last 28 days that are not here yet, newest first, 20 at
-    most; token or session. FACEIT is asked only about a player who consents and has linked the
+    """The player's FACEIT matches of the last 28 days that are not here yet, newest first;
+    token or session. FACEIT is asked only about a player who consents and has linked the
     extension, while links are on, and never for the public demo: `faceit` is `off` otherwise."""
     with db.transaction(user) as conn:
         conn.execute("SELECT settle_faceit_links()")
@@ -227,7 +226,7 @@ def faceit_matches(
         for m in history.matches
         if m.ended >= since and m.faceit_id not in imported
     ]
-    return FaceitMatches(faceit=history.state, refusal=refusal, items=items[:LISTED])
+    return FaceitMatches(faceit=history.state, refusal=refusal, items=items)
 
 
 @router.post("/faceit/links", status_code=status.HTTP_202_ACCEPTED)

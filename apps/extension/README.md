@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 A browser extension for Firefox and Chrome (and Edge, Brave...) that imports a player's FACEIT matches into Untraded, one click per match, with no file to keep and no form to fill in.
 
 1. The player links the extension to their Untraded account, once.
-2. The extension shows how many FACEIT matches are left to import. "Import the last 5" (or "All") opens the first one, and the icon counts them: 2/5.
+2. The extension shows how many FACEIT matches are left to import. "Import the 5 oldest" (or "All") opens the first one, and the icon counts them: 2/5. The oldest come first, since they are the first to go; those the player skipped come last.
 3. **The player clicks "Watch demo"** and passes FACEIT's check if there is one. A download starts.
 4. The extension hands the download's link to Untraded, which fetches the demo. Once Untraded has accepted it, the extension cancels the download. If Untraded refuses it or does not answer, the download goes on as if the extension were not there, and the extension says why.
 5. The next match opens in a new tab, and the previous one closes.
@@ -30,7 +30,7 @@ Keep it so: a change that breaks one of these is refused, even when the automati
 | Permission | Why |
 |---|---|
 | `downloads` | See that the player started a FACEIT demo's download, and cancel it once Untraded has the demo. Any other download is ignored |
-| `storage` | Remember the link with Untraded, its theme and where an import stands: the browser may stop the extension at any time |
+| `storage` | Remember the link with Untraded, its theme, where an import stands and which matches come last: the browser may stop the extension at any time |
 | `alarms` | Look again every half-minute while Untraded is busy or fetching a demo, and end an import left for an hour |
 | `scripting` | Put the script of the "Link" button on the instance's pages: those of a **self-hosted** one, once the player has allowed its address, and those already open when the extension is installed. Nothing else is injected, and nothing on FACEIT |
 | `https://app.untraded.gg/*` | Talk to the public instance, take the link from its settings page, and see whether the site shows light or dark |

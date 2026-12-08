@@ -83,7 +83,7 @@ function cdn(response) {
 
 export async function startWorld(folder) {
   const world = {
-    items: [1, 2, 3],
+    items: [1, 2, 3], // the oldest first; the instance lists the newest first
     refusal: null, // of GET /faceit/matches
     refuse: null, // [status, reason] of POST /faceit/links
     down: false,
@@ -116,7 +116,7 @@ export async function startWorld(folder) {
       return json(response, 401, { detail: "not signed in" });
     }
     if (request.url === "/api/faceit/matches") {
-      const items = world.items.map((n) => ({
+      const items = world.items.toReversed().map((n) => ({
         faceit_id: id(n),
         url: `https://www.faceit.com/fr/cs2/room/${id(n)}`,
         finished_at: `2026-12-${String(n).padStart(2, "0")}T20:15:00Z`,

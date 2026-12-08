@@ -257,9 +257,6 @@
   "none_text": {
     "message": "Tes prochains matchs apparaîtront ici."
   },
-  "import_recent": {
-    "message": "Importer les $1 derniers"
-  },
   "import_all_one": {
     "message": "Importer"
   },
@@ -292,5 +289,14 @@
   },
   "access_stop": {
     "message": "Arrêter l'import"
+  },
+  "import_oldest": {
+    "message": "Importer les $1 plus anciens"
+  },
+  "oldest_first": {
+    "message": "Les plus anciens d'abord, avant qu'ils ne soient plus disponibles."
+  },
+  "gone_text": {
+    "message": "La démo n'est plus sur FACEIT ? Choisis « Passer »."
   }
 }

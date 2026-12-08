@@ -9,7 +9,7 @@ import { isFaceitId, roomUrl } from "./faceit";
 export const DEFAULT_INSTANCE = "https://app.untraded.gg";
 const TOKEN = /^utx_[\w-]{16,200}$/;
 const TIMEOUT = 10_000;
-const MOST = 20; // matches an instance lists
+const MOST = 300; // matches an instance lists (faceit.py)
 
 export interface Link {
   instance: string; // an origin

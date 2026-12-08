@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function until(what, check, ms = 15_000) {
+export async function until(what, check, ms = 40_000) {
   const limit = Date.now() + ms;
   let last;
   while (Date.now() < limit) {

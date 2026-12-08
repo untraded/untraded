@@ -233,16 +233,85 @@ describe("an import", () => {
   });
 });
 
-describe("the last five", () => {
-  const badge = () => browser.chrome.action.setBadgeText.mock.lastCall as unknown;
+const ids = (...numbers: number[]) => numbers.map(id);
 
-  test("takes the first matches of the list, and no other", async () => {
-    instance.items = [1, 2, 3, 4, 5, 6, 7, 8];
+describe("the oldest first", () => {
+  const badge = () => browser.chrome.action.setBadgeText.mock.lastCall as unknown;
+  const upTo = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
+  const todo = () => run()?.todo.map((match) => match.id);
+
+  test("the five oldest, and no other", async () => {
+    instance.items = upTo(8);
     await startRun(5);
-    expect(run()?.todo.map((match) => match.id)).toEqual([1, 2, 3, 4, 5].map(id));
-    for (const n of [1, 2, 3, 4, 5]) await download(demo(n));
+    expect(todo()).toEqual(ids(1, 2, 3, 4, 5));
+    for (const n of upTo(5)) await download(demo(n));
     expect(ended()).toMatchObject({ why: "done", sent: 5 });
     expect(kept(await download(demo(6)))).toBe(true);
+  });
+
+  test("all of them, however many: none is taken for imported", async () => {
+    instance.items = upTo(64);
+    await startRun(64);
+    for (const n of upTo(64)) {
+      expect(todo()).toHaveLength(65 - n);
+      await download(demo(n));
+      instance.items = instance.items.filter((other) => other !== n);
+    }
+    expect(instance.links).toEqual(upTo(64).map(demo));
+    expect(ended()).toMatchObject({ why: "done", sent: 64 });
+  });
+
+  test("stops at the day's limit, and says how many are left", async () => {
+    instance.items = upTo(30);
+    await startRun(30);
+    for (const n of upTo(7)) {
+      instance.items = instance.items.filter((other) => other !== n);
+      if (n === 7) instance.refusal = "quota";
+      await download(demo(n));
+    }
+    expect(ended()).toMatchObject({ why: "quota", sent: 7, left: 23 });
+    expect(browser.tabs.size).toBe(1); // no match opened for nothing
+    const view = (await boxOf(faceit(107, room(7)))) ?? (await boxOf(faceit(7, room(7))));
+    expect(view?.text).toContain("today's limit");
+    expect(view?.text).toContain("7 demos sent");
+    expect(view?.text).toContain("23 matches left");
+    expect(view?.text).not.toContain("download");
+  });
+
+  test("a skipped match does not hold the others back at the next import", async () => {
+    instance.items = upTo(8);
+    await startRun(5);
+    await ask({ type: "skip" });
+    later();
+    await ask({ type: "skip" });
+    await ask({ type: "stop" });
+    await startRun(5);
+    expect(todo()).toEqual(ids(3, 4, 5, 6, 7));
+    await ask({ type: "stop" });
+    await startRun(8);
+    expect(todo()).toEqual(ids(3, 4, 5, 6, 7, 8, 1, 2));
+    await ask({ type: "stop" });
+    // Gone from the list: forgotten. And all of it with the link.
+    instance.items = [2, 3];
+    await startRun(5);
+    expect(browser.local.last).toEqual(ids(2));
+    await ask({ type: "unlink" });
+    expect(browser.local.last).toEqual([]);
+  });
+
+  test("nor does a demo that is no good; one that did not come is tried again", async () => {
+    instance.items = upTo(3);
+    await startRun(1);
+    await download(demo(1));
+    instance.upload = { state: "failed", reason: "corrupt" };
+    await tick();
+    await startRun(1);
+    expect(todo()).toEqual(ids(2));
+    await download(demo(2));
+    instance.upload = { state: "failed", reason: "expired" };
+    await tick();
+    await startRun(3);
+    expect(todo()).toEqual(ids(2, 3, 1));
   });
 
   test("the badge: where the import stands, then nothing", async () => {

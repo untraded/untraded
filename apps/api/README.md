@@ -66,7 +66,7 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `GET /uploads` | the player's uploads of the last 30 days, newest first (`processing`, `ready`, `refused` or `failed`, with the reason), the largest file accepted, and why a new one would be refused, if it would |
 | `GET /extension` | whether the browser extension may be used here, when it was linked and last used, and where to install it |
 | `POST /extension/token`, `DELETE /extension/token` | a new token for the extension (`utx_…`, shown once, replaces the previous one), and unlinking it. 503 `off`, 409 `consent` |
-| `GET /faceit/matches` | (session or token) the FACEIT matches of the last 28 days to import, 20 at most, and why a link would be refused now, if it would |
+| `GET /faceit/matches` | (session or token) all the FACEIT matches of the last 28 days left to import, newest first, and why a link would be refused now, if it would |
 | `POST /faceit/links` | (token only) `{"url"}`, the signed link of a FACEIT demo: downloaded at once, then an upload like any other. 202 with its id; 503 `off`, 422 `bad_link`, 409 `already` or `consent`, 429 `quota` or `busy`, 507 `disk_full` |
 | `GET /faceit/links/{upload_id}` | (session or token) what became of it: `fetching`, `processing`, `ready`, `refused` or `failed`, with the reason |
 | `GET /admin/players` | every player, newest first, with their state (`invited`, `joined`, `consented`, `followed`, `paused`, `withdrawn`), consent, source and matches |

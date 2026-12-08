@@ -9,7 +9,7 @@ import type { View } from "./view";
 /** From the popup. The token goes in, and never comes back out. */
 export type PopupRequest =
   | { type: "state" | "matches" | "stop" | "skip" | "resume" | "dismiss" | "unlink" }
-  /** The `count` most recent matches. */
+  /** The first `count` matches, the oldest first. */
   | { type: "start"; count: number }
   | { type: "always"; on: boolean }
   | { type: "link"; instance: string; token: string | null };

@@ -4,7 +4,7 @@
 // Where an import stands, in words: the same for the box on FACEIT's page and the popup.
 
 import type { Matches } from "./api";
-import type { Local, Run, Sent, Single } from "./state";
+import type { Ended, Local, Run, Sent, Single } from "./state";
 
 export type Button = "resume" | "stop" | "skip" | "open" | "close";
 
@@ -107,14 +107,14 @@ function importView(run: Run, failures: string, place: Place): View {
     before: t("away_title"),
     away: t("away_title"),
   };
-  return { ...view, tone, title: titles[place], text: join(t("click_text"), keep) };
+  return { ...view, tone, title: titles[place], text: join(t("click_text"), keep, t("gone_text")) };
 }
 
-/** Why an import ended before its time. */
-function whyText(why: string): string {
+/** Why an import ended before its time. Between two matches, no download is under way. */
+function whyText({ why, left }: Ended): string {
   if (why === "done" || why === "stopped") return "";
   if (why === "timeout") return t("ended_timeout");
-  return join(reasonText(why), t("download_kept"));
+  return join(reasonText(why), typeof left === "number" ? "" : t("download_kept"));
 }
 
 /** The import, or how it ended. */
@@ -128,7 +128,12 @@ export function runView(state: Local, place: Place): View | null {
     id: ended.at,
     tone: done ? "ok" : "error",
     title: t(done ? "done_title" : "ended_title"),
-    text: join(whyText(ended.why), plural("demos_sent", ended.sent), done ? t("close_tab") : ""),
+    text: join(
+      whyText(ended),
+      plural("demos_sent", ended.sent),
+      ended.left ? plural("left", ended.left) : "",
+      done ? t("close_tab") : "",
+    ),
     note: failures,
     progress: "",
     done: 0,
@@ -176,7 +181,7 @@ function endView({ ended, sent, run }: Local): End | null {
     title: t(done ? "done_title" : "ended_title"),
     count: ended.sent,
     label: plural("sent_count", ended.sent),
-    text: join(whyText(ended.why), passed > 0 ? plural("passed", passed) : ""),
+    text: join(whyText(ended), passed > 0 ? plural("passed", passed) : ""),
     note: failuresText(sent),
   };
 }
@@ -204,7 +209,16 @@ export const popupState = (state: Local, missing: string[]): PopupState => ({
   failures: failuresText(state.sent),
 });
 
-export type ReadyAction = "recent" | "all" | "retry" | "open" | "settings";
+/** What is left once an import has ended, and why it cannot be imported now if `end` does not
+ * already say so. Nothing without a list. */
+export function leftText(end: End, matches: Matches | string | null): string {
+  const ready = matches === null ? null : readyView(matches);
+  if (!ready || ready.count === null) return "";
+  const held = !ready.actions.includes("all") && !end.text.includes(ready.text);
+  return join(plural("left", ready.count), held ? ready.text : "");
+}
+
+export type ReadyAction = "oldest" | "all" | "retry" | "open" | "settings";
 
 /** The popup's list of matches: how many there are, and what to do about it. */
 export interface Ready {
@@ -216,7 +230,7 @@ export interface Ready {
 }
 
 /** How many matches the main button imports. */
-export const RECENT = 5;
+export const BATCH = 5;
 
 /** What the player can do about a refusal. */
 const REMEDY: Record<string, ReadyAction> = {
@@ -228,22 +242,26 @@ const REMEDY: Record<string, ReadyAction> = {
 
 /** `matches`: the list, or why there is none. */
 export function readyView(matches: Matches | string): Ready {
-  const refusal = typeof matches === "string" ? matches : matches.refusal;
-  if (typeof matches === "string" || (refusal !== null && refusal !== "busy")) {
-    const code = refusal ?? "unknown";
-    const remedy = REMEDY[code];
-    return { count: null, title: reasonText(code), text: "", actions: remedy ? [remedy] : [] };
+  const list = typeof matches === "string" ? null : matches;
+  const refusal = list ? list.refusal : String(matches);
+  const count = list?.items.length ?? 0;
+  if (refusal !== null && refusal !== "busy") {
+    const remedy = REMEDY[refusal];
+    const actions = remedy ? [remedy] : [];
+    const why = reasonText(refusal);
+    if (count > 0) return { count, title: plural("to_import", count), text: why, actions };
+    return { count: null, title: why, text: "", actions };
   }
-  const { items, faceit } = matches;
-  const count = items.length;
   if (count > 0) {
+    const first = count > 1 ? t("oldest_first") : "";
     return {
       count,
       title: plural("to_import", count),
-      text: t(refusal === "busy" ? "reason_busy" : "ready_text"),
-      actions: count > RECENT ? ["recent", "all"] : ["all"],
+      text: refusal === "busy" ? t("reason_busy") : join(t("ready_text"), first),
+      actions: count > BATCH ? ["oldest", "all"] : ["all"],
     };
   }
+  const faceit = list?.faceit ?? "unavailable";
   if (faceit === "ok") {
     return { count: null, title: t("none_title"), text: t("none_text"), actions: ["open"] };
   }
