@@ -24,6 +24,7 @@ export function NavLink({
   place,
   href: to,
   exact = false,
+  also,
 }: {
   section: Section;
   label: string;
@@ -35,10 +36,15 @@ export function NavLink({
   href?: string;
   /** With `href`: marked on that very address only, not on the pages under it. */
   exact?: boolean;
+  /** With `href`: another address the link stands for, with the pages under it (a team's roles,
+   * reached from its members). */
+  also?: string;
 }) {
   const pathname = usePathname();
   const current = to
-    ? pathname === to || (!exact && pathname.startsWith(`${to}/`))
+    ? pathname === to ||
+      (!exact && pathname.startsWith(`${to}/`)) ||
+      (also !== undefined && (pathname === also || pathname.startsWith(`${also}/`)))
     : sectionOf(pathname) === section;
   const { icon: Icon } = SECTIONS[section];
   const href = to ?? SECTIONS[section].href;

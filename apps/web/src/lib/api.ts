@@ -92,7 +92,8 @@ export type TeamPermission =
   | "members.manage"
   | "settings.edit"
   | "team.delete"
-  | "stratbook.edit";
+  | "stratbook.edit"
+  | "roles.manage";
 
 export interface Role {
   id: string;
@@ -900,6 +901,24 @@ export const findTeam = (slug: string) =>
 /** A team's active invitations, for those who manage its members: `null` otherwise. */
 export const findTeamInvitations = (slug: string) =>
   apiGetOptional<TeamInvitation[]>(`/teams/${encodeURIComponent(slug)}/invitations`);
+/** Creates a role in a team (`roles.manage`; `docs/contrat-api-roles.md` in the HQ). A refusal
+ * carries one of the codes `roleError` reads (`lib/team-roles`). */
+export const createTeamRole = (slug: string, role: { name: string; permissions: string[] }) =>
+  apiSend(`/teams/${encodeURIComponent(slug)}/roles`, "POST", role);
+/** Renames a team's role, changes its permissions, or both. */
+export const updateTeamRole = (
+  slug: string,
+  roleId: string,
+  change: { name?: string; permissions?: string[] },
+) =>
+  apiSend(
+    `/teams/${encodeURIComponent(slug)}/roles/${encodeURIComponent(roleId)}`,
+    "PATCH",
+    change,
+  );
+/** Deletes a team's role: refused while a member or an invitation link holds it. */
+export const deleteTeamRole = (slug: string, roleId: string) =>
+  apiSend(`/teams/${encodeURIComponent(slug)}/roles/${encodeURIComponent(roleId)}`, "DELETE");
 export const getAdminTeams = () => apiGet<AdminTeam[]>("/admin/teams");
 /** A team's tags on its rounds, most used first, for the tag field's suggestions: `null` when the
  * API cannot give them (the field works without). */
