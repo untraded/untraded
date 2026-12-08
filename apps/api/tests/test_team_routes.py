@@ -903,3 +903,391 @@ def test_an_owner_renames_and_steps_down_once_another_owner_remains(people: Peop
         OWNER, "PATCH", f"/teams/team-one/members/{member}", json={"role_id": role(team, "coach")}
     )
     assert back.status_code == 403
+
+
+# ===========================================================================================
+# A team's own roles (migration 0028)
+# ===========================================================================================
+
+WRITES = ("matches.upload", "review.comment", "review.manage", "stratbook.edit")
+"""The permissions that take `matches.read`."""
+
+
+def refusal(response: httpx.Response) -> tuple[int, Any]:
+    return response.status_code, response.json()["detail"]
+
+
+def add_role(people: People, steam_id: int, name: str, permissions: list[str]) -> httpx.Response:
+    return people.call(
+        steam_id, "POST", "/teams/team-one/roles", json={"name": name, "permissions": permissions}
+    )
+
+
+def change_role(people: People, steam_id: int, role_id: str, **changes: Any) -> httpx.Response:
+    return people.call(steam_id, "PATCH", f"/teams/team-one/roles/{role_id}", json=changes)
+
+
+def drop_role(people: People, steam_id: int, role_id: str) -> httpx.Response:
+    return people.call(steam_id, "DELETE", f"/teams/team-one/roles/{role_id}")
+
+
+def permissions_of(team: dict[str, Any]) -> dict[str, list[str]]:
+    return {r["name"]: r["permissions"] for r in team["roles"]}
+
+
+def test_the_owner_creates_changes_and_deletes_a_role(people: People) -> None:
+    team = make_team(people)
+    made = add_role(people, OWNER, "  Analyst   One ", ["review.manage", "matches.read"])
+    assert made.status_code == 201, made.text
+    # The answer is the team; the name is cleaned, the permissions in the list's order.
+    assert permissions_of(made.json())["Analyst One"] == ["matches.read", "review.manage"]
+    analyst = role(made.json(), "Analyst One")
+    join(people, MEMBER, made.json(), "Analyst One")
+    assert team_of(people, MEMBER)["my_role"]["permissions"] == ["matches.read", "review.manage"]
+
+    # A change applies to its members at once: nothing is recomputed.
+    changed = change_role(
+        people, OWNER, analyst, name="analyst", permissions=["matches.read", "roster.edit"]
+    )
+    assert changed.status_code == 200, changed.text
+    assert permissions_of(changed.json())["analyst"] == ["matches.read", "roster.edit"]
+    mine = team_of(people, MEMBER)["my_role"]
+    assert (mine["id"], mine["name"], mine["permissions"]) == (
+        analyst,
+        "analyst",
+        ["matches.read", "roster.edit"],
+    )
+    put = people.call(MEMBER, "PUT", f"/teams/team-one/roster/{MEMBER}", json={"role": "starter"})
+    assert put.status_code == 200, put.text
+    # Each field alone, and a role may have no permission at all.
+    assert (
+        permissions_of(change_role(people, OWNER, analyst, permissions=[]).json())["analyst"] == []
+    )
+    renamed = change_role(people, OWNER, analyst, name="Scout")
+    assert permissions_of(renamed.json())["Scout"] == []
+    assert change_role(people, OWNER, analyst).status_code == 422  # nothing to change
+    put = people.call(MEMBER, "PUT", f"/teams/team-one/roster/{MEMBER}", json={"role": "standin"})
+    assert refusal(put) == (403, "forbidden")
+
+    # A role a member holds stays; so does one a link that still works carries.
+    assert refusal(drop_role(people, OWNER, analyst)) == (409, "role_in_use")
+    moved = people.call(
+        OWNER,
+        "PATCH",
+        f"/teams/team-one/members/{people.user_id(MEMBER)}",
+        json={"role_id": role(team, "viewer")},
+    )
+    assert moved.status_code == 200, moved.text
+    invite(people, team_of(people, OWNER), "Scout")
+    assert refusal(drop_role(people, OWNER, analyst)) == (409, "role_in_use")
+    link = people.call(OWNER, "GET", "/teams/team-one/invitations").json()[0]["id"]
+    assert people.call(OWNER, "DELETE", f"/teams/team-one/invitations/{link}").status_code == 204
+    assert drop_role(people, OWNER, analyst).status_code == 204
+    assert "Scout" not in permissions_of(team_of(people, OWNER))
+    # Its links (the one MEMBER joined with, the revoked one) stay without a role: they work no
+    # more, and what they opened still counts against the team's 20 accounts.
+    left = people.db.execute(
+        "SELECT count(*), count(role_id), count(revoked_at) FROM team_invitation"
+    )
+    assert left.fetchone() == (2, 0, 2)
+    assert people.call(OWNER, "GET", "/teams/team-one/invitations").json() == []
+    assert refusal(drop_role(people, OWNER, analyst)) == (404, "role_not_found")
+    assert refusal(change_role(people, OWNER, analyst, name="x")) == (404, "role_not_found")
+
+
+def test_a_coach_without_roles_manage_shapes_no_role(people: People) -> None:
+    team = make_team(people)
+    join(people, MEMBER, team, "coach")
+    viewer = role(team, "viewer")
+    assert "roles.manage" not in team_of(people, MEMBER)["my_role"]["permissions"]
+    assert refusal(add_role(people, MEMBER, "scout", ["matches.read"])) == (403, "forbidden")
+    assert refusal(change_role(people, MEMBER, viewer, name="guest")) == (403, "forbidden")
+    assert refusal(change_role(people, MEMBER, viewer, permissions=[])) == (403, "forbidden")
+    assert refusal(drop_role(people, MEMBER, viewer)) == (403, "forbidden")
+    # A member of no team learns nothing, not even that the role exists.
+    assert refusal(add_role(people, OTHER, "scout", [])) == (404, "team_not_found")
+    assert refusal(drop_role(people, OTHER, viewer)) == (404, "team_not_found")
+
+    # The database refuses the same, whatever a route would do.
+    member, team_id = people.user_id(MEMBER), team["id"]
+    for sql, params in (
+        ("SELECT create_team_role(%s, 'scout', '{matches.read}')", (team_id,)),
+        ("SELECT update_team_role(%s, %s, 'guest', NULL)", (team_id, viewer)),
+        ("SELECT update_team_role(%s, %s, NULL, '{matches.read,roles.manage}')", (team_id, viewer)),
+        ("SELECT delete_team_role(%s, %s)", (team_id, viewer)),
+    ):
+        assert outcome(member, sql, params) == "forbidden", sql
+    for sql in (
+        "INSERT INTO workspace_role (workspace_id, name, permissions) "
+        "VALUES (%(t)s, 'scout', '{roles.manage}')",
+        "UPDATE workspace_role SET permissions = permissions || '{roles.manage}'::text[] "
+        "WHERE workspace_id = %(t)s",
+        "DELETE FROM workspace_role WHERE workspace_id = %(t)s",
+        # The helpers are the functions' own.
+        "SELECT team_role_permissions('{matches.read}')",
+        "SELECT team_role_name(%(t)s, 'scout', NULL)",
+        "SELECT team_role_within_reach(%(t)s, gen_random_uuid(), gen_random_uuid())",
+    ):
+        with as_api(member) as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute(sql, {"t": team_id})
+    assert permissions_of(team_of(people, OWNER)) == permissions_of(team)
+
+
+def test_whoever_manages_roles_stays_within_their_own(people: People) -> None:
+    team = make_team(people)
+    made = add_role(people, OWNER, "manager", ["matches.read", "roster.edit", "roles.manage"])
+    assert made.status_code == 201, made.text
+    team = made.json()
+    manager, owner_role, coach, viewer = (
+        role(team, name) for name in ("manager", "owner", "coach", "viewer")
+    )
+    join(people, MEMBER, team, "manager")
+
+    # Not their own role: no permission more, no other name, no deletion.
+    for changes in (
+        {"permissions": ["matches.read", "roster.edit", "roles.manage", "members.manage"]},
+        {"permissions": ["matches.read"]},
+        {"name": "boss"},
+    ):
+        assert refusal(change_role(people, MEMBER, manager, **changes)) == (403, "role_too_high")
+    assert refusal(drop_role(people, MEMBER, manager)) == (403, "role_too_high")
+    # No permission they do not have, in a new role or in one within their reach.
+    assert refusal(add_role(people, MEMBER, "recruiter", ["members.manage"])) == (
+        403,
+        "role_too_high",
+    )
+    more = change_role(people, MEMBER, viewer, permissions=["matches.read", "settings.edit"])
+    assert refusal(more) == (403, "role_too_high")
+    # No role stronger than theirs, even to weaken or rename it.
+    assert refusal(change_role(people, MEMBER, coach, permissions=["matches.read"])) == (
+        403,
+        "role_too_high",
+    )
+    assert refusal(change_role(people, MEMBER, coach, name="trainer")) == (403, "role_too_high")
+    assert refusal(drop_role(people, MEMBER, coach)) == (403, "role_too_high")
+    # The owner's role is nobody's to change, the owner's included, and no role gets `*` or the
+    # deletion of the team.
+    for who in (MEMBER, OWNER):
+        assert refusal(change_role(people, who, owner_role, name="boss")) == (403, "role_too_high")
+        assert refusal(change_role(people, who, owner_role, permissions=["matches.read"])) == (
+            403,
+            "role_too_high",
+        )
+        assert refusal(drop_role(people, who, owner_role)) == (403, "role_too_high")
+        for permission in ("*", "team.delete"):
+            assert refusal(add_role(people, who, "boss", [permission])) == (
+                422,
+                "unknown_permission",
+            )
+            assert refusal(change_role(people, who, viewer, permissions=[permission])) == (
+                422,
+                "unknown_permission",
+            )
+    # The database says the same without the route.
+    member = people.user_id(MEMBER)
+    for sql, params in (
+        ("SELECT update_team_role(%s, %s, NULL, '{matches.read,members.manage}')", (manager,)),
+        ("SELECT update_team_role(%s, %s, 'boss', NULL)", (manager,)),
+        ("SELECT delete_team_role(%s, %s)", (manager,)),
+        ("SELECT update_team_role(%s, %s, NULL, '{matches.read,settings.edit}')", (viewer,)),
+        ("SELECT update_team_role(%s, %s, NULL, '{}')", (coach,)),
+        ("SELECT delete_team_role(%s, %s)", (owner_role,)),
+        ("SELECT create_team_role(%s, 'recruiter', '{members.manage}')", ()),
+    ):
+        assert outcome(member, sql, (team["id"], *params)) == "role_too_high", sql
+    assert outcome(member, "SELECT create_team_role(%s, 'boss', '{*}')", (team["id"],)) == (
+        "unknown_permission"
+    )
+    assert permissions_of(team_of(people, OWNER)) == permissions_of(team)
+
+    # Within their own: a new role, a weaker role changed, `roles.manage` passed on.
+    scout = add_role(people, MEMBER, "scout", ["roster.edit", "matches.read"])
+    assert scout.status_code == 201, scout.text
+    changed = change_role(people, MEMBER, viewer, permissions=["matches.read", "roster.edit"])
+    assert changed.status_code == 200, changed.text
+    deputy = add_role(people, MEMBER, "deputy", ["roles.manage"])
+    assert deputy.status_code == 201, deputy.text
+    assert drop_role(people, MEMBER, role(deputy.json(), "scout")).status_code == 204
+    # Another role with their very permissions is within reach; theirs still is not.
+    twin = add_role(people, MEMBER, "twin", ["matches.read", "roster.edit", "roles.manage"])
+    assert twin.status_code == 201, twin.text
+    assert change_role(people, MEMBER, role(twin.json(), "twin"), name="double").status_code == 200
+    assert refusal(change_role(people, MEMBER, manager, name="boss")) == (403, "role_too_high")
+
+
+def test_writing_takes_reading_in_the_function_and_in_the_table(people: People) -> None:
+    team = make_team(people)
+    viewer, player = role(team, "viewer"), role(team, "player")
+    owner = people.user_id(OWNER)
+    for permission in WRITES:
+        assert refusal(add_role(people, OWNER, "writer", [permission])) == (
+            422,
+            "needs_matches_read",
+        )
+        assert refusal(change_role(people, OWNER, viewer, permissions=[permission])) == (
+            422,
+            "needs_matches_read",
+        )
+        assert outcome(
+            owner, "SELECT create_team_role(%s, 'writer', %s::text[])", (team["id"], [permission])
+        ) == ("needs_matches_read")
+        # The table refuses the row whoever writes it (here the services' role).
+        with pytest.raises(psycopg.errors.CheckViolation):
+            people.db.execute(
+                "INSERT INTO workspace_role (workspace_id, name, permissions) "
+                "VALUES (%s, 'writer', %s::text[])",
+                (team["id"], [permission]),
+            )
+        with pytest.raises(psycopg.errors.CheckViolation):
+            people.db.execute(
+                "UPDATE workspace_role SET permissions = %s::text[] WHERE id = %s",
+                ([permission], viewer),
+            )
+    # Taking `matches.read` back from a role that writes is refused too.
+    kept = change_role(people, OWNER, player, permissions=["matches.upload", "review.comment"])
+    assert refusal(kept) == (422, "needs_matches_read")
+    with pytest.raises(psycopg.errors.CheckViolation):
+        people.db.execute(
+            "UPDATE workspace_role SET permissions = array_remove(permissions, 'matches.read') "
+            "WHERE id = %s",
+            (player,),
+        )
+    # Unknown permissions and one given twice.
+    for permissions in (
+        ["matches.delete"],
+        ["matches.read", "matches.read"],
+        ["Matches.Read"],
+        [""],
+        ["matches.read\x00"],
+        ["matches.read"] * 17,
+    ):
+        assert refusal(add_role(people, OWNER, "writer", permissions)) == (
+            422,
+            "unknown_permission",
+        ), permissions
+    assert outcome(owner, "SELECT create_team_role(%s, 'writer', NULL)", (team["id"],)) == (
+        "unknown_permission"
+    )
+    assert outcome(
+        owner, "SELECT create_team_role(%s, 'writer', ARRAY[NULL]::text[])", (team["id"],)
+    ) == ("unknown_permission")
+    assert permissions_of(team_of(people, OWNER)) == permissions_of(team)
+    # With `matches.read`, every permission a role can have, kept in the list's order.
+    everything = [
+        "roles.manage",
+        "settings.edit",
+        "members.manage",
+        "roster.edit",
+        *reversed(WRITES),
+        "matches.read",
+    ]
+    full = add_role(people, OWNER, "full", everything)
+    assert full.status_code == 201, full.text
+    assert permissions_of(full.json())["full"] == [
+        "matches.read",
+        *WRITES,
+        "roster.edit",
+        "members.manage",
+        "settings.edit",
+        "roles.manage",
+    ]
+
+
+def test_a_roles_name_is_clean_free_and_not_the_owners(people: People) -> None:
+    team = make_team(people)
+    viewer = role(team, "viewer")
+    for name in ("", "   ", "x" * 33, "owner", " OWNER ", "a\x00b", "zero\u200bwidth"):
+        assert refusal(add_role(people, OWNER, name, [])) == (422, "invalid_name"), name
+        assert refusal(change_role(people, OWNER, viewer, name=name)) == (422, "invalid_name"), name
+    for name in ("coach", "Coach", "  COACH "):
+        assert refusal(add_role(people, OWNER, name, [])) == (409, "role_name_taken"), name
+        assert refusal(change_role(people, OWNER, viewer, name=name)) == (409, "role_name_taken")
+    # The database checks the name itself, and the table keeps one per team whatever the case.
+    owner = people.user_id(OWNER)
+    for name, code in (("x" * 33, "invalid_name"), ("Owner", "invalid_name"), ("", "invalid_name")):
+        assert outcome(owner, "SELECT create_team_role(%s, %s, '{}')", (team["id"], name)) == code
+    assert outcome(owner, "SELECT create_team_role(%s, 'PLAYER', '{}')", (team["id"],)) == (
+        "role_name_taken"
+    )
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        people.db.execute(
+            "INSERT INTO workspace_role (workspace_id, name, permissions) "
+            "VALUES (%s, 'COACH', '{}')",
+            (team["id"],),
+        )
+    # A role keeps its own name in another case, and takes the longest name allowed.
+    assert permissions_of(change_role(people, OWNER, viewer, name="Viewer").json())["Viewer"] == [
+        "matches.read"
+    ]
+    assert change_role(people, OWNER, viewer, name="x" * 32).status_code == 200
+    # The same name in another team is free.
+    other = people.call(
+        ADMIN,
+        "POST",
+        "/admin/teams",
+        json={"name": "Two", "slug": "team-two", "owner_steam_id": str(OWNER)},
+    )
+    assert other.status_code == 201, other.text
+    again = people.call(
+        OWNER, "POST", "/teams/team-two/roles", json={"name": "x" * 32, "permissions": []}
+    )
+    assert again.status_code == 201, again.text
+    # A role of one team is not found through another.
+    assert refusal(people.call(OWNER, "DELETE", f"/teams/team-two/roles/{viewer}")) == (
+        404,
+        "role_not_found",
+    )
+    assert "x" * 32 in permissions_of(team_of(people, OWNER))
+
+
+def test_a_team_has_twelve_roles_at_most(people: People) -> None:
+    make_team(people)
+    for n in range(8):  # with the owner's, the coach's, the player's and the viewer's
+        assert add_role(people, OWNER, f"role {n}", []).status_code == 201
+    assert refusal(add_role(people, OWNER, "one too many", [])) == (409, "too_many_roles")
+    team = team_of(people, OWNER)
+    assert len(team["roles"]) == 12
+    assert drop_role(people, OWNER, role(team, "role 0")).status_code == 204
+    assert add_role(people, OWNER, "the twelfth", []).status_code == 201
+
+
+def test_a_link_stops_working_when_its_role_outgrows_its_creator(people: People) -> None:
+    team = make_team(people)
+    join(people, MEMBER, team, "coach")
+    viewer = role(team, "viewer")
+    made = people.call(
+        MEMBER, "POST", "/teams/team-one/invitations", json={"role_id": viewer, "max_uses": 5}
+    )
+    assert made.status_code == 201, made.text
+    token = made.json()["token"]
+    assert people.client.get(f"/team-invitations/{token}").status_code == 200
+    # The owner gives the role a permission the coach does not have.
+    grown = change_role(people, OWNER, viewer, permissions=["matches.read", "settings.edit"])
+    assert grown.status_code == 200, grown.text
+    assert refusal(people.client.get(f"/team-invitations/{token}")) == (404, "invitation_invalid")
+    assert refusal(people.call(OTHER, "POST", f"/team-invitations/{token}/accept")) == (
+        404,
+        "invitation_invalid",
+    )
+    # A link that no longer works holds no role back; it stays without one, and stays dead when
+    # its creator becomes able to give any role.
+    assert drop_role(people, OWNER, viewer).status_code == 204
+    left = people.db.execute(
+        "SELECT count(*), count(role_id), count(revoked_at) FROM team_invitation"
+    )
+    assert left.fetchone() == (2, 1, 1)  # with the link the coach joined by
+    handed = people.call(
+        OWNER, "POST", "/teams/team-one/owner", json={"user_id": people.user_id(MEMBER)}
+    )
+    assert handed.status_code == 200, handed.text
+    assert refusal(people.client.get(f"/team-invitations/{token}")) == (404, "invitation_invalid")
+
+
+def test_roles_are_managed_whatever_team_mode(people: People, closed: People) -> None:
+    team = make_team(people)
+    made = add_role(closed, OWNER, "scout", ["matches.read"])
+    assert made.status_code == 201, made.text
+    scout = role(made.json(), "scout")
+    assert change_role(closed, OWNER, scout, name="analyst").status_code == 200
+    assert drop_role(closed, OWNER, scout).status_code == 204
+    assert permissions_of(team_of(closed, OWNER)) == permissions_of(team)

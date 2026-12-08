@@ -170,7 +170,7 @@ def test_the_migration_goes_down_and_up_again(conn: psycopg.Connection[Any]) -> 
         roles AS (
             INSERT INTO workspace_role (workspace_id, name, permissions)
             SELECT id, 'owner', '{}'::text[] FROM personal
-            UNION ALL SELECT id, 'commenter', ARRAY['review.comment'] FROM team
+            UNION ALL SELECT id, 'scheduler', ARRAY['roster.edit'] FROM team
             RETURNING id, workspace_id)
         INSERT INTO membership (workspace_id, user_id, role_id)
         SELECT workspace_id, %(user)s, id FROM roles

@@ -1,6 +1,6 @@
 # Phase 2 database: entity-relationship diagram
 
-The decisions behind the schema are in [ADR 0011](../adr/0011-phase-2-database-schema.md). The migrations in [`db/`](../../db/src/untraded_db/migrations/versions/) are the source of truth (ADR 0006); this page shows the schema **after the last one, 0026**. [schema.sql](schema.sql) is the reference schema of ADR 0011, kept identical to migration 0001, which a test checks (`db/tests/test_migrations.py`): it does not hold the later migrations.
+The decisions behind the schema are in [ADR 0011](../adr/0011-phase-2-database-schema.md). The migrations in [`db/`](../../db/src/untraded_db/migrations/versions/) are the source of truth (ADR 0006); this page shows the schema **after the last one, 0028**. [schema.sql](schema.sql) is the reference schema of ADR 0011, kept identical to migration 0001, which a test checks (`db/tests/test_migrations.py`): it does not hold the later migrations.
 
 Every table and column is shown. Solid lines are foreign keys; dotted lines are links by Steam id that have no foreign key constraint (event and metric rows keep the Steam ids of every player of a match). Types: `char1` is `char(1)`, `char64` is `char(64)`, `text_array` is `text[]`, `double` is `double precision`.
 
@@ -32,6 +32,7 @@ Every table and column is shown. Solid lines are foreign keys; dotted lines are 
 | 0024 fair queue | `job.queued_since`; `job_default_priority`, `job_rank` and the trigger that ranks a new job |
 | 0025 team side | `workspace_match.our_team`; `admin_delete_team`; `workspace_match` read by the members of its workspace only |
 | 0026 FACEIT links | `extension_token`, `upload_faceit`; the functions of the browser extension |
+| 0028 team roles | the permission `roles.manage` and the role functions; on `workspace_role`, writing takes reading (a check) and one name per team whatever the case (a unique index); `team_invitation.role_id` optional (a deleted role's links stay, without one) (ADR 0012) |
 
 ## Tenancy and players
 
@@ -80,9 +81,9 @@ erDiagram
     }
     workspace_role {
         uuid id PK
-        uuid workspace_id FK "unique with name"
+        uuid workspace_id FK "unique with name, whatever the case"
         text name
-        text_array permissions
+        text_array permissions "writing takes matches.read"
     }
     membership {
         uuid workspace_id PK, FK
@@ -147,7 +148,7 @@ erDiagram
         uuid id PK
         uuid workspace_id FK
         bytea token_hash UK "sha256 of the link's token"
-        uuid role_id FK "never with *"
+        uuid role_id FK "never with *; null once the role is deleted"
         smallint max_uses "1 to 20"
         smallint uses "joined"
         smallint signups "accounts opened"
@@ -687,4 +688,5 @@ The API runs each transaction as `untraded_api` (no `BYPASSRLS`) with `app.user_
   - the browser extension (0026): `set_my_extension_token`, `my_extension_token`, `drop_my_extension_token`, `extension_token_user`; `begin_my_faceit_link` (an upload being downloaded, with the limits of an upload), `finish_my_faceit_link` (then an `ingest_upload` job), `fail_my_faceit_link`, `my_faceit_link`, `settle_faceit_links`; `my_faceit_imports`, `note_my_faceit_upload`;
   - teams (0016, ADR 0012), each checking the caller's permission and raising a stable code with SQLSTATE `UT001`: `has_permission`, `my_permissions`, `rename_team`, `delete_team`, `set_member_role`, `remove_member`, `transfer_team_ownership`, `create_team_invitation`, `revoke_team_invitation`, `team_invitation_preview`, `accept_team_invitation`, `set_roster_member`, `remove_roster_member`, `set_my_share_solo`, `queue_my_team_access`, `leave_my_teams` (a withdrawn consent leaves every team; the last owner is refused). `create_team` is for the admin routes only (the services' role). `request_erasure` refuses a team's owner (`owner_must_hand_over`) before closing anything.
   - team review (0019): `add_review_comment`, `edit_review_comment` (its author only), `delete_review_comment` (its author, or `review.manage`), `set_review_tags`, `create_review_playlist`, `update_review_playlist`, `delete_review_playlist`, `add_review_playlist_round`, `remove_review_playlist_round`, `order_review_playlist`; each checks the team sees the match and the limits, with the same `UT001` refusals.
+  - a team's own roles (0028): `create_team_role`, `update_team_role`, `delete_team_role`; `roles.manage`, no permission the caller lacks, no role stronger than theirs, never their own nor the owner's, with the same `UT001` refusals.
   - team clips (0022): `team_clip_refusal`, `add_team_clip` (a pending clip, the day's count and an `ingest_clip` job), `delete_team_clip`; `stratbook.edit` and the quotas, with the same `UT001` refusals.

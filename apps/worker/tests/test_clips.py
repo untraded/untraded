@@ -370,7 +370,7 @@ def team_with_coach(db: psycopg.Connection[Any]) -> tuple[uuid.UUID, uuid.UUID]:
     assert team is not None
     role = db.execute(
         "INSERT INTO workspace_role (workspace_id, name, permissions) "
-        "VALUES (%s, 'coach', ARRAY['stratbook.edit']) RETURNING id",
+        "VALUES (%s, 'coach', ARRAY['matches.read', 'stratbook.edit']) RETURNING id",
         (team[0],),
     ).fetchone()
     assert role is not None

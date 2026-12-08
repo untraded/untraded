@@ -374,12 +374,12 @@ def test_a_role_without_matches_read_reads_no_clip(
     clip = team.ready_clip(settings.clip_store)  # type: ignore[arg-type]
     db.execute(
         "INSERT INTO workspace_role (workspace_id, name, permissions) "
-        "VALUES (%s, 'commenter', '{review.comment}')",
+        "VALUES (%s, 'scheduler', '{roster.edit}')",
         (team.id,),
     )
     db.execute(
         "UPDATE membership SET role_id = (SELECT id FROM workspace_role "
-        "WHERE workspace_id = %s AND name = 'commenter') "
+        "WHERE workspace_id = %s AND name = 'scheduler') "
         "WHERE workspace_id = %s AND user_id = (SELECT id FROM app_user WHERE steam_id = %s)",
         (team.id, team.id, VIEWER),
     )
@@ -389,12 +389,13 @@ def test_a_role_without_matches_read_reads_no_clip(
     assert (listed.status_code, listed.json()["detail"]) == (403, "forbidden")
     for path in (clip_url, f"{clip_url}/thumbnail"):
         assert refused(member.get(path)) == (404, {"reason": "clip_not_found"})
-    # `stratbook.edit` alone writes nothing: writing takes reading too.
-    db.execute(
-        "UPDATE workspace_role SET permissions = '{stratbook.edit}' "
-        "WHERE workspace_id = %s AND name = 'commenter'",
-        (team.id,),
-    )
+    # `stratbook.edit` alone is no role: writing takes reading (migration 0028).
+    with pytest.raises(psycopg.errors.CheckViolation):
+        db.execute(
+            "UPDATE workspace_role SET permissions = '{stratbook.edit}' "
+            "WHERE workspace_id = %s AND name = 'scheduler'",
+            (team.id,),
+        )
     sent = member.post("/teams/team-one/clips", content=MP4)
     assert refused(sent) == (403, {"reason": "forbidden"})
     gone = member.delete(clip_url)
