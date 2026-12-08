@@ -94,7 +94,7 @@ def without_matches_read(people: People, team: dict[str, Any], steam_id: int) ->
     roles will allow)."""
     people.db.execute(
         "WITH r AS (INSERT INTO workspace_role (workspace_id, name, permissions) "
-        "VALUES (%s, 'commenter', '{review.comment,matches.upload}') "
+        "VALUES (%s, 'scheduler', '{roster.edit,members.manage}') "
         "ON CONFLICT (workspace_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id) "
         "UPDATE membership SET role_id = (SELECT id FROM r) "
         "WHERE workspace_id = %s AND user_id = %s",

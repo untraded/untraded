@@ -230,7 +230,7 @@ def test_only_members_who_may_read_matches_see_the_teams_matches(people: People)
     # A role without `matches.read` (a team's own role, as configurable roles will allow).
     people.db.execute(
         "WITH r AS (INSERT INTO workspace_role (workspace_id, name, permissions) "
-        "VALUES (%s, 'commenter', '{review.comment}') RETURNING id) "
+        "VALUES (%s, 'scheduler', '{roster.edit}') RETURNING id) "
         "UPDATE membership SET role_id = (SELECT id FROM r) "
         "WHERE workspace_id = %s AND user_id = %s",
         (team["id"], team["id"], people.user_id(VIEWER)),

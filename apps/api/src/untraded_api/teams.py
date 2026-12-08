@@ -30,7 +30,7 @@ from typing import Annotated, Any, Literal
 
 import psycopg
 from fastapi import APIRouter, HTTPException, Path, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from untraded_api.deps import (
     AdminDep,
@@ -54,12 +54,17 @@ SLUG = re.compile(r"^[a-z0-9-]{3,32}$")
 TOKEN = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 """An invitation token as `create_invitation` draws it (`secrets.token_urlsafe(32)`)."""
 NAME_MAX = 64
+ROLE_NAME_MAX = 32
+ROLE_PERMISSIONS_MAX = 16
+"""More than a role can hold (the database knows 9, each given once): a longer list is refused
+before it is sent."""
 
 
 class Role(BaseModel):
     id: uuid.UUID
     name: str
-    """`owner`, `coach`, `player`, `viewer` (translated by the site), or a team's own name."""
+    """`owner`, `coach`, `player`, `viewer` or another name the site knows (it translates them),
+    or a team's own name."""
     permissions: list[str]
 
 
@@ -140,6 +145,24 @@ class OwnerIn(BaseModel):
 class InvitationIn(BaseModel):
     role_id: uuid.UUID
     max_uses: int
+
+
+class RoleIn(BaseModel):
+    name: str
+    permissions: list[str]
+
+
+class RoleChangeIn(BaseModel):
+    """What changes in a role: its name, its permissions, or both (one at least)."""
+
+    name: str | None = None
+    permissions: list[str] | None = None
+
+    @model_validator(mode="after")
+    def changes_something(self) -> "RoleChangeIn":
+        if self.name is None and self.permissions is None:
+            raise ValueError("name or permissions is required")
+        return self
 
 
 class RosterIn(BaseModel):
@@ -396,6 +419,74 @@ def transfer_ownership(slug: Slug, body: OwnerIn, conn: ConnDep, user: UserDep) 
     with refusals():
         conn.execute("SELECT transfer_team_ownership(%s, %s)", (team, body.user_id))
     return read_team(conn, team, user)
+
+
+# ===========================================================================================
+# Roles (migration 0028)
+# ===========================================================================================
+# A team's roles are its own to shape, the owner's excepted: `roles.manage` (the owner's `*` by
+# default) creates, renames, changes and deletes them. The database refuses what would hand out
+# more than the caller has: a permission they lack, a role stronger than theirs, their own role,
+# the owner's. As the other changes to a team, these work whatever team mode: the members of a
+# team that exists keep managing it.
+
+
+def role_name(name: str) -> str:
+    """The name as the database will keep it; it checks it again, and that it is free."""
+    cleaned = " ".join(name.split())
+    # Not printable: a control character, or one that does not show (a name must be told apart).
+    if not 1 <= len(cleaned) <= ROLE_NAME_MAX or not cleaned.isprintable():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_name")
+    return cleaned
+
+
+def role_permissions(permissions: list[str]) -> list[str]:
+    # A permission's name is plain ASCII: anything else is unknown (and a NUL never reaches SQL).
+    if len(permissions) > ROLE_PERMISSIONS_MAX or not all(
+        p.isascii() and p.isprintable() for p in permissions
+    ):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "unknown_permission")
+    return permissions
+
+
+@router.post("/teams/{slug}/roles", status_code=status.HTTP_201_CREATED)
+def create_role(slug: Slug, body: RoleIn, conn: ConnDep, user: UserDep) -> Team:
+    """A new role of the team (`roles.manage`), with permissions the caller has. 403 `forbidden`
+    or `role_too_high`; 422 `unknown_permission` (`*` and `team.delete` included, or one given
+    twice), `needs_matches_read` (uploading, commenting, managing the review and editing the
+    stratbook take `matches.read`) or `invalid_name` (empty, over 32 characters, `owner`); 409
+    `role_name_taken` (whatever the case) or `too_many_roles` (12 a team, the owner's included)."""
+    team = team_id(conn, slug)
+    name, permissions = role_name(body.name), role_permissions(body.permissions)
+    with refusals():
+        conn.execute("SELECT create_team_role(%s, %s, %s::text[])", (team, name, permissions))
+    return read_team(conn, team, user)
+
+
+@router.patch("/teams/{slug}/roles/{role_id}")
+def update_role(
+    slug: Slug, role_id: uuid.UUID, body: RoleChangeIn, conn: ConnDep, user: UserDep
+) -> Team:
+    """Renames a role, changes its permissions, or both; its members have the new permissions at
+    once. Refused as creating one is, plus 404 `role_not_found` and 403 `role_too_high` for the
+    owner's role, the caller's own, or one with a permission the caller lacks."""
+    team = team_id(conn, slug)
+    name = None if body.name is None else role_name(body.name)
+    permissions = None if body.permissions is None else role_permissions(body.permissions)
+    with refusals():
+        conn.execute(
+            "SELECT update_team_role(%s, %s, %s, %s::text[])", (team, role_id, name, permissions)
+        )
+    return read_team(conn, team, user)
+
+
+@router.delete("/teams/{slug}/roles/{role_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_role(slug: Slug, role_id: uuid.UUID, conn: ConnDep) -> None:
+    """Deletes a role nobody holds: 409 `role_in_use` while a member has it or an invitation link
+    that still works carries it. 404 `role_not_found`; 403 `role_too_high` as for a change."""
+    team = team_id(conn, slug)
+    with refusals():
+        conn.execute("SELECT delete_team_role(%s, %s)", (team, role_id))
 
 
 # ===========================================================================================

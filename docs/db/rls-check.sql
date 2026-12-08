@@ -92,6 +92,29 @@ END;
 $$;
 GRANT EXECUTE ON FUNCTION denied(text) TO untraded_api;
 
+-- The code a team function refuses the statement with (SQLSTATE UT001), `ok` when it runs.
+CREATE FUNCTION refusal(statement text) RETURNS text
+LANGUAGE plpgsql AS $$
+BEGIN
+    EXECUTE statement;
+    RETURN 'ok';
+EXCEPTION WHEN SQLSTATE 'UT001' THEN
+    RETURN SQLERRM;
+END;
+$$;
+GRANT EXECUTE ON FUNCTION refusal(text) TO untraded_api;
+
+-- True when the statement breaks a check constraint.
+CREATE FUNCTION unchecked(statement text) RETURNS bigint
+LANGUAGE plpgsql AS $$
+BEGIN
+    EXECUTE statement;
+    RETURN 0;
+EXCEPTION WHEN check_violation THEN
+    RETURN 1;
+END;
+$$;
+
 -- Every SECURITY DEFINER function searches the caller's temporary tables last (0016).
 SELECT expect('definer functions without pg_temp last', (
     SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -264,7 +287,7 @@ SELECT expect('players of her team''s match seen by Carol',
 -- team only, and a role of the team without it reads none of it.
 RESET ROLE;
 INSERT INTO workspace_role (id, workspace_id, name, permissions) VALUES
-    ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000e1', 'commenter', '{review.comment}');
+    ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000e1', 'scheduler', '{roster.edit}');
 UPDATE membership SET role_id = '00000000-0000-0000-0000-0000000000e3'
 WHERE workspace_id = '00000000-0000-0000-0000-0000000000e1';
 SET LOCAL ROLE untraded_api;
@@ -329,6 +352,64 @@ SELECT expect('Alice finishes Bob''s link',
 SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000b';  -- Bob
 SELECT expect('Bob''s link still under way', (SELECT count(*)
     FROM my_faceit_link('00000000-0000-0000-0000-0000000000b9') WHERE fetching), 1);
+
+-- A team's own roles (migration 0028): Bob, a viewer of Alice's team, shapes none, by a function
+-- or directly; Alice, its owner, gives no `*`, no writing without reading, and keeps her role.
+SELECT expect('Bob creates a role', (refusal(
+    $q$SELECT create_team_role('00000000-0000-0000-0000-0000000000f1', 'spy', ARRAY['matches.read'])$q$)
+    = 'forbidden')::int, 1);
+SELECT expect('Bob changes his own role', (refusal(
+    $q$SELECT update_team_role('00000000-0000-0000-0000-0000000000f1',
+        '00000000-0000-0000-0000-0000000000f3', NULL, ARRAY['matches.read', 'roles.manage'])$q$)
+    = 'forbidden')::int, 1);
+SELECT expect('Bob deletes the owner''s role', (refusal(
+    $q$SELECT delete_team_role('00000000-0000-0000-0000-0000000000f1',
+        '00000000-0000-0000-0000-0000000000f2')$q$) = 'forbidden')::int, 1);
+SELECT expect('Bob shapes a role of a team he is not in', (refusal(
+    $q$SELECT create_team_role('00000000-0000-0000-0000-0000000000e1', 'spy', ARRAY['matches.read'])$q$)
+    = 'team_not_found')::int, 1);
+SELECT expect('Bob writes a role', denied(
+    $q$INSERT INTO workspace_role (workspace_id, name, permissions)
+       VALUES ('00000000-0000-0000-0000-0000000000f1', 'spy', '{*}')$q$), 1);
+SELECT expect('Bob raises his role''s permissions', denied(
+    $q$UPDATE workspace_role SET permissions = '{*}'$q$), 1);
+SELECT expect('Bob deletes a role', denied('DELETE FROM workspace_role'), 1);
+SELECT expect('Bob calls a role helper', denied(
+    $q$SELECT team_role_permissions(ARRAY['matches.read'])$q$), 1);
+SELECT expect('Bob calls the reach helper', denied(
+    $q$SELECT team_role_within_reach('00000000-0000-0000-0000-0000000000f1',
+        '00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-00000000000b')$q$), 1);
+
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000a';  -- Alice
+SELECT expect('Alice renames the owner''s role', (refusal(
+    $q$SELECT update_team_role('00000000-0000-0000-0000-0000000000f1',
+        '00000000-0000-0000-0000-0000000000f2', 'boss', NULL)$q$) = 'role_too_high')::int, 1);
+SELECT expect('Alice makes a second owner role', (refusal(
+    $q$SELECT create_team_role('00000000-0000-0000-0000-0000000000f1', 'boss', ARRAY['*'])$q$)
+    = 'unknown_permission')::int, 1);
+SELECT expect('Alice gives the deletion of the team', (refusal(
+    $q$SELECT create_team_role('00000000-0000-0000-0000-0000000000f1', 'boss', ARRAY['team.delete'])$q$)
+    = 'unknown_permission')::int, 1);
+SELECT expect('Alice gives writing without reading', (refusal(
+    $q$SELECT create_team_role('00000000-0000-0000-0000-0000000000f1', 'writer', ARRAY['stratbook.edit'])$q$)
+    = 'needs_matches_read')::int, 1);
+SELECT expect('Alice creates a role', (refusal(
+    $q$SELECT create_team_role('00000000-0000-0000-0000-0000000000f1', 'analyst',
+        ARRAY['review.manage', 'matches.read'])$q$) = 'ok')::int, 1);
+SELECT expect('roles of Alice''s team', (SELECT count(*) FROM workspace_role
+    WHERE workspace_id = '00000000-0000-0000-0000-0000000000f1'), 3);
+SELECT expect('Alice deletes a role a member holds', (refusal(
+    $q$SELECT delete_team_role('00000000-0000-0000-0000-0000000000f1',
+        '00000000-0000-0000-0000-0000000000f3')$q$) = 'role_in_use')::int, 1);
+
+-- The table keeps the rule for every writer, the services' role included.
+RESET ROLE;
+SELECT expect('a role that writes without reading', unchecked(
+    $q$UPDATE workspace_role SET permissions = '{stratbook.edit}'
+       WHERE id = '00000000-0000-0000-0000-0000000000f3'$q$), 1);
+SELECT expect('a new role that comments without reading', unchecked(
+    $q$INSERT INTO workspace_role (workspace_id, name, permissions)
+       VALUES ('00000000-0000-0000-0000-0000000000f1', 'commenter', '{review.comment}')$q$), 1);
 ROLLBACK;
 
 \echo 'RLS check passed'
