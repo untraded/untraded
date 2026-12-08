@@ -16,8 +16,9 @@ from compression import zstd
 from untraded.demofile import DEMO_MAGIC
 from untraded.parsing.header import DemoHeader
 from untraded_worker import queue, uploads
+from untraded_worker.disk import DiskGuard
 from untraded_worker.jobs import dead_handlers
-from untraded_worker.runner import Worker
+from untraded_worker.runner import Postponed, Worker
 from untraded_worker.store import LocalStore
 from untraded_worker.uploads import IngestUploadJob
 
@@ -133,3 +134,19 @@ def test_a_file_name_cannot_leave_the_uploads(db: psycopg.Connection[Any], tmp_p
     escape = queue.Job(1, "ingest_upload", {**job.payload, "file": "../store/x.dem"}, 1, 3)
     with pytest.raises(ValueError, match="invalid upload file name"):
         IngestUploadJob(LocalStore(tmp_path / "store"), tmp_path / "uploads")(db, escape)
+
+
+def test_a_copy_waits_for_space(db: psycopg.Connection[Any], tmp_path: Path) -> None:
+    store, folder = LocalStore(tmp_path / "store"), tmp_path / "uploads"
+    job = _upload(db, folder, zstd.compress(PLAIN))
+    short = DiskGuard(2, (store.root,), free=lambda _: 1)
+    with pytest.raises(Postponed):
+        IngestUploadJob(store, folder, space=short)(db, job)
+    assert _state(db, job)[1] == "pending"
+    assert len(list(folder.iterdir())) == 1
+    junk = _upload(db, folder, zstd.compress(b"<html>" * 100))
+    IngestUploadJob(store, folder, space=short)(db, junk)  # refused: it only frees space
+    assert len(list(folder.iterdir())) == 1
+    db.execute("DELETE FROM match WHERE id = %s", (job.payload["match_id"],))
+    IngestUploadJob(store, folder, space=short)(db, job)  # erased: the file goes, whatever the disk
+    assert list(folder.iterdir()) == []

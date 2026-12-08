@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import polars as pl
@@ -46,3 +47,15 @@ def test_tables_round_trip(tmp_path: Path) -> None:
     assert store.read_table("matches/42", "kills").equals(kills)
     with pytest.raises(StoreError, match="missing"):
         store.read_table("matches/42", "damages")
+
+
+def test_a_copy_that_fails_leaves_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def full(_: Path, target: Path) -> None:
+        target.write_bytes(b"half")
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(shutil, "copyfile", full)
+    store = LocalStore(tmp_path / "store")
+    with pytest.raises(OSError, match="no space"):
+        store.put_file("demos/abc.dem", tmp_path / "match.dem")
+    assert list(store.path("demos").iterdir()) == []

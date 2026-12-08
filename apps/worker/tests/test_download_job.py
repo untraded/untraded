@@ -211,10 +211,11 @@ def test_the_demos_players_send_may_be_kept_less_time(
 
 def test_what_the_api_did_not_finish_goes(db: psycopg.Connection[Any], tmp_path: Path) -> None:
     old, recent = (tmp_path / f"{uuid.uuid4()}.dem.zst.part" for _ in range(2))
+    clip = tmp_path / f"{uuid.uuid4()}.clip.part"
     other = tmp_path / "notes.part"
     orphan, waiting = (tmp_path / f"{uuid.uuid4()}.dem.zst" for _ in range(2))
     queue.enqueue(db, "ingest_upload", {"match_id": str(uuid.uuid4()), "file": waiting.name})
-    for path in (old, recent, other, orphan, waiting):
+    for path in (old, clip, recent, other, orphan, waiting):
         path.write_bytes(b"x")
         if path != recent:
             os.utime(path, (0, 0))

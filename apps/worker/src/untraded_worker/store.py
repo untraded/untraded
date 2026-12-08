@@ -39,8 +39,12 @@ class LocalStore:
         target = self.path(key)
         target.parent.mkdir(parents=True, exist_ok=True)
         partial = target.with_name(target.name + ".part")
-        shutil.copyfile(source, partial)
-        partial.replace(target)
+        try:
+            shutil.copyfile(source, partial)
+            partial.replace(target)
+        except BaseException:  # a full disk, for one: half a copy would stay on it
+            partial.unlink(missing_ok=True)
+            raise
 
     def move_in(self, key: str, source: Path) -> None:
         """Moves `source` (a file already inside the store's volume) under `key`, atomically."""

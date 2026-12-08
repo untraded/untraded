@@ -18,11 +18,12 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from untraded_worker import disk, faceit_links, queue
-from untraded_worker.disk import DiskGuard, sweep_incoming
+from untraded_worker.disk import DiskGuard, sweep_copies, sweep_incoming
 from untraded_worker.jobs import DownloadJob, ParseJob, handlers
 from untraded_worker.queue import Job
 from untraded_worker.runner import Periodic, Postponed, Worker
 from untraded_worker.store import LocalStore
+from untraded_worker.uploads import IngestUploadJob
 
 GB = 1_000_000_000
 NO_DB = cast("psycopg.Connection[Any]", object())
@@ -113,6 +114,9 @@ def test_the_worker_guards_downloads_and_parses(tmp_path: Path) -> None:
     assert parse.space is not None
     assert parse.space.min_free == disk.PARSE_MIN_FREE
     assert list(parse.space.paths) == [store.root]
+    ingest = found["ingest_upload"]
+    assert isinstance(ingest, IngestUploadJob)
+    assert ingest.space == parse.space
     unguarded = handlers(store, tmp_path / "uploads", None)["download"]
     assert isinstance(unguarded, DownloadJob)
     assert unguarded.space is not None
@@ -238,6 +242,24 @@ def test_leftover_download_files_are_swept(conn: psycopg.Connection[Any], tmp_pa
 
 def test_no_incoming_folder_nothing_to_sweep(tmp_path: Path) -> None:
     assert sweep_incoming(NO_DB, LocalStore(tmp_path)) == 0
+
+
+def test_interrupted_copies_are_swept(tmp_path: Path) -> None:
+    store = LocalStore(tmp_path)
+    assert sweep_copies(store) == 0
+    sha = "0a" * 32
+    folder = tmp_path / "demos"
+    folder.mkdir()
+    cut, recent, whole, other = (
+        folder / name
+        for name in (f"{sha}.dem.zst.part", f"{sha}.dem.part", f"{sha}.dem.zst", "notes.part")
+    )
+    for path in (cut, recent, whole, other):
+        path.write_bytes(b"x")
+        if path != recent:
+            os.utime(path, (0, 0))
+    assert sweep_copies(store) == 1
+    assert sorted(folder.iterdir()) == sorted([recent, whole, other])
 
 
 def test_recent_incoming_files_need_no_query(tmp_path: Path) -> None:

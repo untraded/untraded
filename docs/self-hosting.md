@@ -78,7 +78,7 @@ stack variables.
 | `UNTRADED_UPLOAD_MAX_MB`, `UNTRADED_UPLOAD_MAX_DEMO_GB` | no | the largest demo a player may send from the site (400 MB), and once decompressed (1.5 GB) |
 | `UNTRADED_PARSE_TIMEOUT_SECONDS`, `UNTRADED_WORKER_MEMORY` | no | a parse still running after 600 s is stopped; the worker's memory limit (`6g`): a demo that eats all the memory kills its parse, not the database |
 | `UNTRADED_UPLOADS_PER_DAY`, `UNTRADED_UPLOADS_IN_FLIGHT` | no | uploads per player in 24 hours (20) and still being analysed (3); `0` lifts a limit |
-| `UNTRADED_UPLOAD_MIN_FREE_GB` | no | uploads are refused while the disk has less free space (5) |
+| `UNTRADED_UPLOAD_MIN_FREE_GB` | no | uploads are refused when they would leave the disk less free space (5): see "Disk space" below |
 | `UNTRADED_WORKER_MIN_FREE_GB` | no | Valve downloads wait while the `store` volume's disk has less free space (5), and parses below 2.5 GB: see "Disk space" below. `0` turns the guard off |
 | `UNTRADED_CLIPS_STORE` | no | where a team's clips are kept: `local` (the default, the `store` volume) or `sftp` (below, "Team clips") |
 | `UNTRADED_CLIP_MAX_MB`, `UNTRADED_CLIP_MAX_SECONDS` | no | the largest clip a member may send (30 MB) and the longest (30 s) |
@@ -274,9 +274,9 @@ whole site with it. So less and less starts as the disk fills:
 
 | Free space below | What stops |
 |---|---|
-| `UNTRADED_UPLOAD_MIN_FREE_GB` (5) | players' demos, files and FACEIT links, are refused |
+| `UNTRADED_UPLOAD_MIN_FREE_GB` (5) | players' demos (files and FACEIT links) and clips are refused, counting what those being received may still write; those under way are cut |
 | `UNTRADED_WORKER_MIN_FREE_GB` (5) | the worker starts no Valve download |
-| 2.5 GB (or the threshold above, if lower) | it starts no parse, which decompresses a demo to over 1 GB for a minute |
+| 2.5 GB (or the threshold above, if lower) | it starts no parse, which decompresses a demo to over 1 GB for a minute, and copies no upload to the store |
 
 Parses stop last because they empty what the rest fills: with a retention set, the sweep only
 deletes the demos already parsed. A job held back does not fail: it goes back to the queue for 5
@@ -286,17 +286,22 @@ retention sweep.
 The admin's health page (`/admin/health`, "Disk") shows the worker's thresholds, and fails while
 jobs wait; give the API the same value (`compose.yaml` does).
 
-Transfers already under way when a threshold is crossed go on: up to 6 FACEIT downloads, and the
-files players are sending. They can take several GB: on an instance open to many players, set
-`UNTRADED_UPLOAD_MIN_FREE_GB` to 10 or more. Keep both variables well above 2.5: once demos waiting
-for their parse fill the disk past that point, only you can free it.
+The API receives 16 demos at once, 2 per player, besides a team's clips (3 at once) and 6 FACEIT
+downloads (2 per player); more are refused until one ends. Each keeps its space on the disk before
+it starts, so that together they never go below `UNTRADED_UPLOAD_MIN_FREE_GB`, and a file that stops
+arriving (less than 2 MB in 2 minutes) is given up. A parse or a backup that takes the disk below
+the threshold cuts them too: keep it well below what is usually free. Where the disk is large
+enough, 10 or more leaves the database and the worker more room. What the API counts is in its memory: run it as one process, as `compose.yaml` does. A
+Valve download or a parse already started does go on below the thresholds. Keep both variables well
+above 2.5: once demos waiting for their parse fill the disk past that point, only you can free it.
 
 To free space: lower `UNTRADED_DEMO_RETENTION_DAYS` or `UNTRADED_UPLOAD_RETENTION_DAYS`, delete old
 dumps from `backups`, or grow the disk. The worker picks up again on its own within 5 minutes.
 
 A download keeps its partial file (`store/incoming/*.part`) between attempts, to resume. Once its
 match waits for no download any more (deleted, gone from Valve's servers, or its job `dead`), the
-worker deletes the file after 24 hours untouched; it looks every hour.
+worker deletes the file after 24 hours untouched; it looks every hour. It does the same with the
+copy of an upload it was stopped in the middle of (`store/demos/*.part`).
 
 ## Data
 

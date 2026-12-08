@@ -16,6 +16,9 @@ At most `DOWNLOADS` run at once, `PER_PLAYER` for one player; past that a link i
 rather than queued, since it would expire. A download cut (a lost connection, the API stopped) is
 not resumed: the upload fails and the player opens the link again. When the API is killed
 before it can say so, the upload fails at its deadline (`settle_faceit_links`).
+
+A download keeps its space on the disk before it writes, next to the files players send
+(`transfers`): without room for it, or once the disk is short, it fails (`download_failed`).
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from untraded_api import transfers
 from untraded_api.faceit import MATCH_ID
 
 DOWNLOADS = 6
@@ -187,15 +191,22 @@ class Stop:
 
 
 def fetch(
-    link: Link, target: Path, *, max_bytes: int, stop: Stop, deadline_s: float = DEADLINE_S
+    link: Link,
+    target: Path,
+    *,
+    max_bytes: int,
+    stop: Stop,
+    deadline_s: float = DEADLINE_S,
+    min_free: int = 0,
 ) -> dt.datetime | None:
-    """Downloads the demo to `target`; returns its `Last-Modified`, if any. Raises FetchError
+    """Downloads the demo to `target`, leaving `min_free` bytes free on its disk; returns its
+    `Last-Modified`, if any. Raises FetchError
     (`expired`, `download_failed`, `too_large`, `not_a_demo`), and nothing else: an exception
     of `http.client` can hold the link."""
     try:
         conn = connection(link.host)
         try:
-            return _transfer(conn, link, target, max_bytes, stop, deadline_s)
+            return _transfer(conn, link, target, max_bytes, stop, deadline_s, min_free)
         finally:
             conn.close()
     except FetchError:
@@ -211,6 +222,7 @@ def _transfer(
     max_bytes: int,
     stop: Stop,
     deadline_s: float,
+    min_free: int,
 ) -> dt.datetime | None:
     conn.connect()
     sock: Any = conn.sock
@@ -232,7 +244,10 @@ def _transfer(
         magic = MAGIC[link.suffix]
         head = b""
         size = 0
-        with target.open("wb") as file:
+        with (
+            transfers.promise(target.parent, length, min_free) as promised,
+            target.open("wb") as file,
+        ):
             # `read1`: one read of the socket. `read` would wait for the whole chunk.
             while chunk := response.read1(CHUNK):
                 if len(head) < len(magic):
@@ -241,6 +256,7 @@ def _transfer(
                         raise FetchError("not_a_demo")
                 size += len(chunk)
                 file.write(chunk)
+                promised.wrote(len(chunk))
                 left = ends - time.monotonic()
                 if left <= 0 or stop.stopped:
                     raise FetchError("download_failed")

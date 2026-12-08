@@ -335,11 +335,16 @@ def handlers(
 ) -> dict[str, Handler]:
     """Every job kind the worker runs. Without a clip store (`UNTRADED_CLIPS_*`), the clips' jobs
     fail: a clip is rejected rather than left waiting with its upload. Downloads wait while the
-    store's disk has less than `min_free` bytes free (0: never), and parses below
-    `disk.parse_min_free`."""
+    store's disk has less than `min_free` bytes free (0: never), parses and the
+    copies of uploads below `disk.parse_min_free`."""
     found: dict[str, Handler] = {
         "download": DownloadJob(store, space=DiskGuard(min_free, (store.root,))),
-        "ingest_upload": uploads.IngestUploadJob(store, uploads_dir, uploads.max_demo_bytes()),
+        "ingest_upload": uploads.IngestUploadJob(
+            store,
+            uploads_dir,
+            uploads.max_demo_bytes(),
+            space=DiskGuard(parse_min_free(min_free), (store.root,)),
+        ),
         "parse": ParseJob(store, space=DiskGuard(parse_min_free(min_free), (store.root,))),
         "session": sessions.SessionJob(store),
         "erase_player": erase.ErasePlayerJob(store),

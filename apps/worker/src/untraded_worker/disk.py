@@ -11,7 +11,9 @@ disk has too little of it:
 - a `parse` (the demo decompressed for a minute in a temporary directory: 1.5 GB at most) below
   `PARSE_MIN_FREE`, lower. Parses empty what downloads and uploads fill: retention only deletes
   the raw demo of a match already parsed. Held at the same threshold, demos waiting for their parse
-  could fill the disk down to it and nothing would ever free it.
+  could fill the disk down to it and nothing would ever free it;
+- an `ingest_upload` (a player's demo, copied to the store before the original goes) below the same
+  threshold as the parse it leads to.
 
 The job is not failed: it goes back to the queue, without counting as an attempt, and comes back
 after `RETRY_AFTER`; meanwhile the worker claims no other job of that kind and runs the rest (the
@@ -21,7 +23,8 @@ page.
 A download writes `incoming/{match_id}{suffix}.part` and keeps it between attempts, to resume.
 When its match no longer waits for that download (deleted, gone from Valve's servers, its job
 dead), nothing takes it back: `sweep_incoming` deletes it once it is old enough, with the
-complete files a worker cut before it moved them into the store.
+complete files a worker cut before it moved them into the store. A worker killed while it copies an
+upload leaves `demos/{sha256}{suffix}.part`, which `sweep_copies` deletes in the same way.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ import datetime as dt
 import logging
 import math
 import os
+import re
 import shutil
 import time
 import uuid
@@ -56,6 +60,8 @@ LEFTOVER_AFTER = dt.timedelta(hours=24)
 """An incoming file untouched for this long, whose match waits for no download, is a leftover.
 A transfer writes to its file all the time; a job waiting to retry, or held by the guard, keeps
 its file whatever its age."""
+COPY = re.compile(r"[0-9a-f]{64}\.dem(?:\.\w+)?\.part")
+"""A raw demo being copied under `demos/` (`LocalStore.put_file`)."""
 SWEEP_EVERY = dt.timedelta(hours=1)
 
 log = logging.getLogger("untraded.worker")
@@ -163,11 +169,33 @@ def sweep_incoming(
     return deleted
 
 
+def sweep_copies(
+    store: LocalStore, *, older_than: dt.timedelta = LEFTOVER_AFTER, now: float | None = None
+) -> int:
+    """Deletes the interrupted copies under `demos/`, untouched for `older_than`; returns how many.
+    A copy takes seconds, and one tried again starts over."""
+    folder = store.path("demos")
+    if not folder.is_dir():
+        return 0
+    limit = (time.time() if now is None else now) - older_than.total_seconds()
+    deleted = 0
+    for entry in folder.glob("*.part"):
+        try:
+            if COPY.fullmatch(entry.name) and entry.stat().st_mtime < limit:
+                entry.unlink()
+                deleted += 1
+        except FileNotFoundError:
+            continue
+    if deleted:
+        log.info("%s interrupted demo copies deleted", deleted)
+    return deleted
+
+
 @dataclass(frozen=True)
 class SweepIncoming:
-    """`sweep_incoming` as a periodic task of the worker."""
+    """`sweep_incoming` and `sweep_copies` as a periodic task of the worker."""
 
     store: LocalStore
 
     def __call__(self, conn: psycopg.Connection[Any]) -> int:
-        return sweep_incoming(conn, self.store)
+        return sweep_incoming(conn, self.store) + sweep_copies(self.store)

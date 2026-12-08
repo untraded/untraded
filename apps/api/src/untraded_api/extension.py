@@ -298,7 +298,13 @@ def _download(
     kept = False
     try:
         # The link first: FACEIT's date can wait, the link cannot.
-        modified = fetch(link, partial, max_bytes=settings.upload_max_bytes, stop=running.stop)
+        modified = fetch(
+            link,
+            partial,
+            max_bytes=settings.upload_max_bytes,
+            stop=running.stop,
+            min_free=settings.upload_min_free_bytes,
+        )
         now = dt.datetime.now(dt.UTC)
         played = None
         if settings.faceit_api_key:
