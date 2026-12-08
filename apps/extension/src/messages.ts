@@ -17,8 +17,8 @@ export type PopupRequest =
 /** From a page of the instance. */
 export type InstanceRequest =
   | { type: "link"; token: string }
-  /** The theme it shows: the player's choice, or null. */
-  | { type: "theme"; theme: Theme | null };
+  /** The theme it shows. */
+  | { type: "theme"; theme: Theme };
 
 /** From a FACEIT page. `url`: its address, which changes without a new page. */
 export type FaceitRequest =

@@ -52,7 +52,7 @@ Category: "Games" (Chrome: "Games"; Firefox: "Games & Entertainment"). Licence (
 | Permission | Text |
 |---|---|
 | `downloads` | Detects that the user started the download of a FACEIT demo, to hand its link to their Untraded account, and cancels that download once Untraded has accepted it. All other downloads are ignored. |
-| `storage` | Keeps the link with the user's Untraded account, the light or dark theme they chose there, and the progress of an import. |
+| `storage` | Keeps the link with the user's Untraded account, the light or dark theme shown there, and the progress of an import. |
 | `alarms` | Checks every 30 seconds whether the server is ready for the next demo during an import, and for up to 15 minutes after a demo was sent whether the server received it. |
 | `scripting` | Adds the account-linking script, shipped in the package, to the pages of the Untraded instance the user links: one they host themselves and have allowed, or one already open at installation. No other script is injected. |
 | Host permissions | app.untraded.gg: the service the extension talks to, and whose light or dark theme it follows. www.faceit.com: shows a status box telling the user what to click; page content is not read. Optional hosts: Untraded can be self-hosted at any address; the user types it and is asked for that one host only. |
@@ -76,7 +76,7 @@ Chrome also asks for the address of a privacy policy: publish the statement belo
 >
 > What it sends: the token of your Untraded account, to identify you; and, when you download a FACEIT demo during an import (or at any time, if you turn on "Always send"), the temporary link of that demo, so that Untraded can fetch it. The demo is then handled under your Untraded instance's own privacy terms.
 >
-> What it keeps, in your browser only: the address of the instance, the token, the light or dark theme you chose there, and the progress of the current import (FACEIT match identifiers). Demo links are never stored. Unlinking erases the token and the theme; removing the extension erases everything.
+> What it keeps, in your browser only: the address of the instance, the token, the light or dark theme shown there, and the progress of the current import (FACEIT match identifiers). Demo links are never stored. Unlinking erases the token and the theme; removing the extension erases everything.
 >
 > What it does not do: it does not read FACEIT's pages, cookies or account; it does not look at your other downloads beyond checking that they are not FACEIT demos; no analytics, no advertising, no sale of data.
 >
@@ -92,7 +92,7 @@ Chrome also asks for the address of a privacy policy: publish the statement belo
 >
 > Ce qu'elle envoie : le jeton de ton compte Untraded, pour t'identifier ; et, quand tu télécharges une démo FACEIT pendant un import (ou à tout moment, si tu actives « Toujours envoyer »), le lien temporaire de cette démo, pour qu'Untraded la récupère. La démo suit ensuite les règles de vie privée de ton instance d'Untraded.
 >
-> Ce qu'elle garde, dans ton navigateur seulement : l'adresse de l'instance, le jeton, le thème clair ou sombre que tu y as choisi, et l'avancée de l'import en cours (identifiants de matchs FACEIT). Les liens des démos ne sont jamais gardés. Délier l'extension efface le jeton et le thème ; la retirer efface tout.
+> Ce qu'elle garde, dans ton navigateur seulement : l'adresse de l'instance, le jeton, le thème clair ou sombre qui y est affiché, et l'avancée de l'import en cours (identifiants de matchs FACEIT). Les liens des démos ne sont jamais gardés. Délier l'extension efface le jeton et le thème ; la retirer efface tout.
 >
 > Ce qu'elle ne fait pas : elle ne lit ni les pages, ni les cookies, ni le compte FACEIT ; elle ne regarde tes autres téléchargements que pour vérifier que ce ne sont pas des démos FACEIT ; ni mesure d'audience, ni publicité, ni vente de données.
 >

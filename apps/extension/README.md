@@ -33,7 +33,7 @@ Keep it so: a change that breaks one of these is refused, even when the automati
 | `storage` | Remember the link with Untraded, its theme and where an import stands: the browser may stop the extension at any time |
 | `alarms` | Look again every half-minute while Untraded is busy or fetching a demo, and end an import left for an hour |
 | `scripting` | Put the script of the "Link" button on the instance's pages: those of a **self-hosted** one, once the player has allowed its address, and those already open when the extension is installed. Nothing else is injected, and nothing on FACEIT |
-| `https://app.untraded.gg/*` | Talk to the public instance, take the link from its settings page, and see whether the player set the site to light or dark |
+| `https://app.untraded.gg/*` | Talk to the public instance, take the link from its settings page, and see whether the site shows light or dark |
 | `https://www.faceit.com/*` (content script) | Show the status box |
 | `https://*/*`, `http://*/*` (**optional**) | None is granted at installation. A self-hosted instance may be at any address: the player types it, and the browser asks for that host alone. It is given back when the player unlinks |
 
@@ -54,7 +54,7 @@ For a self-hosted instance, open the extension's settings (the gear), then "Link
 
 ## Its look
 
-The popup and the box look like the site: `src/ui.css` has the site's colours, and a test keeps them so. Light or dark follows the browser, unless the player chose on Untraded: the script above reads `data-theme` on the `<html>` of the linked instance's pages, `light` or `dark`, and nothing else of them. It is forgotten when the player unlinks.
+The popup and the box look like the site: `src/ui.css` has the site's colours, and a test keeps them so. Light or dark is what the linked instance's site last showed: on its pages, the script above reads `data-theme` on `<html>`, `light` or `dark`, or else what the browser gives the page, and nothing more. The browser decides only until then: it may give the popup another theme than the pages (Firefox's popup follows the toolbar). The theme is forgotten when the player unlinks.
 
 The popup's font is IBM Plex Sans, packed from `@fontsource/ibm-plex-sans` with its licence (SIL Open Font License). The box uses it only if the player has it: no file of the extension is open to web pages.
 

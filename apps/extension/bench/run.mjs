@@ -125,6 +125,7 @@ async function bench(target) {
       assert.equal(await inPopup("getComputedStyle(document.body).fontSize"), "14px");
       const font = "document.fonts.load('14px \"IBM Plex Sans\"').then((all) => all.length)";
       assert.equal(await inPopup(font), 1);
+      await browser.closeTab(site);
     });
 
     await scenario("follows the theme chosen on the instance", async () => {
@@ -144,13 +145,38 @@ async function bench(target) {
       await until("light", async () => (await background()) === "rgb(237, 240, 243)");
       popup = await browser.open(browser.popup);
       assert.equal(await background(), "rgb(237, 240, 243)"); // at once
-      await theme("neon");
-      await until("the browser's", async () => (await stored()).theme === null);
-      await theme("dark");
-      await until("dark", async () => (await stored()).theme === "dark");
-      await theme(null);
-      await until("the browser's", async () => (await stored()).theme === null);
-      await until("no theme", () => inPopup("!('theme' in document.documentElement.dataset)"));
+      await browser.closeTab(site);
+    });
+
+    await scenario("shows the site's theme when the popup's browser says otherwise", async () => {
+      // The player left the choice to the browser, which gives its pages one theme and its popup
+      // the other.
+      const site = await browser.open("https://app.untraded.gg/");
+      const dark = "matchMedia('(prefers-color-scheme: dark)').matches";
+      // Back from a choice of their own.
+      await browser.evaluate(site, "void (document.documentElement.dataset.theme = 'light')");
+      await until("light", async () => (await stored()).theme === "light");
+      await browser.evaluate(site, "void (delete document.documentElement.dataset.theme)");
+      for (const [scheme, colour] of [
+        ["dark", "rgb(22, 24, 25)"],
+        ["light", "rgb(237, 240, 243)"],
+      ]) {
+        const shown = await browser.opposite(site, popup, scheme);
+        await until(`a ${scheme} page`, async () =>
+          scheme === "dark" ? browser.evaluate(site, dark) : !(await browser.evaluate(site, dark)),
+        );
+        await until(
+          "an opposite popup",
+          async () => (await inPopup(`${shown}.${dark}`)) === (scheme === "light"),
+        );
+        await until(`a ${scheme} popup`, () =>
+          inPopup(
+            `${shown}.getComputedStyle(${shown}.document.documentElement).backgroundColor === "${colour}"`,
+          ),
+        );
+        await browser.alike(site, popup);
+      }
+      await browser.closeTab(site);
     });
 
     await scenario("takes over from version 0.1.0", async () => {
