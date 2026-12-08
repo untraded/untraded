@@ -26,7 +26,6 @@ codes below): `off`, `team_not_found`, `forbidden`, `length_required`, `too_larg
 import datetime as dt
 import logging
 import re
-import shutil
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,9 +35,9 @@ import psycopg
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
-from starlette.requests import ClientDisconnect
 from starlette.responses import FileResponse
 
+from untraded_api import transfers
 from untraded_api.db import Database
 from untraded_api.deps import (
     REFUSAL,
@@ -221,12 +220,12 @@ def _record(
     return str(row[0]) if row and row[0] is not None else None
 
 
-def _disk_full(settings: Settings) -> bool:
+def _disk_full(settings: Settings, size: int) -> bool:
     if settings.uploads_dir is None:
         return False
     folder = Path(settings.uploads_dir)
     folder.mkdir(parents=True, exist_ok=True)
-    return shutil.disk_usage(folder).free < settings.upload_min_free_bytes
+    return not transfers.has_room(folder, size, settings.upload_min_free_bytes)
 
 
 @router.post("/teams/{slug}/clips", status_code=status.HTTP_202_ACCEPTED)
@@ -254,15 +253,19 @@ async def send_clip(
     refusal, team = await run_in_threadpool(_check, db, user, settings, slug, size)
     if refusal is not None:
         raise Refused(REFUSAL_STATUS[refusal], refusal)
-    if await run_in_threadpool(_disk_full, settings):
+    if await run_in_threadpool(_disk_full, settings, size):
         raise Refused(status.HTTP_507_INSUFFICIENT_STORAGE, "disk_full")
 
     limit = settings.clips_in_flight
     if limit > 0 and RECEIVING.get(team, 0) >= limit:
         raise Refused(status.HTTP_429_TOO_MANY_REQUESTS, "busy")
     RECEIVING[team] = RECEIVING.get(team, 0) + 1
+    folder = Path(settings.uploads_dir)
     try:
-        return await _accept(request, db, user, settings, team, size, cleaned)
+        with transfers.promise(folder, size, settings.upload_min_free_bytes) as promised:
+            return await _accept(request, db, user, settings, team, promised, cleaned)
+    except transfers.NoRoomError:
+        raise Refused(status.HTTP_507_INSUFFICIENT_STORAGE, "disk_full") from None
     finally:
         RECEIVING[team] -= 1
         if RECEIVING[team] <= 0:
@@ -275,15 +278,15 @@ async def _accept(
     user: uuid.UUID,
     settings: Settings,
     team: uuid.UUID,
-    size: int,
+    promised: transfers.Promise,
     cleaned: str,
 ) -> ClipOut:
     clip = uuid.uuid4()
-    folder = Path(settings.uploads_dir or "")
+    folder = promised.folder
     partial = folder / f"{clip}.clip.part"
     target: Path | None = None
     try:
-        kind, received = await _receive(request, partial, min(size, settings.clip_max_bytes))
+        kind, received = await _receive(request, partial, promised)
         target = folder / f"{clip}.{kind}"
         partial.replace(target)
         refusal = await run_in_threadpool(
@@ -300,15 +303,15 @@ async def _accept(
     return ClipOut(clip_id=clip)
 
 
-async def _receive(request: Request, partial: Path, limit: int) -> tuple[str, int]:
+async def _receive(request: Request, partial: Path, promised: transfers.Promise) -> tuple[str, int]:
     """Writes the body to `partial`; returns the container its first bytes say and its size.
-    Refused as soon as it is larger than `limit` or does not start like a video."""
+    Refused as soon as it is larger than promised or does not start like a video."""
     size = 0
     head = b""
     kind: str | None = None
     with partial.open("wb") as file:
         try:
-            async for chunk in request.stream():
+            async for chunk in transfers.body(request, promised):
                 if kind is None and len(head) < HEAD_BYTES:
                     head += chunk[: HEAD_BYTES - len(head)]
                     if len(head) >= HEAD_BYTES:
@@ -316,10 +319,10 @@ async def _receive(request: Request, partial: Path, limit: int) -> tuple[str, in
                         if kind is None:
                             raise Refused(status.HTTP_422_UNPROCESSABLE_CONTENT, "not_a_video")
                 size += len(chunk)
-                if size > limit:
+                if size > promised.size:
                     raise Refused(status.HTTP_413_CONTENT_TOO_LARGE, "too_large")
                 await run_in_threadpool(file.write, chunk)
-        except ClientDisconnect:
+        except transfers.InterruptedBodyError:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "upload interrupted") from None
     if kind is None:
         raise Refused(status.HTTP_422_UNPROCESSABLE_CONTENT, "not_a_video")
@@ -368,7 +371,7 @@ def list_clips(
             refusal = "off"
         else:
             refusal = _refusal_now(conn, settings, team, 0)
-            if refusal is None and _disk_full(settings):
+            if refusal is None and _disk_full(settings, settings.clip_max_bytes):
                 refusal = "disk_full"
     return ClipList(
         items=items,

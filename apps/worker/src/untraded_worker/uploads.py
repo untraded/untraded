@@ -35,6 +35,7 @@ from untraded.demofile import (
 )
 from untraded.parsing.header import read_header
 from untraded_worker import queue
+from untraded_worker.disk import DiskGuard
 from untraded_worker.queue import Job
 from untraded_worker.store import LocalStore
 
@@ -68,6 +69,8 @@ class IngestUploadJob:
     store: LocalStore
     uploads: Path
     max_bytes: int = 1_500_000_000
+    space: DiskGuard | None = None
+    """Checked before the copy to the store. None: no guard."""
 
     def file(self, job: Job) -> Path:
         name = str(job.payload["file"])
@@ -108,6 +111,8 @@ class IngestUploadJob:
             conn.execute("UPDATE match SET mode = 'premier' WHERE id = %s", (match_id,))
         key = f"demos/{found.sha256}{suffix}"
         if not self.store.exists(key):  # else the same demo is known: merged at parse
+            if self.space is not None:
+                self.space.check()
             self.store.put_file(key, path)  # a copy: the uploads are another volume
         conn.execute(
             "UPDATE match SET demo_key = %s, status = 'parsing', error = NULL WHERE id = %s",

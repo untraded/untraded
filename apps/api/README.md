@@ -37,7 +37,7 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `UNTRADED_UPLOAD_MAX_MB` | `400` | the largest file a player may send |
 | `UNTRADED_UPLOADS_PER_DAY` | `20` | uploads per player in 24 hours; `0` for no limit |
 | `UNTRADED_UPLOADS_IN_FLIGHT` | `3` | a player's uploads not analysed yet; `0` for no limit |
-| `UNTRADED_UPLOAD_MIN_FREE_GB` | `5` | uploads are refused while the uploads disk has less free space |
+| `UNTRADED_UPLOAD_MIN_FREE_GB` | `5` | uploads are refused when they, with those being received, would leave the uploads disk less free space; one under way is cut below it |
 | `UNTRADED_WORKER_MIN_FREE_GB` | `5` | the worker's threshold (downloads wait below it on the store's disk, and parses below 2.5 GB), shown by `/admin/health` (`store_disk`); give it the worker's value |
 
 ## Routes
@@ -61,7 +61,7 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `GET /sessions?limit=&offset=` | the user's play sessions, most recent first, with their record, maps, headline comparisons and first priority |
 | `GET /sessions/{id}` | a session's report: its reference (own days, level or none), matches, up to three priorities with their evidence, the session's other findings (`other_findings`, same shape), the previous priorities' indicators since (follow-up), and every metric against the reference (`reference`, with `reference_p10` and `reference_p90`, the 10th and 90th percentiles of the reference's per-match values in the same unit and basis, `null` when the reference is not shown or too small; they are values of single matches, and a session is about two, so it is less spread) |
 | `POST /advice/{id}/feedback` | useful (`{"vote": 1}`), not useful (`-1`) or take the vote back (`0`) on one of the user's priorities or other findings |
-| `POST /uploads?name=&mode=&played_at=` | a demo the player sends, as the request body (`.dem`, `.dem.bz2`, `.dem.gz` or `.dem.zst`), streamed to the uploads directory and checked as it arrives. `mode` is `faceit`, `esea` or `scrim`; the worker recognises a demo from Valve's servers as Premier whatever the choice. 202 with its id, then the worker's `ingest_upload`. Refusals name their reason: `not_a_demo` (422), `too_large` (413), `disk_full` (507), `consent` (409), `quota` or `busy` (429); 503 when uploads are off |
+| `POST /uploads?name=&mode=&played_at=` | a demo the player sends, as the request body (`.dem`, `.dem.bz2`, `.dem.gz` or `.dem.zst`), streamed to the uploads directory and checked as it arrives. `mode` is `faceit`, `esea` or `scrim`; the worker recognises a demo from Valve's servers as Premier whatever the choice. 202 with its id, then the worker's `ingest_upload`. Refusals name their reason: `not_a_demo` (422), `too_large` (413), `disk_full` (507), `consent` (409), `quota` or `busy` (429, also past 16 files being received, 2 from one player); 503 when uploads are off. Run the API as one process: it counts the transfers in memory (`transfers.py`) |
 | `GET /uploads/faceit/{match_id}` | when a FACEIT match started (`played_at`, null when FACEIT cannot say or no key is set), for the upload form |
 | `GET /uploads` | the player's uploads of the last 30 days, newest first (`processing`, `ready`, `refused` or `failed`, with the reason), the largest file accepted, and why a new one would be refused, if it would |
 | `GET /extension` | whether the browser extension may be used here, when it was linked and last used, and where to install it |

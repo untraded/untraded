@@ -3,7 +3,7 @@
 """What nobody finishes in the uploads directory, when the worker is idle: the FACEIT downloads of
 an API that was killed (`untraded_api.faceit_fetch`) are failed, and the demos that no job will
 take are deleted: partial ones, and whole ones whose job was never queued, or went with its
-player's erasure."""
+player's erasure. So are the clips cut while the API received them."""
 
 from __future__ import annotations
 
@@ -20,7 +20,9 @@ import psycopg
 LEFTOVER_AFTER_S = 3600.0
 """A demo untouched for this long, which no job waits for, is nobody's: a transfer writes all the
 time, and its job is queued as soon as it ends."""
-DEMO = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.dem(?:\.\w+)?(?:\.part)?")
+DEMO = re.compile(
+    r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\.dem(?:\.\w+)?(?:\.part)?|\.clip\.part)"
+)
 
 log = logging.getLogger("untraded.worker")
 

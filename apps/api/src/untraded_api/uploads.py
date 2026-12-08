@@ -6,8 +6,9 @@ missed.
 `POST /uploads` takes the file as the raw request body (`?name=` its file name, `mode`, the
 time it was played), streamed to the uploads directory, never held in memory: a FACEIT demo
 weighs up to 300 MB. Everything that can refuse it cheaply is checked before the body is read
-(consent, limits, name, size, free disk). The worker then checks the demo itself
-(`ingest_upload`) and parses it; `GET /uploads` follows what became of each upload.
+(consent, limits, name, size, free disk, the files being received: `transfers`). The worker then
+checks the demo itself (`ingest_upload`) and parses it; `GET /uploads` follows what became of each
+upload.
 
 Refusals are `{"reason": code}`, codes the site translates: `not_a_demo`, `too_large`,
 `disk_full`, `consent`, `quota`, `busy`, and, once received, `corrupt`, `unsupported_mode`,
@@ -25,7 +26,6 @@ The limits are counted per team. More refusals then: `team_not_found` (not a mem
 # No `from __future__ import annotations`: FastAPI reads the dependencies from the annotations.
 
 import datetime as dt
-import shutil
 import uuid
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -35,9 +35,8 @@ import psycopg
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
-from starlette.requests import ClientDisconnect
 
-from untraded_api import faceit
+from untraded_api import faceit, transfers
 from untraded_api.db import Database
 from untraded_api.deps import (
     REFUSAL,
@@ -70,6 +69,9 @@ LIMIT_STATUS = {
     "not_enough_roster": status.HTTP_409_CONFLICT,
     "team_not_found": status.HTTP_404_NOT_FOUND,
 }
+RECEIVING = transfers.Places(16, 2)
+"""Files being received now: 16 at once, 2 per player (for a team too). Those received, the database
+counts (`limits`)."""
 KEPT_DAYS = 30
 """How far back `GET /uploads` looks."""
 
@@ -228,20 +230,51 @@ async def send_demo(
     if played_at.tzinfo is None or played_at > dt.datetime.now(dt.UTC) + dt.timedelta(days=1):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {"field": "played_at"})
     declared = request.headers.get("content-length")
-    if declared is not None and declared.isdigit() and int(declared) > settings.upload_max_bytes:
-        raise Refused(status.HTTP_413_CONTENT_TOO_LARGE, "too_large")
-    if disk_full(settings.uploads_dir, settings):
-        raise Refused(status.HTTP_507_INSUFFICIENT_STORAGE, "disk_full")
+    size = settings.upload_max_bytes
+    if declared is not None and declared.isascii() and declared.isdigit():
+        if int(declared) > size:
+            raise Refused(status.HTTP_413_CONTENT_TOO_LARGE, "too_large")
+        size = int(declared)
     folder = Path(settings.uploads_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    if not transfers.has_room(folder, size, settings.upload_min_free_bytes):
+        raise Refused(status.HTTP_507_INSUFFICIENT_STORAGE, "disk_full")
     refusal, team_ws = await run_in_threadpool(_refusal, db, user, settings, team)
     if refusal is not None:
         raise Refused(LIMIT_STATUS[refusal], refusal)
+    try:
+        with (
+            RECEIVING.take(user),
+            transfers.promise(folder, size, settings.upload_min_free_bytes) as promised,
+        ):
+            return await _accept(
+                request, db, user, settings, promised, suffix, mode, played_at, team_ws, name
+            )
+    except transfers.NoPlaceError:
+        raise Refused(status.HTTP_429_TOO_MANY_REQUESTS, "busy") from None
+    except transfers.NoRoomError:
+        raise Refused(status.HTTP_507_INSUFFICIENT_STORAGE, "disk_full") from None
 
+
+async def _accept(
+    request: Request,
+    db: Database,
+    user: uuid.UUID,
+    settings: Settings,
+    promised: transfers.Promise,
+    suffix: str,
+    mode: str,
+    played_at: dt.datetime,
+    team: uuid.UUID | None,
+    name: str,
+) -> UploadOut:
+    """Receives the demo in the place and the space taken for it."""
     upload = uuid.uuid4()
+    folder = promised.folder
     target = folder / f"{upload}{suffix}"
     partial = target.with_name(target.name + ".part")
     try:
-        await _receive(request, partial, MAGIC[suffix], settings.upload_max_bytes)
+        await _receive(request, partial, MAGIC[suffix], promised)
         partial.replace(target)
         if mode == "faceit" and settings.faceit_api_key and (faceit_id := faceit.match_id(name)):
             # The demo carries no date and its file's is the download's: FACEIT's is the
@@ -252,7 +285,7 @@ async def send_demo(
             )
             played_at = started or played_at
         refusal = await run_in_threadpool(
-            _record, db, user, settings, upload, target.name, mode, played_at, team_ws, name
+            _record, db, user, settings, upload, target.name, mode, played_at, team, name
         )
     except BaseException:
         partial.unlink(missing_ok=True)
@@ -264,23 +297,25 @@ async def send_demo(
     return UploadOut(upload_id=upload)
 
 
-async def _receive(request: Request, partial: Path, magic: bytes, limit: int) -> None:
+async def _receive(
+    request: Request, partial: Path, magic: bytes, promised: transfers.Promise
+) -> None:
     """Writes the body to `partial`, refusing it as soon as it is too large or does not start
     like the file its name says."""
     size = 0
     head = b""
     with partial.open("wb") as file:
         try:
-            async for chunk in request.stream():
+            async for chunk in transfers.body(request, promised):
                 if len(head) < len(magic):
                     head += chunk[: len(magic) - len(head)]
                     if not magic.startswith(head) and not head.startswith(magic):
                         raise Refused(status.HTTP_422_UNPROCESSABLE_CONTENT, "not_a_demo")
                 size += len(chunk)
-                if size > limit:
+                if size > promised.size:
                     raise Refused(status.HTTP_413_CONTENT_TOO_LARGE, "too_large")
                 await run_in_threadpool(file.write, chunk)
-        except ClientDisconnect:
+        except transfers.InterruptedBodyError:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "upload interrupted") from None
     if len(head) < len(magic):
         raise Refused(status.HTTP_422_UNPROCESSABLE_CONTENT, "not_a_demo")
@@ -322,14 +357,16 @@ def _line(row: tuple[Any, ...]) -> UploadLine:
 
 
 @router.get("")
-def list_uploads(conn: ConnDep, settings: SettingsDep) -> UploadList:
+def list_uploads(conn: ConnDep, user: UserDep, settings: SettingsDep) -> UploadList:
     """The player's uploads of the last 30 days, newest first, and whether they may send one."""
     rows = conn.execute("SELECT * FROM my_uploads(%s)", (KEPT_DAYS,)).fetchall()
-    return _list(conn, settings, rows, None)
+    return _list(conn, user, settings, rows, None)
 
 
 @team_router.get("/teams/{slug}/uploads")
-def list_team_uploads(slug: Slug, conn: ConnDep, settings: SettingsDep) -> UploadList:
+def list_team_uploads(
+    slug: Slug, conn: ConnDep, user: UserDep, settings: SettingsDep
+) -> UploadList:
     """The team's uploads of the last 30 days, newest first, with who sent each, for a member
     with `matches.read`; and whether the user may send one for it. 404 `team_not_found`, 403
     `forbidden`."""
@@ -339,11 +376,12 @@ def list_team_uploads(slug: Slug, conn: ConnDep, settings: SettingsDep) -> Uploa
         if not allowed or not allowed[0]:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
         rows = conn.execute("SELECT * FROM team_uploads(%s, %s)", (team, KEPT_DAYS)).fetchall()
-        return _list(conn, settings, rows, team)
+        return _list(conn, user, settings, rows, team)
 
 
 def _list(
     conn: psycopg.Connection[Any],
+    user: uuid.UUID,
     settings: Settings,
     rows: list[Any],
     team: uuid.UUID | None,
@@ -355,6 +393,8 @@ def _list(
         refusal = "disk_full"
     else:
         refusal = limits(conn, settings, team)
+        if refusal is None and not RECEIVING.free(user):
+            refusal = "busy"
     return UploadList(
         items=[_line(tuple(row)) for row in rows],
         refusal=refusal,
@@ -363,6 +403,7 @@ def _list(
 
 
 def disk_full(uploads_dir: str, settings: Settings) -> bool:
+    """Whether the disk has no room for the largest demo, besides what is being received."""
     folder = Path(uploads_dir)
     folder.mkdir(parents=True, exist_ok=True)
-    return shutil.disk_usage(folder).free < settings.upload_min_free_bytes
+    return not transfers.has_room(folder, settings.upload_max_bytes, settings.upload_min_free_bytes)
