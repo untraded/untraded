@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { CircleCheck, OctagonX } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import {
@@ -23,7 +24,8 @@ import type { Locale } from "@/i18n/locale";
 import { findTeamInvitations, getMe, getTeam, type Team, type TeamMember } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { day } from "@/lib/format";
-import { allows, assignableRoles, defaultInviteRole, validTeamParam } from "@/lib/teams";
+import { managesRoles } from "@/lib/team-roles";
+import { allows, assignableRoles, defaultInviteRole, teamHref, validTeamParam } from "@/lib/teams";
 
 type Params = {
   params: Promise<{ slug: string }>;
@@ -116,9 +118,19 @@ export default async function TeamMembers({ params, searchParams }: Params) {
         <Panel
           title={t("members")}
           aside={
-            <span className="tabular-nums">
-              {t("membersCount", { count: team.members.length })}
-            </span>
+            <>
+              <span className="tabular-nums">
+                {t("membersCount", { count: team.members.length })}
+              </span>
+              {managesRoles(mine) && (
+                <Link
+                  href={teamHref(team.slug, "roles")}
+                  className="text-link underline underline-offset-3"
+                >
+                  {t("roleEditor.title")}
+                </Link>
+              )}
+            </>
           }
           flush
         >

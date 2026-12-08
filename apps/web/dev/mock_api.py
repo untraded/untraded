@@ -1331,7 +1331,7 @@ HEALTH_STATES: dict[str, dict[str, Any]] = {
 # a stand-in and a viewer), and Ashgrove, where they only view. `/mock/teams/<state>` switches
 # them: `owner` (the default), `coach` (Northwind has another owner), `viewer` (Ashgrove only) or
 # `none` (no team), or `coowner` (Northwind's owner with Kestrel, a second owner: they may step
-# down). Invitation links: `mock-valid` joins Harbor Five as a player, `mock-member`
+# down), or `roles` (a coach who may configure the roles). Invitation links: `mock-valid` joins Harbor Five as a player, `mock-member`
 # points to a team they are already in (409), any other token is invalid (404). Signing in with
 # `/auth/steam?team_invite=<token>` comes back to `/join/<token>`. A refusal carries its code as
 # the `detail`, as the API's team routes send it (`refusals` in `deps.py`). Joining needs the consent, not the codes:
@@ -1373,7 +1373,7 @@ def member(
 
 
 def build_teams(state: str) -> dict[str, dict[str, Any]]:
-    my_role = {"owner": "owner", "coach": "coach", "coowner": "owner"}.get(state)
+    my_role = {"owner": "owner", "coach": "coach", "coowner": "owner", "roles": "coach"}.get(state)
     northwind = [
         member(1, 1, "Kestrel", "coach" if state == "owner" else "owner", None, 40),
         member(1, 2, "Brindle", "player", "starter", 38),
@@ -1421,7 +1421,7 @@ def build_teams(state: str) -> dict[str, dict[str, Any]]:
     }
 
 
-TEAM_STATES = ("owner", "coach", "viewer", "none", "coowner")
+TEAM_STATES = ("owner", "coach", "viewer", "none", "coowner", "roles")
 TEAM_MODE = {"open": True}
 """`UNTRADED_TEAMS`, switched by `/mock/team-mode/<mode>`."""
 TEAMS: dict[str, dict[str, Any]] = build_teams("owner")
@@ -1433,7 +1433,11 @@ def reset_teams(state: str) -> None:
     TEAMS.clear()
     TEAMS.update(build_teams(state))
     INVITATIONS.clear()
-    if state in ("owner", "coach", "coowner"):
+    if state == "roles":  # a coach who may configure the roles, next to a manager they may not
+        roles = team_roles(TEAMS["northwind"])
+        roles[1]["permissions"] = [*DEFAULT_ROLES["coach"], "roles.manage"]
+        roles.append({"id": mock_id(21, 9), "name": "manager", "permissions": ROLE_MANAGER})
+    if state in ("owner", "coach", "coowner", "roles"):
         INVITATIONS.append(invitation(TEAMS["northwind"], "player", 5, uses=2, days=2))
     seed_review()
 
@@ -1453,12 +1457,18 @@ def invitation(
     }
 
 
+def team_roles(team: dict[str, Any]) -> list[dict[str, Any]]:
+    """A team's roles: the four defaults until they are edited (`/teams/<slug>/roles`)."""
+    roles: list[dict[str, Any]] = team.setdefault("_roles", roles_of(team["_n"]))
+    return roles
+
+
 def role_named(team: dict[str, Any], name: str) -> dict[str, Any]:
-    return next(r for r in roles_of(team["_n"]) if r["name"] == name)
+    return next(r for r in team_roles(team) if r["name"] == name)
 
 
 def role_by_id(team: dict[str, Any], role_id: str) -> dict[str, Any] | None:
-    return next((r for r in roles_of(team["_n"]) if r["id"] == role_id), None)
+    return next((r for r in team_roles(team) if r["id"] == role_id), None)
 
 
 def mine(team: dict[str, Any]) -> dict[str, Any] | None:
@@ -1469,16 +1479,75 @@ def can(team: dict[str, Any], permission: str) -> bool:
     found = mine(team)
     if found is None:
         return False
-    perms = DEFAULT_ROLES[found["_role"]]
+    perms = role_named(team, found["_role"])["permissions"]
     return "*" in perms or permission in perms
 
 
-def stronger(name: str, than: str) -> bool:
+def stronger(team: dict[str, Any], name: str, than: str) -> bool:
     """A role the player may not give: the owner's, or one with a permission they lack."""
     if name == "owner":
         return True
-    mine_ = DEFAULT_ROLES[than]
-    return "*" not in mine_ and not set(DEFAULT_ROLES[name]) <= set(mine_)
+    mine_ = role_named(team, than)["permissions"]
+    return "*" not in mine_ and not set(role_named(team, name)["permissions"]) <= set(mine_)
+
+
+# Configurable roles (`docs/contrat-api-roles.md` in the HQ): a role is created, renamed, given
+# other permissions and deleted by whoever holds `roles.manage`, never beyond their own role.
+ROLE_PERMISSIONS = {*PERMISSIONS, "roles.manage"} - {"team.delete"}
+ROLE_NEEDS_READ = {"matches.upload", "review.comment", "review.manage", "stratbook.edit"}
+ROLE_MANAGER = ["matches.read", "roster.edit", "members.manage", "settings.edit"]
+
+
+def role_write(
+    handler: Handler, team: dict[str, Any], method: str, role_id: str | None, body: dict[str, Any]
+) -> None:
+    """`POST /teams/<slug>/roles`, `PATCH` and `DELETE /teams/<slug>/roles/<id>`."""
+    roles, me_ = team_roles(team), mine(team)
+    assert me_ is not None
+    my = role_named(team, me_["_role"])
+    held = ROLE_PERMISSIONS if "*" in my["permissions"] else set(my["permissions"])
+    role = role_by_id(team, role_id) if role_id else None
+    if (method == "POST") != (role_id is None):
+        return handler.reply(404, {"detail": "not found"})
+    if not can(team, "roles.manage"):
+        return refused(handler, 403, "forbidden")
+    if role_id and role is None:
+        return refused(handler, 404, "role_not_found")
+    if role and (role is my or "*" in role["permissions"] or not set(role["permissions"]) <= held):
+        return refused(handler, 403, "role_too_high")
+    if role and method == "DELETE":
+        links = [i for i in INVITATIONS if i["_team"] == team["slug"] and i["role"] is role]
+        if links or any(m["_role"] == role["name"] for m in team["_members"]):
+            return refused(handler, 409, "role_in_use")
+        roles.remove(role)
+        return handler.reply(204)
+    if role and "name" not in body and "permissions" not in body:
+        return handler.reply(422, {"detail": "nothing to change"})
+    name = " ".join(str(body.get("name", role["name"] if role else "")).split())
+    perms = body.get("permissions", role["permissions"] if role else [])
+    if "name" in body or role is None:
+        if not 1 <= len(name) <= 32 or name.lower() == "owner":
+            return refused(handler, 422, "invalid_name")
+        if any(r is not role and r["name"].lower() == name.lower() for r in roles):
+            return refused(handler, 409, "role_name_taken")
+    if not isinstance(perms, list) or len({*map(str, perms)}) != len(perms):
+        return refused(handler, 422, "unknown_permission")
+    if not set(perms) <= ROLE_PERMISSIONS:
+        return refused(handler, 422, "unknown_permission")
+    if set(perms) & ROLE_NEEDS_READ and "matches.read" not in perms:
+        return refused(handler, 422, "needs_matches_read")
+    if not set(perms) <= held:
+        return refused(handler, 403, "role_too_high")
+    if role is None:
+        if len(roles) >= 12:
+            return refused(handler, 409, "too_many_roles")
+        roles.append({"id": str(uuid.uuid4()), "name": name, "permissions": perms})
+    else:
+        for m in team["_members"]:
+            if m["_role"] == role["name"]:
+                m["_role"] = name
+        role.update(name=name, permissions=perms)
+    return handler.reply(201 if role is None else 200, team_out(team))
 
 
 ROSTER_ORDER = {"starter": 0, "standin": 1, None: 2}
@@ -1505,7 +1574,7 @@ def team_out(team: dict[str, Any]) -> dict[str, Any]:
         "slug": team["slug"],
         "created_at": team["created_at"],
         "my_role": role_named(team, found["_role"]),
-        "roles": roles_of(team["_n"]),
+        "roles": team_roles(team),
         "members": [team_member(team, m) for m in members],
     }
 
@@ -1526,7 +1595,7 @@ def workspaces() -> list[dict[str, Any]]:
             "name": t["name"],
             "slug": t["slug"],
             "role": found["_role"],
-            "permissions": DEFAULT_ROLES[found["_role"]],
+            "permissions": role_named(t, found["_role"])["permissions"],
         }
         for t in TEAMS.values()
         if (found := mine(t))
@@ -1996,7 +2065,9 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
             refused(handler, 403, "forbidden")
         elif who is None or role is None:
             handler.reply(422, {"detail": {"field": "role_id"}})
-        elif stronger(role["name"], my_role) or (who["_role"] == "owner" and my_role != "owner"):
+        elif stronger(team, role["name"], my_role) or (
+            who["_role"] == "owner" and my_role != "owner"
+        ):
             refused(handler, 403, "role_too_high")
         elif who["_role"] == "owner" and len(owners) == 1:
             refused(handler, 409, "last_owner")
@@ -2033,7 +2104,7 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
             refused(handler, 403, "forbidden")
         elif role is None:
             handler.reply(422, {"detail": {"field": "role_id"}})
-        elif stronger(role["name"], my_role):
+        elif stronger(team, role["name"], my_role):
             refused(handler, 403, "role_too_high")
         elif not TEAM_MODE["open"]:
             refused(handler, 403, "teams_closed")
@@ -2068,6 +2139,8 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
         else:
             who["roster"] = None
             handler.reply(204)
+    elif (m := re.fullmatch(r"/roles(?:/([^/]+))?", rest)) and method != "PUT":
+        role_write(handler, team, method, m[1], body)
     elif rest == "/share-solo" and method == "PUT":
         team["_share"] = bool(body.get("share"))
         handler.reply(204)

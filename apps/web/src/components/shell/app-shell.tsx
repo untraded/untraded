@@ -234,6 +234,7 @@ export async function AppShell({
                     <NavLink
                       section="teams"
                       href={teamHref(w.slug, "members")}
+                      also={teamHref(w.slug, "roles")}
                       label={t("teamMembers")}
                       short={t("short.teamMembers")}
                       place="rail"
@@ -335,6 +336,7 @@ export async function AppShell({
                   <NavLink
                     section="teams"
                     href={teamHref(w.slug, "members")}
+                    also={teamHref(w.slug, "roles")}
                     label={t("teamMembers")}
                     place="tab"
                   />
