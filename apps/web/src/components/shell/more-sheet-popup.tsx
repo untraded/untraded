@@ -20,6 +20,7 @@ export function MoreSheetPopup({
   uploadHref,
   statsHref,
   reviewHref,
+  stratbookHref,
   defaultOpen,
   focusTrigger,
 }: MoreSheetProps & LazyStart) {
@@ -37,6 +38,7 @@ export function MoreSheetPopup({
   const Trend = SECTIONS.progress.icon;
   const Stats = SECTIONS.stats.icon;
   const Review = SECTIONS.review.icon;
+  const Stratbook = SECTIONS.stratbook.icon;
   const row =
     "flex h-11 w-full items-center gap-3 rounded-md px-3 text-[0.9375rem] hover:bg-muted [&_svg]:size-[18px] [&_svg]:text-muted-foreground";
   return (
@@ -67,6 +69,12 @@ export function MoreSheetPopup({
           <Link href={reviewHref} className={row} onClick={() => setOpen(false)}>
             <Review aria-hidden="true" />
             {labels.review}
+          </Link>
+        )}
+        {labels.stratbook && stratbookHref && (
+          <Link href={stratbookHref} className={row} onClick={() => setOpen(false)}>
+            <Stratbook aria-hidden="true" />
+            {labels.stratbook}
           </Link>
         )}
         {labels.upload && (

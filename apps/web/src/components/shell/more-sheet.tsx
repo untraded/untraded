@@ -20,6 +20,8 @@ export interface MoreSheetProps {
     upload: string | null;
     /** In a team's space: its review page (`reviewHref`), for members who read its matches. */
     review: string | null;
+    /** In a team's space: its stratbook (`stratbookHref`), for members who read its matches. */
+    stratbook: string | null;
     formulas: string;
     admin: string | null;
     /** "Install the app": shown only where the browser can (`components/pwa`). */
@@ -32,6 +34,8 @@ export interface MoreSheetProps {
   statsHref?: string;
   /** Where the review entry goes (a team's review page). */
   reviewHref?: string;
+  /** Where the stratbook entry goes (a team's stratbook). */
+  stratbookHref?: string;
 }
 
 const popup = lazyModule(() => import("./more-sheet-popup").then((m) => m.MoreSheetPopup));

@@ -6,6 +6,7 @@
 // a preview of what an account gets.
 
 import {
+  BookOpen,
   CalendarDays,
   ChartColumn,
   Crosshair,
@@ -30,6 +31,7 @@ export type Section =
   | "teams"
   | "stats"
   | "review"
+  | "stratbook"
   | "admin"
   | "settings";
 
@@ -46,6 +48,8 @@ export const SECTIONS: Record<Section, { href: string; icon: LucideIcon }> = {
   stats: { href: "/teams", icon: ChartColumn },
   /** A team's review: only on a team's pages, whose links give their own address. */
   review: { href: "/teams", icon: MessagesSquare },
+  /** A team's stratbook: only on a team's pages, whose links give their own address. */
+  stratbook: { href: "/teams", icon: BookOpen },
   admin: { href: "/admin", icon: ShieldCheck },
   settings: { href: "/settings", icon: SlidersHorizontal },
 };

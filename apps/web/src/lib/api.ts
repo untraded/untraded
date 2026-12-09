@@ -920,6 +920,103 @@ export const updateTeamRole = (
 export const deleteTeamRole = (slug: string, roleId: string) =>
   apiSend(`/teams/${encodeURIComponent(slug)}/roles/${encodeURIComponent(roleId)}`, "DELETE");
 export const getAdminTeams = () => apiGet<AdminTeam[]>("/admin/teams");
+/** A clip a stratbook element carries, as the element gives it (`docs/contrat-api-stratbook.md`
+ * in the HQ). */
+export interface ElementClip {
+  id: string;
+  status: "pending" | "ready" | "rejected";
+  duration_ms: number | null;
+  has_thumbnail: boolean;
+}
+
+/** What a lineup's write sends: the whole element (a write replaces it). */
+export interface LineupInput {
+  map: string;
+  side: "T" | "CT";
+  site: "A" | "B" | "mid";
+  grenade: "smoke" | "flash" | "molotov" | "he";
+  throw: "stand" | "jump" | "run" | "walk" | "runjump";
+  title: string;
+  from_text: string;
+  aim_text: string;
+  /** A `setpos …; setang …` command; the site reads it again before copying it (`cleanSetpos`). */
+  setpos: string | null;
+  clip_id: string | null;
+  /** An `https://` address; the site reads it again before linking it (`cleanVideoUrl`). */
+  video_url: string | null;
+}
+
+export interface Lineup extends LineupInput {
+  id: string;
+  clip: ElementClip | null;
+  /** The author's name when they wrote it; `null` once their account is erased. */
+  author_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** What a map of the stratbook holds. */
+export interface StratbookMap {
+  map: string;
+  lineups: number;
+  strats: number;
+  execs: number;
+}
+
+export interface Stratbook {
+  /** Whether the member's role writes the stratbook (`stratbook.edit`). */
+  can_edit: boolean;
+  maps: StratbookMap[];
+  /** The players a strat's or an exec's task may be given to. */
+  roster: { user_id: string; name: string }[];
+}
+
+/** A team's clips (`docs/contrat-api-clips.md` in the HQ): what the stratbook reads of them. */
+export interface ClipList {
+  items: { id: string; state: "pending" | "ready" | "rejected"; reason: string | null }[];
+  max_clip_bytes: number;
+  max_seconds: number;
+  can_edit: boolean;
+  /** Why a clip sent now would be refused (`off` when this instance stores none). */
+  refusal: string | null;
+}
+
+/** A team's stratbook, for a member who reads its matches: the 404 page for anyone else. */
+export const getStratbook = (slug: string) =>
+  apiGet<Stratbook>(`/teams/${encodeURIComponent(slug)}/stratbook`);
+/** The lineups of a map, latest first. */
+export const getLineups = (slug: string, map: string) =>
+  apiGet<Lineup[]>(
+    `/teams/${encodeURIComponent(slug)}/stratbook/lineups?map=${encodeURIComponent(map)}`,
+  );
+/** The same, for a write that needs the lineup as it is kept: `null` on any failure. */
+export const findLineups = (slug: string, map: string) =>
+  apiGetOptional<Lineup[]>(
+    `/teams/${encodeURIComponent(slug)}/stratbook/lineups?map=${encodeURIComponent(map)}`,
+  );
+/** Writes a lineup (`stratbook.edit`): a new one, or the whole of an existing one. A refusal
+ * carries one of the codes `lineupError` reads (`lib/stratbook`). */
+export const createLineup = (slug: string, lineup: LineupInput) =>
+  apiSend(`/teams/${encodeURIComponent(slug)}/stratbook/lineups`, "POST", lineup);
+export const updateLineup = (slug: string, id: string, lineup: LineupInput) =>
+  apiSend(
+    `/teams/${encodeURIComponent(slug)}/stratbook/lineups/${encodeURIComponent(id)}`,
+    "PUT",
+    lineup,
+  );
+/** Deletes a lineup, and the clip it carries. */
+export const deleteLineup = (slug: string, id: string) =>
+  apiSend(
+    `/teams/${encodeURIComponent(slug)}/stratbook/lineups/${encodeURIComponent(id)}`,
+    "DELETE",
+  );
+/** A team's clips, which the stratbook stands without: `null` when the API cannot give them
+ * (sending a clip is then closed, the rest works). */
+export const findTeamClips = (slug: string) =>
+  apiGetOptional<ClipList>(`/teams/${encodeURIComponent(slug)}/clips`);
+/** Deletes a clip nothing carries (one sent for a lineup that could not take it). */
+export const deleteTeamClip = (slug: string, id: string) =>
+  apiSend(`/teams/${encodeURIComponent(slug)}/clips/${encodeURIComponent(id)}`, "DELETE");
 /** A team's tags on its rounds, most used first, for the tag field's suggestions: `null` when the
  * API cannot give them (the field works without). */
 export const findTeamTags = (slug: string) =>

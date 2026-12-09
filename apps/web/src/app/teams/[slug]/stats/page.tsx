@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import { FilterLinks } from "@/components/filter-links";
 import { MIN_ROUNDS, TeamStatsView } from "@/components/teams/team-stats-view";
 import { getMe, getTeam, getTeamStats } from "@/lib/api";
 import { mapName } from "@/lib/format";
@@ -17,34 +17,6 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   if (!validTeamParam(slug)) return {};
   const [team, t] = await Promise.all([getTeam(slug), getTranslations("teams")]);
   return team ? { title: `${t("stats")} · ${team.name}` } : {};
-}
-
-const CHIP =
-  "inline-flex h-7 items-center rounded-sm border border-border px-2.5 text-[0.8125rem] text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=true]:border-highlight aria-[current=true]:bg-highlight-soft aria-[current=true]:font-semibold aria-[current=true]:text-foreground";
-
-/** One filter: a label and its choices as links, the current one marked by `aria-current` and a
- * filled, bordered chip (not the colour alone). */
-function Filter({
-  label,
-  choices,
-}: {
-  label: string;
-  choices: { key: string; label: string; href: string; current: boolean }[];
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-1 text-xs text-muted-foreground">{label}</span>
-      <ul className="flex flex-wrap gap-1">
-        {choices.map((c) => (
-          <li key={c.key}>
-            <Link href={c.href} aria-current={c.current ? "true" : undefined} className={CHIP}>
-              {c.label}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
 }
 
 /**
@@ -76,7 +48,7 @@ export default async function TeamStatsPage({ params, searchParams }: Params) {
           {t("pageLead", { min: MIN_ROUNDS })}
         </p>
         <nav aria-label={t("filters")} className="flex flex-col gap-2">
-          <Filter
+          <FilterLinks
             label={t("period")}
             choices={PERIODS.map((days) => ({
               key: String(days),
@@ -85,7 +57,7 @@ export default async function TeamStatsPage({ params, searchParams }: Params) {
               current: filters.days === days,
             }))}
           />
-          <Filter
+          <FilterLinks
             label={t("type")}
             choices={TYPES.map((type) => ({
               key: type,
@@ -95,7 +67,7 @@ export default async function TeamStatsPage({ params, searchParams }: Params) {
             }))}
           />
           {maps.length > 0 && (
-            <Filter
+            <FilterLinks
               label={t("map")}
               choices={[
                 {
