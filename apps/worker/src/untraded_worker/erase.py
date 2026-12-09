@@ -19,6 +19,8 @@ Afterwards the player is what any non-registered player of a match is:
 - their comments in a team's review stay the team's, anonymised: no author and no name ("former
   member" on the site), the text as written (cadrage équipe § 5.5); on a match deleted here they
   go with it;
+- what they wrote in a team's stratbook stays the team's, signed by nobody, and a step or a task
+  given to them becomes the whole team's (`UNSIGN_STRATBOOK`);
 - the matches that count for other users stay, since they are those users' matches too. The player
   remains one of the ten players there, never shown outside the match, and is left out of the
   level references from now on (`benchmark_opt_out`);
@@ -112,6 +114,18 @@ WHERE m.id = ANY(%(matches)s)
 live source brought them (a team's, or a live user's: a match not parsed yet has no players)."""
 
 
+UNSIGN_STRATBOOK = (
+    "UPDATE team_lineup SET author_id = NULL, author_name = NULL WHERE author_id = %s",
+    "UPDATE team_strat SET author_id = NULL, author_name = NULL WHERE author_id = %s",
+    "UPDATE team_exec SET author_id = NULL, author_name = NULL WHERE author_id = %s",
+    "UPDATE team_strat_step SET who_user = NULL, who_name = NULL WHERE who_user = %s",
+    "UPDATE team_exec_task SET who_user = NULL, who_name = NULL WHERE who_user = %s",
+)
+"""What takes a user's name off the stratbooks (migration 0029): the elements they wrote keep no
+author, and the steps and tasks given to them are the whole team's. A check on each table refuses
+the account's deletion while one of these names stays."""
+
+
 class EraseError(ValueError):
     """The player cannot be erased as is."""
 
@@ -180,6 +194,10 @@ def erase_player(conn: psycopg.Connection[Any], store: LocalStore, steam_id: int
                 "WHERE uploaded_by = %s",
                 (user[0],),
             )
+            # So does what they wrote in a stratbook (migration 0029), and a step or a task
+            # given to them becomes the whole team's: no name of theirs stays on it.
+            for unsign in UNSIGN_STRATBOOK:
+                conn.execute(unsign, (user[0],))
             conn.execute(
                 "DELETE FROM workspace WHERE created_by = %s AND kind = 'personal'", (user[0],)
             )

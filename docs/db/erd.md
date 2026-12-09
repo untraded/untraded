@@ -1,6 +1,6 @@
 # Phase 2 database: entity-relationship diagram
 
-The decisions behind the schema are in [ADR 0011](../adr/0011-phase-2-database-schema.md). The migrations in [`db/`](../../db/src/untraded_db/migrations/versions/) are the source of truth (ADR 0006); this page shows the schema **after the last one, 0028**. [schema.sql](schema.sql) is the reference schema of ADR 0011, kept identical to migration 0001, which a test checks (`db/tests/test_migrations.py`): it does not hold the later migrations.
+The decisions behind the schema are in [ADR 0011](../adr/0011-phase-2-database-schema.md). The migrations in [`db/`](../../db/src/untraded_db/migrations/versions/) are the source of truth (ADR 0006); this page shows the schema **after the last one, 0029**. [schema.sql](schema.sql) is the reference schema of ADR 0011, kept identical to migration 0001, which a test checks (`db/tests/test_migrations.py`): it does not hold the later migrations.
 
 Every table and column is shown. Solid lines are foreign keys; dotted lines are links by Steam id that have no foreign key constraint (event and metric rows keep the Steam ids of every player of a match). Types: `char1` is `char(1)`, `char64` is `char(64)`, `text_array` is `text[]`, `double` is `double precision`.
 
@@ -33,6 +33,7 @@ Every table and column is shown. Solid lines are foreign keys; dotted lines are 
 | 0025 team side | `workspace_match.our_team`; `admin_delete_team`; `workspace_match` read by the members of its workspace only |
 | 0026 FACEIT links | `extension_token`, `upload_faceit`; the functions of the browser extension |
 | 0028 team roles | the permission `roles.manage` and the role functions; on `workspace_role`, writing takes reading (a check) and one name per team whatever the case (a unique index); `team_invitation.role_id` optional (a deleted role's links stay, without one) (ADR 0012) |
+| 0029 team stratbook | `team_lineup`, `team_strat`, `team_strat_step`, `team_exec`, `team_exec_task`; the stratbook functions (ADR 0012) |
 
 ## Tenancy and players
 
@@ -640,6 +641,103 @@ erDiagram
 - `team_clip_sent` counts a team's uploads of the last day, deleted clips included, so that deleting gives nothing back to the day's quota; the API role does not read it.
 - Deleting clip rows (a member, the team's deletion) queues a `delete_clip_files` job with their keys (trigger `team_clip_files_gone`).
 
+## Team stratbook
+
+```mermaid
+erDiagram
+    workspace ||--o{ team_lineup : keeps
+    workspace ||--o{ team_strat : keeps
+    workspace ||--o{ team_exec : keeps
+    team_strat ||--o{ team_strat_step : "has, in order"
+    team_exec ||--o{ team_exec_task : "has, in order"
+    team_lineup |o--o{ team_exec_task : "is thrown by (null once gone)"
+    team_clip |o--o| team_lineup : "shows (one element per clip)"
+    team_clip |o--o| team_strat : shows
+    team_clip |o--o| team_exec : shows
+    app_user |o--o{ team_lineup : "wrote (null once erased)"
+    app_user |o--o{ team_strat : "wrote (null once erased)"
+    app_user |o--o{ team_exec : "wrote (null once erased)"
+    app_user |o--o{ team_strat_step : "is given (null once erased)"
+    app_user |o--o{ team_exec_task : "is given (null once erased)"
+
+    team_lineup {
+        uuid id PK
+        uuid workspace_id FK "a team"
+        text map
+        text side "T | CT"
+        text site "A | B | mid"
+        text grenade "smoke | flash | molotov | he"
+        text throw "stand | jump | run | walk | runjump"
+        text title
+        text from_text
+        text aim_text
+        text setpos "the console command, checked"
+        uuid clip_id FK
+        text video_url "https only, checked"
+        uuid author_id FK
+        text author_name "null once erased"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    team_strat {
+        uuid id PK
+        uuid workspace_id FK "a team"
+        text map
+        text side
+        text kind "default | pistol | eco | antieco | force | retake"
+        text title
+        text notes
+        text_array tags "8 at most"
+        uuid clip_id FK
+        text video_url
+        uuid author_id FK
+        text author_name
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    team_strat_step {
+        uuid strat_id PK
+        uuid workspace_id FK "with strat_id"
+        smallint seq PK "1 to 12"
+        text who_role "a role in the game, or"
+        uuid who_user FK "a player, or neither: the team"
+        text who_name "null once erased"
+        text body
+    }
+    team_exec {
+        uuid id PK
+        uuid workspace_id FK "a team"
+        text map
+        text side
+        text site
+        text title
+        text timing
+        text_array steps "12 at most"
+        text notes
+        uuid clip_id FK
+        text video_url
+        uuid author_id FK
+        text author_name
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    team_exec_task {
+        uuid exec_id PK
+        uuid workspace_id FK "with exec_id"
+        smallint seq PK "1 to 12"
+        text who_role
+        uuid who_user FK
+        text who_name
+        text body
+        uuid lineup_id FK "same team and map"
+    }
+```
+
+- A member who reads the team's matches (`matches.read`) reads its stratbook; `stratbook.edit` (with `matches.read`) writes it, one whole element at a time (`save_team_lineup`, `save_team_strat`, `save_team_exec` and their `delete_`), under the team's row lock: 300 lineups, 150 strats and 150 execs per team.
+- Steps and tasks are rows because they refer to a player and to a lineup; tags and an exec's plain steps are text arrays.
+- A clip is carried by one element at most (a unique index per table, and the functions across the three); deleting the element or changing its clip deletes the clip row, whose files go by `team_clip_files_gone`.
+- The erasure clears an author and their name together, and a step's player and their name; checks refuse one without the other.
+
 ## Job queue
 
 ```mermaid
@@ -675,7 +773,7 @@ The API runs each transaction as `untraded_api` (no `BYPASSRLS`) with `app.user_
 | the user's own player only (`own_player`), whichever workspace follows them | `play_session`, `play_session_match`, `play_session_metric`, `metric_aggregate`, `advice` (and one of the user's workspaces) |
 | the teams where the user may manage members (`has_permission`) | `team_invitation` (never `token_hash`) |
 | a team the user reads the matches of (`matches.read`), for a match the team itself sees (`review_readable`) | `review_comment`, `review_tag`, `review_playlist_round`; `review_playlist` (the team only) |
-| the teams whose matches the user reads (`matches.read`) | `team_clip` |
+| the teams whose matches the user reads (`matches.read`) | `team_clip`, `team_lineup`, `team_strat`, `team_strat_step`, `team_exec`, `team_exec_task` |
 | the user's own rows | `ingest_source`, `advice_feedback`, `consent`; `app_user` (and the users they share a workspace with) |
 | none (functions only) | `auth_session`, `upload_sender`, `team_clip_sent`, `extension_token`, `upload_faceit` |
 | no row-level security | `metric_definition`, `metric_current`, `level_reference`, `invitation`, `invitation_request`, `job` |
@@ -690,3 +788,4 @@ The API runs each transaction as `untraded_api` (no `BYPASSRLS`) with `app.user_
   - team review (0019): `add_review_comment`, `edit_review_comment` (its author only), `delete_review_comment` (its author, or `review.manage`), `set_review_tags`, `create_review_playlist`, `update_review_playlist`, `delete_review_playlist`, `add_review_playlist_round`, `remove_review_playlist_round`, `order_review_playlist`; each checks the team sees the match and the limits, with the same `UT001` refusals.
   - a team's own roles (0028): `create_team_role`, `update_team_role`, `delete_team_role`; `roles.manage`, no permission the caller lacks, no role stronger than theirs, never their own nor the owner's, with the same `UT001` refusals.
   - team clips (0022): `team_clip_refusal`, `add_team_clip` (a pending clip, the day's count and an `ingest_clip` job), `delete_team_clip`; `stratbook.edit` and the quotas, with the same `UT001` refusals.
+  - team stratbook (0029): `save_team_lineup`, `delete_team_lineup`, `save_team_strat`, `delete_team_strat`, `save_team_exec`, `delete_team_exec`; `stratbook.edit`, the texts, the caps, who a step is for and which clip an element carries, with the same `UT001` refusals. `team_stratbook_maps` lists the maps a stratbook covers.

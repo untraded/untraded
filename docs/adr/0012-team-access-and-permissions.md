@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-17
 - Builds on: [0011](0011-phase-2-database-schema.md)
-- Implemented by: migration 0016 (`db/src/untraded_db/migrations/versions/0016_teams.sql`), 0019 (review), 0021 (`matches.read`), 0022 (clips) and 0028 (a team's own roles), `apps/api/src/untraded_api/teams.py`, `team_review.py`, `clips.py`, `apps/worker/src/untraded_worker/team_access.py`
+- Implemented by: migration 0016 (`db/src/untraded_db/migrations/versions/0016_teams.sql`), 0019 (review), 0021 (`matches.read`), 0022 (clips), 0028 (a team's own roles) and 0029 (stratbook), `apps/api/src/untraded_api/teams.py`, `team_review.py`, `clips.py`, `team_stratbook.py`, `apps/worker/src/untraded_worker/team_access.py`
 
 ## Context
 
@@ -35,6 +35,12 @@ ADR 0011 put team workspaces, roles with named permissions, rosters and per-play
     - **Names**: cleaned, 1 to 32 characters, unique in the team whatever the case (a unique index), `owner` reserved. The site translates the names it knows (`coach`, `player`, `viewer` and its own templates); the database only stores a name. A team has 12 roles at most.
     - **Deleting** is refused while a member holds the role or a link that still works carries it (`role_in_use`). The role's links that no longer work lose it and stay: the accounts they opened still count against the team's 20, so making and deleting roles opens no more.
     - A change applies to the role's members at once (`has_permission` and `visible_match` read the role at each call). A link whose role now exceeds its creator's stops working (point 6).
+14. **A team's stratbook** (migration 0029): lineups, strats with their steps, execs with their tasks. One rule per role, not per element: a member who reads the team's matches (`matches.read`) reads the whole stratbook, and `stratbook.edit` (with `matches.read`) writes all of it. Every row carries its team, the steps and tasks included, so the policy is the same on each table and nothing is read through another team's element.
+    - **Writes** send the whole element to one function per kind (`save_team_lineup`, `save_team_strat`, `save_team_exec`, and their `delete_`), under the team's row lock: the caps (300 lineups, 150 strats, 150 execs per team; 12 steps or tasks, 8 tags) and "one element per clip" hold without a race.
+    - **What the site shows or links is checked where it is stored.** A lineup's `setpos` is the console command and nothing else (`setpos x y z; setang p y [r]`, numbers only), and a link is an `https://` address with a host name and no character that could leave an attribute. Both are checks on the tables as well, for whoever writes a row.
+    - **Who a step is for**: the whole team, a role in the game, or a player on the team's roster when the step is written. A player who leaves the roster stays named, under the name they had, in the elements that named them already, and can be named in no other.
+    - **A clip** is carried by one element at most; deleting the element, or giving it another clip, deletes the clip, whose files go as any clip's (point 12). A task may point to a lineup of the same team and map; the link empties when the lineup goes or moves to another map.
+    - **Signature**, as a review comment: an element keeps its creator and the name they had, so it stays signed once they leave. Erasing their account clears the author and the name, and makes the steps given to them the whole team's; the texts stay. Checks on the tables refuse a name without its account, so an account cannot go while one of its names stays.
 
 ## Consequences
 
