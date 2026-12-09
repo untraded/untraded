@@ -4,7 +4,7 @@
 
 import { OctagonX } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useId, useState } from "react";
+import { useActionState, useEffect, useId, useState } from "react";
 import { type LineupState, saveLineup } from "@/app/teams/stratbook-actions";
 import { HiddenFields } from "@/components/hidden-fields";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -126,6 +126,11 @@ export function LineupForm({
   const [state, action, pending] = useActionState(saveLineup, START);
   const [fields, setFields] = useState(initial);
   const ids = useId();
+  // After a refusal React resets the form, which puts the radio buttons back on their first
+  // value: they are drawn anew from the state, so that what is checked is what is shown.
+  const [round, setRound] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per answer of the action
+  useEffect(() => setRound((n) => n + 1), [state]);
   const set = (name: keyof LineupFields) => (value: string) =>
     setFields((current) => ({ ...current, [name]: value }));
   const wrong = state.error ? errorField(state.error) : null;
@@ -175,6 +180,7 @@ export function LineupForm({
 
       <div className="flex flex-wrap gap-x-6 gap-y-3">
         <Choice
+          key={`side-${round}`}
           name={`${ids}-side`}
           legend={labels.side}
           options={SIDES}
@@ -183,6 +189,7 @@ export function LineupForm({
           onChange={set("side")}
         />
         <Choice
+          key={`site-${round}`}
           name={`${ids}-site`}
           legend={labels.site}
           options={SITES}
@@ -192,6 +199,7 @@ export function LineupForm({
         />
       </div>
       <Choice
+        key={`grenade-${round}`}
         name={`${ids}-grenade`}
         legend={labels.grenade}
         options={GRENADES}
@@ -200,6 +208,7 @@ export function LineupForm({
         onChange={set("grenade")}
       />
       <Choice
+        key={`throw-${round}`}
         name={`${ids}-throw`}
         legend={labels.throw}
         options={THROWS}
