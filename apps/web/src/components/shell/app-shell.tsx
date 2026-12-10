@@ -44,10 +44,11 @@ export async function AppShell({
   collapsed: boolean;
   children: ReactNode;
 }) {
-  const [t, teamsT, installT] = await Promise.all([
+  const [t, teamsT, installT, stratbookT] = await Promise.all([
     getTranslations("nav"),
     getTranslations("teams"),
     getTranslations("install"),
+    getTranslations("stratbook"),
   ]);
   const teams = teamsOf(me);
   const slugs = teams.map((w) => w.slug);
@@ -59,6 +60,7 @@ export async function AppShell({
     progress: t("progress"),
     upload: t("upload"),
     review: null,
+    stratbook: null,
     formulas: t("formulas"),
     admin: me.admin ? t("admin") : null,
     install: installT("menu"),
@@ -179,9 +181,9 @@ export async function AppShell({
                 </div>
               </>
             }
-            // A team's space links only the pages that exist: its home, its matches, stats and
-            // review (for a role that reads its matches) and its members. The rest joins this
-            // list as it is built.
+            // A team's space links only the pages that exist: its home, its matches, stats,
+            // review and stratbook (for a role that reads its matches) and its members. The rest
+            // joins this list as it is built.
             teams={Object.fromEntries(
               teams.map((w) => [
                 w.slug,
@@ -218,6 +220,15 @@ export async function AppShell({
                       href={teamHref(w.slug, "review")}
                       label={t("teamReview")}
                       short={t("short.teamReview")}
+                      place="rail"
+                    />
+                  )}
+                  {readsMatches(w.permissions) && (
+                    <NavLink
+                      section="stratbook"
+                      href={teamHref(w.slug, "stratbook")}
+                      label={stratbookT("nav")}
+                      short={stratbookT("navShort")}
                       place="rail"
                     />
                   )}
@@ -347,10 +358,12 @@ export async function AppShell({
                       stats: readsMatches(w.permissions) ? t("teamStats") : null,
                       upload: sendsMatches(w) ? t("teamUpload") : null,
                       review: readsMatches(w.permissions) ? t("teamReview") : null,
+                      stratbook: readsMatches(w.permissions) ? stratbookT("nav") : null,
                     }}
                     uploadHref={teamHref(w.slug, "upload")}
                     statsHref={teamHref(w.slug, "stats")}
                     reviewHref={teamHref(w.slug, "review")}
+                    stratbookHref={teamHref(w.slug, "stratbook")}
                   />
                 </div>,
               ]),

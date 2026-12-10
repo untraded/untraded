@@ -43,6 +43,7 @@ Metric names, units and directions come from the `untraded` registry when it is 
 
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import json
 import os
@@ -1441,6 +1442,7 @@ def reset_teams(state: str) -> None:
     if state in ("owner", "coach", "coowner", "roles"):
         INVITATIONS.append(invitation(TEAMS["northwind"], "player", 5, uses=2, days=2))
     seed_review()
+    seed_stratbook()
 
 
 def invitation(
@@ -1939,6 +1941,8 @@ def team_get(handler: Handler, path: str, query: str = "") -> bool:
         reviewed = TEAMS.get(urllib.parse.unquote(found[1]).lower())
         if reviewed and mine(reviewed) is not None and review_get(handler, reviewed, found[2]):
             return True
+        if reviewed and mine(reviewed) and stratbook_get(handler, reviewed, found[2], query):
+            return True
     if found := re.fullmatch(r"/teams/([^/]+)/(matches|overview|stats)(?:/([^/]+))?", path):
         team = TEAMS.get(urllib.parse.unquote(found[1]).lower())
         if team is None or mine(team) is None:
@@ -2038,6 +2042,8 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
         return True
     rest = found[2] or ""
     if review_write(handler, team, method, rest, body):
+        return True
+    if stratbook_write(handler, team, method, rest, body):
         return True
     me_member = mine(team)
     assert me_member is not None
@@ -2569,6 +2575,297 @@ def review_write(
     return True
 
 
+# A team's stratbook (`docs/contrat-api-stratbook.md` in the HQ) and the clips its lineups carry
+# (`docs/contrat-api-clips.md`): lineups on two maps of Northwind (the owner writes them) and one
+# of Ashgrove (a viewer only reads). A clip sent here is kept in memory, `pending` for a few
+# seconds then `ready` and played back with range requests; the seeded `ready` clip has a
+# thumbnail and no file (503 `store_unavailable`). `/mock/clips/off` closes the sending of clips
+# (an instance without a clip store), `/mock/clips/on` opens it again. Strats and execs: later.
+STRATBOOK_MAPS = [*MAPS, "de_overpass", "de_vertigo", "de_cache"]
+LINEUP_CHOICES = {
+    "side": ("T", "CT"),
+    "site": ("A", "B", "mid"),
+    "grenade": ("smoke", "flash", "molotov", "he"),
+    "throw": ("stand", "jump", "run", "walk", "runjump"),
+}
+SETPOS = re.compile(r"setpos( -?\d+(\.\d+)?){3}; ?setang( -?\d+(\.\d+)?){2,3}")
+LINEUPS_MAX = 300
+CLIP_MAX = 30_000_000
+CLIP_PENDING = 6.0
+CLIPS_STATE = {"off": False}
+CLIPS: dict[str, dict[str, Any]] = {}
+LINEUPS: list[dict[str, Any]] = []
+THUMBNAIL = (
+    "/9j/4AAQSkZJRgABAgAAAQABAAD//gAPTGF2YzYzLjEuMTAyAP/bAEMACD4+ST5JVVVVVVVVZF1kaGhoZGRkZGho"
+    "aHBwcIODg3BwcGhocHB8fIODj5OPh4eDh5OTm5uburqystnZ4P/////EAFIAAAMBAQEBAAAAAAAAAAAAAAACAwEF"
+    "BgcBAQEBAAAAAAAAAAAAAAAAAAABAhABAAAAAAAAAAAAAAAAAAAAABEBAAAAAAAAAAAAAAAAAAAAAP/AABEIACQA"
+    "QAMBEgACEgADEgD/2gAMAwEAAhEDEQA/APlJmhgUMKCpgBQwAqYAVaAGAAAAPPGQBUygKmAFDACpgA7QAAAAAHCA"
+    "AuABYAC4AFgAHAAAAAAD/9k="
+)  # a 64 x 36 grey JPEG
+
+
+def seed_clip(n: int, slug: str, state: str, reason: str | None = None) -> str:
+    clip_id = mock_id(41, n)
+    CLIPS[clip_id] = {"_team": slug, "_state": state, "reason": reason, "_data": None}
+    return clip_id
+
+
+def seed_stratbook() -> None:
+    CLIPS.clear()
+    LINEUPS.clear()
+    rows: list[tuple[Any, ...]] = [
+        ("northwind", "de_mirage", "T", "A", "smoke", "jump", "Stairs from T spawn", "Kestrel",
+         "Left corner of the T spawn dumpster", "Top of the antenna, one notch left",
+         "setpos -1230.5 -1140 -103.97; setang -38.5 -165.2", "https://example.com/watch?v=stairs", ("ready", None)),
+        ("northwind", "de_mirage", "T", "A", "smoke", "stand", "Jungle from the palace exit", "you",
+         "Against the right wall of the palace exit", "The gap between the two roofs", None, None, ("pending", None)),
+        ("northwind", "de_mirage", "T", "A", "flash", "run", "Pop flash over A ramp", "Brindle",
+         "Three steps behind the ramp box", "Above the lamp", None, None, ("rejected", "too_long")),
+        ("northwind", "de_mirage", "T", "mid", "smoke", "jump", "Window from T spawn", None,
+         "Back of the spawn, on the manhole", "", "setpos 1422 -367 -103.97; setang -27.9 -173.6 0", None, None),
+        ("northwind", "de_mirage", "CT", "B", "molotov", "stand", "Apartments from B site", "Kestrel",
+         "Behind the bench", "Top left of the apartments door", None, "https://example.com/b-molly", None),
+        ("northwind", "de_mirage", "CT", "A", "he", "walk", "Ramp from CT stairs", "Oxide", "", "", None, None, None),
+        ("northwind", "de_inferno", "T", "B", "smoke", "stand", "CT from the top of banana", "Kestrel",
+         "On the sandbags at the top of banana", "The tip of the left roof", None, None, None),
+        ("northwind", "de_inferno", "CT", "B", "molotov", "runjump", "Banana from the site", "Brindle",
+         "Next to the fountain", "Over the wall, at the chimney", None, None, None),
+        ("ashgrove", "de_ancient", "T", "B", "smoke", "jump", "Cave from the T ramp", "Juno",
+         "Right corner of the ramp", "The second branch", "setpos 10.5 -2200 30; setang -30 90", None, None),
+    ]  # fmt: skip
+    for n, (slug, map_, side, site, grenade, throw, title, author, from_, aim, pos, url, clip) in enumerate(rows):  # fmt: skip
+        at = iso(NOW - dt.timedelta(days=n + 1))
+        LINEUPS.append({
+            "id": mock_id(40, n), "_team": slug, "map": map_, "side": side, "site": site,
+            "grenade": grenade, "throw": throw, "title": title, "from_text": from_, "aim_text": aim,
+            "setpos": pos, "video_url": url, "author_name": author, "created_at": at, "updated_at": at,
+            "clip_id": seed_clip(n, slug, *clip) if clip else None,
+        })  # fmt: skip
+
+
+def clip_state(clip: dict[str, Any]) -> str:
+    if clip["_state"] == "pending" and time.time() >= clip.get("_ready_at", float("inf")):
+        clip["_state"] = "ready"
+    return str(clip["_state"])
+
+
+def lineup_out(lineup: dict[str, Any]) -> dict[str, Any]:
+    clip = CLIPS.get(lineup["clip_id"] or "")
+    carried = clip and {
+        "id": lineup["clip_id"],
+        "status": clip_state(clip),
+        "duration_ms": 14200 if clip_state(clip) == "ready" else None,
+        "has_thumbnail": clip_state(clip) == "ready",
+    }
+    return {k: v for k, v in lineup.items() if not k.startswith("_")} | {"clip": carried}
+
+
+def clip_refusal(handler: Handler, team: dict[str, Any]) -> str | None:
+    if CLIPS_STATE["off"]:
+        return "off"
+    if handler.demo():
+        return "demo"
+    return None if can(team, "stratbook.edit") and can(team, "matches.read") else "forbidden"
+
+
+def send_bytes(handler: Handler, data: bytes, kind: str) -> None:
+    """A clip or its thumbnail, with the range requests a video player makes."""
+    start, end, status = 0, len(data) - 1, 200
+    if asked := re.fullmatch(r"bytes=(\d*)-(\d*)", handler.headers.get("range") or ""):
+        if asked[1]:
+            start, end = int(asked[1]), min(int(asked[2] or end), end)
+        elif asked[2]:
+            start = max(len(data) - int(asked[2]), 0)
+        if start > end:
+            return handler.reply(416, headers={"content-range": f"bytes */{len(data)}"})
+        status = 206
+    handler.send_response(status)
+    handler.send_header("content-type", kind)
+    handler.send_header("accept-ranges", "bytes")
+    handler.send_header("cache-control", "private, no-cache")
+    handler.send_header("x-content-type-options", "nosniff")
+    if status == 206:
+        handler.send_header("content-range", f"bytes {start}-{end}/{len(data)}")
+    handler.send_header("content-length", str(end - start + 1))
+    handler.end_headers()
+    handler.wfile.write(data[start : end + 1])
+
+
+def stratbook_get(handler: Handler, team: dict[str, Any], rest: str, query: str) -> bool:
+    """`GET` of the stratbook, its lineups and the team's clips; `False` for any other path."""
+    clip = re.fullmatch(r"/clips(?:/([^/]+)(/thumbnail)?)?", rest)
+    if not (clip or rest in ("/stratbook", "/stratbook/lineups")):
+        return False
+    slug = team["slug"]
+    if clip and clip[1]:
+        found = CLIPS.get(clip[1])
+        readable = found and found["_team"] == slug and can(team, "matches.read")
+        if not found or not readable or clip_state(found) != "ready":
+            refused(handler, 404, "clip_not_found")
+        elif clip[2]:
+            send_bytes(handler, base64.b64decode(THUMBNAIL), "image/jpeg")
+        elif found["_data"] is None:
+            refused(handler, 503, "store_unavailable")
+        else:
+            send_bytes(handler, found["_data"], found["_kind"])
+        return True
+    if not can(team, "matches.read"):
+        refused(handler, 403, "forbidden")
+    elif clip:
+        items = [
+            {"id": i, "state": clip_state(c), "reason": c["reason"]}
+            for i, c in CLIPS.items()
+            if c["_team"] == slug
+        ]
+        handler.reply(200, {
+            "items": items, "max_clip_bytes": CLIP_MAX, "max_seconds": 30,
+            "can_edit": can(team, "stratbook.edit"), "refusal": clip_refusal(handler, team),
+        })  # fmt: skip
+    elif rest == "/stratbook":
+        mine_ = [x for x in LINEUPS if x["_team"] == slug]
+        maps = [
+            {"map": m, "lineups": sum(x["map"] == m for x in mine_), "strats": 0, "execs": 0}
+            for m in STRATBOOK_MAPS
+            if any(x["map"] == m for x in mine_)
+        ]
+        roster = [
+            {"user_id": m["user_id"], "name": m["display_name"]}
+            for m in team["_members"]
+            if m["roster"]
+        ]
+        can_edit = can(team, "stratbook.edit") and not handler.demo()
+        handler.reply(200, {"can_edit": can_edit, "maps": maps, "roster": roster})
+    else:
+        map_ = urllib.parse.parse_qs(query).get("map", [""])[0]
+        if map_ not in STRATBOOK_MAPS:
+            refused(handler, 422, "map_invalid")
+        else:
+            found_ = [x for x in LINEUPS if x["_team"] == slug and x["map"] == map_]
+            found_.sort(key=lambda x: x["created_at"], reverse=True)
+            handler.reply(200, [lineup_out(x) for x in found_])
+    return True
+
+
+def lineup_refusal(team: dict[str, Any], body: dict[str, Any], current: str | None) -> str | None:
+    """Why a lineup is refused, the texts cleaned in place; `None` when it may be kept."""
+    if body.get("map") not in STRATBOOK_MAPS or any(
+        body.get(k) not in LINEUP_CHOICES[k] for k in ("side", "site")
+    ):
+        return "map_invalid"
+    title = clean_line(body.get("title"), 1, 80)
+    if title is None:
+        return "title_invalid"
+    texts = [clean_line(body.get(k, ""), 0, 200) for k in ("from_text", "aim_text")]
+    if None in texts or any(body.get(k) not in LINEUP_CHOICES[k] for k in ("grenade", "throw")):
+        return "text_invalid"
+    pos = body.get("setpos")
+    if pos is not None and not (isinstance(pos, str) and len(pos) <= 120 and SETPOS.fullmatch(pos)):
+        return "setpos_invalid"
+    url = body.get("video_url")
+    if url is not None and not (
+        isinstance(url, str) and len(url) <= 300 and re.fullmatch(r"https://[^\s/]\S*", url)
+    ):
+        return "url_invalid"
+    clip_id = body.get("clip_id")
+    if clip_id is not None:
+        if CLIPS.get(clip_id, {}).get("_team") != team["slug"]:
+            return "clip_not_found"
+        if any(x["clip_id"] == clip_id and x["id"] != current for x in LINEUPS):
+            return "clip_in_use"
+    body.update(title=title, from_text=texts[0], aim_text=texts[1])
+    return None
+
+
+def stratbook_write(
+    handler: Handler, team: dict[str, Any], method: str, rest: str, body: dict[str, Any]
+) -> bool:
+    """The writes of the lineups and `DELETE /clips/<id>`; `False` for any other path."""
+    lineup = re.fullmatch(r"/stratbook/lineups(?:/([^/]+))?", rest)
+    clip = re.fullmatch(r"/clips/([^/]+)", rest)
+    if not (lineup or (clip and method == "DELETE")):
+        return False
+    slug = team["slug"]
+    if not (can(team, "stratbook.edit") and can(team, "matches.read")):
+        refused(handler, 403, "forbidden")
+        return True
+    if clip:
+        if CLIPS.get(clip[1], {}).get("_team") != slug:
+            refused(handler, 404, "clip_not_found")
+            return True
+        del CLIPS[clip[1]]
+        for x in LINEUPS:
+            x["clip_id"] = None if x["clip_id"] == clip[1] else x["clip_id"]
+        handler.reply(204)
+        return True
+    assert lineup is not None
+    kept = next((x for x in LINEUPS if x["_team"] == slug and x["id"] == lineup[1]), None)
+    if (lineup[1] is None) != (method == "POST") or method not in ("POST", "PUT", "DELETE"):
+        handler.reply(405, {"detail": "method not allowed"})
+    elif lineup[1] and kept is None:
+        refused(handler, 404, "lineup_not_found")
+    elif method == "DELETE":
+        assert kept is not None
+        CLIPS.pop(kept["clip_id"] or "", None)
+        LINEUPS.remove(kept)
+        handler.reply(204)
+    elif kept is None and sum(x["_team"] == slug for x in LINEUPS) >= LINEUPS_MAX:
+        refused(handler, 409, "stratbook_full")
+    elif code := lineup_refusal(team, body, lineup[1]):
+        refused(handler, 404 if code == "clip_not_found" else 409 if code == "clip_in_use" else 422, code)  # fmt: skip
+    else:
+        fields = ("map", "side", "site", "grenade", "throw", "title", "from_text", "aim_text", "setpos", "clip_id", "video_url")  # fmt: skip
+        new = {k: body.get(k) for k in fields} | {"updated_at": iso(dt.datetime.now(dt.UTC))}
+        if kept is None:
+            kept = {"id": str(uuid.uuid4()), "_team": slug, "author_name": "you", "created_at": new["updated_at"]}  # fmt: skip
+            LINEUPS.append(kept)
+        elif kept["clip_id"] != new["clip_id"]:  # a replaced clip goes with its file
+            CLIPS.pop(kept["clip_id"] or "", None)
+        kept.update(new)
+        handler.reply(201 if method == "POST" else 200, lineup_out(kept))
+    return True
+
+
+def receive_clip(handler: Handler, path: str) -> bool:
+    """`POST /teams/<slug>/clips`: the raw file as the body; `False` for any other path."""
+    found = re.fullmatch(r"/teams/([^/]+)/clips", path)
+    if not found:
+        return False
+    team = TEAMS.get(urllib.parse.unquote(found[1]).lower())
+    size = handler.headers.get("content-length")
+
+    def no(status: int, reason: str) -> bool:
+        handler.close_connection = True  # the body is not read
+        handler.reply(status, {"detail": {"reason": reason}})
+        return True
+
+    if not handler.signed_in():
+        handler.close_connection = True
+        handler.reply(401, {"detail": "not signed in"})
+        return True
+    if team is None or mine(team) is None:
+        return no(404, "team_not_found")
+    if refusal := clip_refusal(handler, team):
+        return no(503 if refusal == "off" else 403, refusal)
+    if size is None:
+        return no(411, "length_required")
+    if int(size) > CLIP_MAX:
+        return no(413, "too_large")
+    if sum(c["_team"] == team["slug"] and clip_state(c) == "pending" for c in CLIPS.values()) >= 3:
+        return no(429, "busy")
+    data = handler.rfile.read(int(size))
+    kind = "video/mp4" if data[4:8] == b"ftyp" else "video/webm" if data[:4] == b"\x1aE\xdf\xa3" else None  # fmt: skip
+    if kind is None:
+        handler.reply(422, {"detail": {"reason": "not_a_video"}})
+        return True
+    clip_id = str(uuid.uuid4())
+    CLIPS[clip_id] = {
+        "_team": team["slug"], "_state": "pending", "reason": None, "_data": data, "_kind": kind,
+        "_ready_at": time.time() + CLIP_PENDING,
+    }  # fmt: skip
+    handler.reply(202, {"clip_id": clip_id})
+    return True
+
+
 reset_teams("owner")
 
 
@@ -2655,6 +2952,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(404, {"detail": f"states: {', '.join(TEAM_STATES)}"})
             reset_teams(found[1])
             return self.reply(303, headers={"location": f"{WEB}/"})
+        if found := re.fullmatch(r"/mock/clips/(on|off)", path):
+            CLIPS_STATE["off"] = found[1] == "off"
+            return self.reply(303, headers={"location": f"{WEB}/teams/northwind/stratbook"})
         if found := re.fullmatch(r"/mock/faceit/(\w+)", path):
             if not set_faceit(found[1]):
                 return self.reply(404, {"detail": f"states: {', '.join(FACEIT_STATES)}"})
@@ -2796,6 +3096,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self.signed_in():
                 return self.reply(401, {"detail": "not signed in"})
             return receive_upload(self, query)
+        if receive_clip(self, path):
+            return None
         if path == "/auth/invitation-request":
             # The real API checks the signed cookie of a refused sign-in; here, it is recorded.
             return self.reply(303, headers={"location": f"{WEB}/?signin=requested"})
