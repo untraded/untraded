@@ -6,9 +6,18 @@ import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { FilterLinks } from "@/components/filter-links";
 import { LineupsBlock } from "@/components/stratbook/lineups-block";
+import { PlanBlock } from "@/components/stratbook/plan-block";
 import { ContextBar } from "@/components/ui/context-bar";
 import { RefreshWhile } from "@/components/upload/refresh-while";
-import { findTeamClips, getLineups, getMe, getStratbook, getTeam } from "@/lib/api";
+import {
+  findTeamClips,
+  getExecs,
+  getLineups,
+  getMe,
+  getStratbook,
+  getStrats,
+  getTeam,
+} from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { mapName } from "@/lib/format";
 import {
@@ -22,6 +31,7 @@ import {
   stratbookHref,
   viewOf,
 } from "@/lib/stratbook";
+import { knownExecs, knownStrats, shownPlanNotice } from "@/lib/stratbook-plans";
 import { readsMatches, validTeamParam } from "@/lib/teams";
 
 type Params = { params: Promise<{ slug: string }>; searchParams: Promise<StratbookQuery> };
@@ -39,8 +49,9 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
  * A team's stratbook, map by map, for a member who reads its matches (the 404 page for a role
  * that does not, as the API refuses it). The context bar holds the title and the map, which is
  * kept in the address; under it the page is a column of blocks, one per kind of element, each
- * with its own filters and its open element in the address: the lineups today, the strats and the
- * execs next. Writing shows with `can_edit` only; the API refuses the rest anyway.
+ * with its own filters and its open element in the address: the lineups, the strats, then the
+ * execs, which the bar's counts lead to. Writing shows with `can_edit` only; the API refuses the
+ * rest anyway.
  */
 export default async function TeamStratbook({ params, searchParams }: Params) {
   const { slug } = await params;
@@ -54,8 +65,10 @@ export default async function TeamStratbook({ params, searchParams }: Params) {
   const asked = mapParam(Array.isArray(query.map) ? query.map[0] : query.map);
   const maps = offeredMaps(stratbook.maps, canEdit, asked);
   const map = chosenMap(maps, asked);
-  const done = shownDone(query.done);
-  const error = shownError(query.error);
+  // What a write did: a strat's or an exec's is said in its block, a lineup's at the top.
+  const planNotice = shownPlanNotice(query.done, query.error);
+  const done = planNotice ? null : shownDone(query.done);
+  const error = planNotice ? null : shownError(query.error);
   const title = <h1 className="text-lg leading-tight font-semibold xl:shrink-0">{t("title")}</h1>;
   if (!map) {
     // Nothing written yet, and a role that only reads: no map to choose.
@@ -69,13 +82,23 @@ export default async function TeamStratbook({ params, searchParams }: Params) {
     );
   }
   const view = viewOf(query, map);
-  const [served, clips] = await Promise.all([
+  const [served, servedStrats, servedExecs, clips] = await Promise.all([
     getLineups(team.slug, map),
+    getStrats(team.slug, map),
+    getExecs(team.slug, map),
     // Who sends clips reads what the team's clips allow; without them, sending is closed.
     canEdit ? findTeamClips(team.slug) : null,
   ]);
-  if (!served) redirect("/");
+  if (!served || !servedStrats || !servedExecs) redirect("/");
   const lineups = knownLineups(served);
+  const strats = knownStrats(servedStrats);
+  const execs = knownExecs(servedExecs);
+  const sections = [
+    { id: "lineups", label: t("sections.lineups", { count: lineups.length }) },
+    { id: "strats", label: t("sections.strats", { count: strats.length }) },
+    { id: "execs", label: t("sections.execs", { count: execs.length }) },
+  ];
+  const blocks = { slug: team.slug, view, lineups, roster: stratbook.roster, canEdit, clips };
   return (
     <>
       <ContextBar label={t("context")} wrap>
@@ -99,9 +122,17 @@ export default async function TeamStratbook({ params, searchParams }: Params) {
             }))}
           />
         </nav>
-        <p className="text-[0.8125rem] text-muted-foreground tabular-nums lg:ml-auto">
-          {t("summary", { count: lineups.length, map: mapName(map) })}
-        </p>
+        <nav aria-label={t("sections.label", { map: mapName(map) })} className="lg:ml-auto">
+          <ul className="flex flex-wrap gap-x-3 gap-y-1 text-[0.8125rem] tabular-nums">
+            {sections.map((section) => (
+              <li key={section.id}>
+                <a href={`#${section.id}`} className="text-link underline underline-offset-3">
+                  {section.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
       </ContextBar>
       <div className="flex flex-col gap-4">
         {(done || error) && (
@@ -128,10 +159,24 @@ export default async function TeamStratbook({ params, searchParams }: Params) {
           canEdit={canEdit}
           clips={clips}
         />
-        {/* The strats' and the execs' blocks come here, each a section of its own. */}
+        <PlanBlock
+          {...blocks}
+          type="strat"
+          plans={strats}
+          notice={planNotice?.type === "strat" ? planNotice : null}
+        />
+        <PlanBlock
+          {...blocks}
+          type="exec"
+          plans={execs}
+          notice={planNotice?.type === "exec" ? planNotice : null}
+        />
       </div>
       {/* A clip being checked becomes playable, or is rejected, within seconds. */}
-      <RefreshWhile active={lineups.some((l) => l.clip?.status === "pending")} seconds={5} />
+      <RefreshWhile
+        active={[...lineups, ...strats, ...execs].some((e) => e.clip?.status === "pending")}
+        seconds={5}
+      />
     </>
   );
 }

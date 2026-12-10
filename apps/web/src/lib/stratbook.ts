@@ -5,7 +5,8 @@
 // The API checks every permission and rule; these helpers mirror the rules so that a member is
 // stopped before sending, and decide what the site agrees to show: a `setpos` command is copied
 // to the clipboard and pasted in the game's console, a video link is opened in a new tab, so both
-// are read again here, whatever the API returned. Strats and execs join the same page later.
+// are read again here, whatever the API returned. The strats and the execs of the same page have
+// their rules in `stratbook-plans`; where the page stands (`StratbookView`) is read here for all.
 
 import type { Lineup, LineupInput, StratbookMap } from "./api";
 import { PUBLIC_API_PATH } from "./api-path";
@@ -28,10 +29,12 @@ export const SIDES = ["T", "CT"] as const;
 export const SITES = ["A", "B", "mid"] as const;
 export const GRENADES = ["smoke", "flash", "molotov", "he"] as const;
 export const THROWS = ["stand", "jump", "run", "walk", "runjump"] as const;
+export const STRAT_KINDS = ["default", "pistol", "eco", "antieco", "force", "retake"] as const;
 export type Side = (typeof SIDES)[number];
 export type Site = (typeof SITES)[number];
 export type Grenade = (typeof GRENADES)[number];
 export type Throw = (typeof THROWS)[number];
+export type StratKind = (typeof STRAT_KINDS)[number];
 
 /** The limits the API enforces, mirrored on the form. */
 export const TITLE_MAX = 80;
@@ -265,6 +268,18 @@ export interface StratbookView {
   lineup: string | null;
   /** The form shown: a new lineup (`?new=lineup`) or the open one's (`?edit=1`). */
   form: "new" | "edit" | null;
+  /** The strats' filters (`?strat_side=`, `?kind=`), the strat open (`?strat=`) and its form
+   * (`?new=strat`, `?edit=strat`). */
+  stratSide: Side | null;
+  kind: StratKind | null;
+  strat: string | null;
+  stratForm: "new" | "edit" | null;
+  /** The execs' filters (`?exec_side=`, `?exec_site=`), the exec open (`?exec=`) and its form
+   * (`?new=exec`, `?edit=exec`). */
+  execSide: Side | null;
+  execSite: Site | null;
+  exec: string | null;
+  execForm: "new" | "edit" | null;
 }
 
 /**
@@ -303,17 +318,35 @@ function one(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
-/** The view an address asks for, on `map` (already chosen): anything unknown is left out. */
+/** The view an address asks for, on `map` (already chosen): anything unknown is left out. One
+ * form at a time: a new element's, else the one `?edit=` names. */
 export function viewOf(query: StratbookQuery, map: string): StratbookView {
   const lineup = idParam(one(query.lineup));
+  const strat = idParam(one(query.strat));
+  const exec = idParam(one(query.exec));
+  const fresh = among(["lineup", "strat", "exec"] as const, one(query.new));
+  const edit = fresh ? null : one(query.edit);
   return {
     map,
     side: among(SIDES, one(query.side)),
     site: among(SITES, one(query.site)),
     grenade: among(GRENADES, one(query.grenade)),
     lineup,
-    form: one(query.new) === "lineup" ? "new" : lineup && one(query.edit) === "1" ? "edit" : null,
+    form: fresh === "lineup" ? "new" : lineup && edit === "1" ? "edit" : null,
+    stratSide: among(SIDES, one(query.strat_side)),
+    kind: among(STRAT_KINDS, one(query.kind)),
+    strat,
+    stratForm: fresh === "strat" ? "new" : strat && edit === "strat" ? "edit" : null,
+    execSide: among(SIDES, one(query.exec_side)),
+    execSite: among(SITES, one(query.exec_site)),
+    exec,
+    execForm: fresh === "exec" ? "new" : exec && edit === "exec" ? "edit" : null,
   };
+}
+
+/** A view with every form closed, for a block that then opens its own: one form at a time. */
+export function oneForm(view: StratbookView): StratbookView {
+  return { ...view, form: null, stratForm: null, execForm: null };
 }
 
 /** The address of a team's stratbook in a view: the map always, the rest when set. */
@@ -323,10 +356,33 @@ export function stratbookHref(slug: string, view: Partial<StratbookView> = {}): 
   if (view.side) query.set("side", view.side);
   if (view.site) query.set("site", view.site);
   if (view.grenade) query.set("grenade", view.grenade);
+  // One form at a time, as `viewOf` reads it; a new element's form closes the open one of its kind.
+  const fresh =
+    view.form === "new"
+      ? "lineup"
+      : view.stratForm === "new"
+        ? "strat"
+        : view.execForm === "new"
+          ? "exec"
+          : null;
   if (view.form === "new") query.set("new", "lineup");
   else if (view.lineup) {
     query.set("lineup", view.lineup);
     if (view.form === "edit") query.set("edit", "1");
+  }
+  if (view.stratSide) query.set("strat_side", view.stratSide);
+  if (view.kind) query.set("kind", view.kind);
+  if (fresh === "strat") query.set("new", "strat");
+  else if (view.strat) {
+    query.set("strat", view.strat);
+    if (!fresh && view.stratForm === "edit" && !query.has("edit")) query.set("edit", "strat");
+  }
+  if (view.execSide) query.set("exec_side", view.execSide);
+  if (view.execSite) query.set("exec_site", view.execSite);
+  if (fresh === "exec") query.set("new", "exec");
+  else if (view.exec) {
+    query.set("exec", view.exec);
+    if (!fresh && view.execForm === "edit" && !query.has("edit")) query.set("edit", "exec");
   }
   const rest = query.toString();
   return `${teamHref(slug, "stratbook")}${rest ? `?${rest}` : ""}`;

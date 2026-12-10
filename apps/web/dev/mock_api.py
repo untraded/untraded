@@ -2580,7 +2580,8 @@ def review_write(
 # of Ashgrove (a viewer only reads). A clip sent here is kept in memory, `pending` for a few
 # seconds then `ready` and played back with range requests; the seeded `ready` clip has a
 # thumbnail and no file (503 `store_unavailable`). `/mock/clips/off` closes the sending of clips
-# (an instance without a clip store), `/mock/clips/on` opens it again. Strats and execs: later.
+# (an instance without a clip store), `/mock/clips/on` opens it again. Strats and execs: a few of
+# Northwind's on Mirage and Inferno and one each of Ashgrove's, with the API's refusals.
 STRATBOOK_MAPS = [*MAPS, "de_overpass", "de_vertigo", "de_cache"]
 LINEUP_CHOICES = {
     "side": ("T", "CT"),
@@ -2590,11 +2591,16 @@ LINEUP_CHOICES = {
 }
 SETPOS = re.compile(r"setpos( -?\d+(\.\d+)?){3}; ?setang( -?\d+(\.\d+)?){2,3}")
 LINEUPS_MAX = 300
+PLANS_MAX = 150
+STRAT_KINDS = ("default", "pistol", "eco", "antieco", "force", "retake")
+GAME_ROLES = ("igl", "entry", "awp", "support", "lurker", "anchor", "rotator")
 CLIP_MAX = 30_000_000
 CLIP_PENDING = 6.0
 CLIPS_STATE = {"off": False}
 CLIPS: dict[str, dict[str, Any]] = {}
 LINEUPS: list[dict[str, Any]] = []
+STRATS: list[dict[str, Any]] = []
+EXECS: list[dict[str, Any]] = []
 THUMBNAIL = (
     "/9j/4AAQSkZJRgABAgAAAQABAAD//gAPTGF2YzYzLjEuMTAyAP/bAEMACD4+ST5JVVVVVVVVZF1kaGhoZGRkZGho"
     "aHBwcIODg3BwcGhocHB8fIODj5OPh4eDh5OTm5uburqystnZ4P/////EAFIAAAMBAQEBAAAAAAAAAAAAAAACAwEF"
@@ -2613,6 +2619,8 @@ def seed_clip(n: int, slug: str, state: str, reason: str | None = None) -> str:
 def seed_stratbook() -> None:
     CLIPS.clear()
     LINEUPS.clear()
+    STRATS.clear()
+    EXECS.clear()
     rows: list[tuple[Any, ...]] = [
         ("northwind", "de_mirage", "T", "A", "smoke", "jump", "Stairs from T spawn", "Kestrel",
          "Left corner of the T spawn dumpster", "Top of the antenna, one notch left",
@@ -2640,6 +2648,50 @@ def seed_stratbook() -> None:
             "grenade": grenade, "throw": throw, "title": title, "from_text": from_, "aim_text": aim,
             "setpos": pos, "video_url": url, "author_name": author, "created_at": at, "updated_at": at,
             "clip_id": seed_clip(n, slug, *clip) if clip else None,
+        })  # fmt: skip
+    role = lambda name: {"kind": "role", "role": name}  # noqa: E731
+    brindle = {"kind": "player", "user_id": mock_id(31, 2), "name": "Brindle"}
+    gone = {"kind": "player", "user_id": mock_id(31, 9), "name": "Halden"}  # left the roster
+    strats: list[tuple[Any, ...]] = [
+        ("de_ancient", "T", "default", "Default, cave control first", "Juno", [], "", [(role("igl"), "Take cave with two, hold mid with one")], "ashgrove"),
+        ("de_mirage", "T", "default", "Default 1-3-1, late A split", "Kestrel", ["default", "late round"],
+         "Call the split at 0:45 at the latest. If mid is lost early, regroup B apartments.",
+         [(role("igl"), "Hold top mid with the AWP's cover, call the pace"),
+          (role("awp"), "Peek mid from T ramp after the window smoke"),
+          (brindle, "Lurk B apartments, show presence at 1:20"),
+          (None, "Trade in pairs on the A split, palace and ramp together")]),
+        ("de_mirage", "T", "pistol", "Pistol: B rush with two flashes", "you", ["pistol"], "",
+         [(role("entry"), "First out of apartments, clear bench"),
+          (role("support"), "Pop flash over the apartments wall"),
+          (gone, "Plant for short, default spot")]),
+        ("de_mirage", "CT", "retake", "A retake from CT and jungle", None, [], "Wait for the two smokes before peeking.",
+         [(role("rotator"), "Smoke stairs from CT"), (role("anchor"), "Call the bomb's side")]),
+        ("de_inferno", "T", "eco", "Eco: banana control then B stack", "Brindle", ["eco"], "", [(None, "Five banana, one molotov for car")]),
+    ]  # fmt: skip
+    for n, (map_, side, kind, title, author, tags, notes, steps, *team) in enumerate(strats):
+        at = iso(NOW - dt.timedelta(days=n + 2))
+        STRATS.append({
+            "id": mock_id(42, n), "_team": team[0] if team else "northwind", "map": map_, "side": side, "kind": kind,
+            "title": title, "steps": [{"who": who, "text": text} for who, text in steps],
+            "notes": notes, "tags": tags, "clip_id": None, "video_url": None,
+            "author_name": author, "created_at": at, "updated_at": at,
+        })  # fmt: skip
+    execs: list[tuple[Any, ...]] = [
+        ("de_ancient", "T", "B", "B through cave", "0:50", "Juno", None, [(role("support"), "Smoke cave", mock_id(40, 8))], [], "ashgrove"),
+        ("de_mirage", "T", "A", "A execute, three smokes", "1:15", "Kestrel", "https://example.com/a-exec",
+         [(role("support"), "Smoke stairs", mock_id(40, 0)), (brindle, "Smoke jungle", mock_id(40, 1)),
+          (role("entry"), "Pop flash and go first off the ramp", mock_id(40, 2)), (role("lurker"), "Hold palace for the late flank", None)],
+         ["Smokes land together on the IGL's count", "Flash, then ramp and palace go at once", "Plant for jungle, two players under palace"]),
+        ("de_mirage", "CT", "B", "B site crossfire on contact", "", "Oxide", None,
+         [(role("anchor"), "Molotov apartments on the first sound", mock_id(40, 4)), (None, "Fall back to market after the first kill", None)], []),
+    ]  # fmt: skip
+    for n, (map_, side, site, title, timing, author, url, tasks, steps, *team) in enumerate(execs):
+        at = iso(NOW - dt.timedelta(days=n + 3))
+        EXECS.append({
+            "id": mock_id(43, n), "_team": team[0] if team else "northwind", "map": map_, "side": side, "site": site,
+            "title": title, "timing": timing, "steps": steps, "notes": "",
+            "tasks": [{"who": who, "text": text, "lineup_id": lineup} for who, text, lineup in tasks],
+            "clip_id": None, "video_url": url, "author_name": author, "created_at": at, "updated_at": at,
         })  # fmt: skip
 
 
@@ -2694,7 +2746,8 @@ def send_bytes(handler: Handler, data: bytes, kind: str) -> None:
 def stratbook_get(handler: Handler, team: dict[str, Any], rest: str, query: str) -> bool:
     """`GET` of the stratbook, its lineups and the team's clips; `False` for any other path."""
     clip = re.fullmatch(r"/clips(?:/([^/]+)(/thumbnail)?)?", rest)
-    if not (clip or rest in ("/stratbook", "/stratbook/lineups")):
+    plans = {"/stratbook/lineups": LINEUPS, "/stratbook/strats": STRATS, "/stratbook/execs": EXECS}
+    if not (clip or rest == "/stratbook" or rest in plans):
         return False
     slug = team["slug"]
     if clip and clip[1]:
@@ -2722,11 +2775,14 @@ def stratbook_get(handler: Handler, team: dict[str, Any], rest: str, query: str)
             "can_edit": can(team, "stratbook.edit"), "refusal": clip_refusal(handler, team),
         })  # fmt: skip
     elif rest == "/stratbook":
-        mine_ = [x for x in LINEUPS if x["_team"] == slug]
+        counts = {
+            kind: [x["map"] for x in rows if x["_team"] == slug]
+            for kind, rows in (("lineups", LINEUPS), ("strats", STRATS), ("execs", EXECS))
+        }
         maps = [
-            {"map": m, "lineups": sum(x["map"] == m for x in mine_), "strats": 0, "execs": 0}
+            {"map": m} | {kind: found_.count(m) for kind, found_ in counts.items()}
             for m in STRATBOOK_MAPS
-            if any(x["map"] == m for x in mine_)
+            if any(m in found_ for found_ in counts.values())
         ]
         roster = [
             {"user_id": m["user_id"], "name": m["display_name"]}
@@ -2740,7 +2796,7 @@ def stratbook_get(handler: Handler, team: dict[str, Any], rest: str, query: str)
         if map_ not in STRATBOOK_MAPS:
             refused(handler, 422, "map_invalid")
         else:
-            found_ = [x for x in LINEUPS if x["_team"] == slug and x["map"] == map_]
+            found_ = [x for x in plans[rest] if x["_team"] == slug and x["map"] == map_]
             found_.sort(key=lambda x: x["created_at"], reverse=True)
             handler.reply(200, [lineup_out(x) for x in found_])
     return True
@@ -2770,19 +2826,139 @@ def lineup_refusal(team: dict[str, Any], body: dict[str, Any], current: str | No
     if clip_id is not None:
         if CLIPS.get(clip_id, {}).get("_team") != team["slug"]:
             return "clip_not_found"
-        if any(x["clip_id"] == clip_id and x["id"] != current for x in LINEUPS):
+        if any(x["clip_id"] == clip_id and x["id"] != current for x in LINEUPS + STRATS + EXECS):
             return "clip_in_use"
     body.update(title=title, from_text=texts[0], aim_text=texts[1])
     return None
 
 
+def clean_who(team: dict[str, Any], who: Any, kept: dict[str, Any] | None) -> Any:
+    """Who a step is for as the API keeps it (the roster's name, or the name the element already
+    kept for a player off the roster); `False` for 'who_invalid'."""
+    if who is None:
+        return None
+    if not isinstance(who, dict):
+        return False
+    if who.get("kind") == "role":
+        return {"kind": "role", "role": who["role"]} if who.get("role") in GAME_ROLES else False
+    on_roster = next(
+        (m for m in team["_members"] if m["roster"] and m["user_id"] == who.get("user_id")), None
+    )
+    if who.get("kind") == "player" and on_roster:
+        return {"kind": "player", "user_id": on_roster["user_id"], "name": on_roster["display_name"]}  # fmt: skip
+    rows = [*kept.get("steps", []), *kept.get("tasks", [])] if kept else []
+    named = (r["who"] for r in rows if r["who"] and r["who"]["kind"] == "player")
+    wanted = who.get("user_id") if who.get("kind") == "player" else None
+    return next((w for w in named if w["user_id"] == wanted), False)
+
+
+def plan_refusal(
+    team: dict[str, Any], kind: str, body: dict[str, Any], kept: dict[str, Any] | None
+) -> str | None:
+    """Why a strat or an exec is refused, cleaned in place; `None` when it may be kept."""
+    sites = LINEUP_CHOICES["site"] if kind == "execs" else (None,)
+    if (
+        body.get("map") not in STRATBOOK_MAPS
+        or body.get("side") not in LINEUP_CHOICES["side"]
+        or body.get("site") not in sites
+    ):
+        return "map_invalid"
+    title = clean_line(body.get("title"), 1, 80)
+    if title is None:
+        return "title_invalid"
+    notes = body.get("notes", "")
+    notes = notes.replace("\r\n", "\n").replace("\r", "\n") if isinstance(notes, str) else None
+    url = body.get("video_url")
+    rows, tags = body.get("tasks" if kind == "execs" else "steps", []), body.get("tags", [])
+    lines = body.get("steps", []) if kind == "execs" else []
+    timing = clean_line(body.get("timing", ""), 0, 40)
+    if (
+        not isinstance(notes, str) or len(notes.strip()) > 2000 or UNSAFE.search(notes)
+        or not all(isinstance(x, list) and len(x) <= 12 for x in (rows, lines)) or timing is None
+        or not all(isinstance(r, dict) for r in rows)
+        or None in (texts := [clean_line(r.get("text"), 1, 200) for r in rows])
+        or None in (lines := [clean_line(x, 1, 200) for x in lines])
+        or not isinstance(tags, list) or len(tags) > 8
+        or None in (tags := [clean_line(x, 1, 24) for x in tags])
+        or len({str(x).lower() for x in tags}) < len(tags)
+        or (kind == "strats" and body.get("kind") not in STRAT_KINDS)
+    ):  # fmt: skip
+        return "text_invalid"
+    if url is not None and not (
+        isinstance(url, str) and len(url) <= 300 and re.fullmatch(r"https://[^\s/]\S*", url)
+    ):
+        return "url_invalid"
+    who = [clean_who(team, r.get("who"), kept) for r in rows]
+    if any(w is False for w in who):
+        return "who_invalid"
+    on_map = {x["id"] for x in LINEUPS if x["_team"] == team["slug"] and x["map"] == body["map"]}
+    if kind == "execs" and any(r.get("lineup_id") not in (None, *on_map) for r in rows):
+        return "lineup_invalid"
+    clip_id = body.get("clip_id")
+    if clip_id is not None:
+        if CLIPS.get(clip_id, {}).get("_team") != team["slug"]:
+            return "clip_not_found"
+        current = kept["id"] if kept else None
+        if any(x["clip_id"] == clip_id and x["id"] != current for x in LINEUPS + STRATS + EXECS):
+            return "clip_in_use"
+    new = [{"who": w, "text": text} for w, text in zip(who, texts, strict=True)]
+    if kind == "execs":
+        for task, row in zip(new, rows, strict=True):
+            task["lineup_id"] = row.get("lineup_id")
+        body.update(tasks=new, steps=lines, timing=timing)
+    else:
+        body.update(steps=new, tags=tags)
+    body.update(title=title, notes=notes.replace("\r\n", "\n").strip(" \t\n"))
+    return None
+
+
+PLAN_FIELDS = {
+    "strats": ("map", "side", "kind", "title", "steps", "notes", "tags", "clip_id", "video_url"),
+    "execs": ("map", "side", "site", "title", "timing", "tasks", "steps", "notes", "clip_id", "video_url"),
+}  # fmt: skip
+
+
+def plan_write(
+    handler: Handler, team: dict[str, Any], method: str, kind: str, target: str | None,
+    body: dict[str, Any],
+) -> None:  # fmt: skip
+    """The writes of a team's strats and execs, each sent whole."""
+    rows = STRATS if kind == "strats" else EXECS
+    slug = team["slug"]
+    kept = next((x for x in rows if x["_team"] == slug and x["id"] == target), None)
+    if (target is None) != (method == "POST") or method not in ("POST", "PUT", "DELETE"):
+        handler.reply(405, {"detail": "method not allowed"})
+    elif target and kept is None:
+        refused(handler, 404, "strat_not_found" if kind == "strats" else "exec_not_found")
+    elif method == "DELETE":
+        assert kept is not None
+        CLIPS.pop(kept["clip_id"] or "", None)
+        rows.remove(kept)
+        handler.reply(204)
+    elif kept is None and sum(x["_team"] == slug for x in rows) >= PLANS_MAX:
+        refused(handler, 409, "stratbook_full")
+    elif code := plan_refusal(team, kind, body, kept):
+        refused(handler, 404 if code == "clip_not_found" else 409 if code == "clip_in_use" else 422, code)  # fmt: skip
+    else:
+        new = {k: body.get(k) for k in PLAN_FIELDS[kind]} | {"updated_at": iso(dt.datetime.now(dt.UTC))}  # fmt: skip
+        if kept is None:
+            kept = {"id": str(uuid.uuid4()), "_team": slug, "author_name": "you", "created_at": new["updated_at"]}  # fmt: skip
+            rows.append(kept)
+        elif kept["clip_id"] != new["clip_id"]:  # a replaced clip goes with its file
+            CLIPS.pop(kept["clip_id"] or "", None)
+        kept.update(new)
+        handler.reply(201 if method == "POST" else 200, lineup_out(kept))
+
+
 def stratbook_write(
     handler: Handler, team: dict[str, Any], method: str, rest: str, body: dict[str, Any]
 ) -> bool:
-    """The writes of the lineups and `DELETE /clips/<id>`; `False` for any other path."""
+    """The writes of the lineups, strats and execs, and `DELETE /clips/<id>`; `False` for any
+    other path."""
     lineup = re.fullmatch(r"/stratbook/lineups(?:/([^/]+))?", rest)
+    plan = re.fullmatch(r"/stratbook/(strats|execs)(?:/([^/]+))?", rest)
     clip = re.fullmatch(r"/clips/([^/]+)", rest)
-    if not (lineup or (clip and method == "DELETE")):
+    if not (lineup or plan or (clip and method == "DELETE")):
         return False
     slug = team["slug"]
     if not (can(team, "stratbook.edit") and can(team, "matches.read")):
@@ -2793,9 +2969,12 @@ def stratbook_write(
             refused(handler, 404, "clip_not_found")
             return True
         del CLIPS[clip[1]]
-        for x in LINEUPS:
+        for x in LINEUPS + STRATS + EXECS:
             x["clip_id"] = None if x["clip_id"] == clip[1] else x["clip_id"]
         handler.reply(204)
+        return True
+    if plan:
+        plan_write(handler, team, method, plan[1], plan[2], body)
         return True
     assert lineup is not None
     kept = next((x for x in LINEUPS if x["_team"] == slug and x["id"] == lineup[1]), None)
@@ -2807,6 +2986,8 @@ def stratbook_write(
         assert kept is not None
         CLIPS.pop(kept["clip_id"] or "", None)
         LINEUPS.remove(kept)
+        for task in (t for x in EXECS for t in x["tasks"]):  # the tasks keep their text
+            task["lineup_id"] = None if task["lineup_id"] == kept["id"] else task["lineup_id"]
         handler.reply(204)
     elif kept is None and sum(x["_team"] == slug for x in LINEUPS) >= LINEUPS_MAX:
         refused(handler, 409, "stratbook_full")
@@ -2820,6 +3001,9 @@ def stratbook_write(
             LINEUPS.append(kept)
         elif kept["clip_id"] != new["clip_id"]:  # a replaced clip goes with its file
             CLIPS.pop(kept["clip_id"] or "", None)
+        if kept.get("map") not in (None, new["map"]):  # moved to another map: as a deletion
+            for task in (t for x in EXECS for t in x["tasks"] if t["lineup_id"] == kept["id"]):
+                task["lineup_id"] = None
         kept.update(new)
         handler.reply(201 if method == "POST" else 200, lineup_out(kept))
     return True

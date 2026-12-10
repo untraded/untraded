@@ -57,7 +57,7 @@ export interface LineupFormLabels {
 
 /** One choice among a few, as a row of radio buttons drawn as a segmented control: the arrow keys
  * move within it, the chosen one is filled and bold (not the colour alone). */
-function Choice<T extends string>({
+export function Choice<T extends string>({
   name,
   legend,
   options,
