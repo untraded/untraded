@@ -42,7 +42,7 @@ from untraded_api.deps import (
 )
 from untraded_api.faceit_fetch import SETTLED_WITHIN, Downloads, FetchError, Link, fetch, read_link
 from untraded_api.settings import Settings
-from untraded_api.uploads import LIMIT_STATUS, Refused, disk_full, limits, outcome
+from untraded_api.uploads import LIMIT_STATUS, Refused, bounds, disk_full, limits, outcome
 
 router = APIRouter(tags=["extension"])
 log = logging.getLogger("untraded.api")
@@ -180,7 +180,7 @@ def _refusal(
     if not enabled(settings) or settings.uploads_dir is None:
         return "off"
     # Before the disk: whether FACEIT may be asked depends on the consent.
-    refusal = limits(conn, settings, None)
+    refusal = limits(conn, settings, user, None)
     if refusal == "consent":
         return refusal
     if disk_full(settings.uploads_dir, settings):
@@ -269,14 +269,7 @@ def _begin(
     with db.transaction(user) as conn:
         row = conn.execute(
             "SELECT begin_my_faceit_link(%s, %s, %s::smallint, %s, %s, %s)",
-            (
-                upload,
-                link.faceit_id,
-                link.map,
-                SETTLED_WITHIN,
-                settings.uploads_per_day,
-                settings.uploads_in_flight,
-            ),
+            (upload, link.faceit_id, link.map, SETTLED_WITHIN, *bounds(conn, settings, user)),
         ).fetchone()
     return str(row[0]) if row and row[0] is not None else None
 

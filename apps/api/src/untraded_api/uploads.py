@@ -21,6 +21,10 @@ the team's roster on the date of the match, on the same side (`not_enough_roster
 The limits are counted per team. More refusals then: `team_not_found` (not a member),
 `forbidden` (no `matches.upload`), `not_enough_roster` (the roster could never pass the rule).
 `GET /teams/{slug}/uploads` lists the team's uploads, with who sent each.
+
+An admin (`UNTRADED_ADMIN_STEAM_IDS`) has neither the daily limit nor the one on demos still
+being analysed for their own uploads (`bounds`); a team's limits hold for them too, since the
+other members share them. The places of `transfers` and the disk guard still hold.
 """
 
 # No `from __future__ import annotations`: FastAPI reads the dependencies from the annotations.
@@ -112,12 +116,22 @@ class UploadList(BaseModel):
     """The largest file the player may send: the site checks it first too."""
 
 
-def limits(conn: psycopg.Connection[Any], settings: Settings, team: uuid.UUID | None) -> str | None:
+def bounds(conn: psycopg.Connection[Any], settings: Settings, user: uuid.UUID) -> tuple[int, int]:
+    """The user's upload limits, per day and still being analysed (`0` lifts one): none for an
+    admin, the settings' for anyone else, the public demo account included."""
+    row = conn.execute("SELECT steam_id FROM app_user WHERE id = %s", (user,)).fetchone()
+    if row is not None and row[0] in settings.admins and row[0] != settings.demo_steam_id:
+        return 0, 0
+    return settings.uploads_per_day, settings.uploads_in_flight
+
+
+def limits(
+    conn: psycopg.Connection[Any], settings: Settings, user: uuid.UUID, team: uuid.UUID | None
+) -> str | None:
     """Why the user may not send a demo now (for the team, if given), or None."""
     if team is None:
         row = conn.execute(
-            "SELECT my_upload_refusal(%s, %s)",
-            (settings.uploads_per_day, settings.uploads_in_flight),
+            "SELECT my_upload_refusal(%s, %s)", bounds(conn, settings, user)
         ).fetchone()
     else:
         row = conn.execute(
@@ -142,7 +156,7 @@ def _refusal(
     with db.transaction(user) as conn:
         team = None if slug is None else _team(conn, slug)
         try:
-            return limits(conn, settings, team), team
+            return limits(conn, settings, user, team), team
         except psycopg.Error as error:  # left the team meanwhile
             if error.sqlstate != REFUSAL or error.diag.message_primary != "team_not_found":
                 raise
@@ -160,13 +174,13 @@ def _record(
     team: uuid.UUID | None,
     name: str,
 ) -> str | None:
-    bounds = (settings.uploads_per_day, settings.uploads_in_flight)
+    team_bounds = (settings.uploads_per_day, settings.uploads_in_flight)
     try:
         with db.transaction(user) as conn:
             if team is None:
                 row = conn.execute(
                     "SELECT add_my_upload(%s, %s, %s::match_mode, %s, %s, %s)",
-                    (upload, file, mode, played_at, *bounds),
+                    (upload, file, mode, played_at, *bounds(conn, settings, user)),
                 ).fetchone()
                 found = faceit.demo(name)  # whatever the mode: ESEA plays on FACEIT too
                 if found is not None and row is not None and row[0] is None:
@@ -177,7 +191,7 @@ def _record(
             else:
                 row = conn.execute(
                     "SELECT add_team_upload(%s, %s, %s, %s::match_mode, %s, %s, %s)",
-                    (team, upload, file, mode, played_at, *bounds),
+                    (team, upload, file, mode, played_at, *team_bounds),
                 ).fetchone()
     except psycopg.Error as error:
         # A team function's refusal: the sender left the team meanwhile (`team_not_found`).
@@ -392,7 +406,7 @@ def _list(
     elif disk_full(settings.uploads_dir, settings):
         refusal = "disk_full"
     else:
-        refusal = limits(conn, settings, team)
+        refusal = limits(conn, settings, user, team)
         if refusal is None and not RECEIVING.free(user):
             refusal = "busy"
     return UploadList(

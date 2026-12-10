@@ -146,6 +146,20 @@ def test_the_limits(db: psycopg.Connection[Any], settings: Settings, client: Any
     assert len(files(settings)) == 2
 
 
+def test_an_admin_has_no_limits(settings: Settings, client: Any) -> None:
+    tight = dataclasses.replace(settings, uploads_per_day=1, uploads_in_flight=1)
+    admin = client(dataclasses.replace(tight, admins=frozenset({PLAYER})))
+    for _ in range(3):  # none analysed yet, more than a day's worth
+        assert admin.get("/uploads").json()["refusal"] is None
+        assert admin.post("/uploads", params=PARAMS, content=ZSTD).status_code == 202
+    assert len(files(settings)) == 3
+    # The same account, no longer an admin: the limits are back.
+    me = client(tight)
+    assert me.get("/uploads").json()["refusal"] == "quota"
+    refused = me.post("/uploads", params=PARAMS, content=ZSTD)
+    assert (refused.status_code, refused.json()["detail"]) == (429, {"reason": "quota"})
+
+
 def test_a_full_disk_and_uploads_off(settings: Settings, client: Any) -> None:
     full = client(dataclasses.replace(settings, upload_min_free_bytes=1 << 62))
     assert full.get("/uploads").json()["refusal"] == "disk_full"

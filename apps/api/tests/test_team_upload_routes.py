@@ -198,6 +198,18 @@ def test_the_limits_are_counted_per_team(
     assert coach.post("/uploads", params=own, content=ZSTD).status_code == 202
 
 
+def test_an_admin_keeps_the_team_limits(
+    db: psycopg.Connection[Any], settings: Settings, client: Any, team: Team
+) -> None:
+    limited = dataclasses.replace(settings, uploads_in_flight=1, admins=frozenset({COACH}))
+    coach = client(limited, COACH)
+    assert coach.post("/uploads", params=PARAMS, content=ZSTD).status_code == 202
+    # The other members share the team's room: an admin does not take more of it.
+    assert coach.get("/teams/team-one/uploads").json()["refusal"] == "busy"
+    busy = coach.post("/uploads", params=PARAMS, content=ZSTD)
+    assert (busy.status_code, busy.json()["detail"]) == (429, {"reason": "busy"})
+
+
 def test_the_api_role_reads_neither_senders_nor_sources(
     db: psycopg.Connection[Any], settings: Settings, client: Any, team: Team
 ) -> None:
