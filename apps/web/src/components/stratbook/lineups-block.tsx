@@ -31,6 +31,7 @@ import {
   type Grenade,
   LINEUP_ERRORS,
   type LineupFields,
+  oneForm,
   SIDES,
   SITES,
   type StratbookView,
@@ -282,6 +283,7 @@ async function LineupDetail({
               <h3 className="text-xs font-medium text-muted-foreground">{t("clip.title")}</h3>
               {!clip && <p className="text-sm text-muted-foreground">{t("clip.none")}</p>}
               <ClipUpload
+                key={lineup.id}
                 slug={slug}
                 map={lineup.map}
                 lineupId={lineup.id}
@@ -322,7 +324,7 @@ async function LineupDetail({
             </div>
             <div className="flex flex-wrap items-center gap-2 border-t border-line-soft pt-3.5">
               <Link
-                href={`${stratbookHref(slug, { ...view, lineup: lineup.id, form: "edit" })}#lineup`}
+                href={`${stratbookHref(slug, { ...oneForm(view), lineup: lineup.id, form: "edit" })}#lineup`}
                 className={buttonVariants({ variant: "outline", size: "sm" })}
               >
                 {t("detail.edit")}
@@ -502,7 +504,7 @@ export async function LineupsBlock({
             )}
             {canEdit && (
               <Link
-                href={`${stratbookHref(slug, { ...view, lineup: null, form: "new" })}#lineup`}
+                href={`${stratbookHref(slug, { ...oneForm(view), lineup: null, form: "new" })}#lineup`}
                 className={buttonVariants({ size: "sm" })}
               >
                 <Plus aria-hidden="true" />

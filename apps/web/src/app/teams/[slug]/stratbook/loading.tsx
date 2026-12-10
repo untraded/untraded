@@ -6,8 +6,8 @@ import { ContextBar } from "@/components/ui/context-bar";
 
 /**
  * A team's stratbook while it loads: the context bar with the title and the maps on their way,
- * then the lineups' panel, its filters and a few cards (a thumbnail, a title, its tags). What a
- * member may change comes with the page.
+ * then the lineups' panel, its filters and a few cards (a thumbnail, a title, its tags), and the
+ * strats' and the execs' panels with theirs. What a member may change comes with the page.
  */
 export default async function TeamStratbookLoading() {
   const t = await getTranslations("stratbook");
@@ -45,6 +45,22 @@ export default async function TeamStratbookLoading() {
             ))}
           </div>
         </PanelSkeleton>
+        {(["strat", "exec"] as const).map((type) => (
+          <PanelSkeleton key={type} title={t(`plans.${type}.title`)} aside="w-16" flush>
+            <div className="grid gap-2 p-2.5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+              {slots(3).map((i) => (
+                <div
+                  key={i}
+                  className="flex flex-col gap-1.5 rounded-md border border-border bg-card p-2.5"
+                >
+                  <SkeletonLine className="text-sm leading-snug" width="w-40 max-w-full" />
+                  <Skeleton className="h-5 w-24 max-w-full rounded-sm" />
+                  <SkeletonLine className="text-xs" width="w-28" />
+                </div>
+              ))}
+            </div>
+          </PanelSkeleton>
+        ))}
       </Loading>
     </>
   );

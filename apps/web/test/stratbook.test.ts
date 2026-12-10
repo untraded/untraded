@@ -25,6 +25,7 @@ import {
   lineupError,
   mapParam,
   offeredMaps,
+  oneForm,
   readLineup,
   shownDone,
   shownError,
@@ -300,11 +301,93 @@ describe("the page's address", () => {
   it("reads the view from the address, unknown values left out", () => {
     expect(
       viewOf({ side: "CT", site: "mid", grenade: "he", lineup: ID.toUpperCase(), edit: "1" }, "m"),
-    ).toEqual({ map: "m", side: "CT", site: "mid", grenade: "he", lineup: ID, form: "edit" });
+    ).toMatchObject({ map: "m", side: "CT", site: "mid", grenade: "he", lineup: ID, form: "edit" });
     expect(
       viewOf({ side: "X", site: ["B", "A"], lineup: "1", edit: "1", new: "strat" }, "m"),
-    ).toEqual({ map: "m", side: null, site: "B", grenade: null, lineup: null, form: null });
+    ).toMatchObject({ map: "m", side: null, site: "B", grenade: null, lineup: null, form: null });
     expect(viewOf({ new: "lineup" }, "m").form).toBe("new");
+  });
+
+  it("reads the strats' and the execs' part of the view, one form at a time", () => {
+    const view = viewOf(
+      { strat_side: "T", kind: "pistol", strat: ID, exec_side: "CT", exec_site: "B", exec: ID },
+      "m",
+    );
+    expect(view).toMatchObject({
+      stratSide: "T",
+      kind: "pistol",
+      strat: ID,
+      stratForm: null,
+      execSide: "CT",
+      execSite: "B",
+      exec: ID,
+      execForm: null,
+    });
+    expect(viewOf({ kind: "rush", strat: "1", exec_site: "C" }, "m")).toMatchObject({
+      kind: null,
+      strat: null,
+      execSite: null,
+    });
+    expect(viewOf({ strat: ID, edit: "strat" }, "m").stratForm).toBe("edit");
+    expect(viewOf({ exec: ID, edit: "exec" }, "m").execForm).toBe("edit");
+    expect(viewOf({ edit: "strat" }, "m").stratForm).toBeNull();
+    // A lineup's `edit=1` edits no strat, and a new element's form closes every other.
+    expect(viewOf({ lineup: ID, strat: ID, edit: "1" }, "m")).toMatchObject({
+      form: "edit",
+      stratForm: null,
+    });
+    expect(viewOf({ new: "exec", strat: ID, edit: "strat", lineup: ID }, "m")).toMatchObject({
+      form: null,
+      stratForm: null,
+      execForm: "new",
+    });
+  });
+
+  it("writes the strats' and the execs' part back, and reads it the same", () => {
+    const base = viewOf({}, "de_mirage");
+    expect(stratbookHref("northwind", { ...base, stratSide: "CT", kind: "eco", strat: ID })).toBe(
+      `/teams/northwind/stratbook?map=de_mirage&strat_side=CT&kind=eco&strat=${ID}`,
+    );
+    expect(stratbookHref("northwind", { ...base, strat: ID, stratForm: "new" })).toBe(
+      "/teams/northwind/stratbook?map=de_mirage&new=strat",
+    );
+    expect(stratbookHref("northwind", { ...base, exec: ID, execForm: "edit" })).toBe(
+      `/teams/northwind/stratbook?map=de_mirage&exec=${ID}&edit=exec`,
+    );
+    const views = [
+      { ...base, lineup: ID, strat: ID, exec: ID, execSite: "mid" as const },
+      { ...base, lineup: ID, strat: ID, stratForm: "edit" as const },
+      { ...base, lineup: ID, form: "edit" as const, strat: ID },
+      { ...base, lineup: ID, execForm: "new" as const },
+    ];
+    for (const view of views) {
+      const query = Object.fromEntries(
+        new URL(stratbookHref("northwind", view), "http://x").searchParams,
+      );
+      expect(viewOf(query, "de_mirage")).toEqual(view);
+    }
+    // Two forms asked for at once: the address keeps one.
+    const both = stratbookHref("northwind", {
+      ...base,
+      lineup: ID,
+      form: "edit",
+      strat: ID,
+      stratForm: "edit",
+    });
+    expect(both).toContain("edit=1");
+    expect(both).not.toContain("edit=strat");
+    // A lineup's form opened while a new strat's is: the block that opens its own closes the
+    // others (`oneForm`), so that the address asks for the one just clicked.
+    const asked = stratbookHref("northwind", {
+      ...oneForm({ ...base, stratForm: "new" }),
+      lineup: ID,
+      form: "edit",
+    });
+    expect(viewOf(Object.fromEntries(new URL(asked, "http://x").searchParams), "m")).toMatchObject({
+      lineup: ID,
+      form: "edit",
+      stratForm: null,
+    });
   });
 
   it("writes the view back, the map always", () => {

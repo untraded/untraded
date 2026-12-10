@@ -1017,6 +1017,86 @@ export const findTeamClips = (slug: string) =>
 /** Deletes a clip nothing carries (one sent for a lineup that could not take it). */
 export const deleteTeamClip = (slug: string, id: string) =>
   apiSend(`/teams/${encodeURIComponent(slug)}/clips/${encodeURIComponent(id)}`, "DELETE");
+
+/** Who a strat's step or an exec's task is for: a role in the game, a player of the roster (under
+ * the name they had when it was written), or the whole team (`null`). */
+export type Who =
+  | { kind: "role"; role: string }
+  | { kind: "player"; user_id: string; name: string }
+  | null;
+/** The same as a write sends it: the API gives the player's name itself. */
+export type WhoInput = { kind: "role"; role: string } | { kind: "player"; user_id: string } | null;
+
+/** What a strat's write sends: the whole element, its steps in order. */
+export interface StratInput {
+  map: string;
+  side: "T" | "CT";
+  kind: "default" | "pistol" | "eco" | "antieco" | "force" | "retake";
+  title: string;
+  steps: { who: WhoInput; text: string }[];
+  notes: string;
+  tags: string[];
+  clip_id: string | null;
+  video_url: string | null;
+}
+
+export interface Strat extends Omit<StratInput, "steps"> {
+  id: string;
+  steps: { who: Who; text: string }[];
+  clip: ElementClip | null;
+  author_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** What an exec's write sends: the whole element, its tasks and steps in order. */
+export interface ExecInput {
+  map: string;
+  side: "T" | "CT";
+  site: "A" | "B" | "mid";
+  title: string;
+  timing: string;
+  /** `lineup_id`: a lineup of the team on the exec's map, or none. */
+  tasks: { who: WhoInput; text: string; lineup_id: string | null }[];
+  steps: string[];
+  notes: string;
+  clip_id: string | null;
+  video_url: string | null;
+}
+
+export interface Exec extends Omit<ExecInput, "tasks"> {
+  id: string;
+  tasks: { who: Who; text: string; lineup_id: string | null }[];
+  clip: ElementClip | null;
+  author_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const plansPath = (slug: string, type: "strat" | "exec", map?: string, id?: string) =>
+  `/teams/${encodeURIComponent(slug)}/stratbook/${type}s${id ? `/${encodeURIComponent(id)}` : ""}${
+    map ? `?map=${encodeURIComponent(map)}` : ""
+  }`;
+/** The strats and the execs of a map, latest first. */
+export const getStrats = (slug: string, map: string) =>
+  apiGet<Strat[]>(plansPath(slug, "strat", map));
+export const getExecs = (slug: string, map: string) => apiGet<Exec[]>(plansPath(slug, "exec", map));
+/** The same, for a write that needs the element as it is kept: `null` on any failure. */
+export const findStrats = (slug: string, map: string) =>
+  apiGetOptional<Strat[]>(plansPath(slug, "strat", map));
+export const findExecs = (slug: string, map: string) =>
+  apiGetOptional<Exec[]>(plansPath(slug, "exec", map));
+/** Writes a strat or an exec (`stratbook.edit`): a new one (no `id`), or the whole of an existing
+ * one. A refusal carries one of the codes `planError` reads (`lib/stratbook-plans`). */
+export const saveStratbookPlan = (
+  slug: string,
+  type: "strat" | "exec",
+  id: string | null,
+  plan: StratInput | ExecInput,
+) => apiSend(plansPath(slug, type, undefined, id ?? undefined), id ? "PUT" : "POST", plan);
+/** Deletes a strat or an exec, and the clip it carries. */
+export const deleteStratbookPlan = (slug: string, type: "strat" | "exec", id: string) =>
+  apiSend(plansPath(slug, type, undefined, id), "DELETE");
 /** A team's tags on its rounds, most used first, for the tag field's suggestions: `null` when the
  * API cannot give them (the field works without). */
 export const findTeamTags = (slug: string) =>

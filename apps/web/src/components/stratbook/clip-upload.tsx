@@ -35,8 +35,8 @@ export interface ClipUploadLabels {
   aborted: string;
   /** Why the clip was not sent. */
   errors: Record<ClipSendError, string>;
-  /** Why the lineup could not take the clip once received. */
-  lineupErrors: Record<LineupError, string>;
+  /** Why the lineup (or the strat, the exec) could not take the clip once received. */
+  lineupErrors: Record<LineupError, string> | (Record<string, string> & { failed: string });
 }
 
 type Phase =
@@ -86,6 +86,7 @@ export function ClipUpload({
   map,
   lineupId,
   title,
+  attach,
   maxBytes,
   maxSeconds,
   closed,
@@ -97,6 +98,9 @@ export function ClipUpload({
   lineupId: string;
   /** The lineup's title, which names the clip in the team's clips. */
   title: string;
+  /** Gives the clip received to another element than a lineup (a strat, an exec): a server
+   * action that answers the refusal's code, or `null`. */
+  attach?: (clipId: string) => Promise<string | null>;
   maxBytes: number;
   maxSeconds: number;
   /** Why sending is closed now, already worded; `null` when it is open. */
@@ -149,9 +153,18 @@ export function ClipUpload({
         return setPhase({ kind: "error", file, message: labels.errors[error] });
       }
       setPhase({ kind: "attaching", file });
-      attachLineupClip(slug, map, lineupId, clipId).then(
+      const attached: Promise<string | null> = attach
+        ? attach(clipId)
+        : attachLineupClip(slug, map, lineupId, clipId);
+      attached.then(
         (error) => {
-          if (error) return setPhase({ kind: "error", file, message: labels.lineupErrors[error] });
+          if (error) {
+            const messages: Record<string, string> = labels.lineupErrors;
+            const message = Object.hasOwn(messages, error)
+              ? (messages[error] ?? labels.lineupErrors.failed)
+              : labels.lineupErrors.failed;
+            return setPhase({ kind: "error", file, message });
+          }
           setPhase({ kind: "done" });
           router.refresh();
         },
