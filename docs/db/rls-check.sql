@@ -402,6 +402,131 @@ SELECT expect('Alice deletes a role a member holds', (refusal(
     $q$SELECT delete_team_role('00000000-0000-0000-0000-0000000000f1',
         '00000000-0000-0000-0000-0000000000f3')$q$) = 'role_in_use')::int, 1);
 
+-- A team's stratbook (migration 0029): read with `matches.read`, by the team's members only;
+-- written by `stratbook.edit` through the functions, never directly. Alice owns team f1, where
+-- Bob is a viewer; Carol is alone in team e1, under a role that does not read its matches.
+RESET ROLE;
+INSERT INTO roster (id, workspace_id, name) VALUES
+    ('00000000-0000-0000-0000-0000000000f4', '00000000-0000-0000-0000-0000000000f1', 'main');
+INSERT INTO roster_member (roster_id, steam_id) VALUES ('00000000-0000-0000-0000-0000000000f4', 101);
+INSERT INTO team_lineup (id, workspace_id, map, side, site, grenade, throw, title) VALUES
+    ('00000000-0000-0000-0000-0000000001f1', '00000000-0000-0000-0000-0000000000f1', 'de_mirage', 'T', 'A', 'smoke', 'stand', 'ab'),
+    ('00000000-0000-0000-0000-0000000001e1', '00000000-0000-0000-0000-0000000000e1', 'de_mirage', 'T', 'A', 'smoke', 'stand', 'c');
+INSERT INTO team_strat (id, workspace_id, map, side, kind, title) VALUES
+    ('00000000-0000-0000-0000-0000000002f1', '00000000-0000-0000-0000-0000000000f1', 'de_mirage', 'T', 'eco', 'ab'),
+    ('00000000-0000-0000-0000-0000000002e1', '00000000-0000-0000-0000-0000000000e1', 'de_mirage', 'T', 'eco', 'c');
+INSERT INTO team_strat_step (strat_id, workspace_id, seq, body) VALUES
+    ('00000000-0000-0000-0000-0000000002f1', '00000000-0000-0000-0000-0000000000f1', 1, 'ab'),
+    ('00000000-0000-0000-0000-0000000002e1', '00000000-0000-0000-0000-0000000000e1', 1, 'c');
+INSERT INTO team_exec (id, workspace_id, map, side, site, title) VALUES
+    ('00000000-0000-0000-0000-0000000003f1', '00000000-0000-0000-0000-0000000000f1', 'de_mirage', 'T', 'A', 'ab'),
+    ('00000000-0000-0000-0000-0000000003e1', '00000000-0000-0000-0000-0000000000e1', 'de_mirage', 'T', 'A', 'c');
+INSERT INTO team_exec_task (exec_id, workspace_id, seq, body, lineup_id) VALUES
+    ('00000000-0000-0000-0000-0000000003f1', '00000000-0000-0000-0000-0000000000f1', 1, 'ab',
+     '00000000-0000-0000-0000-0000000001f1'),
+    ('00000000-0000-0000-0000-0000000003e1', '00000000-0000-0000-0000-0000000000e1', 1, 'c',
+     '00000000-0000-0000-0000-0000000001e1');
+SET LOCAL ROLE untraded_api;
+
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000b';  -- Bob
+SELECT expect('lineups seen by Bob', (SELECT count(*) FROM team_lineup WHERE title = 'ab'), 1);
+SELECT expect('all lineups seen by Bob', (SELECT count(*) FROM team_lineup), 1);
+SELECT expect('strats seen by Bob', (SELECT count(*) FROM team_strat), 1);
+SELECT expect('strat steps seen by Bob', (SELECT count(*) FROM team_strat_step), 1);
+SELECT expect('execs seen by Bob', (SELECT count(*) FROM team_exec), 1);
+SELECT expect('exec tasks seen by Bob', (SELECT count(*) FROM team_exec_task WHERE body = 'ab'), 1);
+SELECT expect('all exec tasks seen by Bob', (SELECT count(*) FROM team_exec_task), 1);
+SELECT expect('Bob writes a lineup', (refusal(
+    $q$SELECT save_team_lineup('00000000-0000-0000-0000-0000000000f1', NULL, 'de_mirage', 'T',
+        'A', 'smoke', 'stand', 'x', '', '', NULL, NULL, NULL)$q$) = 'forbidden')::int, 1);
+SELECT expect('Bob replaces a strat', (refusal(
+    $q$SELECT save_team_strat('00000000-0000-0000-0000-0000000000f1',
+        '00000000-0000-0000-0000-0000000002f1', 'de_mirage', 'T', 'eco', 'x', '[]', '', '{}',
+        NULL, NULL)$q$) = 'forbidden')::int, 1);
+SELECT expect('Bob deletes an exec', (refusal(
+    $q$SELECT delete_team_exec('00000000-0000-0000-0000-0000000000f1',
+        '00000000-0000-0000-0000-0000000003f1')$q$) = 'forbidden')::int, 1);
+SELECT expect('Bob writes in a team he is not in', (refusal(
+    $q$SELECT save_team_lineup('00000000-0000-0000-0000-0000000000e1', NULL, 'de_mirage', 'T',
+        'A', 'smoke', 'stand', 'x', '', '', NULL, NULL, NULL)$q$) = 'team_not_found')::int, 1);
+SELECT expect('Bob inserts a lineup', denied(
+    $q$INSERT INTO team_lineup (workspace_id, map, side, site, grenade, throw, title) VALUES
+       ('00000000-0000-0000-0000-0000000000f1', 'de_mirage', 'T', 'A', 'smoke', 'stand', 'x')$q$), 1);
+SELECT expect('Bob rewrites a step', denied($q$UPDATE team_strat_step SET body = 'x'$q$), 1);
+SELECT expect('Bob deletes the tasks', denied('DELETE FROM team_exec_task'), 1);
+SELECT expect('Bob calls the clip helper', denied(
+    $q$SELECT team_stratbook_clip('00000000-0000-0000-0000-0000000000f1', NULL, NULL)$q$), 1);
+SELECT expect('Bob calls the who helper', denied(
+    $q$SELECT team_stratbook_who('00000000-0000-0000-0000-0000000000f1', NULL, '{}', '{}')$q$), 1);
+
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000c';  -- Carol, without matches.read
+SELECT expect('lineups seen by Carol without matches.read', (SELECT count(*) FROM team_lineup), 0);
+SELECT expect('strat steps seen by Carol without matches.read',
+    (SELECT count(*) FROM team_strat_step), 0);
+SELECT expect('exec tasks seen by Carol without matches.read',
+    (SELECT count(*) FROM team_exec_task), 0);
+SELECT expect('Carol writes without stratbook.edit', (refusal(
+    $q$SELECT save_team_lineup('00000000-0000-0000-0000-0000000000e1', NULL, 'de_mirage', 'T',
+        'A', 'smoke', 'stand', 'x', '', '', NULL, NULL, NULL)$q$) = 'forbidden')::int, 1);
+SET LOCAL app.user_id = '00000000-0000-0000-0000-0000000000ff';  -- nobody
+SELECT expect('lineups seen by nobody', (SELECT count(*) FROM team_lineup), 0);
+SELECT expect('strats seen by nobody', (SELECT count(*) FROM team_strat), 0);
+SELECT expect('execs seen by nobody', (SELECT count(*) FROM team_exec), 0);
+
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000a';  -- Alice, the owner of f1
+SELECT expect('lineups seen by Alice', (SELECT count(*) FROM team_lineup), 1);
+SELECT expect('Alice takes another team''s clip', (refusal(
+    $q$SELECT save_team_lineup('00000000-0000-0000-0000-0000000000f1', NULL, 'de_mirage', 'T',
+        'A', 'smoke', 'stand', 'x', '', '', NULL, '00000000-0000-0000-0000-0000000000c2', NULL)$q$)
+    = 'clip_not_found')::int, 1);
+SELECT expect('Alice replaces another team''s lineup', (refusal(
+    $q$SELECT save_team_lineup('00000000-0000-0000-0000-0000000000f1',
+        '00000000-0000-0000-0000-0000000001e1', 'de_mirage', 'T', 'A', 'smoke', 'stand', 'x', '',
+        '', NULL, NULL, NULL)$q$) = 'lineup_not_found')::int, 1);
+SELECT expect('Alice links another team''s lineup', (refusal(
+    $q$SELECT save_team_exec('00000000-0000-0000-0000-0000000000f1', NULL, 'de_mirage', 'T', 'A',
+        'x', '', '[{"text": "x", "lineup_id": "00000000-0000-0000-0000-0000000001e1"}]', '{}', '',
+        NULL, NULL)$q$) = 'lineup_invalid')::int, 1);
+SELECT expect('Alice gives a step to someone off the roster', (refusal(
+    $q$SELECT save_team_strat('00000000-0000-0000-0000-0000000000f1', NULL, 'de_mirage', 'T',
+        'eco', 'x', '[{"text": "x", "who": {"kind": "player",
+        "user_id": "00000000-0000-0000-0000-00000000000b"}}]', '', '{}', NULL, NULL)$q$)
+    = 'who_invalid')::int, 1);
+SELECT expect('Alice pastes a console command', (refusal(
+    $q$SELECT save_team_lineup('00000000-0000-0000-0000-0000000000f1', NULL, 'de_mirage', 'T',
+        'A', 'smoke', 'stand', 'x', '', '', 'setpos 1 2 3; setang 4 5; quit', NULL, NULL)$q$)
+    = 'setpos_invalid')::int, 1);
+SELECT expect('Alice links a script', (refusal(
+    $q$SELECT save_team_lineup('00000000-0000-0000-0000-0000000000f1', NULL, 'de_mirage', 'T',
+        'A', 'smoke', 'stand', 'x', '', '', NULL, NULL, 'javascript:alert(1)')$q$)
+    = 'url_invalid')::int, 1);
+SELECT expect('Alice writes a strat for herself and a role', (refusal(
+    $q$SELECT save_team_strat('00000000-0000-0000-0000-0000000000f1', NULL, 'de_mirage', 'T',
+        'eco', 'x', '[{"text": "x", "who": {"kind": "player",
+        "user_id": "00000000-0000-0000-0000-00000000000a"}},
+        {"text": "y", "who": {"kind": "role", "role": "awp"}}, {"text": "z"}]', 'notes',
+        '{one,two}', '00000000-0000-0000-0000-0000000000c1',
+        'https://example.com/watch?v=1')$q$) = 'ok')::int, 1);
+SELECT expect('the steps of Alice''s strat', (SELECT count(*) FROM team_strat_step
+    WHERE (who_name = 'alice' AND seq = 1) OR (who_role = 'awp' AND seq = 2)
+       OR (who_role IS NULL AND who_user IS NULL AND seq = 3 AND body = 'z')), 3);
+SELECT expect('Alice gives the same clip to a lineup', (refusal(
+    $q$SELECT save_team_lineup('00000000-0000-0000-0000-0000000000f1', NULL, 'de_mirage', 'T',
+        'A', 'smoke', 'stand', 'x', '', '', ' setpos 1 2.5 -3;setang 4 5 ',
+        '00000000-0000-0000-0000-0000000000c1', NULL)$q$) = 'clip_in_use')::int, 1);
+SELECT expect('Alice writes a lineup', (refusal(
+    $q$SELECT save_team_lineup('00000000-0000-0000-0000-0000000000f1', NULL, 'de_mirage', 'T',
+        'A', 'smoke', 'stand', 'clean', '', '', ' setpos 1 2.5 -3;setang 4 5 ', NULL, NULL)$q$)
+    = 'ok')::int, 1);
+SELECT expect('the command as stored', (SELECT count(*) FROM team_lineup
+    WHERE title = 'clean' AND setpos = 'setpos 1 2.5 -3; setang 4 5'), 1);
+-- Deleting the strat deletes the clip it carried.
+SELECT expect('Alice deletes her strat', (refusal(format(
+    $q$SELECT delete_team_strat('00000000-0000-0000-0000-0000000000f1', %L)$q$,
+    (SELECT id FROM team_strat WHERE title = 'x'))) = 'ok')::int, 1);
+SELECT expect('the clip the strat carried', (SELECT count(*) FROM team_clip
+    WHERE id = '00000000-0000-0000-0000-0000000000c1'), 0);
+
 -- The table keeps the rule for every writer, the services' role included.
 RESET ROLE;
 SELECT expect('a role that writes without reading', unchecked(

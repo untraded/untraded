@@ -126,6 +126,9 @@ REFUSAL_STATUS = {
     "playlist_not_found": status.HTTP_404_NOT_FOUND,
     "clip_not_found": status.HTTP_404_NOT_FOUND,
     "role_not_found": status.HTTP_404_NOT_FOUND,
+    "lineup_not_found": status.HTTP_404_NOT_FOUND,
+    "strat_not_found": status.HTTP_404_NOT_FOUND,
+    "exec_not_found": status.HTTP_404_NOT_FOUND,
     "forbidden": status.HTTP_403_FORBIDDEN,
     "role_too_high": status.HTTP_403_FORBIDDEN,
     "consent_required": status.HTTP_403_FORBIDDEN,
@@ -141,6 +144,8 @@ REFUSAL_STATUS = {
     "role_name_taken": status.HTTP_409_CONFLICT,
     "role_in_use": status.HTTP_409_CONFLICT,
     "too_many_roles": status.HTTP_409_CONFLICT,
+    "clip_in_use": status.HTTP_409_CONFLICT,
+    "stratbook_full": status.HTTP_409_CONFLICT,
     "slug_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "owner_unknown": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "max_uses_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -153,6 +158,13 @@ REFUSAL_STATUS = {
     "unknown_permission": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "needs_matches_read": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "invalid_name": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "map_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "title_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "text_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "setpos_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "url_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "who_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "lineup_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
 }
 
 
