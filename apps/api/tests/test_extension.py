@@ -329,6 +329,17 @@ def test_what_is_refused(
     assert me.ext.get("/faceit/matches").json()["refusal"] == "consent"
 
 
+def test_an_admin_has_no_limits(settings: Settings, start: Any, fetch: Fetch) -> None:
+    tight = dataclasses.replace(settings, uploads_per_day=2, uploads_in_flight=1)
+    me = start(dataclasses.replace(tight, admins=frozenset({PLAYER})))
+    me.link()
+    for n in (1, 2, 3):  # past the daily limit, none analysed yet
+        assert me.ext.get("/faceit/matches").json()["refusal"] is None
+        sent = me.ext.post("/faceit/links", json=link(n))
+        assert sent.status_code == 202
+        me.settled(sent.json()["upload_id"])
+
+
 def test_a_full_disk(settings: Settings, start: Any) -> None:
     me = start(dataclasses.replace(settings, upload_min_free_bytes=1 << 62))
     me.link()
