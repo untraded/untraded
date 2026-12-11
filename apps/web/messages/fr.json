@@ -1550,6 +1550,7 @@
         "matches_upload": { "label": "Envoyer des démos", "hint": "Envoyer des démos au nom de l'équipe." },
         "review_comment": { "label": "Commenter", "hint": "Écrire des commentaires sur les rounds." },
         "review_manage": { "label": "Gérer la review", "hint": "Taguer les rounds, tenir les playlists, retirer un commentaire." },
+        "discord_manage": { "label": "Gérer Discord", "hint": "Relier un salon Discord où publier le rapport des matchs, le régler et le retirer." },
         "stratbook_edit": { "label": "Modifier le stratbook", "hint": "Écrire le stratbook de l'équipe et ses clips." },
         "roster_edit": { "label": "Gérer le roster", "hint": "Choisir les titulaires et les remplaçants." },
         "members_manage": { "label": "Gérer les membres", "hint": "Inviter, retirer des membres et changer leur rôle." },
@@ -1594,7 +1595,7 @@
         "forbidden": "Ton rôle ne permet pas de gérer les rôles.",
         "role_too_high": "Tu ne peux toucher ni à ton propre rôle, ni à celui de propriétaire, ni à un rôle ou une permission au-delà des tiens.",
         "unknown_permission": "Une de ces permissions ne peut pas être donnée à un rôle.",
-        "needs_matches_read": "Envoyer des démos, commenter, gérer la review et modifier le stratbook exigent « Lire les matchs ».",
+        "needs_matches_read": "Envoyer des démos, commenter, gérer la review, modifier le stratbook et gérer Discord exigent « Lire les matchs ».",
         "invalid_name": "Donne un nom de 1 à 32 caractères, autre que « owner ».",
         "role_name_taken": "Un rôle de l'équipe porte déjà ce nom.",
         "role_in_use": "Un membre ou un lien d'invitation porte encore ce rôle : change-le ou révoque le lien d'abord.",
@@ -1726,7 +1727,74 @@
     "deleteLead": "Tout ce qui appartient à l'équipe part : membres, rôles, roster, liens d'invitation, review, playlists et clips. Les matchs que l'équipe a envoyés elle-même partent aussi, sauf s'ils comptent pour un joueur inscrit. Les matchs perso des membres restent les leurs. C'est définitif.",
     "deleteConfirm": "Supprimer {team} pour de bon ?",
     "deleteYes": "Supprimer l'équipe",
-    "selfRoleHint": "Un autre propriétaire reste : tu peux prendre un rôle moins fort."
+    "selfRoleHint": "Un autre propriétaire reste : tu peux prendre un rôle moins fort.",
+    "discord": {
+      "title": "Discord",
+      "linked": "Relié",
+      "unlinked": "Non relié",
+      "broken": "À relier de nouveau",
+      "lead": "Après un match de l'équipe, Untraded publie un résumé dans votre salon Discord : carte, score, quelques chiffres de l'équipe et un lien vers la review. Aucun nom de joueur.",
+      "help": "Dans Discord, ouvre les réglages du salon, puis Intégrations, Webhooks et « Nouveau webhook », et copie son URL.",
+      "secret": "Quiconque a cette adresse peut écrire dans le salon : ne la partage pas. Untraded la garde chiffrée et ne la montre plus jamais.",
+      "webhook": "Adresse du webhook",
+      "webhookHint": "Elle commence par https://discord.com/api/webhooks/",
+      "mode": "Moment",
+      "modes": {
+        "match": { "label": "Après chaque match", "hint": "Un message dès que l'analyse du match est finie." },
+        "evening": { "label": "Un message par soirée", "hint": "Un seul message pour les matchs de la soirée, 90 minutes après le dernier." }
+      },
+      "locale": "Langue des messages",
+      "locales": { "fr": "Français", "en": "Anglais" },
+      "link": "Relier le salon",
+      "save": "Enregistrer",
+      "test": "Envoyer un essai",
+      "replace": "Remplacer l'adresse",
+      "replaceLead": "Colle l'adresse du nouveau webhook : elle remplace l'ancienne.",
+      "replaceButton": "Remplacer",
+      "remove": "Retirer",
+      "removeFor": "Retirer le salon Discord",
+      "removeConfirm": "Retirer le salon ? Les messages publiés par Untraded y seront supprimés.",
+      "removeYes": "Oui, retirer",
+      "since": "Relié depuis le {date}",
+      "lastPosted": "Dernier message le {date}",
+      "neverPosted": "Aucun message publié pour l'instant",
+      "summary": {
+        "match": "Un message après chaque match",
+        "evening": "Un message par soirée"
+      },
+      "language": { "fr": "en français", "en": "en anglais" },
+      "lastError": {
+        "webhook_gone": "Discord ne connaît plus ce webhook : il a été supprimé, ou n'a plus le droit d'écrire. Plus rien n'est publié.",
+        "discord_unreachable": "Les derniers envois ont échoué : Discord ne répondait pas.",
+        "unknown": "Le dernier envoi a échoué."
+      },
+      "relink": "Relie le salon de nouveau : crée un webhook dans Discord et colle son adresse ci-dessous.",
+      "relinkReader": "Un membre qui gère Discord doit relier le salon de nouveau.",
+      "none": "Aucun salon relié. Un membre qui gère Discord peut en relier un ici.",
+      "unavailable": "Cette fonction est fermée sur ce site : il n'a pas de clé secrète (UNTRADED_SECRET_KEY) pour garder l'adresse du salon chiffrée. La personne qui héberge le site peut en ajouter une.",
+      "done": {
+        "linked": "Salon relié. Envoie un essai pour vérifier.",
+        "replaced": "Adresse remplacée. Envoie un essai pour vérifier.",
+        "saved": "Réglages enregistrés.",
+        "tested": "Essai envoyé : regarde dans le salon.",
+        "removed": "Salon retiré. Untraded supprime les messages qu'il y a publiés."
+      },
+      "errors": {
+        "discord_unavailable": "Ce site n'a pas de clé secrète : aucun salon ne peut être relié.",
+        "webhook_invalid": "Cette adresse n'est pas celle d'un webhook Discord. Copie-la depuis les réglages du salon : elle commence par https://discord.com/api/webhooks/",
+        "webhook_not_found": "Discord ne connaît pas ce webhook : il a peut-être été supprimé. Copie son adresse de nouveau, ou crée un autre webhook.",
+        "discord_unreachable": "Discord ne répond pas pour l'instant. Réessaie dans un moment.",
+        "mode_invalid": "Choisis un moment : après chaque match, ou un message par soirée.",
+        "locale_invalid": "Choisis la langue des messages : français ou anglais.",
+        "not_linked": "Aucun salon n'est relié à l'équipe.",
+        "rate_limited": "Trop de demandes en peu de temps. Réessaie plus tard.",
+        "forbidden": "Ton rôle ne permet pas de gérer Discord.",
+        "team_not_found": "Cette équipe n'existe pas, ou tu n'en es pas membre.",
+        "teams_closed": "Le mode équipe n'est pas ouvert sur ce site.",
+        "read_only": "La démo publique est en lecture seule : rien ne peut être modifié ici.",
+        "failed": "Ça n'a pas marché. Réessaie dans un instant."
+      }
+    }
   },
   "teamMatches": {
     "shared": "Partagé",
