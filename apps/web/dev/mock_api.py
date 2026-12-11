@@ -34,6 +34,7 @@ with `?signin=full` and no session, to show the request for a place).
 `/api/mock/team-mode/<mode>` switches team mode (`UNTRADED_TEAMS`): `on` (the default here, so
 that every team screen shows) or `off` (as a new instance: no team created or joined, existing
 teams readable).
+`/api/mock/discord/<state>` switches a team's Discord channel (see `DISCORD_STATES`).
 Erasure: `POST /me/erase` signs the player out (signing in again starts afresh), and erasing a
 player from the admin removes them from the list (409 for the admin themself).
 
@@ -1341,11 +1342,11 @@ HEALTH_STATES: dict[str, dict[str, Any]] = {
 # consent leaves every team, and the last owner of one is refused (409), as erasing is.
 PERMISSIONS = [
     "matches.read", "matches.upload", "review.comment", "review.manage", "roster.edit",
-    "members.manage", "settings.edit", "team.delete", "stratbook.edit",
+    "members.manage", "settings.edit", "team.delete", "stratbook.edit", "discord.manage",
 ]  # fmt: skip
 DEFAULT_ROLES = {
     "owner": ["*"],
-    "coach": ["matches.read", "matches.upload", "review.comment", "review.manage", "roster.edit", "members.manage", "stratbook.edit"],
+    "coach": ["matches.read", "matches.upload", "review.comment", "review.manage", "roster.edit", "members.manage", "stratbook.edit", "discord.manage"],
     "player": ["matches.read", "matches.upload", "review.comment"],
     "viewer": ["matches.read"],
 }  # fmt: skip
@@ -1443,6 +1444,7 @@ def reset_teams(state: str) -> None:
         INVITATIONS.append(invitation(TEAMS["northwind"], "player", 5, uses=2, days=2))
     seed_review()
     seed_stratbook()
+    set_discord("linked")
 
 
 def invitation(
@@ -1497,7 +1499,9 @@ def stronger(team: dict[str, Any], name: str, than: str) -> bool:
 # Configurable roles (`docs/contrat-api-roles.md` in the HQ): a role is created, renamed, given
 # other permissions and deleted by whoever holds `roles.manage`, never beyond their own role.
 ROLE_PERMISSIONS = {*PERMISSIONS, "roles.manage"} - {"team.delete"}
-ROLE_NEEDS_READ = {"matches.upload", "review.comment", "review.manage", "stratbook.edit"}
+ROLE_NEEDS_READ = {
+    "matches.upload", "review.comment", "review.manage", "stratbook.edit", "discord.manage",
+}  # fmt: skip
 ROLE_MANAGER = ["matches.read", "roster.edit", "members.manage", "settings.edit"]
 
 
@@ -1943,6 +1947,12 @@ def team_get(handler: Handler, path: str, query: str = "") -> bool:
             return True
         if reviewed and mine(reviewed) and stratbook_get(handler, reviewed, found[2], query):
             return True
+        if reviewed and mine(reviewed) and found[2] == "/discord":
+            if can(reviewed, "matches.read"):
+                handler.reply(200, discord_out(reviewed))
+            else:
+                refused(handler, 403, "forbidden")
+            return True
     if found := re.fullmatch(r"/teams/([^/]+)/(matches|overview|stats)(?:/([^/]+))?", path):
         team = TEAMS.get(urllib.parse.unquote(found[1]).lower())
         if team is None or mine(team) is None:
@@ -2044,6 +2054,8 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
     if review_write(handler, team, method, rest, body):
         return True
     if stratbook_write(handler, team, method, rest, body):
+        return True
+    if discord_write(handler, team, method, rest, body):
         return True
     me_member = mine(team)
     assert me_member is not None
@@ -2153,6 +2165,105 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
         handler.reply(204)
     else:
         handler.reply(404, {"detail": "not found"})
+    return True
+
+
+# A team's report in Discord (`docs/contrat-api-discord.md` in the HQ): a channel's webhook, the
+# moment and the language of the messages. Northwind is linked, Ashgrove is not.
+# `/mock/discord/<state>` switches them: `linked` (the default), `gone` (Discord no longer knows
+# Northwind's webhook), `unreachable` (Discord stopped answering), `none` (no team linked),
+# `reader` (Ashgrove linked too, where the player only views) or `off` (an instance without a
+# secret key). No address is ever called: one whose token holds `missing` is unknown to Discord
+# (`webhook_not_found`), one that holds `down` finds Discord silent (`discord_unreachable`), and
+# the eleventh address or test sent for a team is `rate_limited`. The address itself is never kept.
+DISCORD_STATES = ("linked", "gone", "unreachable", "none", "reader", "off")
+DISCORD: dict[str, Any] = {"available": True, "links": {}, "writes": {}}
+DISCORD_WEBHOOK = re.compile(
+    r"https://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]+"
+)
+
+
+def set_discord(state: str) -> None:
+    def link(error: str | None = None) -> dict[str, Any]:
+        return {
+            "mode": "match",
+            "locale": "fr",
+            "linked_at": iso(NOW - dt.timedelta(days=12)),
+            "last_posted_at": iso(NOW - dt.timedelta(hours=20)),
+            "last_error": error,
+        }
+
+    links = {}
+    if state != "none":
+        links["northwind"] = link(
+            {"gone": "webhook_gone", "unreachable": "discord_unreachable"}.get(state)
+        )
+    if state == "reader":
+        links["ashgrove"] = link() | {"mode": "evening", "locale": "en"}
+    DISCORD.update(available=state != "off", links=links, writes={})
+
+
+def discord_out(team: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "available": DISCORD["available"],
+        "can_manage": can(team, "discord.manage") and can(team, "matches.read"),
+        "link": DISCORD["links"].get(team["slug"]),
+    }
+
+
+def discord_write(
+    handler: Handler, team: dict[str, Any], method: str, rest: str, body: dict[str, Any]
+) -> bool:
+    """`PUT` and `DELETE /teams/<slug>/discord`, `POST /teams/<slug>/discord/test`; `False` for
+    any other path."""
+    routes = {("/discord", "PUT"), ("/discord", "DELETE"), ("/discord/test", "POST")}
+    if (rest, method) not in routes:
+        return False
+    slug, links = team["slug"], DISCORD["links"]
+    if not (can(team, "discord.manage") and can(team, "matches.read")):
+        refused(handler, 403, "forbidden")
+        return True
+    if not DISCORD["available"]:
+        refused(handler, 503, "discord_unavailable")
+        return True
+    if method != "PUT" and slug not in links:
+        refused(handler, 409, "not_linked")
+        return True
+    if method == "POST" or body.get("webhook_url") is not None:  # the writes that call Discord
+        DISCORD["writes"][slug] = DISCORD["writes"].get(slug, 0) + 1
+    if method != "DELETE" and DISCORD["writes"].get(slug, 0) > 10:
+        refused(handler, 429, "rate_limited")
+    elif method == "DELETE":
+        del links[slug]
+        handler.reply(204)
+    elif method == "POST":
+        handler.reply(204)
+    else:
+        url = body.get("webhook_url")
+        if body.get("mode") not in ("match", "evening"):
+            refused(handler, 422, "mode_invalid")
+        elif body.get("locale") not in ("fr", "en"):
+            refused(handler, 422, "locale_invalid")
+        elif not (isinstance(url, str) and DISCORD_WEBHOOK.fullmatch(url)) and (
+            url is not None or slug not in links
+        ):
+            refused(handler, 422, "webhook_invalid")
+        elif url and "missing" in url.rsplit("/", 1)[1]:
+            refused(handler, 404, "webhook_not_found")
+        elif url and "down" in url.rsplit("/", 1)[1]:
+            refused(handler, 502, "discord_unreachable")
+        else:
+            kept = {} if url else links[slug]
+            links[slug] = (
+                {
+                    "linked_at": iso(dt.datetime.now(dt.UTC)),
+                    "last_posted_at": None,
+                    "last_error": None,
+                }
+                | kept
+                | {"mode": body["mode"], "locale": body["locale"]}
+            )
+            handler.reply(200, discord_out(team))
     return True
 
 
@@ -3139,6 +3250,11 @@ class Handler(BaseHTTPRequestHandler):
         if found := re.fullmatch(r"/mock/clips/(on|off)", path):
             CLIPS_STATE["off"] = found[1] == "off"
             return self.reply(303, headers={"location": f"{WEB}/teams/northwind/stratbook"})
+        if found := re.fullmatch(r"/mock/discord/(\w+)", path):
+            if found[1] not in DISCORD_STATES:
+                return self.reply(404, {"detail": f"states: {', '.join(DISCORD_STATES)}"})
+            set_discord(found[1])
+            return self.reply(303, headers={"location": f"{WEB}/teams/northwind/members"})
         if found := re.fullmatch(r"/mock/faceit/(\w+)", path):
             if not set_faceit(found[1]):
                 return self.reply(404, {"detail": f"states: {', '.join(FACEIT_STATES)}"})

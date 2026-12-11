@@ -42,6 +42,7 @@ describe("a role's permissions", () => {
       "review.comment",
       "review.manage",
       "stratbook.edit",
+      "discord.manage",
       "roster.edit",
       "members.manage",
       "settings.edit",

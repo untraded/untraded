@@ -1550,6 +1550,7 @@
         "matches_upload": { "label": "Upload demos", "hint": "Send demos on the team's behalf." },
         "review_comment": { "label": "Comment", "hint": "Write comments on rounds." },
         "review_manage": { "label": "Manage the review", "hint": "Tag rounds, keep the playlists, remove a comment." },
+        "discord_manage": { "label": "Manage Discord", "hint": "Link a Discord channel where match reports are posted, set it up and remove it." },
         "stratbook_edit": { "label": "Edit the stratbook", "hint": "Write the team's stratbook and its clips." },
         "roster_edit": { "label": "Manage the roster", "hint": "Choose the starters and the stand-ins." },
         "members_manage": { "label": "Manage members", "hint": "Invite and remove members, and change their role." },
@@ -1594,7 +1595,7 @@
         "forbidden": "Your role may not manage roles.",
         "role_too_high": "You cannot touch your own role, the owner's, or a role or permission beyond your own.",
         "unknown_permission": "One of these permissions cannot be given to a role.",
-        "needs_matches_read": "Uploading demos, commenting, managing the review and editing the stratbook need “Read matches”.",
+        "needs_matches_read": "Uploading demos, commenting, managing the review, editing the stratbook and managing Discord need “Read matches”.",
         "invalid_name": "Give a name of 1 to 32 characters, other than “owner”.",
         "role_name_taken": "A role of the team already has this name.",
         "role_in_use": "A member or an invitation link still holds this role: change it or revoke the link first.",
@@ -1726,7 +1727,74 @@
     "deleteLead": "Everything the team holds goes: members, roles, roster, invitation links, review, playlists and clips. The matches the team sent itself go too, unless they count for a registered player. The members' own matches stay theirs. This cannot be undone.",
     "deleteConfirm": "Delete {team} for good?",
     "deleteYes": "Delete the team",
-    "selfRoleHint": "Another owner remains: you may take a weaker role."
+    "selfRoleHint": "Another owner remains: you may take a weaker role.",
+    "discord": {
+      "title": "Discord",
+      "linked": "Linked",
+      "unlinked": "Not linked",
+      "broken": "Needs linking again",
+      "lead": "After a team match, Untraded posts a summary in your Discord channel: map, score, a few team numbers and a link to the review. No player name.",
+      "help": "In Discord, open the channel's settings, then Integrations, Webhooks and “New Webhook”, and copy its URL.",
+      "secret": "Anyone who has this address can write in the channel: do not share it. Untraded keeps it encrypted and never shows it again.",
+      "webhook": "Webhook address",
+      "webhookHint": "It starts with https://discord.com/api/webhooks/",
+      "mode": "When",
+      "modes": {
+        "match": { "label": "After each match", "hint": "A message as soon as the match is analysed." },
+        "evening": { "label": "One message per evening", "hint": "A single message for the evening's matches, 90 minutes after the last one." }
+      },
+      "locale": "Language of the messages",
+      "locales": { "fr": "French", "en": "English" },
+      "link": "Link the channel",
+      "save": "Save",
+      "test": "Send a test",
+      "replace": "Replace the address",
+      "replaceLead": "Paste the new webhook's address: it replaces the old one.",
+      "replaceButton": "Replace",
+      "remove": "Remove",
+      "removeFor": "Remove the Discord channel",
+      "removeConfirm": "Remove the channel? The messages Untraded posted there will be deleted.",
+      "removeYes": "Yes, remove",
+      "since": "Linked since {date}",
+      "lastPosted": "Last message on {date}",
+      "neverPosted": "No message posted yet",
+      "summary": {
+        "match": "A message after each match",
+        "evening": "One message per evening"
+      },
+      "language": { "fr": "in French", "en": "in English" },
+      "lastError": {
+        "webhook_gone": "Discord no longer knows this webhook: it was deleted, or may no longer write. Nothing is posted any more.",
+        "discord_unreachable": "The last messages failed: Discord was not answering.",
+        "unknown": "The last message failed."
+      },
+      "relink": "Link the channel again: create a webhook in Discord and paste its address below.",
+      "relinkReader": "A member who manages Discord has to link the channel again.",
+      "none": "No channel linked. A member who manages Discord can link one here.",
+      "unavailable": "This feature is closed on this site: it has no secret key (UNTRADED_SECRET_KEY) to keep the channel's address encrypted. Whoever hosts the site can add one.",
+      "done": {
+        "linked": "Channel linked. Send a test to check.",
+        "replaced": "Address replaced. Send a test to check.",
+        "saved": "Settings saved.",
+        "tested": "Test sent: look in the channel.",
+        "removed": "Channel removed. Untraded deletes the messages it posted there."
+      },
+      "errors": {
+        "discord_unavailable": "This site has no secret key: no channel can be linked.",
+        "webhook_invalid": "This is not a Discord webhook's address. Copy it from the channel's settings: it starts with https://discord.com/api/webhooks/",
+        "webhook_not_found": "Discord does not know this webhook: it may have been deleted. Copy its address again, or create another webhook.",
+        "discord_unreachable": "Discord is not answering right now. Try again in a moment.",
+        "mode_invalid": "Choose when: after each match, or one message per evening.",
+        "locale_invalid": "Choose the language of the messages: French or English.",
+        "not_linked": "No channel is linked to the team.",
+        "rate_limited": "Too many requests in a short time. Try again later.",
+        "forbidden": "Your role may not manage Discord.",
+        "team_not_found": "This team does not exist, or you are not a member of it.",
+        "teams_closed": "Team mode is not open on this site.",
+        "read_only": "The public demo is read-only: nothing can be changed here.",
+        "failed": "That did not work. Try again in a moment."
+      }
+    }
   },
   "teamMatches": {
     "shared": "Shared",

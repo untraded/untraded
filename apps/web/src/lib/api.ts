@@ -17,6 +17,12 @@ import {
   translateSummary,
 } from "@/lib/demo-review";
 import { previousMatches } from "@/lib/self-norm";
+import {
+  type DiscordLocale,
+  type DiscordMode,
+  readTeamDiscord,
+  type TeamDiscord,
+} from "@/lib/team-discord";
 
 export const SESSION_COOKIE = "untraded_session";
 
@@ -93,7 +99,8 @@ export type TeamPermission =
   | "settings.edit"
   | "team.delete"
   | "stratbook.edit"
-  | "roles.manage";
+  | "roles.manage"
+  | "discord.manage";
 
 export interface Role {
   id: string;
@@ -919,6 +926,19 @@ export const updateTeamRole = (
 /** Deletes a team's role: refused while a member or an invitation link holds it. */
 export const deleteTeamRole = (slug: string, roleId: string) =>
   apiSend(`/teams/${encodeURIComponent(slug)}/roles/${encodeURIComponent(roleId)}`, "DELETE");
+/** The team's Discord channel, for a member who reads its matches: `null` when the API does not
+ * say (an older API, a role that may not read it, no answer). */
+export const findTeamDiscord = async (slug: string): Promise<TeamDiscord | null> =>
+  readTeamDiscord(await apiGetOptional<unknown>(`/teams/${encodeURIComponent(slug)}/discord`));
+/** Links a channel (`webhook_url`, the first time or to replace it) or changes its settings. */
+export const saveTeamDiscord = (
+  slug: string,
+  link: { webhook_url?: string; mode: DiscordMode; locale: DiscordLocale },
+) => apiSend(`/teams/${encodeURIComponent(slug)}/discord`, "PUT", link);
+export const testTeamDiscord = (slug: string) =>
+  apiSend(`/teams/${encodeURIComponent(slug)}/discord/test`, "POST");
+export const removeTeamDiscord = (slug: string) =>
+  apiSend(`/teams/${encodeURIComponent(slug)}/discord`, "DELETE");
 export const getAdminTeams = () => apiGet<AdminTeam[]>("/admin/teams");
 /** A clip a stratbook element carries, as the element gives it (`docs/contrat-api-stratbook.md`
  * in the HQ). */
