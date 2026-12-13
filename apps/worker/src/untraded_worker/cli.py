@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """`untraded-worker run`: process the job queue (UNTRADED_DATABASE_URL, UNTRADED_STORE_DIR,
 UNTRADED_UPLOADS_DIR, UNTRADED_UPLOAD_MAX_DEMO_GB, UNTRADED_DEMO_RETENTION_DAYS,
-UNTRADED_WORKER_MIN_FREE_GB); `--kinds` and
+UNTRADED_WORKER_MIN_FREE_GB; UNTRADED_SECRET_KEY and UNTRADED_SITE_URL for the teams' Discord
+reports); `--kinds` and
 `--skip-kinds` split the kinds between workers (an optional second one for the downloads).
 `untraded-worker replays`: write the 2D viewer's round replays of the matches parsed before.
 `untraded-worker swings`: write the `swing` table of the matches parsed before.

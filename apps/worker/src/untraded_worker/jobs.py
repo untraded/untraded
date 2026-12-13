@@ -21,7 +21,8 @@ Both wait while the disk is short of space (`disk`): the job goes back to the qu
 
 `ingest_upload` (a demo a player or a team sent) is in `uploads`; `refresh_team_access` (who
 sees a player's matches, after a team change) in `team_access`; `drop_team_matches` (the matches
-a deleted team sent) in `erase`.
+a deleted team sent) in `erase`; `discord_post` and `discord_remove` (a team's report in its
+Discord channel, queued here once a team match is analysed) in `team_discord`.
 """
 
 from __future__ import annotations
@@ -40,7 +41,17 @@ import psycopg
 from untraded.demofile import CorruptDemoError, NotADemoError, demo_suffix, digest
 from untraded.parsing import CanonicalMatch, UnsupportedModeError
 from untraded_store.clips import ClipStore
-from untraded_worker import clips, erase, load, queue, replays, sessions, team_access, uploads
+from untraded_worker import (
+    clips,
+    erase,
+    load,
+    queue,
+    replays,
+    sessions,
+    team_access,
+    team_discord,
+    uploads,
+)
 from untraded_worker.analysis import analyze
 from untraded_worker.disk import DiskGuard, parse_min_free
 from untraded_worker.download import BlockedAddressError, DemoGone, fetch
@@ -168,6 +179,7 @@ class ParseJob:
         )
         load.refresh_access(conn, match_id)
         sessions.queue_sessions(conn, match_id)
+        team_discord.queue_posts(conn, match_id)
 
     def _refuse_senders(
         self, conn: psycopg.Connection[Any], match_id: uuid.UUID, canonical: CanonicalMatch
@@ -266,6 +278,7 @@ class ParseJob:
         conn.execute("DELETE FROM match WHERE id = %s", (duplicate,))
         load.refresh_access(conn, known)
         sessions.queue_sessions(conn, known)
+        team_discord.queue_posts(conn, known)
         self._drop_demo(conn, duplicate_demo)
 
 
@@ -336,7 +349,9 @@ def handlers(
     """Every job kind the worker runs. Without a clip store (`UNTRADED_CLIPS_*`), the clips' jobs
     fail: a clip is rejected rather than left waiting with its upload. Downloads wait while the
     store's disk has less than `min_free` bytes free (0: never), parses and the
-    copies of uploads below `disk.parse_min_free`."""
+    copies of uploads below `disk.parse_min_free`. Without UNTRADED_SECRET_KEY, the Discord jobs
+    do nothing."""
+    secret = team_discord.key_from_env()
     found: dict[str, Handler] = {
         "download": DownloadJob(store, space=DiskGuard(min_free, (store.root,))),
         "ingest_upload": uploads.IngestUploadJob(
@@ -350,6 +365,8 @@ def handlers(
         "erase_player": erase.ErasePlayerJob(store),
         "drop_team_matches": erase.DropTeamMatchesJob(store),
         "refresh_team_access": team_access.refresh_team_access,
+        "discord_post": team_discord.PostJob(secret, team_discord.site_url()),
+        "discord_remove": team_discord.RemoveJob(secret),
     }
     if clip_store is not None:
         found["ingest_clip"] = clips.IngestClipJob(clip_store, uploads_dir, clips.max_seconds())
@@ -367,4 +384,5 @@ def dead_handlers(uploads_dir: Path) -> dict[str, DeadHandler]:
         **ON_DEAD,
         "ingest_upload": uploads.UploadFailed(uploads_dir),
         "ingest_clip": clips.ClipFailed(uploads_dir),
+        "discord_remove": team_discord.removal_failed,
     }

@@ -51,7 +51,7 @@ stack variables.
 | Variable | Required | Role |
 |---|---|---|
 | `UNTRADED_DB_PASSWORD` | yes | PostgreSQL password (letters and digits: it goes into a URL) |
-| `UNTRADED_SECRET_KEY` | yes | 32 random bytes, base64 (`openssl rand -base64 32`): encrypts the authentication codes in the database, those of `add-source` (collector) and those players give on the site (API). Losing it means adding the sources again |
+| `UNTRADED_SECRET_KEY` | yes | 32 random bytes, base64 (`openssl rand -base64 32`): encrypts the authentication codes in the database, those of `add-source` (collector) and those players give on the site (API), and the address of a team's Discord webhook (API, worker). Losing it means adding the sources, and linking the channels, again |
 | `STEAM_WEB_API_KEY` | yes | Steam Web API key: the collector walks the share-code chains with it, and the API checks the codes players give |
 | `BOT_ACCOUNT_NAME` | yes | the bot's account name |
 | `BOT_REFRESH_TOKEN` | first start | the bot's refresh token, if you have one (see below) |
@@ -73,7 +73,7 @@ stack variables.
 | `COLLECTOR_CATCH_UP_SECONDS` | no | time between the collector's rounds while a player's chain has more matches waiting behind the limits (300), instead of `COLLECTOR_INTERVAL_SECONDS` |
 | `MAX_MATCHES_IN_FLIGHT` | no | a player's matches between collected and analysed (5): a new player's past month comes a few matches per round instead of filling the queue; see "The queue" below |
 | `UNTRADED_WORKER_SKIP_KINDS` | no | job kinds the `worker` service leaves to another one: `download` when the optional `downloader` service runs (below); empty by default |
-| `UNTRADED_SITE_URL` | for the site | the site's address as browsers see it, e.g. `https://untraded.example.com` (default `http://localhost:3000`). Steam sends users back there after signing in, `https` makes the session cookie `Secure`, and the share image of links is served from it |
+| `UNTRADED_SITE_URL` | for the site | the site's address as browsers see it, e.g. `https://untraded.example.com` (default `http://localhost:3000`). Steam sends users back there after signing in, `https` makes the session cookie `Secure`, the share image of links is served from it, and a team's Discord report links to it (unset, the report has no link) |
 | `UNTRADED_BIND`, `UNTRADED_WEB_PORT`, `UNTRADED_API_PORT` | no | where the web and the API are published for the reverse proxy (`127.0.0.1`, ports 3000 and 8000); `172.17.0.1` lets a reverse proxy running in Docker reach them |
 | `UNTRADED_UPLOAD_MAX_MB`, `UNTRADED_UPLOAD_MAX_DEMO_GB` | no | the largest demo a player may send from the site (400 MB), and once decompressed (1.5 GB) |
 | `UNTRADED_PARSE_TIMEOUT_SECONDS`, `UNTRADED_WORKER_MEMORY` | no | a parse still running after 600 s is stopped; the worker's memory limit (`6g`): a demo that eats all the memory kills its parse, not the database |
@@ -441,8 +441,29 @@ With team mode on:
   changes (`refresh_team_access` jobs). A team keeps the side it had in a match it sent itself when the
   rule no longer finds one (a player erased, or who withdrew their consent).
 
+- **A report in the team's Discord channel**: a member with `discord.manage` (the owner, and the
+  coach by default) creates a webhook in their channel (Discord: Edit channel → Integrations →
+  Webhooks) and pastes its address in the team's space. The worker then publishes a summary of
+  each team match there (3 of the roster on one side, or a demo sent for the team), or one
+  message for the evening, 90 minutes after the last match: the map and the score, the team's
+  strong and weak side, post-plants and retakes won, deaths traded, the rounds lost after the
+  plant without being outnumbered, and a link to the match (with `UNTRADED_SITE_URL`). No
+  player is named. Only matches played after the link was made and in the last 24 hours are
+  published, once: `reanalyze` publishes nothing. Nothing else is needed: no Discord
+  application, no bot token. The API and the worker call `https://discord.com` and nothing
+  else for it, directly (the proxy variables of the environment are not used).
+  - The webhook's address lets anyone write in the channel: it is stored sealed with
+    `UNTRADED_SECRET_KEY`, never shown again, and never logged. Without that key (the API
+    started outside Compose, for one), the panel says the feature is off and nothing is sent.
+    After a change of key, the teams give their address again.
+  - Removing the link, or deleting the team, makes the worker delete the messages it
+    published (while the webhook still exists). So does giving another webhook's address,
+    for the former channel's messages.
+  - When Discord no longer knows the webhook (deleted in Discord), the worker stops and the
+    panel asks for a new address.
+
 Deleting a team (its owner, from its members page, or an admin, from Admin → Teams) deletes its
-roles, members, roster, invitation links, review, playlists and clips. The matches it sent itself
+roles, members, roster, invitation links, review, playlists, clips and Discord link. The matches it sent itself
 go too, unless they count for a registered user or another source brought them (the worker's
 `drop_team_matches` job); its members' own matches stay theirs. The public demo's team is removed
 with `untraded-worker remove-demo-team` instead.
