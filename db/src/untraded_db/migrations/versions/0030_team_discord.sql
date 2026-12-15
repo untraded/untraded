@@ -92,8 +92,10 @@ CREATE TABLE team_discord (
     -- When the address was given: a match played before is never published.
     linked_at      timestamptz NOT NULL DEFAULT now(),
     last_posted_at timestamptz,
-    -- `webhook_gone` stops the publications until a new address is given.
-    last_error     text CHECK (last_error IN ('webhook_gone', 'discord_unreachable')),
+    -- `webhook_gone` (Discord no longer knows it) and `webhook_unusable` (Discord refuses what
+    -- is sent to it) stop the publications until a new address is given, or a test passes.
+    last_error     text CHECK (last_error IN ('webhook_gone', 'webhook_unusable',
+                                              'discord_unreachable')),
     last_error_at  timestamptz,
     CHECK ((last_error IS NULL) = (last_error_at IS NULL))
 );
@@ -245,16 +247,25 @@ BEGIN
 END;
 $$;
 
--- What a test message did, for the webhook `hook` it was sent to (nothing changes if the team
--- has another one since): published as `message` (kept, to be deleted with the link; the last
--- error goes, the webhook works), or refused by Discord as a webhook it no longer knows
--- (`gone`).
-CREATE FUNCTION team_discord_tested(w uuid, hook text, message text, gone boolean) RETURNS void
+-- What a test message did, for the webhook `hook` it was sent to, whose sealed address the
+-- caller read (`sealed`): refused by Discord (`failure`: `webhook_gone` or `webhook_unusable`,
+-- written on the link if it still has that webhook), or published as `message`. A published
+-- message is kept, to be deleted with the link, and the last error goes: the webhook works.
+-- If the team's link was removed or given another webhook meanwhile, the message is left to
+-- the worker to delete at once, with the address it was sent to.
+CREATE FUNCTION team_discord_tested(
+    w uuid, hook text, sealed bytea, message text, failure text
+) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    removal bigint;
 BEGIN
     PERFORM team_discord_caller(w);
-    IF gone THEN
-        UPDATE team_discord d SET last_error = 'webhook_gone', last_error_at = now()
+    IF failure IS NOT NULL THEN
+        IF failure NOT IN ('webhook_gone', 'webhook_unusable') THEN
+            RAISE EXCEPTION 'not a failure of a test';
+        END IF;
+        UPDATE team_discord d SET last_error = failure, last_error_at = now()
         WHERE d.workspace_id = w AND d.webhook_id = hook;
         RETURN;
     END IF;
@@ -266,7 +277,16 @@ BEGIN
     IF FOUND THEN
         INSERT INTO team_discord_message (workspace_id, webhook_id, message_id)
         VALUES (w, hook, message);
+        RETURN;
     END IF;
+    IF sealed IS NULL OR length(sealed) NOT BETWEEN 29 AND 1024 THEN
+        RAISE EXCEPTION 'no sealed address';
+    END IF;
+    INSERT INTO team_discord_removal (workspace_id, webhook_sealed, message_ids)
+    VALUES (w, sealed, ARRAY[message])
+    RETURNING id INTO removal;
+    INSERT INTO job (kind, payload, max_attempts)
+    VALUES ('discord_remove', jsonb_build_object('removal_id', removal), 3);
 END;
 $$;
 
@@ -313,12 +333,12 @@ $$;
 REVOKE ALL ON FUNCTION
     team_discord_state(uuid), team_discord_caller(uuid), count_team_discord_call(uuid, integer),
     team_discord_secret(uuid), link_team_discord(uuid, bytea, text, text, text),
-    team_discord_tested(uuid, text, text, boolean), team_discord_detach(uuid),
+    team_discord_tested(uuid, text, bytea, text, text), team_discord_detach(uuid),
     unlink_team_discord(uuid)
     FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION
     team_discord_state(uuid), count_team_discord_call(uuid, integer),
     team_discord_secret(uuid),
     link_team_discord(uuid, bytea, text, text, text),
-    team_discord_tested(uuid, text, text, boolean), unlink_team_discord(uuid)
+    team_discord_tested(uuid, text, bytea, text, text), unlink_team_discord(uuid)
     TO untraded_api;

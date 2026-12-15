@@ -6,6 +6,8 @@ are read. No test calls Discord: the transport is replaced."""
 from __future__ import annotations
 
 import json
+import threading
+import time
 import uuid
 
 import pytest
@@ -148,6 +150,86 @@ def test_a_webhook_discord_no_longer_knows_is_gone(status: int) -> None:
             call(Fake(Reply(status, b'{"code": 10015}')))
         assert gone.value.status == status
         assert TOKEN not in str(gone.value)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        Reply(404, b'{"message": "Unknown Webhook", "code": 10015}'),
+        Reply(401, b'{"message": "Invalid Webhook Token", "code": 50027}'),
+    ],
+)
+def test_only_discords_own_codes_say_the_webhook_is_gone(reply: Reply) -> None:
+    with pytest.raises(discord.WebhookGoneError):
+        discord.post(HOOK, {}, Fake(reply))
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        Reply(403, b"<html>Access denied</html>"),
+        Reply(403, b""),
+        Reply(401, b""),
+        Reply(404, b"Not Found"),
+        Reply(404, b'{"message": "someone else", "code": "10015"}'),
+        Reply(403, b'{"code": true}'),
+        Reply(408, b'{"code": 50035}'),
+        Reply(401, b'{"message": "401: Unauthorized", "code": 0}'),
+        Reply(400, b'{"message": "internal network error", "code": 40333}'),
+        Reply(503, b'{"code": 10015}'),
+    ],
+)
+def test_a_refusal_that_is_not_discords_own_is_a_failure_for_now(reply: Reply) -> None:
+    for call in (
+        lambda fake: discord.check(HOOK, fake),
+        lambda fake: discord.post(HOOK, {}, fake),
+        lambda fake: discord.delete(HOOK, "42", fake),
+    ):
+        with pytest.raises(discord.UnreachableError):
+            call(Fake(reply))
+
+
+@pytest.mark.parametrize(
+    ("reply", "code"),
+    [
+        (
+            Reply(
+                400,
+                b'{"message": "Webhooks posted to forum channels must have a '
+                b'thread_name or thread_id", "code": 220001}',
+            ),
+            220001,
+        ),
+        (Reply(400, b'{"message": "Invalid Form Body", "code": 50035}'), 50035),
+        (Reply(403, b'{"message": "Missing Permissions", "code": 50013}'), 50013),
+        (Reply(404, b'{"message": "Unknown Channel", "code": 10003}'), 10003),
+    ],
+)
+def test_a_request_discord_refuses_for_good_is_not_tried_again(reply: Reply, code: int) -> None:
+    with pytest.raises(discord.WebhookUnusableError) as refused:
+        discord.post(HOOK, {}, Fake(reply))
+    assert (refused.value.status, refused.value.code) == (reply.status, code)
+    assert TOKEN not in str(refused.value)
+    assert not isinstance(refused.value, (discord.UnreachableError, discord.WebhookGoneError))
+
+
+def test_a_call_ends_at_its_deadline_whatever_it_waits_for() -> None:
+    release = threading.Event()
+
+    def stuck() -> Reply:
+        release.wait(30)  # a name that does not resolve, an answer that never ends
+        return Reply(200, b"{}")
+
+    started = time.monotonic()
+    with pytest.raises(TimeoutError):
+        discord.within(0.05, stuck)
+    assert time.monotonic() - started < 5
+    release.set()
+    assert discord.within(5, lambda: Reply(204, b"")) == Reply(204, b"")
+    with pytest.raises(ConnectionResetError):
+        discord.within(5, lambda: (_ for _ in ()).throw(ConnectionResetError("reset")))
+    # A deadline is a failure for now, as any timeout, and says nothing of the address.
+    assert issubclass(TimeoutError, OSError)
 
 
 def test_a_message_already_deleted_is_no_failure() -> None:

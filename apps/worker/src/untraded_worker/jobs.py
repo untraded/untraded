@@ -350,8 +350,10 @@ def handlers(
     fail: a clip is rejected rather than left waiting with its upload. Downloads wait while the
     store's disk has less than `min_free` bytes free (0: never), parses and the
     copies of uploads below `disk.parse_min_free`. Without UNTRADED_SECRET_KEY, the Discord jobs
-    do nothing."""
+    are not run here: they wait in the queue for a worker that has the key."""
     secret = team_discord.key_from_env()
+    if secret is None:
+        log.warning("no UNTRADED_SECRET_KEY: the teams' Discord reports are not run here")
     found: dict[str, Handler] = {
         "download": DownloadJob(store, space=DiskGuard(min_free, (store.root,))),
         "ingest_upload": uploads.IngestUploadJob(
@@ -365,9 +367,10 @@ def handlers(
         "erase_player": erase.ErasePlayerJob(store),
         "drop_team_matches": erase.DropTeamMatchesJob(store),
         "refresh_team_access": team_access.refresh_team_access,
-        "discord_post": team_discord.PostJob(secret, team_discord.site_url()),
-        "discord_remove": team_discord.RemoveJob(secret),
     }
+    if secret is not None:
+        found["discord_post"] = team_discord.PostJob(secret, team_discord.site_url())
+        found["discord_remove"] = team_discord.RemoveJob(secret)
     if clip_store is not None:
         found["ingest_clip"] = clips.IngestClipJob(clip_store, uploads_dir, clips.max_seconds())
         found["delete_clip_files"] = clips.DeleteClipFilesJob(clip_store)

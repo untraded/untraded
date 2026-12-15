@@ -23,6 +23,7 @@ from untraded_store.discord import Reply, Webhook
 from untraded_worker import team_discord
 from untraded_worker.analysis import Analysis
 from untraded_worker.erase import erase_player
+from untraded_worker.jobs import handlers
 from untraded_worker.load import refresh_access
 from untraded_worker.queue import Job
 from untraded_worker.store import LocalStore
@@ -94,21 +95,19 @@ def test_the_sites_address_and_the_key_come_from_the_environment(
     assert team_discord.key_from_env() == KEY
 
 
-def test_without_a_key_the_jobs_do_nothing() -> None:
-    class NoDatabase:
-        def execute(self, *_: object) -> None:
-            raise AssertionError("no query expected")
-
-    fake = Fake()
-    job = Job(
-        id=1,
-        kind="discord_post",
-        payload={"workspace_id": str(uuid.uuid4())},
-        attempts=1,
-        max_attempts=3,
-    )
-    PostJob(None, SITE, fake)(NoDatabase(), job)  # type: ignore[arg-type]
-    assert fake.calls == []
+def test_a_worker_without_the_key_leaves_the_discord_jobs_to_one_that_has_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("UNTRADED_SECRET_KEY", raising=False)
+    without = handlers(LocalStore(tmp_path), tmp_path)
+    assert "discord_post" not in without
+    assert "discord_remove" not in without
+    assert "parse" in without
+    monkeypatch.setenv("UNTRADED_SECRET_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
+    found = handlers(LocalStore(tmp_path), tmp_path)
+    assert isinstance(found["discord_post"], PostJob)
+    assert isinstance(found["discord_remove"], RemoveJob)
+    assert (found["discord_post"].key, found["discord_remove"].key) == (KEY, KEY)
 
 
 # ===========================================================================================
@@ -437,18 +436,75 @@ def test_a_removal_goes_on_after_a_429_and_ends_when_the_webhook_is_gone(
 
 
 @pytest.mark.db
-def test_a_removal_without_the_key_forgets_the_address(db: psycopg.Connection[Any]) -> None:
+def test_a_removal_sealed_with_another_key_is_given_up(db: psycopg.Connection[Any]) -> None:
     team = uuid.uuid4()
     row = db.execute(
         "INSERT INTO team_discord_removal (workspace_id, webhook_sealed, message_ids) "
         "VALUES (%s, %s, '{1}') RETURNING id",
-        (team, discord.seal(KEY, HOOK, team)),
+        (team, discord.seal(bytes(32), HOOK, team)),
     ).fetchone()
     assert row is not None
     fake = Fake()
-    run(db, RemoveJob(None, fake), "discord_remove", {"removal_id": row[0]})
+    run(db, RemoveJob(KEY, fake), "discord_remove", {"removal_id": row[0]})
     assert fake.calls == []
     assert db.execute("SELECT count(*) FROM team_discord_removal").fetchone() == (0,)
+
+
+@pytest.mark.db
+def test_a_removal_survives_a_refusal_that_is_not_discords(db: psycopg.Connection[Any]) -> None:
+    team = uuid.uuid4()
+    row = db.execute(
+        "INSERT INTO team_discord_removal (workspace_id, webhook_sealed, message_ids) "
+        "VALUES (%s, %s, '{1,2,3}') RETURNING id",
+        (team, discord.seal(KEY, HOOK, team)),
+    ).fetchone()
+    assert row is not None
+    removal = {"removal_id": row[0]}
+    db.execute("TRUNCATE job")
+    # A blocked address answers 403 with a page: the webhook is not gone, the messages stay due.
+    blocked = Fake(Reply(403, b"<html>Access denied</html>"))
+    run(db, RemoveJob(KEY, blocked), "discord_remove", removal)
+    assert db.execute("SELECT message_ids FROM team_discord_removal").fetchone() == (
+        ["1", "2", "3"],
+    )
+    assert jobs(db, "discord_remove") == [({**removal, "try": 1, "waits": 0}, True)]
+    # A message Discord refuses to delete for good is left; the others still go.
+    fake = Fake(Reply(403, b'{"code": 50013}'), Reply(204, b""))
+    run(db, RemoveJob(KEY, fake), "discord_remove", removal)
+    assert len(fake.calls) == 3
+    assert db.execute("SELECT count(*) FROM team_discord_removal").fetchone() == (0,)
+
+
+@pytest.mark.db
+def test_a_webhook_discord_refuses_for_good_stops_the_reports_without_a_retry(
+    db: psycopg.Connection[Any], analysis: Analysis
+) -> None:
+    team = setup(db)
+    match_id = team_match(db, analysis)
+    forum = Reply(400, b'{"message": "thread_name or thread_id", "code": 220001}')
+    fake = Fake(forum)
+    post(db, team, fake)
+    assert state(db, team) == ("webhook_unusable", False)
+    assert jobs(db, "discord_post") == []
+    assert messages(db) == []
+    assert team_discord.queue_posts(db, match_id) == 0
+    post(db, team, fake)
+    assert len(fake.calls) == 1
+    # A test message that passes clears the error (`team_discord_tested`): the match is due.
+    db.execute("UPDATE team_discord SET last_error = NULL, last_error_at = NULL")
+    post(db, team, Fake())
+    assert messages(db) == [("42", [match_id])]
+
+
+@pytest.mark.db
+def test_a_blocked_address_does_not_mark_the_webhook_gone(
+    db: psycopg.Connection[Any], analysis: Analysis
+) -> None:
+    team = setup(db)
+    team_match(db, analysis)
+    post(db, team, Fake(Reply(403, b"<html>Access denied</html>")))
+    assert state(db, team) == (None, False)
+    assert jobs(db, "discord_post") == [({"workspace_id": str(team), "try": 1, "waits": 0}, True)]
 
 
 @pytest.mark.db

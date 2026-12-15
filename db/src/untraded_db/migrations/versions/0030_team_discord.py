@@ -74,7 +74,7 @@ DOWNGRADE = """
 SET LOCAL lock_timeout = '5s';
 DELETE FROM job WHERE kind IN ('discord_post', 'discord_remove');
 DROP FUNCTION unlink_team_discord(uuid), team_discord_detach(uuid),
-    team_discord_tested(uuid, text, text, boolean),
+    team_discord_tested(uuid, text, bytea, text, text),
     link_team_discord(uuid, bytea, text, text, text), team_discord_secret(uuid),
     count_team_discord_call(uuid, integer), team_discord_caller(uuid), team_discord_state(uuid);
 DROP TABLE team_discord_call, team_discord_removal, team_discord_message, team_discord;

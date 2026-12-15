@@ -16,8 +16,10 @@ Nothing is caught up. A match is published once, only if it was played after the
 and less than 24 hours ago: analysing old matches again (`untraded-worker reanalyze`), or
 importing a past month, publishes nothing, and neither job queues one.
 
-Discord's answers: a webhook it no longer knows (401, 403, 404) is written on the link
-(`webhook_gone`) and nothing more is sent until a member gives a new address; a 429 waits as
+Discord's answers: a webhook it no longer knows (its error codes 10015 and 50027) is written on
+the link (`webhook_gone`), and so is a request it refuses for good with another of its codes
+(`webhook_unusable`: a forum channel's webhook, for one); nothing more is sent until a member
+gives a new address or a test message passes. A 429 waits as
 long as Discord asks; any other failure is tried again later, `MAX_TRIES` times in all, then
 written as `discord_unreachable` (the next match tries again). Each of these queues a new job
 and ends this one: what was already published stays recorded.
@@ -30,8 +32,8 @@ was removed, or of a deleted team (`team_discord_removal`), a few at a time, the
 sealed address. A webhook that is gone ends it: there is nothing left to delete with.
 
 The webhook's address is opened with UNTRADED_SECRET_KEY only to make a call, and is never
-logged. Without the key the worker publishes nothing and deletes nothing, without failing:
-both jobs end at once.
+logged. A worker without the key does not run these two kinds at all (`jobs.handlers`): their
+jobs wait in the queue for a worker that has it, and nothing is lost meanwhile.
 """
 
 from __future__ import annotations
@@ -63,6 +65,9 @@ MAX_TRIES = 5
 MAX_WAITS = 10
 """Waits asked by Discord (429) before one counts as a failed send."""
 MAX_WAIT = dt.timedelta(hours=1)
+STOPPED = ("webhook_gone", "webhook_unusable")
+"""The errors of a link that stop its publications, until a member gives a new address or a
+test message passes."""
 BATCH = 1
 """Messages published by one job: the link's row is held for one call to Discord, and the rest
 waits for the job queued next."""
@@ -73,7 +78,7 @@ PAUSE = dt.timedelta(seconds=3)
 
 DUE = """
 wm.reason::text IN ('team', 'roster') AND wm.our_team IS NOT NULL
-AND d.last_error IS DISTINCT FROM 'webhook_gone'
+AND coalesce(d.last_error, '') NOT IN ('webhook_gone', 'webhook_unusable')
 AND m.status = 'ready' AND m.played_at IS NOT NULL
 AND m.played_at > d.linked_at AND m.played_at > now() - %(recent)s
 AND NOT EXISTS (SELECT 1 FROM team_discord_message p
@@ -215,13 +220,11 @@ def match_report(
 class PostJob:
     """`discord_post`: publishes what is due in a team's channel."""
 
-    key: bytes | None
+    key: bytes
     site_url: str | None = None
     transport: discord.Transport = discord.https
 
     def __call__(self, conn: psycopg.Connection[Any], job: Job) -> None:
-        if self.key is None:
-            return
         team = uuid.UUID(str(job.payload["workspace_id"]))
         # The link's row is held while Discord is called: a second job of the team, a change of
         # the link or its removal wait for the answer (a few seconds at most), and none of them
@@ -233,7 +236,7 @@ class PostJob:
             "WHERE d.workspace_id = %s FOR UPDATE OF d",
             (team,),
         ).fetchone()
-        if link is None or link[4] == "webhook_gone":
+        if link is None or link[4] in STOPPED:
             return
         sealed, hook, mode, locale, _, name, slug = link
         due = conn.execute(
@@ -283,6 +286,11 @@ class PostJob:
                 log.warning("team %s: Discord no longer knows its webhook", team)
                 self._failed(conn, team, "webhook_gone")
                 return
+            except discord.WebhookUnusableError as error:
+                # Refused for good: the same message would be refused again.
+                log.warning("team %s: Discord refuses its report (%s)", team, error)
+                self._failed(conn, team, "webhook_unusable")
+                return
             except discord.DiscordError as error:
                 retry = after_failure(job.payload, error)
                 log.warning("team %s: its Discord report was not published (%s)", team, error)
@@ -318,7 +326,7 @@ class PostJob:
 class RemoveJob:
     """`discord_remove`: deletes in Discord the messages of a link that was removed."""
 
-    key: bytes | None
+    key: bytes
     transport: discord.Transport = discord.https
 
     def __call__(self, conn: psycopg.Connection[Any], job: Job) -> None:
@@ -333,13 +341,12 @@ class RemoveJob:
         team, sealed, messages = row[0], row[1], list(row[2])
         retry: Retry | None = None
         try:
-            if self.key is None:
-                raise discord.SealedError
             webhook = discord.open_sealed(self.key, sealed, team)
         except discord.SealedError:
-            # No key, or another one: the messages stay in the channel.
-            log.warning("team %s: its Discord messages cannot be deleted without its key", team)
-            messages = []
+            # Sealed with another key: the messages stay in the channel.
+            log.warning("team %s: its Discord messages cannot be deleted with this key", team)
+            conn.execute("DELETE FROM team_discord_removal WHERE id = %s", (removal,))
+            return
         left = list(messages)
         for message in messages[:DELETE_BATCH]:
             try:
@@ -347,6 +354,9 @@ class RemoveJob:
             except discord.WebhookGoneError:
                 left = []  # nothing can delete them any more
                 break
+            except discord.WebhookUnusableError as error:
+                # Discord refuses to delete this one for good: the others may still go.
+                log.warning("team %s: a Discord message cannot be deleted (%s)", team, error)
             except discord.DiscordError as error:
                 log.warning("team %s: a Discord message was not deleted (%s)", team, error)
                 # A job that deleted something starts the count again: only a removal that no
@@ -359,7 +369,7 @@ class RemoveJob:
             left.remove(message)
         if not left:
             conn.execute("DELETE FROM team_discord_removal WHERE id = %s", (removal,))
-            log.info("team %s: its Discord messages are deleted, its webhook forgotten", team)
+            log.info("team %s: the removal of its Discord messages is over", team)
             return
         conn.execute(
             "UPDATE team_discord_removal SET message_ids = %s WHERE id = %s", (left, removal)

@@ -64,8 +64,10 @@ class DiscordLink(BaseModel):
     locale: Literal["fr", "en"]
     linked_at: dt.datetime
     last_posted_at: dt.datetime | None
-    last_error: Literal["webhook_gone", "discord_unreachable"] | None
-    """`webhook_gone`: Discord no longer knows the webhook, nothing is published until a new
+    last_error: Literal["webhook_gone", "webhook_unusable", "discord_unreachable"] | None
+    """`webhook_unusable`: Discord refuses what is sent to this webhook (a forum channel's, for
+    one); nothing is published until another address is given or a test passes.
+    `webhook_gone`: Discord no longer knows the webhook, nothing is published until a new
     address is given."""
 
 
@@ -150,6 +152,8 @@ def _refused(error: discord.DiscordError) -> HTTPException:
     """What a failed call to Discord answers. The error's own text stays here."""
     if isinstance(error, discord.WebhookGoneError):
         return HTTPException(status.HTTP_409_CONFLICT, "webhook_not_found")
+    if isinstance(error, discord.WebhookUnusableError):
+        return HTTPException(status.HTTP_409_CONFLICT, "webhook_unusable")
     return HTTPException(status.HTTP_502_BAD_GATEWAY, "discord_unreachable")
 
 
@@ -178,7 +182,8 @@ def put_team_discord(
     change it, and is never returned. A new address is checked with Discord first.
 
     422 `webhook_invalid` (not a webhook's address, or none for a first link), `mode_invalid`,
-    `locale_invalid`; 409 `webhook_not_found` (Discord does not know it); 502
+    `locale_invalid`; 409 `webhook_not_found` (Discord does not know it) or `webhook_unusable`
+    (Discord refuses the request for good); 502
     `discord_unreachable`; 429 `rate_limited`; 503 `discord_unavailable`."""
     key = _key(settings)
     address, mode, locale = _body(body)
@@ -214,8 +219,10 @@ def test_team_discord(
     """Publishes a test message in the team's channel, for a member with `discord.manage`. The
     message is kept as the reports are: removing the link deletes it too.
 
-    409 `not_linked`, `webhook_not_found` (Discord no longer knows the webhook: the link says so
-    from then on); 502 `discord_unreachable`; 429 `rate_limited`; 503 `discord_unavailable`."""
+    409 `not_linked`, `webhook_not_found` (Discord no longer knows the webhook) or
+    `webhook_unusable` (Discord refuses the message: a forum channel's webhook, for one); the
+    link says so from then on. 502 `discord_unreachable`; 429 `rate_limited`; 503
+    `discord_unavailable`."""
     key = _key(settings)
     with db.transaction(user) as conn, refusals():
         team = team_id(conn, slug)
@@ -229,7 +236,7 @@ def test_team_discord(
         webhook = discord.open_sealed(key, link[0], team)
     except discord.SealedError:
         # Sealed with another key: this one cannot open it. A new address repairs it.
-        _tested(db, user, team, link[1], None)
+        _tested(db, user, team, link[1], link[0], failure="webhook_gone")
         raise HTTPException(status.HTTP_409_CONFLICT, "webhook_not_found") from None
     locale = state[0] if state is not None and state[0] in TEST_MESSAGE else "en"
     title, text = TEST_MESSAGE[locale]
@@ -241,19 +248,32 @@ def test_team_discord(
     try:
         message = discord.post(webhook, {"embeds": [embed]}, _transport(request))
     except discord.WebhookGoneError as error:
-        _tested(db, user, team, webhook.id, None)
+        _tested(db, user, team, webhook.id, link[0], failure="webhook_gone")
+        raise _refused(error) from None
+    except discord.WebhookUnusableError as error:
+        _tested(db, user, team, webhook.id, link[0], failure="webhook_unusable")
         raise _refused(error) from None
     except discord.DiscordError as error:
         raise _refused(error) from None
-    _tested(db, user, team, webhook.id, message)
+    _tested(db, user, team, webhook.id, link[0], message=message)
 
 
-def _tested(db: Database, user: uuid.UUID, team: uuid.UUID, hook: str, message: str | None) -> None:
-    """Records what the test did: the message to delete with the link, or a webhook that is
-    gone."""
+def _tested(
+    db: Database,
+    user: uuid.UUID,
+    team: uuid.UUID,
+    hook: str,
+    sealed: bytes,
+    *,
+    message: str | None = None,
+    failure: str | None = None,
+) -> None:
+    """Records what the test did: the message to delete with the link (at once, if the link
+    changed while Discord answered), or why Discord refused it."""
     with db.transaction(user) as conn, refusals():
         conn.execute(
-            "SELECT team_discord_tested(%s, %s, %s, %s)", (team, hook, message, message is None)
+            "SELECT team_discord_tested(%s, %s, %s, %s, %s)",
+            (team, hook, bytes(sealed), message, failure),
         )
 
 

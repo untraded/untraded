@@ -459,6 +459,11 @@ With team mode on:
   - Removing the link, or deleting the team, makes the worker delete the messages it
     published (while the webhook still exists). So does giving another webhook's address,
     for the former channel's messages.
+  - When Discord refuses what is sent to the webhook (a forum or media channel's webhook takes
+    no plain message), the worker stops and the panel says the webhook cannot be used: give
+    the address of a webhook of a text channel.
+  - A worker started without `UNTRADED_SECRET_KEY` leaves the Discord jobs in the queue, for
+    a worker that has the key.
   - When Discord no longer knows the webhook (deleted in Discord), the worker stops and the
     panel asks for a new address.
 

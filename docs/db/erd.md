@@ -755,7 +755,7 @@ erDiagram
         uuid linked_by FK "null once erased"
         timestamptz linked_at "nothing played before is published"
         timestamptz last_posted_at
-        text last_error "webhook_gone | discord_unreachable"
+        text last_error "webhook_gone | webhook_unusable | discord_unreachable"
         timestamptz last_error_at
     }
     team_discord_message {

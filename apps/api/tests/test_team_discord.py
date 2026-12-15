@@ -76,6 +76,13 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
     yield from app_client(tmp_path, KEY)
 
 
+@pytest.fixture(autouse=True)
+def no_removal_left(db: Any) -> None:
+    """`team_discord_removal` outlives its team (no foreign key): the shared fixture's truncate
+    does not reach it."""
+    db.execute("TRUNCATE team_discord_removal")
+
+
 def fake(people: People) -> Fake:
     found: Fake = people.client.app.state.discord  # type: ignore[attr-defined]
     return found
@@ -285,13 +292,60 @@ def test_the_test_message_mentions_nobody_and_is_kept_to_be_deleted(people: Peop
 def test_a_test_on_a_webhook_that_is_gone_says_so_on_the_link(people: People) -> None:
     make_team(people)
     linked(people)
-    fake(people).replies = [Reply(401, b"")]
+    # A refusal that is not Discord's own (a blocked address) says nothing of the webhook.
+    fake(people).replies = [Reply(403, b"<html>Access denied</html>")]
+    assert refused(people.call(OWNER, "POST", f"{LINK}/test")) == (502, "discord_unreachable")
+    assert people.call(OWNER, "GET", LINK).json()["link"]["last_error"] is None
+    fake(people).replies = [Reply(401, b'{"message": "Invalid Webhook Token", "code": 50027}')]
     assert refused(people.call(OWNER, "POST", f"{LINK}/test")) == (409, "webhook_not_found")
     assert people.call(OWNER, "GET", LINK).json()["link"]["last_error"] == "webhook_gone"
     assert count(people, "team_discord_message") == 0
     # A new address repairs the link.
     fake(people).replies = [Reply(200, b"{}")]
     assert linked(people)["link"]["last_error"] is None
+
+
+def test_a_webhook_discord_refuses_for_good_is_unusable(people: People) -> None:
+    make_team(people)
+    forum = Reply(400, b'{"message": "thread_name or thread_id", "code": 220001}')
+    fake(people).replies = [forum]
+    assert refused(people.call(OWNER, "PUT", LINK, json=BODY)) == (409, "webhook_unusable")
+    assert count(people, "team_discord") == 0
+    # The check passes (Discord knows the webhook), the message does not.
+    fake(people).replies = [Reply(200, b"{}"), forum]
+    linked(people)
+    assert refused(people.call(OWNER, "POST", f"{LINK}/test")) == (409, "webhook_unusable")
+    assert people.call(OWNER, "GET", LINK).json()["link"]["last_error"] == "webhook_unusable"
+    assert count(people, "team_discord_message") == 0
+    # A test that passes says the webhook works again.
+    fake(people).replies = [Reply(200, b'{"id": "42"}')]
+    assert people.call(OWNER, "POST", f"{LINK}/test").status_code == 204
+    assert people.call(OWNER, "GET", LINK).json()["link"]["last_error"] is None
+
+
+def test_a_test_message_sent_while_the_link_goes_is_left_to_delete(people: People) -> None:
+    make_team(people)
+    linked(people)
+    team = team_uuid(people)
+    people.db.execute("TRUNCATE job")
+
+    def removed_meanwhile(method: str, path: str, body: bytes | None) -> Reply:
+        # Another manager removes the link while Discord answers.
+        people.db.execute("SELECT team_discord_detach(%s)", (team,))
+        return Reply(200, b'{"id": "77"}')
+
+    people.client.app.state.discord = removed_meanwhile  # type: ignore[attr-defined]
+    assert people.call(OWNER, "POST", f"{LINK}/test").status_code == 204
+    assert count(people, "team_discord") == 0
+    removal = people.db.execute(
+        "SELECT id, workspace_id, webhook_sealed, message_ids FROM team_discord_removal"
+    ).fetchone()
+    assert removal is not None
+    assert (removal[1], removal[3]) == (team, ["77"])
+    assert discord.open_sealed(KEY, removal[2], team).address == ADDRESS
+    assert people.db.execute(
+        "SELECT payload FROM job WHERE kind = 'discord_remove' AND status = 'queued'"
+    ).fetchall() == [({"removal_id": removal[0]},)]
 
 
 def test_the_calls_to_discord_are_capped_per_team(people: People) -> None:

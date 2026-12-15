@@ -11,6 +11,8 @@ The webhook's address is a secret: whoever has it writes in the channel. So:
 - every call goes to `discord.com` over HTTPS, a constant of this module: no part of what a
   member typed chooses the host, and a redirect is never followed (`http.client` follows none;
   a 3xx is a failure);
+- Discord's refusals are read from its own error codes (`_settle`): the webhook is gone, or the
+  request is refused for good. A 401, 403 or 404 without one is a failure for now;
 - nothing here writes the token or the address anywhere: `Webhook` hides the token from `repr`,
   and the errors carry a status or the name of an exception, never a path;
 - it is stored sealed (`seal`, `open_sealed`: AES-256-GCM with UNTRADED_SECRET_KEY, bound to the
@@ -19,8 +21,9 @@ The webhook's address is a secret: whoever has it writes in the channel. So:
 A message never mentions anyone: `post` sets `allowed_mentions` to nothing itself, whatever the
 caller built, and free text (a team's name) goes through `escape`.
 
-The calls are synchronous, with a short timeout. `http.client` ignores the proxy variables of
-the environment: an instance behind a mandatory HTTP proxy cannot use this feature.
+The calls are synchronous, with a short timeout and a deadline for the whole call.
+`http.client` ignores the proxy variables of the environment: an instance behind a mandatory
+HTTP proxy cannot use this feature.
 """
 
 from __future__ import annotations
@@ -29,6 +32,8 @@ import http.client
 import json
 import re
 import ssl
+import threading
+import time
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -40,6 +45,9 @@ HOST = "discord.com"
 """The only host ever called."""
 TIMEOUT_S = 5.0
 """For the connection, then for each read or write on it."""
+DEADLINE_S = 10.0
+"""For a whole call, the name's resolution and a slow answer included: a caller that holds a
+lock while it calls waits no longer."""
 MAX_ANSWER = 1 << 16
 """Bytes read of an answer, at most (a message's JSON is a few kB)."""
 USER_AGENT = "Untraded (https://github.com/untraded/untraded, 1)"
@@ -53,8 +61,14 @@ ADDRESS = re.compile(
 """A webhook's address as Discord gives it, whole (`fullmatch`): no query, no fragment, no user,
 no port, no other host. The id is a snowflake, the token base64url."""
 MESSAGE_ID = re.compile(r"[0-9]{1,24}", re.ASCII)
-GONE = frozenset({401, 403, 404})
-"""Discord's answers for a webhook that no longer exists, or whose token changed."""
+GONE_CODES = frozenset({10015, 50027})
+"""Discord's own error codes for a webhook that no longer exists (Unknown Webhook) or whose
+token changed (Invalid Webhook Token). Only they say the webhook is gone: a bare 401, 403 or
+404 may come from something between Discord and us (a blocked address, a proxy's page)."""
+NOT_A_VERDICT = frozenset({0, 40333})
+"""Error codes that say nothing lasting: Discord's general error (0, which it also gives for a
+passing trouble) and its "internal network error" (40333). With them a refusal is a failure
+for now."""
 UNKNOWN_MESSAGE = 10008
 """Discord's error code for a message that does not exist (any more), in a 404."""
 RETRY_MIN_S = 1.0
@@ -87,6 +101,17 @@ class WebhookGoneError(DiscordError):
         self.status = status
 
 
+class WebhookUnusableError(DiscordError):
+    """Discord knows the webhook and refuses the request for good (a 4xx with one of its error
+    codes): a webhook of a forum channel, which takes no plain message, for one. Trying again
+    changes nothing; another webhook, or another channel, does."""
+
+    def __init__(self, status: int, code: int) -> None:
+        super().__init__(f"request refused (HTTP {status}, code {code})")
+        self.status = status
+        self.code = code
+
+
 class RateLimitedError(DiscordError):
     """Discord asks to wait `retry_after` seconds."""
 
@@ -96,7 +121,8 @@ class RateLimitedError(DiscordError):
 
 
 class UnreachableError(DiscordError):
-    """No usable answer: the network, a timeout, a 5xx, or an answer we do not understand."""
+    """No usable answer for now: the network, a timeout, a 5xx, a refusal that is not Discord's
+    own (no error code of its API), or an answer we do not understand."""
 
 
 @dataclass(frozen=True)
@@ -151,8 +177,7 @@ Transport = Callable[[str, str, bytes | None], Reply]
 it, so that no test ever calls Discord."""
 
 
-def https(method: str, path: str, body: bytes | None) -> Reply:
-    """One HTTPS request to `HOST`, certificate checked, no redirect followed."""
+def _request(method: str, path: str, body: bytes | None, deadline: float) -> Reply:
     connection = http.client.HTTPSConnection(
         HOST, 443, timeout=TIMEOUT_S, context=ssl.create_default_context()
     )
@@ -162,9 +187,46 @@ def https(method: str, path: str, body: bytes | None) -> Reply:
             headers["Content-Type"] = "application/json"
         connection.request(method, path, body=body, headers=headers)
         answer = connection.getresponse()
-        return Reply(answer.status, answer.read(MAX_ANSWER), answer.getheader("Retry-After"))
+        received = b""
+        while len(received) < MAX_ANSWER:
+            if time.monotonic() > deadline:
+                raise TimeoutError("deadline")
+            chunk = answer.read1(MAX_ANSWER - len(received))
+            if not chunk:
+                break
+            received += chunk
+        return Reply(answer.status, received, answer.getheader("Retry-After"))
     finally:
         connection.close()
+
+
+def within(seconds: float, call: Callable[[], Reply]) -> Reply:
+    """What `call` returns or raises, or `TimeoutError` once `seconds` have passed. The call
+    runs in a thread of its own, since a name's resolution takes no timeout; left behind, it
+    ends by itself (each of its steps has a timeout) and its result is dropped."""
+    outcome: list[Reply | BaseException] = []
+
+    def run() -> None:
+        try:
+            outcome.append(call())
+        except BaseException as error:  # handed to the caller below
+            outcome.append(error)
+
+    thread = threading.Thread(target=run, name="discord-call", daemon=True)
+    thread.start()
+    thread.join(seconds)
+    if not outcome:
+        raise TimeoutError("deadline")
+    if isinstance(outcome[0], BaseException):
+        raise outcome[0]
+    return outcome[0]
+
+
+def https(method: str, path: str, body: bytes | None) -> Reply:
+    """One HTTPS request to `HOST`, certificate checked, no redirect followed, over within
+    `DEADLINE_S` whatever happens. A request cut by the deadline may still reach Discord."""
+    deadline = time.monotonic() + DEADLINE_S
+    return within(DEADLINE_S, lambda: _request(method, path, body, deadline))
 
 
 def _json(body: bytes) -> dict[str, Any]:
@@ -201,16 +263,24 @@ def _call(transport: Transport, method: str, path: str, body: bytes | None = Non
 
 
 def _settle(reply: Reply) -> Reply:
-    if reply.status in GONE:
-        raise WebhookGoneError(reply.status)
-    if not 200 <= reply.status < 300:
-        raise UnreachableError(f"HTTP {reply.status}")
-    return reply
+    """The answer when Discord accepted the request. A refusal is read from Discord's own error
+    code, which only its API gives: the webhook is gone, or the request is refused for good.
+    Any other answer (a 5xx, a page from something in between, a 408) is a failure for now."""
+    if 200 <= reply.status < 300:
+        return reply
+    code = _json(reply.body).get("code")
+    refused = 400 <= reply.status < 500 and reply.status != 408
+    if refused and type(code) is int and code not in NOT_A_VERDICT:
+        if code in GONE_CODES:
+            raise WebhookGoneError(reply.status)
+        raise WebhookUnusableError(reply.status, code)
+    raise UnreachableError(f"HTTP {reply.status}")
 
 
 def check(webhook: Webhook, transport: Transport = https) -> None:
     """Asks Discord whether the webhook exists: returns, or raises `WebhookGoneError`,
-    `RateLimitedError` or `UnreachableError`."""
+    `WebhookUnusableError`, `RateLimitedError` or `UnreachableError`. It cannot tell whether
+    the channel takes a plain message: only a message sent does."""
     _settle(_call(transport, "GET", webhook.path))
 
 
