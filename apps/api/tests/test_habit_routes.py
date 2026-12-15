@@ -223,6 +223,8 @@ def test_the_band_above_is_capped_at_the_highest_published(client: TestClient) -
     body = as_player(client, ME).get("/me/habits?reference=above").json()
     assert body["reference"] == "above"
     assert (body["band"]["low"], body["band"]["used_low"]) == (20_000, 20_000)
+    assert body["reference_fallback"] is True  # nothing published above 20,000
+    assert as_player(client, ME).get("/me/habits").json()["reference_fallback"] is False
     assert as_player(client, ME).get("/me/habits?reference=other").status_code == 422
 
 
@@ -250,6 +252,7 @@ def test_the_settings(client: TestClient) -> None:
         "manual",
     )
     assert body["band"]["used_low"] == 20_000  # the band above 17,500
+    assert body["reference_fallback"] is False
     assert (
         me.put("/me/settings/habits", json={"reference": "level", "band": None}).status_code == 204
     )

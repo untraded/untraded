@@ -100,6 +100,9 @@ class HabitsOut(BaseModel):
     min_matches: int
     band: BandOut
     reference: Literal["level", "above"]
+    reference_fallback: bool
+    """`above` was asked for, but no band is published above the player's: the comparison is
+    with their own band. False otherwise (always for `level`)."""
     habits: list[HabitOut]
     """Costliest first."""
     not_enough: list[MissingOut]
@@ -303,6 +306,9 @@ def compute(
             players=band.players,
         ),
         reference=chosen,
+        reference_fallback=chosen == "above"
+        and band.low is not None
+        and band.compared_low == band.low,
         habits=[_habit(h) for h in result.habits],
         not_enough=[MissingOut(id=m.id, reason=m.reason) for m in result.not_enough],
     )
