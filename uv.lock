@@ -1580,11 +1580,15 @@ name = "untraded-store"
 version = "0.0.0"
 source = { editable = "stores" }
 dependencies = [
+    { name = "cryptography" },
     { name = "paramiko" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "paramiko", specifier = "==5.1.0" }]
+requires-dist = [
+    { name = "cryptography", specifier = "==50.0.2" },
+    { name = "paramiko", specifier = "==5.1.0" },
+]
 
 [[package]]
 name = "untraded-worker"

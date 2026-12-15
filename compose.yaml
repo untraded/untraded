@@ -135,6 +135,10 @@ services:
       # Downloads wait while the disk has less free space (GB), parses below 2.5: a full disk would
       # stop the database. 0: no guard. See docs/self-hosting.md, "Disk space".
       UNTRADED_WORKER_MIN_FREE_GB: ${UNTRADED_WORKER_MIN_FREE_GB:-5}
+      # A team's report in its Discord channel: the key opens the webhook's address the API
+      # sealed, and the site's address makes the link to the match (unset: no link).
+      UNTRADED_SECRET_KEY: ${UNTRADED_SECRET_KEY:?set UNTRADED_SECRET_KEY}
+      UNTRADED_SITE_URL: ${UNTRADED_SITE_URL:-}
     # A demo that eats all the memory kills the worker's parse, not the database next to it.
     mem_limit: ${UNTRADED_WORKER_MEMORY:-6g}
     memswap_limit: ${UNTRADED_WORKER_MEMORY:-6g}

@@ -186,6 +186,7 @@ def test_the_admin_creates_a_team_with_its_owner_and_default_roles(people: Peopl
             "roster.edit",
             "members.manage",
             "stratbook.edit",
+            "discord.manage",
         ],
         "player": ["matches.read", "matches.upload", "review.comment"],
         "viewer": ["matches.read"],
@@ -1174,6 +1175,7 @@ def test_writing_takes_reading_in_the_function_and_in_the_table(people: People) 
     assert permissions_of(team_of(people, OWNER)) == permissions_of(team)
     # With `matches.read`, every permission a role can have, kept in the list's order.
     everything = [
+        "discord.manage",
         "roles.manage",
         "settings.edit",
         "members.manage",
@@ -1190,6 +1192,7 @@ def test_writing_takes_reading_in_the_function_and_in_the_table(people: People) 
         "members.manage",
         "settings.edit",
         "roles.manage",
+        "discord.manage",
     ]
 
 

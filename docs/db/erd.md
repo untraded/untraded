@@ -34,6 +34,7 @@ Every table and column is shown. Solid lines are foreign keys; dotted lines are 
 | 0026 FACEIT links | `extension_token`, `upload_faceit`; the functions of the browser extension |
 | 0028 team roles | the permission `roles.manage` and the role functions; on `workspace_role`, writing takes reading (a check) and one name per team whatever the case (a unique index); `team_invitation.role_id` optional (a deleted role's links stay, without one) (ADR 0012) |
 | 0029 team stratbook | `team_lineup`, `team_strat`, `team_strat_step`, `team_exec`, `team_exec_task`; the stratbook functions (ADR 0012) |
+| 0030 team Discord | `team_discord`, `team_discord_message`, `team_discord_removal`, `team_discord_call`; the permission `discord.manage` (coaches); the functions of a team's Discord link; a deleted team's messages queued for deletion in Discord (ADR 0012) |
 
 ## Tenancy and players
 
@@ -738,6 +739,51 @@ erDiagram
 - A clip is carried by one element at most (a unique index per table, and the functions across the three); deleting the element or changing its clip deletes the clip row, whose files go by `team_clip_files_gone`.
 - The erasure clears an author and their name together, and a step's player and their name; checks refuse one without the other.
 
+## Team Discord report
+
+```mermaid
+erDiagram
+    workspace ||--o| team_discord : "is linked by"
+    team_discord ||--o{ team_discord_message : "published"
+    workspace ||--o{ team_discord_call : "counts"
+    team_discord {
+        uuid workspace_id PK "a team"
+        bytea webhook_sealed "the webhook's address, sealed"
+        text webhook_id "its numeric part, no secret"
+        text mode "match | evening"
+        text locale "fr | en"
+        uuid linked_by FK "null once erased"
+        timestamptz linked_at "nothing played before is published"
+        timestamptz last_posted_at
+        text last_error "webhook_gone | webhook_unusable | discord_unreachable"
+        timestamptz last_error_at
+    }
+    team_discord_message {
+        bigint id PK "identity"
+        uuid workspace_id FK "the link"
+        text webhook_id "the webhook that published it"
+        text message_id "Discord's"
+        uuid_array match_ids "none: a test message"
+        timestamptz posted_at
+    }
+    team_discord_removal {
+        bigint id PK "identity"
+        uuid workspace_id "no key: the team may be gone"
+        bytea webhook_sealed
+        text_array message_ids "left to delete in Discord"
+        timestamptz requested_at
+    }
+    team_discord_call {
+        uuid workspace_id FK "a team"
+        timestamptz called_at
+    }
+```
+
+- The API role has no privilege on these tables: it reads a link's state, without the address, through `team_discord_state` (a member with `matches.read`), and the sealed address only through `team_discord_secret` (`discord.manage`).
+- A match is in one message at most (`match_ids`): the worker publishes what no message holds yet, played after `linked_at` and in the last 24 hours.
+- Removing the link, or deleting the team, moves the sealed address and the messages' ids to `team_discord_removal` and queues a `discord_remove` job; the row goes once the worker has deleted the messages in Discord.
+- `team_discord_call` counts the links and tests of the last hour (10 a team): each makes the API call Discord.
+
 ## Job queue
 
 ```mermaid
@@ -789,3 +835,4 @@ The API runs each transaction as `untraded_api` (no `BYPASSRLS`) with `app.user_
   - a team's own roles (0028): `create_team_role`, `update_team_role`, `delete_team_role`; `roles.manage`, no permission the caller lacks, no role stronger than theirs, never their own nor the owner's, with the same `UT001` refusals.
   - team clips (0022): `team_clip_refusal`, `add_team_clip` (a pending clip, the day's count and an `ingest_clip` job), `delete_team_clip`; `stratbook.edit` and the quotas, with the same `UT001` refusals.
   - team stratbook (0029): `save_team_lineup`, `delete_team_lineup`, `save_team_strat`, `delete_team_strat`, `save_team_exec`, `delete_team_exec`; `stratbook.edit`, the texts, the caps, who a step is for and which clip an element carries, with the same `UT001` refusals. `team_stratbook_maps` lists the maps a stratbook covers.
+  - a team's Discord link (0030): `team_discord_state` (read, `matches.read`), `link_team_discord`, `count_team_discord_call`, `team_discord_secret`, `team_discord_tested`, `unlink_team_discord`; `discord.manage`, with the same `UT001` refusals.

@@ -27,6 +27,7 @@ from untraded_api import (
     matches,
     onboarding,
     sessions,
+    team_discord,
     team_matches,
     team_review,
     team_stats,
@@ -38,6 +39,7 @@ from untraded_api.db import Database
 from untraded_api.deps import COOKIE, refuse_demo_writes
 from untraded_api.faceit_fetch import Downloads
 from untraded_api.settings import Settings
+from untraded_store import discord
 
 __all__ = ["COOKIE", "create_app"]
 
@@ -67,6 +69,7 @@ def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) 
     app.state.settings = settings
     app.state.steam_client = client
     app.state.faceit_downloads = downloads
+    app.state.discord = discord.https  # how a team's Discord webhook is called; tests replace it
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -87,5 +90,6 @@ def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) 
     app.include_router(team_review.router)
     app.include_router(team_stats.router)
     app.include_router(team_stratbook.router)
+    app.include_router(team_discord.router)
     app.include_router(clips.router)
     return app

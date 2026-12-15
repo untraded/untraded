@@ -146,6 +146,7 @@ REFUSAL_STATUS = {
     "too_many_roles": status.HTTP_409_CONFLICT,
     "clip_in_use": status.HTTP_409_CONFLICT,
     "stratbook_full": status.HTTP_409_CONFLICT,
+    "not_linked": status.HTTP_409_CONFLICT,
     "slug_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "owner_unknown": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "max_uses_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -165,6 +166,10 @@ REFUSAL_STATUS = {
     "url_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "who_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "lineup_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "webhook_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "mode_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "locale_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "rate_limited": status.HTTP_429_TOO_MANY_REQUESTS,
 }
 
 

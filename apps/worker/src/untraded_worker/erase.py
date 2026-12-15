@@ -21,6 +21,8 @@ Afterwards the player is what any non-registered player of a match is:
   go with it;
 - what they wrote in a team's stratbook stays the team's, signed by nobody, and a step or a task
   given to them becomes the whole team's (`UNSIGN_STRATBOOK`);
+- a team's Discord link they made stays the team's, made by nobody (`team_discord.linked_by`,
+  emptied by its foreign key); the messages published there name no player (migration 0030);
 - the matches that count for other users stay, since they are those users' matches too. The player
   remains one of the ten players there, never shown outside the match, and is left out of the
   level references from now on (`benchmark_opt_out`);

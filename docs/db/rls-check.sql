@@ -527,6 +527,59 @@ SELECT expect('Alice deletes her strat', (refusal(format(
 SELECT expect('the clip the strat carried', (SELECT count(*) FROM team_clip
     WHERE id = '00000000-0000-0000-0000-0000000000c1'), 0);
 
+-- A team's Discord link (migration 0030): the API role reads no table of it, the state without
+-- the address through `team_discord_state` (with `matches.read`), and the sealed address only
+-- with `discord.manage`. Alice owns team f1, where Bob is a viewer.
+RESET ROLE;
+INSERT INTO team_discord (workspace_id, webhook_sealed, webhook_id, mode, locale) VALUES
+    ('00000000-0000-0000-0000-0000000000f1', decode(repeat('00', 40), 'hex'),
+     '123456789012345678', 'match', 'en');
+SET LOCAL ROLE untraded_api;
+
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000b';  -- Bob
+SELECT expect('Bob reads the link''s table', denied('SELECT count(*) FROM team_discord'), 1);
+SELECT expect('Bob reads the messages', denied('SELECT count(*) FROM team_discord_message'), 1);
+SELECT expect('Bob reads the removals', denied('SELECT count(*) FROM team_discord_removal'), 1);
+SELECT expect('Bob reads the calls', denied('SELECT count(*) FROM team_discord_call'), 1);
+SELECT expect('the link''s state seen by Bob', (SELECT count(*)
+    FROM team_discord_state('00000000-0000-0000-0000-0000000000f1')), 1);
+SELECT expect('Bob asks for the sealed address', (refusal(
+    $q$SELECT * FROM team_discord_secret('00000000-0000-0000-0000-0000000000f1')$q$)
+    = 'forbidden')::int, 1);
+SELECT expect('Bob changes the link', (refusal(
+    $q$SELECT link_team_discord('00000000-0000-0000-0000-0000000000f1', NULL, NULL, 'evening',
+        'fr')$q$) = 'forbidden')::int, 1);
+SELECT expect('Bob removes the link', (refusal(
+    $q$SELECT unlink_team_discord('00000000-0000-0000-0000-0000000000f1')$q$)
+    = 'forbidden')::int, 1);
+SELECT expect('Bob counts a call', (refusal(
+    $q$SELECT count_team_discord_call('00000000-0000-0000-0000-0000000000f1', 10)$q$)
+    = 'forbidden')::int, 1);
+SELECT expect('Bob calls the detach helper', denied(
+    $q$SELECT team_discord_detach('00000000-0000-0000-0000-0000000000f1')$q$), 1);
+SELECT expect('Bob calls the caller helper', denied(
+    $q$SELECT team_discord_caller('00000000-0000-0000-0000-0000000000f1')$q$), 1);
+
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000c';  -- Carol, not in team f1
+SELECT expect('the link''s state seen by Carol', (SELECT count(*)
+    FROM team_discord_state('00000000-0000-0000-0000-0000000000f1')), 0);
+SELECT expect('Carol asks for the sealed address', (refusal(
+    $q$SELECT * FROM team_discord_secret('00000000-0000-0000-0000-0000000000f1')$q$)
+    = 'team_not_found')::int, 1);
+
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000a';  -- Alice
+SELECT expect('Alice changes the link''s settings', (refusal(
+    $q$SELECT link_team_discord('00000000-0000-0000-0000-0000000000f1', NULL, NULL, 'evening',
+        'fr')$q$) = 'ok')::int, 1);
+SELECT expect('Alice gives a mode that does not exist', (refusal(
+    $q$SELECT link_team_discord('00000000-0000-0000-0000-0000000000f1', NULL, NULL, 'weekly',
+        'fr')$q$) = 'mode_invalid')::int, 1);
+SELECT expect('Alice removes the link', (refusal(
+    $q$SELECT unlink_team_discord('00000000-0000-0000-0000-0000000000f1')$q$) = 'ok')::int, 1);
+SELECT expect('Alice removes it twice', (refusal(
+    $q$SELECT unlink_team_discord('00000000-0000-0000-0000-0000000000f1')$q$)
+    = 'not_linked')::int, 1);
+
 -- The table keeps the rule for every writer, the services' role included.
 RESET ROLE;
 SELECT expect('a role that writes without reading', unchecked(
