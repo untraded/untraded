@@ -178,12 +178,16 @@ def test_the_variances_split_the_players_from_their_matches() -> None:
 
 def test_no_between_player_variance_from_too_few_players_with_two_matches() -> None:
     # 25 players with 15 matches each: fewer than 30 for the between-player variance, enough
-    # for the within-player one (each player always has the same KAST: none).
-    band = levels.levels(rows(25, 15, 18_000)).filter(pl.col("band_low") == 17_500)
+    # for the within-player one; but each player always has the same KAST (a pooled variance of
+    # 0), so the total variance stands in for it.
+    data = rows(25, 15, 18_000)
+    band = levels.levels(data).filter(pl.col("band_low") == 17_500)
     kast = band.filter(pl.col("metric_id") == KAST).row(0, named=True)
+    total = data.filter(pl.col("metric_id") == KAST)["value"].var()
+    assert isinstance(total, float)
     assert kast["mean"] is not None
     assert kast["variance_players"] == 25
-    assert kast["within_var"] == pytest.approx(0.0)
+    assert kast["within_var"] == pytest.approx(total)
     assert kast["between_var"] is None
 
 

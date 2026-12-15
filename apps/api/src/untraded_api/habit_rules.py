@@ -175,8 +175,14 @@ class Reference:
 
     @property
     def modelled(self) -> bool:
-        """Enough to tell a habit: the median, the mean and the within-player variance."""
-        return None not in (self.value, self.mean, self.within_var)
+        """Enough to tell a habit: the median, the mean and a within-player variance above 0 (at
+        0, any gap would be large enough, and the test alone would decide)."""
+        return (
+            self.value is not None
+            and self.mean is not None
+            and self.within_var is not None
+            and self.within_var > 0
+        )
 
 
 @dataclass(frozen=True)
@@ -285,7 +291,7 @@ def percentile(x: float, matches: int, reference: Reference, direction: Directio
     low on the bad side: Φ((x - mean) / √(between_var + within_var / matches))."""
     if not math.isfinite(x) or matches < 1:
         raise ValueError("a finite mean over at least one match expected")
-    if not reference.modelled or reference.between_var is None:
+    if None in (reference.mean, reference.within_var, reference.between_var):
         raise ValueError("a reference without its model")
     assert reference.mean is not None
     assert reference.within_var is not None

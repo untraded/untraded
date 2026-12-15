@@ -142,6 +142,9 @@ def test_why_a_metric_could_not_be_told() -> None:
     # No within-player variance (the band's spread is not published): nothing to tell.
     unmodelled = rules.habits(matches, band(**{TRADED: reference(within=None)}), VERSIONS)
     assert rules.Missing(TRADED, "no_reference") in unmodelled.not_enough
+    # A variance of 0 (every match of the band alike): any gap would do, so nothing to tell.
+    flat = rules.habits(matches, band(**{TRADED: reference(within=0.0)}), VERSIONS)
+    assert rules.Missing(TRADED, "no_reference") in flat.not_enough
     stale = rules.habits(matches, band(**{TRADED: reference()}), {**VERSIONS, TRADED: "2.0.0"})
     assert rules.Missing(TRADED, "no_reference") in stale.not_enough
     few = rules.habits(

@@ -23,8 +23,9 @@ widening the band one step on each side until there are `MIN_PLAYER_MATCHES` row
 - for the habits (`GET /me/habits`), a random-effects model of the same per-match values, under
   the same guards as the spread (null when it is): their `mean`; the **within-player variance**
   `within_var`, the pooled variance of each player's own values over the players with at least
-  two of them (`variance_players`), from `MIN_WITHIN_PLAYERS` such players, else the total
-  variance of the values (an upper bound: it holds the between-player part too); the
+  two of them (`variance_players`), from `MIN_WITHIN_PLAYERS` such players, else (or when it is
+  0: every such player always has the same value) the total variance of the values (an upper
+  bound: it holds the between-player part too); the
   **between-player variance** `between_var`, the total variance less the pooled within one,
   floored at 0 (the method of moments), only from `MIN_VARIANCE_PLAYERS` such players. A variance
   is not a point of the distribution: no value of one player is published. A player with N
@@ -148,7 +149,7 @@ def aggregate(rows: pl.DataFrame) -> pl.DataFrame:
             .alias("between_var"),
             pl.when(pl.col("mean").is_null())
             .then(None)
-            .when(pl.col("variance_players") >= MIN_WITHIN_PLAYERS)
+            .when((pl.col("variance_players") >= MIN_WITHIN_PLAYERS) & (pl.col("within_var") > 0))
             .then(pl.col("within_var"))
             .otherwise(pl.col("total_var"))
             .alias("within_var"),
