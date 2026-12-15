@@ -1,0 +1,277 @@
+# SPDX-FileCopyrightText: 2026 The Untraded Authors
+# SPDX-License-Identifier: AGPL-3.0-only
+"""The habit routes against PostgreSQL (UNTRADED_TEST_DATABASE_URL; skipped otherwise): ten
+Premier matches of a player who dies untraded far more than their band, always in the same zone."""
+
+from __future__ import annotations
+
+import datetime as dt
+import os
+import uuid
+from collections.abc import Iterator
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from helpers import add_user
+from psycopg.types.json import Jsonb
+
+from untraded_api.app import COOKIE, create_app
+from untraded_api.settings import Settings
+from untraded_worker.load import refresh_access
+
+URL = os.environ.get("UNTRADED_TEST_DATABASE_URL", "").replace(
+    "postgresql+psycopg://", "postgresql://", 1
+)
+pytestmark = [
+    pytest.mark.db,
+    pytest.mark.skipif(not URL, reason="UNTRADED_TEST_DATABASE_URL is not set"),
+]
+ME, MATE, STRANGER, DEMO = 1, 2, 99, 77
+TRADED, DEATHS = "trade.traded_death_pct", "base.deaths"
+SPREAD = [float(v) for v in range(40, 82, 2)]
+TOKENS: dict[int, str] = {}
+
+
+@pytest.fixture(scope="module")
+def session_id() -> uuid.UUID:
+    now = dt.datetime.now(dt.UTC)
+    with psycopg.connect(URL, autocommit=True) as conn:
+        conn.execute("TRUNCATE match, app_user, player, metric_definition CASCADE")
+        for metric, unit in ((TRADED, "pct"), (DEATHS, "count")):
+            conn.execute(
+                "INSERT INTO metric_definition (metric_id, version, name, unit, kind, params, doc) "
+                "VALUES (%s, '1.0.0', %s, %s, 'value', '{}', '')",
+                (metric, metric, unit),
+            )
+            conn.execute("INSERT INTO metric_current VALUES (%s, '1.0.0')", (metric,))
+        for steam in (ME, MATE, STRANGER, DEMO):
+            conn.execute("INSERT INTO player (steam_id, last_name) VALUES (%s, 'p')", (steam,))
+        for i in range(10):
+            played = now - dt.timedelta(days=i + 1)
+            match = conn.execute(
+                "INSERT INTO match (mode, status, played_at, map) "
+                "VALUES ('premier', 'ready', %s, 'de_mirage') RETURNING id",
+                (played,),
+            ).fetchone()
+            assert match is not None
+            conn.execute(
+                "INSERT INTO match_source (match_id, kind, external_id) "
+                "VALUES (%s, 'valve_bot', %s)",
+                (match[0], str(match[0])),
+            )
+            for steam in (ME, MATE):
+                conn.execute(
+                    "INSERT INTO match_player (match_id, steam_id, team, name, rounds_on_team, "
+                    "rank) VALUES (%s, %s, 'A', 'p', 24, 21000)",
+                    (match[0], steam),
+                )
+            for metric, value in ((TRADED, 30.0), (DEATHS, 15.0)):
+                conn.execute(
+                    "INSERT INTO metric_value (match_id, steam_id, scope, metric_id, version, "
+                    "params_hash, value) VALUES (%s, %s, 'match', %s, '1.0.0', 'default', %s)",
+                    (match[0], ME, metric, value),
+                )
+            for r in range(1, 5):
+                for steam, dead in ((ME, True), (MATE, False)):
+                    conn.execute(
+                        """
+                        INSERT INTO round_player (match_id, round, steam_id, team, side, kills,
+                            deaths, assists, flash_assists, damage, survived, death_tick,
+                            opening_kill, opening_death, setup_place, team_won)
+                        VALUES (%s, %s, %s, 'A', 'T', 0, %s, 0, 0, 0, %s, %s, false, false,
+                                'Palace', false)
+                        """,
+                        (match[0], r, steam, int(dead), not dead, 100 * r if dead else None),
+                    )
+                conn.execute(
+                    """
+                    INSERT INTO kill (match_id, tick, round, seq, attacker, victim, victim_bot,
+                        flash_assist, weapon, headshot, wallbang, through_smoke, attacker_blind,
+                        is_team_kill, is_suicide, victim_place)
+                    VALUES (%s, %s, %s, 0, 5, %s, false, false, 'ak47', false, false, false,
+                            false, false, false, 'Palace')
+                    """,
+                    (match[0], 100 * r, r, ME),
+                )
+        for band in (17_500, 20_000):
+            conn.execute(
+                """
+                INSERT INTO level_reference (mode, band_low, band_high, used_low, used_high,
+                    metric_id, version, basis, value, p10, p90, quantiles, player_matches,
+                    players, rounds)
+                VALUES ('premier', %s, %s, %s, %s, %s, '1.0.0', 'value', 60, 44, 76, %s, 400,
+                        275, 9000)
+                """,
+                (band, band + 2500, band, band + 2500, TRADED, SPREAD),
+            )
+        TOKENS.update({s: add_user(conn, s) for s in (ME, STRANGER, DEMO)})
+        # A match ME's team sent for itself, the most recent, at another rank: ME sees it, but it
+        # is the team's alone, so it counts neither in the habits nor for the band.
+        user = conn.execute("SELECT id FROM app_user WHERE steam_id = %s", (ME,)).fetchone()
+        assert user is not None
+        team = conn.execute(
+            "INSERT INTO workspace (kind, name, slug, created_by) "
+            "VALUES ('team', 't', 'team-habits', %s) RETURNING id",
+            (user[0],),
+        ).fetchone()
+        assert team is not None
+        role = conn.execute(
+            "INSERT INTO workspace_role (workspace_id, name, permissions) "
+            "VALUES (%s, 'owner', ARRAY['*']) RETURNING id",
+            (team[0],),
+        ).fetchone()
+        assert role is not None
+        conn.execute(
+            "INSERT INTO membership (workspace_id, user_id, role_id) VALUES (%s, %s, %s)",
+            (team[0], user[0], role[0]),
+        )
+        source = conn.execute(
+            "INSERT INTO ingest_source (workspace_id, kind) VALUES (%s, 'upload') RETURNING id",
+            (team[0],),
+        ).fetchone()
+        assert source is not None
+        sent = conn.execute(
+            "INSERT INTO match (mode, status, played_at, map) "
+            "VALUES ('premier', 'ready', %s, 'de_mirage') RETURNING id",
+            (now - dt.timedelta(hours=1),),
+        ).fetchone()
+        assert sent is not None
+        conn.execute(
+            "INSERT INTO match_source (match_id, kind, external_id, source_id) "
+            "VALUES (%s, 'upload', %s, %s)",
+            (sent[0], str(sent[0]), source[0]),
+        )
+        conn.execute(
+            "INSERT INTO match_player (match_id, steam_id, team, name, rounds_on_team, rank) "
+            "VALUES (%s, %s, 'A', 'p', 24, 5000)",
+            (sent[0], ME),
+        )
+        for (match_id,) in conn.execute("SELECT id FROM match").fetchall():
+            refresh_access(conn, match_id)
+        assert conn.execute(
+            "SELECT reason FROM workspace_match WHERE match_id = %s", (sent[0],)
+        ).fetchall() == [("team",)]
+        session = conn.execute(
+            """
+            INSERT INTO play_session (steam_id, started_at, ended_at, matches, rounds,
+                reference_from, reference_to, reference_matches, reference_rounds, enough, params)
+            VALUES (%s, %s, %s, 1, 24, %s, %s, 6, 140, true, %s) RETURNING id
+            """,
+            (ME, now, now, now.date(), now.date(), Jsonb({"min_matches": 5})),
+        ).fetchone()
+        assert session is not None
+    return uuid.UUID(str(session[0]))
+
+
+@pytest.fixture
+def client(session_id: uuid.UUID) -> Iterator[TestClient]:
+    settings = Settings(
+        database_url=URL,
+        public_url="http://testserver",
+        web_url="http://web",
+        cookie_secure=False,
+        demo_steam_id=DEMO,
+    )
+    with TestClient(create_app(settings)) as client:
+        yield client
+
+
+def as_player(client: TestClient, steam_id: int) -> TestClient:
+    client.cookies.set(COOKIE, TOKENS[steam_id])
+    return client
+
+
+def test_my_habits(client: TestClient) -> None:
+    body = as_player(client, ME).get("/me/habits").json()
+    assert (body["window_days"], body["matches"], body["compared_matches"]) == (30, 10, 10)
+    assert body["min_matches"] == 8
+    assert body["band"] == {
+        "low": 20_000,
+        "high": 22_500,
+        "source": "premier",
+        "used_low": 20_000,
+        "used_high": 22_500,
+        "players": 275,
+    }
+    assert body["reference"] == "level"
+    ids = [h["id"] for h in body["habits"]]
+    assert ids == [
+        TRADED,
+        "pos.recurring_death_spot:de_mirage:t:Palace",
+        "pos.setup_diversity:de_mirage:t",
+    ]
+    traded = body["habits"][0]
+    assert traded["value"] == pytest.approx(0.30)
+    assert traded["median"] == pytest.approx(0.60)
+    assert traded["percentile"] == 0
+    assert traded["cases"] == 150
+    assert traded["cost"] == pytest.approx(45.0)
+    assert len(traded["evidence"]) == 6  # untraded deaths, most recent first
+    spot = body["habits"][1]
+    assert (spot["map"], spot["side"], spot["zone"], spot["value"]) == (
+        "de_mirage",
+        "T",
+        "Palace",
+        1.0,
+    )
+    assert spot["percentile"] is None
+    # Metrics without a reference are listed with the reason.
+    assert {"id": "duel.isolated_death_pct", "reason": "no_reference"} in body["not_enough"]
+
+
+def test_the_band_above_is_capped_at_the_highest_published(client: TestClient) -> None:
+    body = as_player(client, ME).get("/me/habits?reference=above").json()
+    assert body["reference"] == "above"
+    assert (body["band"]["low"], body["band"]["used_low"]) == (20_000, 20_000)
+    assert as_player(client, ME).get("/me/habits?reference=other").status_code == 422
+
+
+def test_a_stranger_has_no_habits_of_mine(client: TestClient) -> None:
+    body = as_player(client, STRANGER).get("/me/habits").json()
+    assert (body["matches"], body["habits"], body["band"]["low"]) == (0, [], None)
+
+
+def test_the_settings(client: TestClient) -> None:
+    me = as_player(client, ME)
+    assert me.put("/me/settings/habits", json={"reference": "level", "band": 15_000}).json() == {
+        "detail": "band_invalid"
+    }
+    assert (
+        me.put("/me/settings/habits", json={"reference": "level", "band": 1234}).status_code == 422
+    )
+    assert (
+        me.put("/me/settings/habits", json={"reference": "above", "band": 17_500}).status_code
+        == 204
+    )
+    body = me.get("/me/habits").json()
+    assert (body["reference"], body["band"]["low"], body["band"]["source"]) == (
+        "above",
+        17_500,
+        "manual",
+    )
+    assert body["band"]["used_low"] == 20_000  # the band above 17,500
+    assert (
+        me.put("/me/settings/habits", json={"reference": "level", "band": None}).status_code == 204
+    )
+    assert me.get("/me/habits").json()["band"]["source"] == "premier"
+
+
+def test_the_report_recalls_the_costliest_habit(client: TestClient, session_id: uuid.UUID) -> None:
+    report = as_player(client, ME).get(f"/sessions/{session_id}").json()
+    assert report["top_habit"]["id"] == TRADED
+
+
+def test_anonymous_and_demo(client: TestClient) -> None:
+    client.cookies.clear()
+    assert client.get("/me/habits").status_code == 401
+    assert (
+        client.put("/me/settings/habits", json={"reference": "level", "band": None}).status_code
+        == 401
+    )
+    demo = as_player(client, DEMO)
+    assert demo.get("/me/habits").status_code == 200
+    assert (
+        demo.put("/me/settings/habits", json={"reference": "level", "band": None}).status_code
+        == 403
+    )

@@ -316,6 +316,10 @@ copy of an upload it was stopped in the middle of (`store/demos/*.part`).
 | `clips-cache` | with an SFTP clip store, the copies of the clips last watched (2 GB at most) | no |
 | `clips-sftp` | empty, unless you keep the SFTP clip store's key in it (see "Team clips") | no: keep the key elsewhere too |
 
+## Habits
+
+The habits page compares a player's last 30 days with the Premier players of their level, from the level references the worker publishes (a band needs 20 players and 300 player-matches of collected Premier matches, see `docs/advice.md`). A small instance has no band published: the page then shows the player's own position habits alone, and says why the rest is missing (`docs/habits.md`).
+
 ## FACEIT matches
 
 Players send FACEIT demos as files from the upload page. With `UNTRADED_FACEIT_LINKS=on`, the
@@ -482,6 +486,7 @@ followed by the collector. The worker's `erase_player` job then deletes:
 - their account, with their sources and encrypted codes, consents, sign-in sessions, votes,
   invitation and personal workspace;
 - the extension's token, and which FACEIT matches they imported;
+- their habit settings;
 - their play sessions, advice and aggregates;
 - the matches no other user played in: rows, Parquet and raw demo;
 - their memberships and their rows of every roster (history included).

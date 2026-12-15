@@ -15,6 +15,8 @@ The other rules that fired are not lost: they appear under the priorities as **o
 
 The rules are open, like the metrics: `untraded.advice` (MIT).
 
+What the player always does over 30 days, against a level, is not a session's finding: see the habits (`docs/habits.md`). The report recalls the costliest one above its priorities.
+
 ## References
 
 A session is compared with, in this order:

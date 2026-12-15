@@ -131,6 +131,12 @@ def test_level_references_are_computed_from_the_database(conn: psycopg.Connectio
     )
     assert levels.level_reference(conn, 3_000).is_empty()
     assert levels.level_reference(conn, None).is_empty()
+    # The 21 quantiles are stored as an array, under the same guards as the spread.
+    stored = conn.execute(
+        "SELECT quantiles FROM level_reference WHERE band_low = 17500 AND metric_id = 'base.kills'"
+    ).fetchone()
+    assert stored is not None
+    assert stored[0] == [pytest.approx(1.0)] * 21
 
 
 def test_the_spread_is_the_percentiles_of_the_per_match_values() -> None:
@@ -141,6 +147,31 @@ def test_the_spread_is_the_percentiles_of_the_per_match_values() -> None:
     assert spread[KAST] == (pytest.approx(72.0), pytest.approx(92.0))
     # A total is spread per round (20 kills in 20 rounds, everywhere).
     assert spread[KILLS] == (pytest.approx(1.0), pytest.approx(1.0))
+
+
+def test_the_quantiles_are_every_fifth_percentile_of_the_same_values() -> None:
+    band = levels.levels(rows(25, 15, 18_000, kast=70)).filter(pl.col("band_low") == 17_500)
+    kast = band.filter(pl.col("metric_id") == KAST).row(0, named=True)
+    quantiles = kast["quantiles"]
+    assert len(quantiles) == 21
+    # Ends included: the smallest and the largest per-match values (70 and 94).
+    assert (quantiles[0], quantiles[-1]) == (pytest.approx(70.0), pytest.approx(94.0))
+    # The 10th and 90th are the spread; the 50th is the median.
+    assert (quantiles[2], quantiles[18]) == (pytest.approx(kast["p10"]), pytest.approx(kast["p90"]))
+    assert quantiles[10] == pytest.approx(kast["value"])
+    assert quantiles == sorted(quantiles)
+
+
+def test_no_quantiles_where_the_spread_is_not_published() -> None:
+    data = rows(25, 15, 18_000).with_columns(
+        pl.when((pl.col("metric_id") == KAST) & (pl.col("steam_id") >= 18_000_000 + 5))
+        .then(None)
+        .otherwise(pl.col("value"))
+        .alias("value")
+    )
+    band = levels.levels(data).filter(pl.col("band_low") == 17_500)
+    assert band.filter(pl.col("metric_id") == KAST)["quantiles"].to_list() == [None]
+    assert band.filter(pl.col("metric_id") == KILLS)["quantiles"].null_count() == 0
 
 
 def test_a_total_is_spread_per_round_whatever_the_match_length() -> None:
