@@ -203,6 +203,7 @@ def test_my_habits(client: TestClient) -> None:
     assert traded["value"] == pytest.approx(0.30)
     assert traded["median"] == pytest.approx(0.60)
     assert traded["percentile"] == 0
+    assert traded["percentile_reason"] is None
     assert traded["cases"] == 150
     assert traded["cost"] == pytest.approx(45.0)
     assert len(traded["evidence"]) == 6  # untraded deaths, most recent first

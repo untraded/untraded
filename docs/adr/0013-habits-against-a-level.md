@@ -13,14 +13,15 @@ A first version, written before this ADR was accepted, placed the player's **typ
 
 ## Decision
 
-- Each band publishes a **random-effects model** of its per-match values per metric: the mean, the pooled within-player variance (from the players with at least two matches) and the between-player variance (total less within, floored at 0: the method of moments). Both variances need 30 such players, under the same guards as `p10` and `p90`.
-- A player with N matches of mean x sits at Φ((x − mean) / √(between_var + within_var / N)) among the band's **players**, low on the bad side. A habit needs chance alone to give it at most 5 % of the time (a binomial count of bad cases, or a sign test) **and** a percentile of at most 25. Both: a month of data makes small gaps certain, and a wide gap over few cases is noise.
+- Each band publishes a **random-effects model** of its per-match values per metric: the mean, the pooled within-player variance (from the players with at least two matches) and the between-player variance (total less within, floored at 0: the method of moments). The within-player variance is pooled from 10 such players (else the total variance stands in), the between-player one needs 30; all under the same guards as `p10` and `p90`.
+- A habit needs chance alone to give it at most 5 % of the time (a binomial count of bad cases, or a sign test) **and** a gap of at least 0.35 within-player standard deviation from the band's mean, on the bad side. Both: a month of data makes small gaps certain, and a wide gap over few cases is noise. The within-player variance is pooled from 10 players seen twice, else replaced by the total variance (an upper bound, so the rule only gets stricter).
+- A player with N matches of mean x is **placed** at Φ((x − mean) / √(between_var + within_var / N)) among the band's **players**, low on the bad side, only when `between_var` is published (30 players seen twice); otherwise the percentile is null (`few_repeat_players`). The habit does not depend on it: in production on 15/12, the Premier bands from 12,500 to 27,499 held 12 such players out of 291, and a rule resting on the percentile would never fire.
 - Only Premier matches served by Valve are compared with a level (as the references themselves); positions compare the player with themself, since no level says where to stand.
 - **Computed when read**, by the API, from the database: about 20 matches a player, always current, no table to keep in step with recomputations and erasures. The API does not depend on the analysis library (Polars, the parser): the rules are a small pure module of the API, and the measurement command is the API's (`untraded-api habits-report`).
 
 ## Consequences
 
 - No point of a band's distribution is published for the habits: a variance does not single out a match or a player.
-- The corpus holds about 1.5 matches per player: the between-player variance needs bands with 30 players seen twice, which small instances and thin bands lack. Those metrics are `no_reference` until then.
+- Players are not ranked until bands hold 30 players seen twice; habits are told meanwhile.
 - The habits move as soon as a match is analysed or the references are recomputed; a report's recalled habit is the one of the moment it is read, not of the session.
 - A small instance with no band published shows the position habits alone.

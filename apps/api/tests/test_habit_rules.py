@@ -99,17 +99,28 @@ def test_a_trait_far_below_the_band_is_a_habit() -> None:
     assert habit.cost == pytest.approx(45.0)
 
 
+def test_without_a_between_player_variance_a_habit_has_no_percentile() -> None:
+    # Fewer than 30 players of the band seen twice: told, but not placed among the players.
+    matches = [match(i, values=deaths(30.0)) for i in range(10)]
+    found = rules.habits(matches, band(**{TRADED: reference(between=None)}), VERSIONS)
+    habit = next(h for h in found.habits if h.id == TRADED)
+    assert habit.percentile is None
+    assert habit.percentile_reason == "few_repeat_players"
+    placed = rules.habits(matches, band(**{TRADED: reference()}), VERSIONS).habits[0]
+    assert placed.percentile == 0
+    assert placed.percentile_reason is None
+
+
 def test_a_sure_but_small_gap_is_not_a_habit() -> None:
-    # 800 deaths: chance alone never gives 43 % untraded, but the player is at the 29th percentile.
+    # 800 deaths: chance alone never gives 43 % untraded, but 3 points under the band's 60 are
+    # less than 0.35 of a match-to-match standard deviation (10).
     matches = [match(i, values=deaths(57.0, 40)) for i in range(20)]
-    assert rules.percentile(57.0, 20, reference(), "low_is_bad") > rules.MAX_PERCENTILE
     found = rules.habits(matches, band(**{TRADED: reference()}), VERSIONS)
     assert all(h.id != TRADED for h in found.habits)
 
 
 def test_a_wide_gap_by_chance_is_not_a_habit() -> None:
     matches = [match(i, values=deaths(46.0, 3)) for i in range(8)]  # 24 deaths only
-    assert rules.percentile(46.0, 8, reference(), "low_is_bad") <= rules.MAX_PERCENTILE
     found = rules.habits(matches, band(**{TRADED: reference()}), VERSIONS)
     assert all(h.id != TRADED for h in found.habits)
 
@@ -128,8 +139,8 @@ def test_why_a_metric_could_not_be_told() -> None:
     matches = [match(i, values=deaths(30.0)) for i in range(10)]
     no_band = rules.habits(matches, rules.Band(None, None, None, None, None, None), VERSIONS)
     assert {m.reason for m in no_band.not_enough} == {"no_band"}
-    # Too few players with two matches in the band: no variances, no percentile.
-    unmodelled = rules.habits(matches, band(**{TRADED: reference(between=None)}), VERSIONS)
+    # No within-player variance (the band's spread is not published): nothing to tell.
+    unmodelled = rules.habits(matches, band(**{TRADED: reference(within=None)}), VERSIONS)
     assert rules.Missing(TRADED, "no_reference") in unmodelled.not_enough
     stale = rules.habits(matches, band(**{TRADED: reference()}), {**VERSIONS, TRADED: "2.0.0"})
     assert rules.Missing(TRADED, "no_reference") in stale.not_enough

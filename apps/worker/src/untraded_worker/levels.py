@@ -23,11 +23,13 @@ widening the band one step on each side until there are `MIN_PLAYER_MATCHES` row
 - for the habits (`GET /me/habits`), a random-effects model of the same per-match values, under
   the same guards as the spread (null when it is): their `mean`; the **within-player variance**
   `within_var`, the pooled variance of each player's own values over the players with at least
-  two of them (`variance_players`); the **between-player variance** `between_var`, the total
-  variance less the within one, floored at 0 (the method of moments). Both variances are null
-  below `MIN_VARIANCE_PLAYERS` such players. A variance is not a point of the distribution: no
-  value of one player is published. A player with N matches of mean x is then placed among the
-  band's players at Φ((x - mean) / √(between_var + within_var / N)).
+  two of them (`variance_players`), from `MIN_WITHIN_PLAYERS` such players, else the total
+  variance of the values (an upper bound: it holds the between-player part too); the
+  **between-player variance** `between_var`, the total variance less the pooled within one,
+  floored at 0 (the method of moments), only from `MIN_VARIANCE_PLAYERS` such players. A variance
+  is not a point of the distribution: no value of one player is published. A player with N
+  matches of mean x is then placed among the band's players at
+  Φ((x - mean) / √(between_var + within_var / N)).
 
 Rows of matches the player played for fewer than `MIN_ROUNDS` rounds (a quick abandon) are left
 out. The worker recomputes everything when idle, every `EVERY`.
@@ -58,8 +60,11 @@ of the rows and fifteen with one each are about 5, ten heavy ones and ten with a
 A head count alone would not tell, and a share of the values relative to the pool would stop
 publishing as the pool grows (most players of a band appear once)."""
 MIN_VARIANCE_PLAYERS = 30
-"""Players with at least two values a metric's variances need: fewer, and they are not published
-(a between-player variance from a handful of players says little, and would rest on them)."""
+"""Players with at least two values the between-player variance needs: fewer, and it is not
+published (from a handful of players it says little, and would rest on them)."""
+MIN_WITHIN_PLAYERS = 10
+"""Players with at least two values the pooled within-player variance needs; fewer, and the
+total variance of the values stands in for it."""
 EVERY = dt.timedelta(hours=1)
 LOCK = 0x756E7472_00000001
 """Advisory lock key held while `level_reference` is rewritten."""
@@ -136,21 +141,17 @@ def aggregate(rows: pl.DataFrame) -> pl.DataFrame:
         .join(_within(rows), on=["metric_id", "version"], how="left")
         .with_columns(pl.col("variance_players").fill_null(0))
         .with_columns(
-            *(
-                pl.when(
-                    pl.col("mean").is_not_null()
-                    & (pl.col("variance_players") >= MIN_VARIANCE_PLAYERS)
-                )
-                .then(expr)
-                .alias(name)
-                for name, expr in (
-                    ("within_var", pl.col("within_var")),
-                    (
-                        "between_var",
-                        pl.max_horizontal(pl.col("total_var") - pl.col("within_var"), pl.lit(0.0)),
-                    ),
-                )
+            pl.when(
+                pl.col("mean").is_not_null() & (pl.col("variance_players") >= MIN_VARIANCE_PLAYERS)
             )
+            .then(pl.max_horizontal(pl.col("total_var") - pl.col("within_var"), pl.lit(0.0)))
+            .alias("between_var"),
+            pl.when(pl.col("mean").is_null())
+            .then(None)
+            .when(pl.col("variance_players") >= MIN_WITHIN_PLAYERS)
+            .then(pl.col("within_var"))
+            .otherwise(pl.col("total_var"))
+            .alias("within_var"),
         )
         .select(
             "metric_id",

@@ -66,7 +66,10 @@ class HabitOut(BaseModel):
     unit: Literal["share", "per_round", "count", "seconds", "units", "dollars"]
     percentile: int | None
     """Where the player falls among the band's players, 0-100, low on the bad side (random-effects
-    model of the band); null for a position."""
+    model of the band); null for a position, or when the band has too few players seen twice."""
+    percentile_reason: Literal["few_repeat_players"] | None
+    """Why `percentile` is null for a metric compared with the band: `few_repeat_players` (fewer
+    than 30 players of the band seen at least twice). Null otherwise, and for a position."""
     direction: Literal["low_is_bad", "high_is_bad"]
     cases: int
     """What the value stands on over the window: deaths, duels, rounds..."""
@@ -334,6 +337,7 @@ def _habit(h: rules.Found) -> HabitOut:
         median=h.median,
         unit=h.unit,
         percentile=h.percentile,
+        percentile_reason=h.percentile_reason,
         direction=h.direction,
         cases=h.cases,
         chance=h.chance,
@@ -402,6 +406,7 @@ def report(db: Database) -> dict[str, Any]:
     measured = 0
     per_player: Counter[int] = Counter()
     fired: Counter[str] = Counter()
+    unplaced: Counter[str] = Counter()
     missing: dict[str, Counter[str]] = defaultdict(Counter)
     bands: Counter[str] = Counter()
     errors = 0
@@ -420,6 +425,8 @@ def report(db: Database) -> dict[str, Any]:
         bands[found.band.source or "none"] += 1
         for habit in found.habits:
             fired[habit.metric_id] += 1
+            if habit.percentile_reason is not None:
+                unplaced[habit.metric_id] += 1
         for item in found.not_enough:
             missing[item.reason][item.id] += 1
     catalogue = [h.metric for h in rules.CATALOGUE] + [rules.DEATH_SPOT]
@@ -432,5 +439,6 @@ def report(db: Database) -> dict[str, Any]:
         "habits_per_player": {str(k): v for k, v in sorted(per_player.items())},
         "fired": {m: fired[m] for m in catalogue},
         "never_fired": [m for m in catalogue if not fired[m]],
+        "fired_without_percentile": dict(unplaced),
         "not_enough": {reason: dict(counts) for reason, counts in sorted(missing.items())},
     }

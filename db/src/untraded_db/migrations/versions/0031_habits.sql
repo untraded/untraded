@@ -8,7 +8,8 @@ SET LOCAL lock_timeout = '5s';
 -- A random-effects model of the band's per-match values (totals per round), under the same
 -- guards as `p10` and `p90` (null otherwise): their mean, the pooled within-player variance over
 -- the players with at least two values (`variance_players` of them), and the between-player
--- variance (total less within, floored at 0). Both variances are null below 30 such players.
+-- variance (total less within, floored at 0). Below 10 such players the total variance stands in
+-- for the within one; the between one is null below 30.
 -- A player's mean over their window is placed among the band's players with them.
 ALTER TABLE level_reference
     ADD COLUMN mean double precision,

@@ -8,17 +8,19 @@ departs from its player's habits. Here the habits themselves are compared with a
 
 - **Duels and trades, economy and end of round**: one habit per metric of `CATALOGUE`, over the
   player's Premier matches served by Valve (as the level references: a sent demo can be edited).
-  The player's value is the **mean** of their per-match values over the window. It is placed
-  among the band's **players**, not its matches, with the band's random-effects model
-  (`level_reference.mean`, `within_var`, `between_var`): a player with N matches of mean x sits
-  at Φ((x - mean) / √(between_var + within_var / N)). Their **percentile** is oriented so that
-  low is the bad side. It is a habit when chance alone rarely gives it (`MAX_CHANCE`) **and**
-  the percentile is at most `MAX_PERCENTILE`. The test: for a percentage, a binomial count of the
-  bad cases pooled over the window at the band's median rate (a sign test when that rate is 0
-  or 1); otherwise, a sign test of the per-match values against the band's median.
+  The player's value is the **mean** of their per-match values over the window. It is a habit
+  when chance alone rarely gives it (`MAX_CHANCE`) **and** the gap is large enough
+  (`MIN_EFFECT`): the player's mean lies on the bad side of the band's mean by at least
+  `MIN_EFFECT` times √within_var, and is also worse than the band's median it is shown against. The
+  test: for a percentage, a binomial count of the bad cases pooled over the window at the band's
+  median rate (a sign test when that rate is 0 or 1); otherwise, a sign test of the per-match
+  values against the band's median.
 
-  Why players and not matches: the median of 8 to 30 matches always lies in the middle half of
-  single matches, so placing it among matches found nothing on the corpus.
+  The **percentile** places the player among the band's **players** with its random-effects
+  model: a player with N matches of mean x sits at Φ((x - mean) / √(between_var + within_var /
+  N)), low on the bad side. It needs `between_var`, which needs 30 players seen at least twice;
+  without it the percentile is null (`percentile_reason` = `few_repeat_players`), and the habit
+  stands on the test and the size of the gap alone.
 - **Positions**: no level can say where a player should stand on a map, so these are the
   player's own, per map and side, over every match of the window: a zone where they keep dying
   untraded (`pos.recurring_death_spot`).
@@ -53,8 +55,9 @@ MAX_CHANCE = 0.05
 `advice.max_chance` (0.2): a month is not an evening, and the page lists every habit at once."""
 BAND = 2500
 """The width of a Premier rating band (`untraded_worker.levels.BAND`)."""
-MAX_PERCENTILE = 25
-"""A habit puts the player among the band's players on the bad side, at most this percentile."""
+MIN_EFFECT = 0.35
+"""A habit's gap to the band's mean, in within-player standard deviations (√within_var), at least:
+the test alone would call a tiny gap a habit over a month of matches."""
 EVIDENCE = 6
 """Rounds of proof per habit."""
 TRADE_WINDOW_S = 5.0
@@ -73,6 +76,7 @@ Family = Literal["duels", "economy", "positions"]
 Direction = Literal["low_is_bad", "high_is_bad"]
 Unit = Literal["share", "per_round", "count", "seconds", "units", "dollars"]
 Reason = Literal["too_few_cases", "no_band", "no_reference"]
+PercentileReason = Literal["few_repeat_players"]
 
 
 @dataclass(frozen=True)
@@ -171,7 +175,8 @@ class Reference:
 
     @property
     def modelled(self) -> bool:
-        return None not in (self.value, self.mean, self.within_var, self.between_var)
+        """Enough to tell a habit: the median, the mean and the within-player variance."""
+        return None not in (self.value, self.mean, self.within_var)
 
 
 @dataclass(frozen=True)
@@ -231,6 +236,8 @@ class Found:
     side: str | None = None
     zone: str | None = None
     evidence: tuple[RoundRef, ...] = ()
+    percentile_reason: PercentileReason | None = None
+    """Why `percentile` is null for a metric compared with the band."""
 
 
 @dataclass(frozen=True)
@@ -278,7 +285,7 @@ def percentile(x: float, matches: int, reference: Reference, direction: Directio
     low on the bad side: Φ((x - mean) / √(between_var + within_var / matches))."""
     if not math.isfinite(x) or matches < 1:
         raise ValueError("a finite mean over at least one match expected")
-    if not reference.modelled:
+    if not reference.modelled or reference.between_var is None:
         raise ValueError("a reference without its model")
     assert reference.mean is not None
     assert reference.within_var is not None
@@ -340,11 +347,22 @@ def compared(
             return None
     scale = 100.0 if habit.share else 1.0
     reference_value = reference.value
-    placed = percentile(typical, len(pairs), reference, habit.direction)
+    assert reference.mean is not None
+    assert reference.within_var is not None
+    gap = reference.mean - typical if habit.direction == "low_is_bad" else typical - reference.mean
     # Also worse than the band's median it is shown against (a skewed metric can put the mean
     # and the median apart).
-    if placed > MAX_PERCENTILE or not _worse(habit, typical, reference_value):
+    if (
+        gap <= 0.0
+        or gap < MIN_EFFECT * math.sqrt(reference.within_var)
+        or not _worse(habit, typical, reference_value)
+    ):
         return None
+    placed = (
+        None
+        if reference.between_var is None
+        else percentile(typical, len(pairs), reference, habit.direction)
+    )
     bad_rate = (
         1 - reference_value / 100 if habit.direction == "low_is_bad" else reference_value / 100
     )
@@ -385,6 +403,7 @@ def compared(
         median=reference_value / scale,
         unit=habit.unit,
         percentile=placed,
+        percentile_reason=None if placed is not None else "few_repeat_players",
         direction=habit.direction,
         cases=round(total),
         chance=chance,

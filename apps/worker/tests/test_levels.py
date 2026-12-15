@@ -131,12 +131,13 @@ def test_level_references_are_computed_from_the_database(conn: psycopg.Connectio
     )
     assert levels.level_reference(conn, 3_000).is_empty()
     assert levels.level_reference(conn, None).is_empty()
-    # The model is stored too: 20 players with 16 matches each, fewer than 30 for the variances.
+    # The model is stored too: 20 players with 16 matches each, enough for the within-player
+    # variance, fewer than 30 for the between-player one.
     stored = conn.execute(
         "SELECT mean, within_var, between_var, variance_players FROM level_reference "
         "WHERE band_low = 17500 AND metric_id = 'base.kills'"
     ).fetchone()
-    assert stored == (pytest.approx(1.0), None, None, 20)
+    assert stored == (pytest.approx(1.0), pytest.approx(0.0), None, 20)
 
 
 def test_the_spread_is_the_percentiles_of_the_per_match_values() -> None:
@@ -175,13 +176,32 @@ def test_the_variances_split_the_players_from_their_matches() -> None:
     assert (kills["within_var"], kills["between_var"]) == (pytest.approx(0.0), pytest.approx(0.0))
 
 
-def test_no_variances_from_too_few_players_with_two_matches() -> None:
-    # 25 players with 15 matches each: published, but fewer than 30 players for the variances.
+def test_no_between_player_variance_from_too_few_players_with_two_matches() -> None:
+    # 25 players with 15 matches each: fewer than 30 for the between-player variance, enough
+    # for the within-player one (each player always has the same KAST: none).
     band = levels.levels(rows(25, 15, 18_000)).filter(pl.col("band_low") == 17_500)
     kast = band.filter(pl.col("metric_id") == KAST).row(0, named=True)
     assert kast["mean"] is not None
     assert kast["variance_players"] == 25
-    assert (kast["within_var"], kast["between_var"]) == (None, None)
+    assert kast["within_var"] == pytest.approx(0.0)
+    assert kast["between_var"] is None
+
+
+def test_the_total_variance_stands_in_for_the_within_one_with_few_repeat_players() -> None:
+    # 300 players seen once, 5 seen twice: the pooled within-player variance would rest on 5.
+    once = rows(300, 1, 18_000)
+    twice = rows(5, 2, 18_000).with_columns(pl.col("steam_id") + 900)
+    data = pl.concat([once, twice])
+    kast = (
+        levels.levels(data)
+        .filter((pl.col("band_low") == 17_500) & (pl.col("metric_id") == KAST))
+        .row(0, named=True)
+    )
+    total = data.filter(pl.col("metric_id") == KAST)["value"].var()
+    assert isinstance(total, float)
+    assert kast["variance_players"] == 5
+    assert kast["within_var"] == pytest.approx(total)  # an upper bound: between-player included
+    assert kast["between_var"] is None
 
 
 def test_no_model_where_the_spread_is_not_published() -> None:
