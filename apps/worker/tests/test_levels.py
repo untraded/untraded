@@ -131,12 +131,12 @@ def test_level_references_are_computed_from_the_database(conn: psycopg.Connectio
     )
     assert levels.level_reference(conn, 3_000).is_empty()
     assert levels.level_reference(conn, None).is_empty()
-    # The 21 quantiles are stored as an array, under the same guards as the spread.
+    # The model is stored too: 20 players with 16 matches each, fewer than 30 for the variances.
     stored = conn.execute(
-        "SELECT quantiles FROM level_reference WHERE band_low = 17500 AND metric_id = 'base.kills'"
+        "SELECT mean, within_var, between_var, variance_players FROM level_reference "
+        "WHERE band_low = 17500 AND metric_id = 'base.kills'"
     ).fetchone()
-    assert stored is not None
-    assert stored[0] == [pytest.approx(1.0)] * 21
+    assert stored == (pytest.approx(1.0), None, None, 20)
 
 
 def test_the_spread_is_the_percentiles_of_the_per_match_values() -> None:
@@ -149,29 +149,54 @@ def test_the_spread_is_the_percentiles_of_the_per_match_values() -> None:
     assert spread[KILLS] == (pytest.approx(1.0), pytest.approx(1.0))
 
 
-def test_the_quantiles_are_every_fifth_percentile_of_the_same_values() -> None:
-    band = levels.levels(rows(25, 15, 18_000, kast=70)).filter(pl.col("band_low") == 17_500)
+def test_the_variances_split_the_players_from_their_matches() -> None:
+    # 35 players, 10 matches each: KAST is 70 + p, give or take 2 from one match to the next.
+    data = rows(35, 10, 18_000).with_columns(
+        pl.when(pl.col("metric_id") == KAST)
+        .then(
+            pl.col("value")
+            + pl.when(pl.col("match_id").str.contains(r"[02468]$")).then(2.0).otherwise(-2.0)
+        )
+        .otherwise(pl.col("value"))
+        .alias("value")
+    )
+    band = levels.levels(data).filter(pl.col("band_low") == 17_500)
     kast = band.filter(pl.col("metric_id") == KAST).row(0, named=True)
-    quantiles = kast["quantiles"]
-    assert len(quantiles) == 21
-    # Ends included: the smallest and the largest per-match values (70 and 94).
-    assert (quantiles[0], quantiles[-1]) == (pytest.approx(70.0), pytest.approx(94.0))
-    # The 10th and 90th are the spread; the 50th is the median.
-    assert (quantiles[2], quantiles[18]) == (pytest.approx(kast["p10"]), pytest.approx(kast["p90"]))
-    assert quantiles[10] == pytest.approx(kast["value"])
-    assert quantiles == sorted(quantiles)
+    values = data.filter(pl.col("metric_id") == KAST)["value"]
+    total = values.var()
+    assert isinstance(total, float)
+    assert kast["mean"] == pytest.approx(values.mean())
+    assert kast["variance_players"] == 35
+    # Five matches at +2 and five at -2: each player's sample variance is 10 x 4 / 9.
+    assert kast["within_var"] == pytest.approx(40 / 9)
+    assert kast["between_var"] == pytest.approx(total - 40 / 9)
+    # Kills are the same everywhere: no variance at all, but published.
+    kills = band.filter(pl.col("metric_id") == KILLS).row(0, named=True)
+    assert (kills["within_var"], kills["between_var"]) == (pytest.approx(0.0), pytest.approx(0.0))
 
 
-def test_no_quantiles_where_the_spread_is_not_published() -> None:
-    data = rows(25, 15, 18_000).with_columns(
+def test_no_variances_from_too_few_players_with_two_matches() -> None:
+    # 25 players with 15 matches each: published, but fewer than 30 players for the variances.
+    band = levels.levels(rows(25, 15, 18_000)).filter(pl.col("band_low") == 17_500)
+    kast = band.filter(pl.col("metric_id") == KAST).row(0, named=True)
+    assert kast["mean"] is not None
+    assert kast["variance_players"] == 25
+    assert (kast["within_var"], kast["between_var"]) == (None, None)
+
+
+def test_no_model_where_the_spread_is_not_published() -> None:
+    data = rows(35, 10, 18_000).with_columns(
         pl.when((pl.col("metric_id") == KAST) & (pl.col("steam_id") >= 18_000_000 + 5))
         .then(None)
         .otherwise(pl.col("value"))
         .alias("value")
     )
-    band = levels.levels(data).filter(pl.col("band_low") == 17_500)
-    assert band.filter(pl.col("metric_id") == KAST)["quantiles"].to_list() == [None]
-    assert band.filter(pl.col("metric_id") == KILLS)["quantiles"].null_count() == 0
+    kast = (
+        levels.levels(data)
+        .filter((pl.col("band_low") == 17_500) & (pl.col("metric_id") == KAST))
+        .row(0, named=True)
+    )
+    assert (kast["mean"], kast["within_var"], kast["between_var"]) == (None, None, None)
 
 
 def test_a_total_is_spread_per_round_whatever_the_match_length() -> None:

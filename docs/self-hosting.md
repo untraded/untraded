@@ -318,7 +318,7 @@ copy of an upload it was stopped in the middle of (`store/demos/*.part`).
 
 ## Habits
 
-The habits page compares a player's last 30 days with the Premier players of their level, from the level references the worker publishes (a band needs 20 players and 300 player-matches of collected Premier matches, see `docs/advice.md`). A small instance has no band published: the page then shows the player's own position habits alone, and says why the rest is missing (`docs/habits.md`).
+The habits page compares a player's last 30 days with the Premier players of their level, from the level references the worker publishes (a band needs 20 players and 300 player-matches of collected Premier matches, see `docs/advice.md`). A small instance has no band published: the page then shows the player's own position habits alone, and says why the rest is missing (`docs/habits.md`). `untraded-api habits-report` (in the `api` container) prints anonymous aggregates of your users' habits, to see how often each fires.
 
 ## FACEIT matches
 

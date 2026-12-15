@@ -5,13 +5,16 @@
 
 SET LOCAL lock_timeout = '5s';
 
--- The 0th, 5th, ..., 100th percentiles of the per-match values of the band (totals per round),
--- linear interpolation, as `p10` and `p90`, and published under the same guards (null otherwise).
--- A player's typical match is placed among them. The ends are single matches: the API never
--- sends the array to a client, only a percentile.
+-- A random-effects model of the band's per-match values (totals per round), under the same
+-- guards as `p10` and `p90` (null otherwise): their mean, the pooled within-player variance over
+-- the players with at least two values (`variance_players` of them), and the between-player
+-- variance (total less within, floored at 0). Both variances are null below 30 such players.
+-- A player's mean over their window is placed among the band's players with them.
 ALTER TABLE level_reference
-    ADD COLUMN quantiles double precision[]
-        CHECK (quantiles IS NULL OR (cardinality(quantiles) = 21 AND array_ndims(quantiles) = 1));
+    ADD COLUMN mean double precision,
+    ADD COLUMN within_var double precision CHECK (within_var >= 0),
+    ADD COLUMN between_var double precision CHECK (between_var >= 0),
+    ADD COLUMN variance_players integer NOT NULL DEFAULT 0 CHECK (variance_players >= 0);
 
 -- The player's habit settings: the level to compare with (their own band, or the one above), and
 -- a band chosen by hand for a player without a recent Premier rating. No row: the defaults.

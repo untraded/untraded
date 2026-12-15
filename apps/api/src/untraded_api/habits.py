@@ -14,6 +14,7 @@ never sees its members' habits.
 import datetime as dt
 import logging
 import uuid
+from collections import Counter, defaultdict
 from typing import Annotated, Any, Literal
 
 import psycopg
@@ -21,7 +22,9 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 
 from untraded_api import habit_rules as rules
+from untraded_api.db import Database
 from untraded_api.deps import ConnDep, UserDep
+from untraded_api.settings import FIRST_REAL_STEAM_ID
 
 router = APIRouter(prefix="/me", tags=["habits"])
 log = logging.getLogger("untraded.api")
@@ -51,19 +54,19 @@ class RoundOut(BaseModel):
 
 class HabitOut(BaseModel):
     id: str
-    """The metric, or for a position `pos.<metric>:<map>:<side>[:<zone>]`."""
+    """The metric, or for a death spot `pos.recurring_death_spot:<map>:<side>:<zone>`."""
     family: Literal["duels", "economy", "positions"]
     metric_id: str
     version: str | None
     value: float
-    """The player's typical match: the median of their per-match values (a share 0-1 for a
-    percentage). For a death spot, the share of the side's untraded deaths in the zone; for the
-    setups, their diversity (0 = always the same zone)."""
+    """The player's mean of their per-match values over the window (a share 0-1 for a
+    percentage). For a death spot, the share of the side's untraded deaths in the zone."""
     median: float | None
-    """The band's median, in the same unit; null for a position."""
+    """The band's median of the per-match values, in the same unit; null for a position."""
     unit: Literal["share", "per_round", "count", "seconds", "units", "dollars"]
     percentile: int | None
-    """Where the typical match falls among the band's matches, 0-100; null for a position."""
+    """Where the player falls among the band's players, 0-100, low on the bad side (random-effects
+    model of the band); null for a position."""
     direction: Literal["low_is_bad", "high_is_bad"]
     cases: int
     """What the value stands on over the window: deaths, duels, rounds..."""
@@ -71,7 +74,7 @@ class HabitOut(BaseModel):
     """How likely chance alone gives it; null for a position."""
     rounds: int
     """Cases touched: for a percentage, the bad ones (untraded deaths, duels lost...); for a value,
-    its cases; for a position, the deaths in the zone or the rounds in the usual setup."""
+    its cases; for a death spot, the deaths in the zone."""
     cost: float
     map: str | None
     side: str | None
@@ -159,13 +162,6 @@ WHERE rp.steam_id = %(steam)s AND rp.match_id = ANY(%(matches)s::uuid[]) AND rp.
   AND m.map IS NOT NULL
 """
 
-SETUPS = """
-SELECT rp.match_id::text, rp.round, m.map, rp.side, rp.setup_place
-FROM round_player rp JOIN match m ON m.id = rp.match_id
-WHERE rp.steam_id = %(steam)s AND rp.match_id = ANY(%(matches)s::uuid[])
-  AND rp.setup_place IS NOT NULL AND m.map IS NOT NULL
-"""
-
 ROUNDS_PLAYED = """
 SELECT m.map, rp.side, count(*)
 FROM round_player rp JOIN match m ON m.id = rp.match_id
@@ -226,18 +222,19 @@ def _band(
     if compared is None:
         return rules.Band(own, source, None, None, None, None)
     rows = conn.execute(
-        "SELECT metric_id, version, value, quantiles, used_low, used_high, players "
+        "SELECT metric_id, version, value, mean, within_var, between_var, used_low, used_high, "
+        "players "
         "FROM level_reference WHERE mode = 'premier' AND band_low = %s",
         (compared,),
     ).fetchall()
-    references = {r[0]: rules.Reference(r[1], r[2], r[3]) for r in rows}
+    references = {r[0]: rules.Reference(r[1], r[2], r[3], r[4], r[5]) for r in rows}
     first = rows[0] if rows else None
     return rules.Band(
         own,
         source,
-        first[4] if first else None,
-        first[5] if first else None,
         first[6] if first else None,
+        first[7] if first else None,
+        first[8] if first else None,
         compared,
         references,
     )
@@ -286,7 +283,6 @@ def compute(
         band,
         versions,
         deaths=[rules.Death(*r) for r in conn.execute(DEATHS, shared)],
-        setups=[rules.Setup(*r) for r in conn.execute(SETUPS, shared)],
         evidence=_evidence(conn, shared),
         rounds_played={(r[0], r[1]): r[2] for r in conn.execute(ROUNDS_PLAYED, shared)},
     )
@@ -389,3 +385,52 @@ def set_habit_settings(body: HabitSettingsIn, conn: ConnDep, user: UserDep) -> N
         """,
         (user, body.reference, body.band),
     )
+
+
+def report(db: Database) -> dict[str, Any]:
+    """Anonymous aggregates of every real user's habits now, to measure the rules on an instance
+    (`untraded-api habits-report`): no Steam ID, name or user id in it. Read only: each user's
+    habits are computed as that user, as the page would, and nothing is written."""
+    with db.admin() as conn:
+        users = [
+            r[0]
+            for r in conn.execute(
+                "SELECT id FROM app_user WHERE deleted_at IS NULL AND steam_id >= %s",
+                (FIRST_REAL_STEAM_ID,),
+            )
+        ]
+    measured = 0
+    per_player: Counter[int] = Counter()
+    fired: Counter[str] = Counter()
+    missing: dict[str, Counter[str]] = defaultdict(Counter)
+    bands: Counter[str] = Counter()
+    errors = 0
+    for user in users:
+        try:
+            with db.transaction(user) as conn:
+                found = compute(conn, user, "level")
+                conn.rollback()  # read only, whatever happened
+        except (psycopg.Error, HTTPException):
+            errors += 1  # counted, never named; a bug in the rules still stops the report
+            continue
+        if found.matches < found.min_matches:
+            continue
+        measured += 1
+        per_player[len(found.habits)] += 1
+        bands[found.band.source or "none"] += 1
+        for habit in found.habits:
+            fired[habit.metric_id] += 1
+        for item in found.not_enough:
+            missing[item.reason][item.id] += 1
+    catalogue = [h.metric for h in rules.CATALOGUE] + [rules.DEATH_SPOT]
+    return {
+        "users": len(users),
+        "players_measured": measured,
+        "errors": errors,
+        "min_matches": rules.MIN_MATCHES,
+        "band_source": dict(bands),
+        "habits_per_player": {str(k): v for k, v in sorted(per_player.items())},
+        "fired": {m: fired[m] for m in catalogue},
+        "never_fired": [m for m in catalogue if not fired[m]],
+        "not_enough": {reason: dict(counts) for reason, counts in sorted(missing.items())},
+    }

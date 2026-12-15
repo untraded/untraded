@@ -6,6 +6,7 @@ Premier matches of a player who dies untraded far more than their band, always i
 from __future__ import annotations
 
 import datetime as dt
+import json
 import os
 import uuid
 from collections.abc import Iterator
@@ -16,7 +17,9 @@ from fastapi.testclient import TestClient
 from helpers import add_user
 from psycopg.types.json import Jsonb
 
+from untraded_api import habits
 from untraded_api.app import COOKIE, create_app
+from untraded_api.db import Database
 from untraded_api.settings import Settings
 from untraded_worker.load import refresh_access
 
@@ -29,7 +32,6 @@ pytestmark = [
 ]
 ME, MATE, STRANGER, DEMO = 1, 2, 99, 77
 TRADED, DEATHS = "trade.traded_death_pct", "base.deaths"
-SPREAD = [float(v) for v in range(40, 82, 2)]
 TOKENS: dict[int, str] = {}
 
 
@@ -98,12 +100,12 @@ def session_id() -> uuid.UUID:
             conn.execute(
                 """
                 INSERT INTO level_reference (mode, band_low, band_high, used_low, used_high,
-                    metric_id, version, basis, value, p10, p90, quantiles, player_matches,
-                    players, rounds)
-                VALUES ('premier', %s, %s, %s, %s, %s, '1.0.0', 'value', 60, 44, 76, %s, 400,
-                        275, 9000)
+                    metric_id, version, basis, value, p10, p90, mean, within_var, between_var,
+                    variance_players, player_matches, players, rounds)
+                VALUES ('premier', %s, %s, %s, %s, %s, '1.0.0', 'value', 60, 44, 76, 60, 100, 25,
+                        80, 400, 275, 9000)
                 """,
-                (band, band + 2500, band, band + 2500, TRADED, SPREAD),
+                (band, band + 2500, band, band + 2500, TRADED),
             )
         TOKENS.update({s: add_user(conn, s) for s in (ME, STRANGER, DEMO)})
         # A match ME's team sent for itself, the most recent, at another rank: ME sees it, but it
@@ -196,11 +198,7 @@ def test_my_habits(client: TestClient) -> None:
     }
     assert body["reference"] == "level"
     ids = [h["id"] for h in body["habits"]]
-    assert ids == [
-        TRADED,
-        "pos.recurring_death_spot:de_mirage:t:Palace",
-        "pos.setup_diversity:de_mirage:t",
-    ]
+    assert ids == [TRADED, "pos.recurring_death_spot:de_mirage:t:Palace"]
     traded = body["habits"][0]
     assert traded["value"] == pytest.approx(0.30)
     assert traded["median"] == pytest.approx(0.60)
@@ -275,3 +273,27 @@ def test_anonymous_and_demo(client: TestClient) -> None:
         demo.put("/me/settings/habits", json={"reference": "level", "band": None}).status_code
         == 403
     )
+
+
+def test_the_report_holds_anonymous_aggregates_only(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(habits, "FIRST_REAL_STEAM_ID", 0)  # the test players have small ids
+    db = Database(URL, max_size=1)
+    db.open()
+    try:
+        found = habits.report(db)
+    finally:
+        db.close()
+    assert found["users"] == 3
+    assert found["players_measured"] == 1  # ME alone has 8 matches
+    assert found["errors"] == 0
+    assert found["habits_per_player"] == {"2": 1}
+    assert found["fired"][TRADED] == 1
+    assert found["fired"]["pos.recurring_death_spot"] == 1
+    assert "duel.isolated_death_pct" in found["never_fired"]
+    assert found["not_enough"]["no_reference"]["duel.isolated_death_pct"] == 1
+    text = json.dumps(found)
+    with psycopg.connect(URL) as conn:
+        users = conn.execute("SELECT id FROM app_user").fetchall()
+    assert all(str(user_id) not in text for (user_id,) in users)

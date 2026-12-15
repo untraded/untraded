@@ -6,17 +6,22 @@ players of a level. Pure functions over what the database holds; `untraded_api.h
 A session is compared with the player's own days before, and it looks like them: a session rarely
 departs from its player's habits. Here the habits themselves are compared with a level.
 
-- **Duels and trades, economy and end of round**: one habit per metric of `CATALOGUE`. The
-  player's **typical match** is the median of their per-match values over the window (only the
-  matches served by Valve in Premier, as the level references: a sent demo can be edited). It is
-  placed among the band's 21 `quantiles` (its percentile), and compared with the band's median.
-  It is a habit when chance alone rarely gives it (`MAX_CHANCE`) **and** the typical match lies
-  outside the band's middle half (`p25`-`p75`), on the bad side. The test: for a percentage, a
-  binomial count of the bad cases pooled over the window at the band's median rate; otherwise,
-  a sign test of the per-match values against the band's median.
+- **Duels and trades, economy and end of round**: one habit per metric of `CATALOGUE`, over the
+  player's Premier matches served by Valve (as the level references: a sent demo can be edited).
+  The player's value is the **mean** of their per-match values over the window. It is placed
+  among the band's **players**, not its matches, with the band's random-effects model
+  (`level_reference.mean`, `within_var`, `between_var`): a player with N matches of mean x sits
+  at Φ((x - mean) / √(between_var + within_var / N)). Their **percentile** is oriented so that
+  low is the bad side. It is a habit when chance alone rarely gives it (`MAX_CHANCE`) **and**
+  the percentile is at most `MAX_PERCENTILE`. The test: for a percentage, a binomial count of the
+  bad cases pooled over the window at the band's median rate (a sign test when that rate is 0
+  or 1); otherwise, a sign test of the per-match values against the band's median.
+
+  Why players and not matches: the median of 8 to 30 matches always lies in the middle half of
+  single matches, so placing it among matches found nothing on the corpus.
 - **Positions**: no level can say where a player should stand on a map, so these are the
   player's own, per map and side, over every match of the window: a zone where they keep dying
-  untraded (`pos.recurring_death_spot`), always the same setup (`pos.setup_diversity`, low).
+  untraded (`pos.recurring_death_spot`).
 
 A habit costs the cases it touches: for a percentage, the bad cases beyond what the band's median
 would give (the excess deaths, duels...); for a value, its cases times the relative gap to the
@@ -30,7 +35,7 @@ import math
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from statistics import median
+from statistics import NormalDist, fmean
 from typing import Literal
 
 WINDOW_DAYS = 30
@@ -48,10 +53,8 @@ MAX_CHANCE = 0.05
 `advice.max_chance` (0.2): a month is not an evening, and the page lists every habit at once."""
 BAND = 2500
 """The width of a Premier rating band (`untraded_worker.levels.BAND`)."""
-QUANTILES = 21
-"""`level_reference.quantiles`: the 0th, 5th, ..., 100th percentiles."""
-LOW_QUARTILE, HIGH_QUARTILE = 5, 15
-"""The 25th and 75th percentiles in `quantiles`."""
+MAX_PERCENTILE = 25
+"""A habit puts the player among the band's players on the bad side, at most this percentile."""
 EVIDENCE = 6
 """Rounds of proof per habit."""
 TRADE_WINDOW_S = 5.0
@@ -65,9 +68,6 @@ MIN_MAP_MATCHES = 3
 MIN_ZONE_DEATHS = 5
 """A recurring death spot needs this many deaths there, from at least two matches: two deaths
 out of four are half of them, and one bad match is not a habit."""
-LOW_DIVERSITY = 0.5
-"""`pos.setup_diversity` at most this (0 = always the same zone, 1 = spread evenly over the
-zones used): always the same setup."""
 
 Family = Literal["duels", "economy", "positions"]
 Direction = Literal["low_is_bad", "high_is_bad"]
@@ -131,7 +131,6 @@ CATALOGUE: tuple[Habit, ...] = (
 percentage (`pct`, stored 0-100) or a value; never a total."""
 
 DEATH_SPOT = "pos.recurring_death_spot"
-SETUP = "pos.setup_diversity"
 
 
 def needed_metrics() -> set[str]:
@@ -165,7 +164,14 @@ class Reference:
     version: str
     value: float | None
     """The median of the band's per-match values (a percentage 0-100)."""
-    quantiles: Sequence[float] | None
+    mean: float | None = None
+    """The mean of the same values; then the within-player and between-player variances."""
+    within_var: float | None = None
+    between_var: float | None = None
+
+    @property
+    def modelled(self) -> bool:
+        return None not in (self.value, self.mean, self.within_var, self.between_var)
 
 
 @dataclass(frozen=True)
@@ -198,17 +204,6 @@ class Death:
     zone: str | None
     untraded: bool
     """Not traded within `TRADE_WINDOW_S`, with a teammate alive at the time."""
-
-
-@dataclass(frozen=True)
-class Setup:
-    """The player's zone 20 s into a round (`round_player.setup_place`)."""
-
-    match_id: str
-    round: int
-    map: str
-    side: str
-    zone: str
 
 
 @dataclass(frozen=True)
@@ -278,37 +273,23 @@ def binomial_tail(k: int, n: int, p: float) -> float:
     )
 
 
-def percentile(value: float, quantiles: Sequence[float]) -> int:
-    """Where `value` falls among the 21 quantiles, 0 to 100: linear between two of them, the middle
-    of a run of equal ones (a band where most matches have the same value)."""
-    if len(quantiles) != QUANTILES:
-        raise ValueError("21 quantiles expected")
-    if not math.isfinite(value):
-        raise ValueError("a finite value expected")
-    step = 100 / (QUANTILES - 1)
-    if value < quantiles[0]:
-        return 0
-    if value > quantiles[-1]:
-        return 100
-    equal = [i for i, q in enumerate(quantiles) if q == value]
-    if equal:
-        return round((equal[0] + equal[-1]) / 2 * step)
-    for i in range(QUANTILES - 1):
-        low, high = quantiles[i], quantiles[i + 1]
-        if low < value < high:
-            return round((i + (value - low) / (high - low)) * step)
-    return 100  # not reached: the value lies between the ends
-
-
-def outside_middle(habit: Habit, value: float, quantiles: Sequence[float]) -> bool:
-    """The typical match lies beyond the band's 25th (or 75th) percentile, on the bad side."""
-    if habit.direction == "low_is_bad":
-        return value < quantiles[LOW_QUARTILE]
-    return value > quantiles[HIGH_QUARTILE]
-
-
-def _worse(habit: Habit, value: float, reference: float) -> bool:
-    return value < reference if habit.direction == "low_is_bad" else value > reference
+def percentile(x: float, matches: int, reference: Reference, direction: Direction) -> int:
+    """Where a player with `matches` matches of mean `x` falls among the band's players, 0 to 100,
+    low on the bad side: Φ((x - mean) / √(between_var + within_var / matches))."""
+    if not math.isfinite(x) or matches < 1:
+        raise ValueError("a finite mean over at least one match expected")
+    if not reference.modelled:
+        raise ValueError("a reference without its model")
+    assert reference.mean is not None
+    assert reference.within_var is not None
+    assert reference.between_var is not None
+    spread = math.sqrt(reference.between_var + reference.within_var / matches)
+    gap = x - reference.mean if direction == "low_is_bad" else reference.mean - x
+    if spread == 0.0:
+        below = 0.5 if gap == 0.0 else (1.0 if gap > 0 else 0.0)
+    else:
+        below = NormalDist().cdf(gap / spread)
+    return round(100 * below)
 
 
 # --- Duels, trades, economy -------------------------------------------------------------------
@@ -323,6 +304,10 @@ def _cases(habit: Habit, match: MatchValues) -> float | None:
     return sum(c for c in counts if c is not None)
 
 
+def _worse(habit: Habit, value: float, reference: float) -> bool:
+    return value < reference if habit.direction == "low_is_bad" else value > reference
+
+
 def compared(
     habit: Habit, matches: Sequence[MatchValues], band: Band, versions: Mapping[str, str]
 ) -> Found | Missing | None:
@@ -332,12 +317,11 @@ def compared(
     reference = band.references.get(habit.metric)
     if (
         reference is None
-        or reference.value is None
-        or reference.quantiles is None
-        or len(reference.quantiles) != QUANTILES
+        or not reference.modelled
         or reference.version != versions.get(habit.metric)
     ):
         return Missing(habit.metric, "no_reference")
+    assert reference.value is not None
     pairs = [
         (v, _cases(habit, m))
         for m in matches
@@ -347,7 +331,7 @@ def compared(
     total = sum(c for _, c in cases)
     if len(pairs) < MIN_MATCHES or (habit.share and total < MIN_CASES):
         return Missing(habit.metric, "too_few_cases")
-    typical = median(v for v, _ in pairs)
+    typical = fmean(v for v, _ in pairs)
     if habit.gate is not None:
         gate = _gate_open(habit.gate, matches, band, versions)
         if gate is None:
@@ -356,9 +340,10 @@ def compared(
             return None
     scale = 100.0 if habit.share else 1.0
     reference_value = reference.value
-    if not _worse(habit, typical, reference_value) or not outside_middle(
-        habit, typical, reference.quantiles
-    ):
+    placed = percentile(typical, len(pairs), reference, habit.direction)
+    # Also worse than the band's median it is shown against (a skewed metric can put the mean
+    # and the median apart).
+    if placed > MAX_PERCENTILE or not _worse(habit, typical, reference_value):
         return None
     bad_rate = (
         1 - reference_value / 100 if habit.direction == "low_is_bad" else reference_value / 100
@@ -399,7 +384,7 @@ def compared(
         value=typical / scale,
         median=reference_value / scale,
         unit=habit.unit,
-        percentile=percentile(typical, reference.quantiles),
+        percentile=placed,
         direction=habit.direction,
         cases=round(total),
         chance=chance,
@@ -411,17 +396,17 @@ def compared(
 def _gate_open(
     gate: str, matches: Sequence[MatchValues], band: Band, versions: Mapping[str, str]
 ) -> bool | None:
-    """Whether the player's typical match reaches the band's median of `gate`; None when the band
-    has no reference for it (of the current version)."""
+    """Whether the player's mean of `gate` reaches the band's; None when the band has no mean for
+    it (of the current version)."""
     reference = band.references.get(gate)
-    if reference is None or reference.value is None or reference.version != versions.get(gate):
+    if reference is None or reference.mean is None or reference.version != versions.get(gate):
         return None
     values = [
         v
         for m in matches
         if m.comparable and (v := m.values.get(gate)) is not None and math.isfinite(v)
     ]
-    return bool(values) and median(values) >= reference.value
+    return bool(values) and fmean(values) >= reference.mean
 
 
 # --- Positions --------------------------------------------------------------------------------
@@ -437,19 +422,15 @@ def _recent(rounds: Sequence[RoundRef], played: Mapping[str, dt.datetime]) -> tu
 def positions(
     matches: Sequence[MatchValues],
     deaths: Sequence[Death],
-    setups: Sequence[Setup],
     rounds_played: Mapping[tuple[str, str], int],
 ) -> list[Found]:
     """The player's own position habits, per map and side, over every match of the window.
     `rounds_played` counts the rounds played per (map, side) over the same matches."""
     ids = {m.match_id for m in matches}
     played = {m.match_id: m.played_at for m in matches}
-    maps = {d.match_id: d.map for d in deaths} | {s.match_id: s.map for s in setups}
+    maps = {d.match_id: d.map for d in deaths}
     per_map = Counter(maps[i] for i in ids if i in maps)
-    return [
-        *_death_spots(deaths, ids, per_map, rounds_played, played),
-        *_setups(setups, ids, per_map, played),
-    ]
+    return _death_spots(deaths, ids, per_map, rounds_played, played)
 
 
 def _death_spots(
@@ -504,60 +485,6 @@ def _death_spots(
     return found
 
 
-def diversity(counts: Sequence[int]) -> float:
-    """Normalized entropy of a zone distribution, as `pos.setup_diversity` (0 with one zone)."""
-    total = sum(counts)
-    if len(counts) < 2 or total == 0:
-        return 0.0
-    entropy = -sum(c / total * math.log(c / total) for c in counts if c)
-    return entropy / math.log(len(counts))
-
-
-def _setups(
-    setups: Sequence[Setup],
-    ids: set[str],
-    per_map: Counter[str],
-    played: Mapping[str, dt.datetime],
-) -> list[Found]:
-    by_side: dict[tuple[str, str], list[Setup]] = defaultdict(list)
-    for s in setups:
-        if s.match_id in ids:
-            by_side[(s.map, s.side)].append(s)
-    found = []
-    for (map_name, side), rows in sorted(by_side.items()):
-        if per_map[map_name] < MIN_MAP_MATCHES or len(rows) < RECURRING_MIN_ROUNDS:
-            continue
-        zones = Counter(s.zone for s in rows)
-        value = diversity(list(zones.values()))
-        if value > LOW_DIVERSITY:
-            continue
-        top, top_rounds = min(zones.items(), key=lambda z: (-z[1], z[0]))
-        found.append(
-            Found(
-                id=f"{SETUP}:{map_name}:{side.lower()}",
-                family="positions",
-                metric_id=SETUP,
-                version=None,
-                value=value,
-                median=None,
-                unit="units",
-                percentile=None,
-                direction="low_is_bad",
-                cases=len(rows),
-                chance=None,
-                rounds=top_rounds,
-                cost=round(len(rows) * (LOW_DIVERSITY - value), 2),
-                map=map_name,
-                side=side,
-                zone=top,
-                evidence=_recent(
-                    [RoundRef(s.match_id, s.round) for s in rows if s.zone == top], played
-                ),
-            )
-        )
-    return found
-
-
 # --- Together ---------------------------------------------------------------------------------
 
 
@@ -566,7 +493,6 @@ def habits(
     band: Band,
     versions: Mapping[str, str],
     deaths: Sequence[Death] = (),
-    setups: Sequence[Setup] = (),
     evidence: Mapping[str, Sequence[RoundRef]] | None = None,
     rounds_played: Mapping[tuple[str, str], int] | None = None,
 ) -> Habits:
@@ -587,7 +513,7 @@ def habits(
         elif result is not None:
             rounds = [r for r in (evidence or {}).get(habit.metric, ()) if r.match_id in played]
             found.append(_with_evidence(result, _recent(rounds, played)))
-    found.extend(positions(kept, deaths, setups, rounds_played or {}))
+    found.extend(positions(kept, deaths, rounds_played or {}))
     found.sort(key=lambda f: (-f.cost, f.id))
     return Habits(len(kept), comparable, found, missing)
 

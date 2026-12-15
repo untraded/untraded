@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import math
 
 import pytest
 
@@ -15,8 +16,6 @@ TRADED = "trade.traded_death_pct"
 NEAREST = "duel.nearest_teammate_at_death"
 OPENING, ATTEMPTS = "duel.opening_success_pct", "duel.opening_attempt_pct"
 VERSIONS = {h.metric: "1.0.0" for h in rules.CATALOGUE} | {ATTEMPTS: "1.0.0"}
-SPREAD = [float(v) for v in range(40, 82, 2)]
-"""21 quantiles, 40 to 80: median 60, middle half 50-70."""
 
 
 def match(
@@ -43,21 +42,38 @@ def band(**references: rules.Reference) -> rules.Band:
     return rules.Band(20_000, "premier", 20_000, 22_500, 275, 20_000, references)
 
 
-def reference(value: float = 60.0, quantiles: list[float] | None = SPREAD) -> rules.Reference:
-    return rules.Reference("1.0.0", value, quantiles)
+def reference(
+    value: float = 60.0,
+    mean: float | None = 60.0,
+    within: float | None = 100.0,
+    between: float | None = 25.0,
+) -> rules.Reference:
+    """Players of the band average 60, 5 apart from one another, 10 from one match to the next."""
+    return rules.Reference("1.0.0", value, mean, within, between)
 
 
-def test_percentiles_interpolate_between_the_quantiles() -> None:
-    assert rules.percentile(60.0, SPREAD) == 50
-    assert rules.percentile(41.2, SPREAD) == 3  # 60 % of the way from the 0th to the 5th
-    assert rules.percentile(30.0, SPREAD) == 0
-    assert rules.percentile(90.0, SPREAD) == 100
-    flat = [0.0] * 15 + [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
-    assert rules.percentile(0.0, flat) == 35  # the middle of a run of equal quantiles
-    with pytest.raises(ValueError, match="21 quantiles"):
-        rules.percentile(1.0, [1.0, 2.0])
+def test_a_player_is_placed_among_the_players_of_the_band() -> None:
+    ref = reference()
+    assert rules.percentile(60.0, 10, ref, "low_is_bad") == 50
+    # 10 matches: a spread of √(25 + 100 / 10) ≈ 5.92 around 60.
+    assert rules.percentile(54.0, 10, ref, "low_is_bad") == round(
+        100 * (1 + math.erf(-6 / math.sqrt(35) / math.sqrt(2))) / 2
+    )
+    # Fewer matches, more noise of their own: less far out.
+    assert rules.percentile(54.0, 2, ref, "low_is_bad") > rules.percentile(
+        54.0, 30, ref, "low_is_bad"
+    )
+    # Oriented: low is the bad side, whichever way the metric goes.
+    assert rules.percentile(66.0, 10, ref, "high_is_bad") == rules.percentile(
+        54.0, 10, ref, "low_is_bad"
+    )
+    flat = reference(within=0.0, between=0.0)
+    assert rules.percentile(60.0, 10, flat, "low_is_bad") == 50
+    assert rules.percentile(59.0, 10, flat, "low_is_bad") == 0
     with pytest.raises(ValueError, match="finite"):
-        rules.percentile(float("nan"), SPREAD)
+        rules.percentile(float("nan"), 10, ref, "low_is_bad")
+    with pytest.raises(ValueError, match="model"):
+        rules.percentile(50.0, 10, reference(between=None), "low_is_bad")
 
 
 def test_the_binomial_tail_matches_a_hand_count() -> None:
@@ -83,14 +99,17 @@ def test_a_trait_far_below_the_band_is_a_habit() -> None:
     assert habit.cost == pytest.approx(45.0)
 
 
-def test_inside_the_middle_half_is_not_a_habit_however_sure() -> None:
-    matches = [match(i, values=deaths(52.0, 40)) for i in range(20)]  # 800 deaths: very sure
+def test_a_sure_but_small_gap_is_not_a_habit() -> None:
+    # 800 deaths: chance alone never gives 43 % untraded, but the player is at the 29th percentile.
+    matches = [match(i, values=deaths(57.0, 40)) for i in range(20)]
+    assert rules.percentile(57.0, 20, reference(), "low_is_bad") > rules.MAX_PERCENTILE
     found = rules.habits(matches, band(**{TRADED: reference()}), VERSIONS)
     assert all(h.id != TRADED for h in found.habits)
 
 
-def test_beyond_the_middle_half_by_chance_is_not_a_habit() -> None:
+def test_a_wide_gap_by_chance_is_not_a_habit() -> None:
     matches = [match(i, values=deaths(46.0, 3)) for i in range(8)]  # 24 deaths only
+    assert rules.percentile(46.0, 8, reference(), "low_is_bad") <= rules.MAX_PERCENTILE
     found = rules.habits(matches, band(**{TRADED: reference()}), VERSIONS)
     assert all(h.id != TRADED for h in found.habits)
 
@@ -109,8 +128,9 @@ def test_why_a_metric_could_not_be_told() -> None:
     matches = [match(i, values=deaths(30.0)) for i in range(10)]
     no_band = rules.habits(matches, rules.Band(None, None, None, None, None, None), VERSIONS)
     assert {m.reason for m in no_band.not_enough} == {"no_band"}
-    unpublished = rules.habits(matches, band(**{TRADED: reference(quantiles=None)}), VERSIONS)
-    assert rules.Missing(TRADED, "no_reference") in unpublished.not_enough
+    # Too few players with two matches in the band: no variances, no percentile.
+    unmodelled = rules.habits(matches, band(**{TRADED: reference(between=None)}), VERSIONS)
+    assert rules.Missing(TRADED, "no_reference") in unmodelled.not_enough
     stale = rules.habits(matches, band(**{TRADED: reference()}), {**VERSIONS, TRADED: "2.0.0"})
     assert rules.Missing(TRADED, "no_reference") in stale.not_enough
     few = rules.habits(
@@ -122,26 +142,27 @@ def test_why_a_metric_could_not_be_told() -> None:
 
 
 def test_only_valve_premier_matches_are_compared_with_the_level() -> None:
-    matches = [match(i, comparable=i < 4, values=deaths(30.0)) for i in range(10)]
+    matches = [match(i, values=deaths(30.0), comparable=i < 4) for i in range(10)]
     found = rules.habits(matches, band(**{TRADED: reference()}), VERSIONS)
     assert (found.matches, found.compared_matches) == (10, 4)
     assert rules.Missing(TRADED, "too_few_cases") in found.not_enough
 
 
 def test_a_quick_abandon_is_left_out() -> None:
-    matches = [match(i, rounds=5 if i == 0 else 24, values=deaths(30.0)) for i in range(8)]
+    matches = [match(i, values=deaths(30.0), rounds=5 if i == 0 else 24) for i in range(8)]
     assert rules.habits(matches, band(), VERSIONS).matches == 7
 
 
 def test_a_value_is_tested_match_by_match() -> None:
-    near = reference(value=600.0, quantiles=[float(v) for v in range(400, 820, 20)])
+    near = reference(value=600.0, mean=600.0, within=10_000.0, between=2_500.0)
     far = [match(i, values={NEAREST: 900.0, "base.deaths": 15.0}) for i in range(10)]
     habit = next(
         h for h in rules.habits(far, band(**{NEAREST: near}), VERSIONS).habits if h.id == NEAREST
     )
     assert habit.chance == pytest.approx(0.5**10)  # ten matches out of ten above the median
-    assert habit.value == 900.0
+    assert habit.value == 900.0  # units, not a share
     assert habit.median == 600.0
+    assert habit.percentile == 0
     assert habit.cost == pytest.approx(150 * 0.5)
     mixed = [
         match(i, values={NEAREST: 900.0 if i % 2 else 500.0, "base.deaths": 15.0})
@@ -153,7 +174,7 @@ def test_a_value_is_tested_match_by_match() -> None:
 
 
 def test_opening_duels_lost_count_for_a_player_who_takes_many() -> None:
-    refs = band(**{OPENING: reference(value=50.0), ATTEMPTS: reference(value=20.0)})
+    refs = band(**{OPENING: reference(value=50.0, mean=50.0), ATTEMPTS: reference(mean=20.0)})
 
     def player(attempt_pct: float) -> list[rules.MatchValues]:
         return [
@@ -163,6 +184,27 @@ def test_opening_duels_lost_count_for_a_player_who_takes_many() -> None:
 
     assert any(h.id == OPENING for h in rules.habits(player(30.0), refs, VERSIONS).habits)
     assert all(h.id != OPENING for h in rules.habits(player(10.0), refs, VERSIONS).habits)
+
+
+def test_a_gate_without_a_reference_is_not_told() -> None:
+    refs = band(**{OPENING: reference(value=50.0, mean=50.0)})
+    matches = [
+        match(i, values={OPENING: 20.0, "duel.opening_attempts": 6.0, ATTEMPTS: 30.0})
+        for i in range(10)
+    ]
+    found = rules.habits(matches, refs, VERSIONS)
+    assert rules.Missing(OPENING, "no_reference") in found.not_enough
+
+
+def test_a_band_median_of_zero_falls_back_on_the_sign_test() -> None:
+    slow = "trade.slow_trade_pct"
+    zero = reference(value=0.0, mean=5.0)
+    matches = [match(i, values={slow: 50.0, "trade.trade_kills": 4.0}) for i in range(10)]
+    habit = next(
+        h for h in rules.habits(matches, band(**{slow: zero}), VERSIONS).habits if h.id == slow
+    )
+    assert habit.chance == pytest.approx(0.5**10)  # not 0: a binomial at a rate of 0
+    assert habit.rounds == 20
 
 
 def test_evidence_is_the_most_recent_rounds_of_the_window() -> None:
@@ -186,7 +228,7 @@ def test_a_zone_where_the_player_keeps_dying_untraded() -> None:
     matches = [match(i) for i in range(8)]
     found = [death(i, r, "Palace" if r < 2 else f"Zone{i}{r}") for i in range(4) for r in range(4)]
     found += [death(i, 9, "Palace", untraded=False) for i in range(4)]  # traded: not counted
-    spots = rules.positions(matches, found, [], {("de_mirage", "T"): 64})
+    spots = rules.positions(matches, found, {("de_mirage", "T"): 64})
     assert [s.id for s in spots] == ["pos.recurring_death_spot:de_mirage:t:Palace"]
     spot = spots[0]
     assert (spot.value, spot.rounds, spot.cases) == (0.5, 8, 16)
@@ -197,41 +239,15 @@ def test_a_zone_where_the_player_keeps_dying_untraded() -> None:
     assert spot.cost == pytest.approx(8 - 0.25 * 16)
     assert len(spot.evidence) == rules.EVIDENCE
     # Too few rounds on the side, or too few matches of the map: nothing.
-    assert rules.positions(matches, found, [], {("de_mirage", "T"): 20}) == []
-    assert rules.positions(matches, found[:8], [], {("de_mirage", "T"): 64}) == []
+    assert rules.positions(matches, found, {("de_mirage", "T"): 20}) == []
+    assert rules.positions(matches, found[:8], {("de_mirage", "T"): 64}) == []
 
 
 def test_one_bad_match_is_not_a_death_spot() -> None:
     matches = [match(i) for i in range(8)]
     found = [death(0, r, "Palace") for r in range(6)]
     found += [death(i, r, f"Zone{i}{r}") for i in (1, 2, 3) for r in range(3)]
-    assert rules.positions(matches, found, [], {("de_mirage", "T"): 64}) == []
-
-
-def test_always_the_same_setup() -> None:
-    matches = [match(i) for i in range(8)]
-    rows = [
-        rules.Setup(match(i).match_id, r, "de_mirage", "CT", "Jungle" if r else "Connector")
-        for i in range(4)
-        for r in range(10)
-    ]
-    found = rules.positions(matches, [], rows, {})
-    assert [s.id for s in found] == ["pos.setup_diversity:de_mirage:ct"]
-    assert found[0].zone == "Jungle"
-    assert found[0].rounds == 36
-    assert found[0].value == pytest.approx(rules.diversity([36, 4]))
-    spread = [
-        rules.Setup(match(i).match_id, r, "de_mirage", "CT", f"Z{r % 4}")
-        for i in range(4)
-        for r in range(10)
-    ]
-    assert rules.positions(matches, [], spread, {}) == []
-
-
-def test_diversity_is_the_normalized_entropy() -> None:
-    assert rules.diversity([10]) == 0.0
-    assert rules.diversity([5, 5]) == pytest.approx(1.0)
-    assert rules.diversity([]) == 0.0
+    assert rules.positions(matches, found, {("de_mirage", "T"): 64}) == []
 
 
 def test_habits_are_sorted_by_cost() -> None:
@@ -248,7 +264,7 @@ def test_habits_are_sorted_by_cost() -> None:
     assert found.habits[0].cost >= found.habits[1].cost
 
 
-def test_the_band_above_is_capped_at_the_highest_published() -> None:
+def test_the_band_above_is_the_next_published() -> None:
     assert rules.band_to_compare(20_000, "level", [20_000, 22_500]) == 20_000
     assert rules.band_to_compare(20_000, "above", [20_000, 22_500]) == 22_500
     assert rules.band_to_compare(22_500, "above", [20_000, 22_500]) == 22_500
@@ -256,25 +272,3 @@ def test_the_band_above_is_capped_at_the_highest_published() -> None:
     assert rules.band_to_compare(5_000, "above", []) == 5_000
     # A band missing in between: the next one published.
     assert rules.band_to_compare(20_000, "above", [20_000, 25_000]) == 25_000
-
-
-def test_a_band_median_of_zero_falls_back_on_the_sign_test() -> None:
-    slow = "trade.slow_trade_pct"
-    zero = reference(value=0.0, quantiles=[0.0] * 16 + [10.0, 20.0, 30.0, 40.0, 50.0])
-    matches = [match(i, values={slow: 50.0, "trade.trade_kills": 4.0}) for i in range(10)]
-    habit = next(
-        h for h in rules.habits(matches, band(**{slow: zero}), VERSIONS).habits if h.id == slow
-    )
-    assert habit.chance == pytest.approx(0.5**10)  # not 0: a binomial at a rate of 0
-    assert habit.rounds == 20
-
-
-def test_a_gate_without_a_reference_is_not_told() -> None:
-    refs = band(**{OPENING: reference(value=50.0)})
-    matches = [
-        match(i, values={OPENING: 20.0, "duel.opening_attempts": 6.0, ATTEMPTS: 30.0})
-        for i in range(10)
-    ]
-    assert (
-        rules.Missing(OPENING, "no_reference") in rules.habits(matches, refs, VERSIONS).not_enough
-    )

@@ -20,9 +20,14 @@ widening the band one step on each side until there are `MIN_PLAYER_MATCHES` row
   number of players (`MIN_EFFECTIVE_PLAYERS`) and none holding more than `MAX_PLAYER_SHARE` of
   them: no more precise than the rest of the band, and never one player's own percentiles.
   Infinite values are left out. A (player, match) row weighs as one, as for the median.
-- the `quantiles` are the 0th, 5th, ..., 100th percentiles of the same per-match values, same
-  interpolation and same guards as the spread (null when it is): the habits place a player's
-  typical match among them (`GET /me/habits`).
+- for the habits (`GET /me/habits`), a random-effects model of the same per-match values, under
+  the same guards as the spread (null when it is): their `mean`; the **within-player variance**
+  `within_var`, the pooled variance of each player's own values over the players with at least
+  two of them (`variance_players`); the **between-player variance** `between_var`, the total
+  variance less the within one, floored at 0 (the method of moments). Both variances are null
+  below `MIN_VARIANCE_PLAYERS` such players. A variance is not a point of the distribution: no
+  value of one player is published. A player with N matches of mean x is then placed among the
+  band's players at Φ((x - mean) / √(between_var + within_var / N)).
 
 Rows of matches the player played for fewer than `MIN_ROUNDS` rounds (a quick abandon) are left
 out. The worker recomputes everything when idle, every `EVERY`.
@@ -52,8 +57,9 @@ values squared), is at least this: 20 players with equal shares are 20, five pla
 of the rows and fifteen with one each are about 5, ten heavy ones and ten with a few about 12.
 A head count alone would not tell, and a share of the values relative to the pool would stop
 publishing as the pool grows (most players of a band appear once)."""
-QUANTILES = tuple(i / 20 for i in range(21))
-"""The points of `level_reference.quantiles` (migration 0031): every 5 %, ends included."""
+MIN_VARIANCE_PLAYERS = 30
+"""Players with at least two values a metric's variances need: fewer, and they are not published
+(a between-player variance from a handful of players says little, and would rest on them)."""
 EVERY = dt.timedelta(hours=1)
 LOCK = 0x756E7472_00000001
 """Advisory lock key held while `level_reference` is rewritten."""
@@ -82,7 +88,8 @@ def band_of(rank: int) -> int:
 
 def aggregate(rows: pl.DataFrame) -> pl.DataFrame:
     """One reference value per metric over `rows` (`steam_id`, `match_id`, `rounds`, `metric_id`,
-    `version`, `value`), its spread (`p10`, `p90`) and its `quantiles`."""
+    `version`, `value`), its spread (`p10`, `p90`), and its `mean`, `within_var`, `between_var`
+    and `variance_players`."""
     totals = {m: is_total(m) for m in rows["metric_id"].unique().to_list()}
     rows = (
         rows.with_columns(pl.col("metric_id").replace_strict(totals).alias("total"))
@@ -123,9 +130,27 @@ def aggregate(rows: pl.DataFrame) -> pl.DataFrame:
             pl.when(publishable)
             .then(pl.col("per_match").quantile(SPREAD_HIGH, "linear"))
             .alias("p90"),
-            pl.when(publishable)
-            .then(pl.concat_list(*(pl.col("per_match").quantile(q, "linear") for q in QUANTILES)))
-            .alias("quantiles"),
+            pl.when(publishable).then(pl.col("per_match").mean()).alias("mean"),
+            pl.when(publishable).then(pl.col("per_match").var(ddof=1)).alias("total_var"),
+        )
+        .join(_within(rows), on=["metric_id", "version"], how="left")
+        .with_columns(pl.col("variance_players").fill_null(0))
+        .with_columns(
+            *(
+                pl.when(
+                    pl.col("mean").is_not_null()
+                    & (pl.col("variance_players") >= MIN_VARIANCE_PLAYERS)
+                )
+                .then(expr)
+                .alias(name)
+                for name, expr in (
+                    ("within_var", pl.col("within_var")),
+                    (
+                        "between_var",
+                        pl.max_horizontal(pl.col("total_var") - pl.col("within_var"), pl.lit(0.0)),
+                    ),
+                )
+            )
         )
         .select(
             "metric_id",
@@ -140,8 +165,29 @@ def aggregate(rows: pl.DataFrame) -> pl.DataFrame:
             .alias("value"),
             "p10",
             "p90",
-            "quantiles",
+            "mean",
+            "within_var",
+            "between_var",
+            "variance_players",
         )
+    )
+
+
+def _within(rows: pl.DataFrame) -> pl.DataFrame:
+    """Per metric, the pooled within-player variance (each player's sample variance weighted by
+    their values less one) over the players with at least two values, and how many they are."""
+    per_player = (
+        rows.drop_nulls("per_match")
+        .group_by("metric_id", "version", "steam_id")
+        .agg(pl.len().alias("n"), pl.col("per_match").var(ddof=1).alias("var"))
+        .filter(pl.col("n") >= 2)
+    )
+    return per_player.group_by("metric_id", "version").agg(
+        ((pl.col("n") - 1) * pl.col("var"))
+        .sum()
+        .truediv((pl.col("n") - 1).sum())
+        .alias("within_var"),
+        pl.len().cast(pl.Int64).alias("variance_players"),
     )
 
 
@@ -193,8 +239,8 @@ def compute_levels(conn: psycopg.Connection[Any], mode: str = "premier") -> int:
         if not found.is_empty():
             columns = [
                 "band_low", "band_high", "used_low", "used_high", "metric_id", "version",
-                "basis", "value", "p10", "p90", "quantiles", "player_matches", "players",
-                "rounds",
+                "basis", "value", "p10", "p90", "mean", "within_var", "between_var",
+                "variance_players", "player_matches", "players", "rounds",
             ]  # fmt: skip
             with conn.cursor().copy(
                 "COPY level_reference (mode, " + ", ".join(columns) + ") FROM STDIN"
