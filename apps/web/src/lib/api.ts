@@ -819,7 +819,69 @@ export interface SessionReport extends SessionSummary {
   };
   match_list: MatchSummary[];
   metrics: Comparison[];
+  /** The player's costliest habit now (`GET /me/habits`, their stored reference), recalled above
+   * the priorities; null without one. Absent from an API that predates the habits. */
+  top_habit?: Habit | null;
 }
+
+/** A habit's family, as the habits page groups them. */
+export type HabitFamily = "duels" | "economy" | "positions";
+
+/** What a player always does over the window, against a level or (positions) on their own. */
+export interface Habit {
+  /** The metric, or for a death spot `pos.recurring_death_spot:<map>:<side>:<zone>`. */
+  id: string;
+  family: HabitFamily;
+  /** What the site keys its texts on. */
+  metric_id: string;
+  version: string | null;
+  /** The player's mean over the window (a share 0-1 for `share`); for a death spot, the zone's
+   * share of the side's untraded deaths. */
+  value: number;
+  /** The band's median, in the same unit; null for a position. */
+  median: number | null;
+  unit: "share" | "per_round" | "count" | "seconds" | "units" | "dollars";
+  /** Among the band's players, 0-100, low on the bad side; null for a position or when the band
+   * cannot place players yet. */
+  percentile: number | null;
+  percentile_reason: "few_repeat_players" | null;
+  direction: "low_is_bad" | "high_is_bad";
+  cases: number;
+  chance: number | null;
+  /** The cases it touches: bad cases of a share, cases of a value, deaths in a zone. */
+  rounds: number;
+  cost: number;
+  map: string | null;
+  side: string | null;
+  zone: string | null;
+  /** Up to six rounds that show it, most recent first. */
+  evidence: { match_id: string; round: number }[];
+}
+
+export interface HabitsReport {
+  window_days: number;
+  /** The player's matches in the window, every mode. */
+  matches: number;
+  /** Those compared with the level: Premier, served by Valve. */
+  compared_matches: number;
+  min_matches: number;
+  band: {
+    /** The player's band (2,500 points wide); null without a rating or a band chosen by hand. */
+    low: number | null;
+    high: number | null;
+    source: "premier" | "manual" | null;
+    /** The ratings the compared reference pools; null when that band is not published. */
+    used_low: number | null;
+    used_high: number | null;
+    players: number | null;
+  };
+  reference: HabitReference;
+  /** Costliest first. */
+  habits: Habit[];
+  not_enough: { id: string; reason: "too_few_cases" | "no_band" | "no_reference" }[];
+}
+
+export type HabitReference = "level" | "above";
 
 export const getMe = () => apiGet<Me>("/me");
 /** The matches list's page size. The list reads one more, to know whether an older page exists. */
@@ -832,6 +894,13 @@ export const getSessions = (offset = 0) =>
   apiGet<SessionList>(`/sessions?limit=${SESSION_LIST_PAGE + 1}&offset=${offset}`);
 export const getSession = (id: string) =>
   apiGet<SessionReport>(`/sessions/${encodeURIComponent(id)}`);
+/** The player's habits over 30 days, against their level, the one above, or (no `reference`) the
+ * one their settings name. */
+export const getHabits = (reference?: HabitReference) =>
+  apiGet<HabitsReport>(reference ? `/me/habits?reference=${reference}` : "/me/habits");
+/** The habits, for a page that can do without them (the settings): `null` on any failure. */
+export const findHabits = (reference?: HabitReference) =>
+  apiGetOptional<HabitsReport>(reference ? `/me/habits?reference=${reference}` : "/me/habits");
 export const getMatch = (id: string) => apiGet<MatchDetail>(`/matches/${encodeURIComponent(id)}`);
 /** The real players; with `demo`, the demo's invented accounts too (`demo_hidden` counts them
  * when they are left out). */

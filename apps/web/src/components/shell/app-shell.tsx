@@ -58,6 +58,7 @@ export async function AppShell({
     more: t("more"),
     settings: t("settings"),
     progress: t("progress"),
+    habits: t("habits"),
     upload: t("upload"),
     review: null,
     stratbook: null,
@@ -143,6 +144,12 @@ export async function AppShell({
                   section="matches"
                   label={t("matches")}
                   short={t("short.matches")}
+                  place="rail"
+                />
+                <NavLink
+                  section="habits"
+                  label={t("habits")}
+                  short={t("short.habits")}
                   place="rail"
                 />
                 <NavLink
@@ -355,6 +362,7 @@ export async function AppShell({
                     labels={{
                       ...moreLabels,
                       progress: null,
+                      habits: null,
                       stats: readsMatches(w.permissions) ? t("teamStats") : null,
                       upload: sendsMatches(w) ? t("teamUpload") : null,
                       review: readsMatches(w.permissions) ? t("teamReview") : null,

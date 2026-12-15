@@ -126,6 +126,27 @@ export async function withdrawConsent(formData: FormData): Promise<void> {
   redirect("/settings");
 }
 
+/**
+ * What the habits compare the player with: their level or the one above, and a band chosen by hand
+ * (a multiple of 2,500; empty for their Premier rating). The API refuses a band it does not
+ * publish (`band_invalid`), which the settings say.
+ */
+export async function setHabitSettings(formData: FormData): Promise<void> {
+  const reference = String(formData.get("reference") ?? "");
+  const raw = String(formData.get("band") ?? "");
+  const band = raw === "" ? null : Number(raw);
+  if (reference !== "level" && reference !== "above") return;
+  if (band !== null && !(Number.isSafeInteger(band) && band >= 0 && band % 2500 === 0)) return;
+  const result = await apiSend("/me/settings/habits", "PUT", { reference, band });
+  revalidatePath("/habits");
+  revalidatePath("/settings");
+  if (!result.ok) {
+    const invalid = result.status === 422 && refusalCode(result) === "band_invalid";
+    redirect(`/settings?habits=${invalid ? "band_invalid" : "failed"}#habits`);
+  }
+  redirect("/settings?habits=saved#habits");
+}
+
 export type CodesState = {
   /**
    * What is wrong with each field: the other code, no code at all (both seen here, before Steam

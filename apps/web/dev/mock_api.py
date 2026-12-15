@@ -35,6 +35,7 @@ with `?signin=full` and no session, to show the request for a place).
 that every team screen shows) or `off` (as a new instance: no team created or joined, existing
 teams readable).
 `/api/mock/discord/<state>` switches a team's Discord channel (see `DISCORD_STATES`).
+`/api/mock/habits/<state>` switches the habits page (see `HABIT_STATES`).
 Erasure: `POST /me/erase` signs the player out (signing in again starts afresh), and erasing a
 player from the admin removes them from the list (409 for the admin themself).
 
@@ -712,6 +713,7 @@ def report(n: int) -> dict[str, Any]:
         "advice": session_advice(n, session),
         "other_findings": session_others(n, session),
         "follow_up": follow,
+        "top_habit": top_habit(),
     }
 
 
@@ -3179,6 +3181,169 @@ def find_source(source_id: str) -> dict[str, Any] | None:
     return next((p for p in PLAYERS if p["source"] and p["source"]["id"] == source_id), None)
 
 
+# Habits over 30 days (`GET /me/habits`, lot G; `apps/api/src/untraded_api/habits.py`).
+# `/mock/habits/<state>` switches what the page shows (see `HABIT_STATES`); `PUT
+# /me/settings/habits` keeps the player's reference and manual band in memory.
+HABIT_STATES = ("habits", "unplaced", "few", "fewpremier", "noband", "unpublished", "none")
+"""`habits` (the default): habits in every family, some placed; `unplaced`: no band can place a
+player yet (`percentile_reason`); `few`: fewer than 8 matches; `fewpremier`: enough matches but
+fewer than 8 Premier ones served by Valve (only positions); `noband`: no Premier rating and no
+band chosen; `unpublished`: a band this instance does not publish; `none`: nothing stands out."""
+HABIT_STATE = {"state": "habits", "reference": "level", "band": None}
+HABIT_BANDS = list(range(5000, 30001, 2500))
+"""The bands this mock publishes (`level_reference`), for the manual choice."""
+HABIT_CATALOGUE = [
+    # metric, family, unit, direction, value, median, percentile, cases, rounds, cost
+    ("trade.traded_death_pct", "duels", "share", "low_is_bad", 0.27, 0.41, 12, 212, 155, 29.7),
+    ("duel.opening_success_pct", "duels", "share", "low_is_bad", 0.38, 0.5, 18, 96, 60, 11.5),
+    ("duel.lost_without_damage_pct", "duels", "share", "high_is_bad", 0.36, 0.28, 22, 140, 50, 11.2),
+    ("duel.nearest_teammate_at_death", "duels", "units", "high_is_bad", 812.0, 640.0, 24, 212, 212, 57.0),
+    ("eco.equipment_lost_at_death", "economy", "dollars", "high_is_bad", 4380.0, 3720.0, 20, 212, 212, 37.6),
+    ("clutch.win_pct", "economy", "share", "low_is_bad", 0.12, 0.22, None, 41, 36, 4.1),
+]  # fmt: skip
+HABIT_SPOTS = [("de_mirage", "T", "Apartments", 0.38, 9, 5.3), ("de_inferno", "CT", "BombsiteB", 0.31, 6, 2.1)]  # fmt: skip
+
+
+def habit_evidence(seed: int, count: int, map_: str | None = None) -> list[dict[str, Any]]:
+    """Rounds of the player's ready matches of the last 30 days (on `map_` when given), most recent
+    first."""
+    recent = [
+        m
+        for m in MATCHES
+        if m["status"] == "ready"
+        and dt.datetime.fromisoformat(m["played_at"].replace("Z", "+00:00"))
+        >= NOW - dt.timedelta(days=30)
+        and map_ in (None, m["map"])
+    ]
+    picks = [recent[(seed + 3 * i) % len(recent)] for i in range(count)]
+    return [
+        {"match_id": m["id"], "round": 2 + (seed * 5 + 7 * i) % 18} for i, m in enumerate(picks)
+    ]
+
+
+def habits_out(reference: str) -> dict[str, Any]:
+    state = HABIT_STATE["state"]
+    manual = HABIT_STATE["band"]
+    above = reference == "above"
+    if state == "noband" and manual is None:
+        own, source = None, None
+    else:
+        own, source = (manual, "manual") if manual is not None else (20000, "premier")
+    published = state != "unpublished" and own is not None
+    compared = None if not published else min(own + (2500 if above else 0), HABIT_BANDS[-1])
+    band = {
+        "low": own,
+        "high": own + 2500 if own is not None else None,
+        "source": source,
+        "used_low": compared - 2500 if compared is not None else None,
+        "used_high": compared + 5000 if compared is not None else None,
+        "players": (240 if above else 291) if compared is not None else None,
+    }
+    matches = 5 if state == "few" else 17
+    habits: list[dict[str, Any]] = []
+    not_enough: list[dict[str, str]] = []
+    if state not in ("few", "none"):
+        for n, (metric_id, family, unit, direction, value, median, pct, cases, rounds, cost) in enumerate(HABIT_CATALOGUE):  # fmt: skip
+            if not published or state == "fewpremier":
+                reason = (
+                    "too_few_cases" if published else "no_band" if own is None else "no_reference"
+                )
+                not_enough.append({"id": metric_id, "reason": reason})
+                continue
+            if metric_id == "clutch.win_pct" and above:
+                not_enough.append({"id": metric_id, "reason": "no_reference"})
+                continue
+            shift = 1.08 if above else 1.0
+            placed = pct is not None and state != "unplaced"
+            habits.append(
+                {
+                    "id": metric_id, "family": family, "metric_id": metric_id, "version": "1.0.0",
+                    "value": value, "median": round(median * shift, 3) if unit == "share" else median * shift,
+                    "unit": unit,
+                    "percentile": (max(1, pct - 6) if above else pct) if placed else None,
+                    "percentile_reason": None if placed else "few_repeat_players",
+                    "direction": direction, "cases": cases, "chance": 0.003 + 0.004 * n,
+                    "rounds": rounds, "cost": cost * (1.2 if above else 1.0),
+                    "map": None, "side": None, "zone": None,
+                    "evidence": habit_evidence(n, 6 if n % 3 else 4),
+                }
+            )  # fmt: skip
+        not_enough.append(
+            {
+                "id": "trade.slow_trade_pct",
+                "reason": "too_few_cases"
+                if published
+                else "no_band"
+                if own is None
+                else "no_reference",
+            }
+        )
+        for n, (map_, side, zone, share, deaths, cost) in enumerate(HABIT_SPOTS):
+            habits.append(
+                {
+                    "id": f"pos.recurring_death_spot:{map_}:{side.lower()}:{zone}",
+                    "family": "positions", "metric_id": "pos.recurring_death_spot",
+                    "version": "1.0.0", "value": share, "median": None, "unit": "share",
+                    "percentile": None, "percentile_reason": None, "direction": "high_is_bad",
+                    "cases": round(deaths / share), "chance": None, "rounds": deaths,
+                    "cost": cost, "map": map_, "side": side, "zone": zone,
+                    "evidence": habit_evidence(10 + n, min(deaths, 6), map_),
+                }
+            )  # fmt: skip
+        habits.sort(key=lambda h: -h["cost"])
+    return {
+        "window_days": 30,
+        "matches": matches,
+        "compared_matches": 3 if state in ("few", "fewpremier") else 12,
+        "min_matches": 8,
+        "band": band,
+        "reference": "above" if above else "level",
+        "habits": habits,
+        "not_enough": not_enough,
+    }
+
+
+def top_habit() -> dict[str, Any] | None:
+    """The costliest habit, as `GET /sessions/{id}` recalls it (the player's stored reference)."""
+    found = habits_out(str(HABIT_STATE["reference"]))
+    return (
+        found["habits"][0] if found["matches"] >= found["min_matches"] and found["habits"] else None
+    )
+
+
+def habits_get(handler: Handler, path: str, query: str) -> bool:
+    if path == "/me/habits":
+        asked = urllib.parse.parse_qs(query).get("reference", [""])[0]
+        if asked not in ("", "level", "above"):
+            handler.reply(422, {"detail": "reference"})
+            return True
+        handler.reply(200, habits_out(asked or str(HABIT_STATE["reference"])))
+        return True
+    if found := re.fullmatch(r"/mock/habits/(\w+)", path):
+        if found[1] not in HABIT_STATES:
+            handler.reply(404, {"detail": f"states: {', '.join(HABIT_STATES)}"})
+            return True
+        HABIT_STATE.update(state=found[1], band=None)
+        handler.reply(303, headers={"location": f"{WEB}/habits"})
+        return True
+    return False
+
+
+def habits_put(handler: Handler, path: str, body: dict[str, Any]) -> bool:
+    if path != "/me/settings/habits":
+        return False
+    reference = body.get("reference")
+    band = body.get("band")
+    if reference not in ("level", "above"):
+        handler.reply(422, {"detail": "reference"})
+    elif band is not None and (not isinstance(band, int) or band not in HABIT_BANDS):
+        handler.reply(422, {"detail": "band_invalid"})
+    else:
+        HABIT_STATE.update(reference=reference, band=band)
+        handler.reply(204)
+    return True
+
+
 def read_body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
     size = int(handler.headers.get("content-length") or 0)
     data: dict[str, Any] = json.loads(handler.rfile.read(size) or b"{}")
@@ -3281,6 +3446,8 @@ class Handler(BaseHTTPRequestHandler):
             HEALTH.clear()
             HEALTH.update(json.loads(json.dumps(HEALTH_GOOD)) | HEALTH_STATES[found[1]])
             return self.reply(303, headers={"location": f"{WEB}/admin/health"})
+        if habits_get(self, path, query):
+            return None
         if path == "/me":
             if self.demo():
                 demo = me() | STATES["followed"] | {"admin": False, "can_add_source": False}
@@ -3489,6 +3656,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.signed_in():
             return self.reply(401, {"detail": "not signed in"})
         if team_write(self, "PUT", self.path, body):
+            return None
+        if habits_put(self, self.path, body):
             return None
         if self.path != "/me/source":
             return self.reply(404, {"detail": "not found"})
