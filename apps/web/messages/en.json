@@ -1765,6 +1765,7 @@
       "language": { "fr": "in French", "en": "in English" },
       "lastError": {
         "webhook_gone": "Discord no longer knows this webhook: it was deleted, or may no longer write. Nothing is posted any more.",
+        "webhook_unusable": "This channel does not take a webhook's messages: a forum or media channel, for example. Nothing is posted any more. Choose an ordinary text channel.",
         "discord_unreachable": "The last messages failed: Discord was not answering.",
         "unknown": "The last message failed."
       },
@@ -1783,6 +1784,7 @@
         "discord_unavailable": "This site has no secret key: no channel can be linked.",
         "webhook_invalid": "This is not a Discord webhook's address. Copy it from the channel's settings: it starts with https://discord.com/api/webhooks/",
         "webhook_not_found": "Discord does not know this webhook: it may have been deleted. Copy its address again, or create another webhook.",
+        "webhook_unusable": "This channel does not take a webhook's messages: a forum or media channel, for example. Create the webhook in an ordinary text channel.",
         "discord_unreachable": "Discord is not answering right now. Try again in a moment.",
         "mode_invalid": "Choose when: after each match, or one message per evening.",
         "locale_invalid": "Choose the language of the messages: French or English.",

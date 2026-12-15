@@ -60,7 +60,8 @@ export function DiscordControls({
   slug: string;
   /** The linked channel's settings, `null` when none is linked. */
   link: { mode: DiscordMode; locale: DiscordLocale } | null;
-  /** Discord no longer knows the webhook: the form for a new address shows at once. */
+  /** Discord no longer knows the webhook, or refuses what it is sent: the form for a new address
+   * shows at once. */
   broken: boolean;
   /** The language offered for a first link: the page's. */
   defaultLocale: DiscordLocale;
@@ -82,7 +83,9 @@ export function DiscordControls({
   }, [state]);
   const refusedAddress =
     state.intent === "link" &&
-    (state.error === "webhook_invalid" || state.error === "webhook_not_found");
+    (state.error === "webhook_invalid" ||
+      state.error === "webhook_not_found" ||
+      state.error === "webhook_unusable");
   const message = state.error
     ? (labels.errors[state.error] ?? labels.errors.failed)
     : state.done

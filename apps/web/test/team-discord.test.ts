@@ -15,6 +15,7 @@ import {
   type DiscordState,
   discordError,
   lastError,
+  needsRelink,
   readTeamDiscord,
   WEBHOOK_MAX,
   WEBHOOK_PATTERN,
@@ -154,6 +155,10 @@ describe("what the API says of the channel", () => {
     expect(lastError(null)).toBeNull();
     expect(lastError("webhook_gone")).toBe("webhook_gone");
     expect(lastError("discord_unreachable")).toBe("discord_unreachable");
+    expect(lastError("webhook_unusable")).toBe("webhook_unusable");
+    // A webhook that is gone, or whose channel takes no message, is to link again.
+    expect(DISCORD_LAST_ERRORS.filter(needsRelink)).toEqual(["webhook_gone", "webhook_unusable"]);
+    expect(needsRelink(null)).toBe(false);
     expect(lastError("<script>")).toBe("unknown");
   });
 });
@@ -274,6 +279,20 @@ describe("linking a channel", () => {
     for (const spy of said) {
       expect(spy).not.toHaveBeenCalled();
       spy.mockRestore();
+    }
+  });
+
+  it("says a channel that takes no webhook message, at linking and at a test", async () => {
+    api.saveTeamDiscord.mockResolvedValueOnce(refusal(409, "webhook_unusable"));
+    const fields = { intent: "link", webhook_url: WEBHOOK, mode: "match", locale: "fr" };
+    expect((await send(fields)).error).toBe("webhook_unusable");
+    api.testTeamDiscord.mockResolvedValueOnce(refusal(409, "webhook_unusable"));
+    expect((await send({ intent: "test" })).error).toBe("webhook_unusable");
+    for (const { teams } of [english, french]) {
+      for (const said of [teams.discord.errors, teams.discord.lastError]) {
+        expect(said.webhook_unusable).toMatch(/forum/);
+        expect(said.webhook_unusable).toMatch(/textuel ordinaire|ordinary text/);
+      }
     }
   });
 

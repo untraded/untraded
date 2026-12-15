@@ -10,6 +10,7 @@ import {
   DISCORD_ERRORS,
   isDiscordLocale,
   lastError,
+  needsRelink,
   type TeamDiscord,
 } from "@/lib/team-discord";
 
@@ -40,7 +41,7 @@ export function DiscordPanel({
   const { link } = discord;
   const manages = discord.available && discord.can_manage && !demo;
   const failure = lastError(link?.last_error ?? null);
-  const broken = failure === "webhook_gone";
+  const broken = needsRelink(failure);
   const status = link ? (broken ? "broken" : "linked") : "unlinked";
   const pick = (group: string, keys: readonly string[]) =>
     Object.fromEntries(keys.map((key) => [key, t(`discord.${group}.${key}`)]));

@@ -2171,12 +2171,15 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
 # A team's report in Discord (`docs/contrat-api-discord.md` in the HQ): a channel's webhook, the
 # moment and the language of the messages. Northwind is linked, Ashgrove is not.
 # `/mock/discord/<state>` switches them: `linked` (the default), `gone` (Discord no longer knows
-# Northwind's webhook), `unreachable` (Discord stopped answering), `none` (no team linked),
+# Northwind's webhook), `unusable` (its channel takes no webhook message: a forum, say),
+# `unreachable` (Discord stopped answering), `none` (no team linked),
 # `reader` (Ashgrove linked too, where the player only views) or `off` (an instance without a
 # secret key). No address is ever called: one whose token holds `missing` is unknown to Discord
-# (`webhook_not_found`), one that holds `down` finds Discord silent (`discord_unreachable`), and
+# (`webhook_not_found`), one that holds `forum` is a channel that takes no message
+# (`webhook_unusable`, as a test sent to such a channel), one that holds `down` finds Discord
+# silent (`discord_unreachable`), and
 # the eleventh address or test sent for a team is `rate_limited`. The address itself is never kept.
-DISCORD_STATES = ("linked", "gone", "unreachable", "none", "reader", "off")
+DISCORD_STATES = ("linked", "gone", "unusable", "unreachable", "none", "reader", "off")
 DISCORD: dict[str, Any] = {"available": True, "links": {}, "writes": {}}
 DISCORD_WEBHOOK = re.compile(
     r"https://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]+"
@@ -2196,7 +2199,11 @@ def set_discord(state: str) -> None:
     links = {}
     if state != "none":
         links["northwind"] = link(
-            {"gone": "webhook_gone", "unreachable": "discord_unreachable"}.get(state)
+            {
+                "gone": "webhook_gone",
+                "unusable": "webhook_unusable",
+                "unreachable": "discord_unreachable",
+            }.get(state)
         )
     if state == "reader":
         links["ashgrove"] = link() | {"mode": "evening", "locale": "en"}
@@ -2236,6 +2243,8 @@ def discord_write(
     elif method == "DELETE":
         del links[slug]
         handler.reply(204)
+    elif method == "POST" and links[slug]["last_error"] == "webhook_unusable":
+        refused(handler, 409, "webhook_unusable")
     elif method == "POST":
         handler.reply(204)
     else:
@@ -2250,6 +2259,8 @@ def discord_write(
             refused(handler, 422, "webhook_invalid")
         elif url and "missing" in url.rsplit("/", 1)[1]:
             refused(handler, 404, "webhook_not_found")
+        elif url and "forum" in url.rsplit("/", 1)[1]:
+            refused(handler, 409, "webhook_unusable")
         elif url and "down" in url.rsplit("/", 1)[1]:
             refused(handler, 502, "discord_unreachable")
         else:

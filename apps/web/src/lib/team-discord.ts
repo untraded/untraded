@@ -30,7 +30,8 @@ export interface DiscordLink {
   locale: DiscordLocale;
   linked_at: string;
   last_posted_at: string | null;
-  /** Why the last message did not go (`webhook_gone`, `discord_unreachable`), if it did not. */
+  /** Why the last message did not go (`webhook_gone`, `webhook_unusable`,
+   * `discord_unreachable`), if it did not. */
   last_error: string | null;
 }
 
@@ -98,12 +99,23 @@ export function checkedWebhook(typed: string): string | null {
 }
 
 /** Why the last message did not go, as the panel knows how to say it (`teams.discord.lastError`). */
-export const DISCORD_LAST_ERRORS = ["webhook_gone", "discord_unreachable", "unknown"] as const;
+export const DISCORD_LAST_ERRORS = [
+  "webhook_gone",
+  "webhook_unusable",
+  "discord_unreachable",
+  "unknown",
+] as const;
 export type DiscordLastError = (typeof DISCORD_LAST_ERRORS)[number];
 
 export function lastError(code: string | null): DiscordLastError | null {
   if (!code) return null;
   return DISCORD_LAST_ERRORS.find((e) => e === code) ?? "unknown";
+}
+
+/** Whether nothing is posted any more until the channel is linked again: Discord no longer knows
+ * the webhook, or refuses for good what is sent to it (a forum or media channel's webhook). */
+export function needsRelink(failure: DiscordLastError | null): boolean {
+  return failure === "webhook_gone" || failure === "webhook_unusable";
 }
 
 /** The codes the Discord routes refuse with, each with its message (`teams.discord.errors`);
@@ -112,6 +124,7 @@ export const DISCORD_ERRORS = [
   "discord_unavailable",
   "webhook_invalid",
   "webhook_not_found",
+  "webhook_unusable",
   "discord_unreachable",
   "mode_invalid",
   "locale_invalid",

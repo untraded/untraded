@@ -1765,6 +1765,7 @@
       "language": { "fr": "en français", "en": "en anglais" },
       "lastError": {
         "webhook_gone": "Discord ne connaît plus ce webhook : il a été supprimé, ou n'a plus le droit d'écrire. Plus rien n'est publié.",
+        "webhook_unusable": "Ce salon n'accepte pas les messages d'un webhook : c'est le cas d'un salon forum ou média, par exemple. Plus rien n'est publié. Choisis un salon textuel ordinaire.",
         "discord_unreachable": "Les derniers envois ont échoué : Discord ne répondait pas.",
         "unknown": "Le dernier envoi a échoué."
       },
@@ -1783,6 +1784,7 @@
         "discord_unavailable": "Ce site n'a pas de clé secrète : aucun salon ne peut être relié.",
         "webhook_invalid": "Cette adresse n'est pas celle d'un webhook Discord. Copie-la depuis les réglages du salon : elle commence par https://discord.com/api/webhooks/",
         "webhook_not_found": "Discord ne connaît pas ce webhook : il a peut-être été supprimé. Copie son adresse de nouveau, ou crée un autre webhook.",
+        "webhook_unusable": "Ce salon n'accepte pas les messages d'un webhook : c'est le cas d'un salon forum ou média, par exemple. Crée le webhook dans un salon textuel ordinaire.",
         "discord_unreachable": "Discord ne répond pas pour l'instant. Réessaie dans un moment.",
         "mode_invalid": "Choisis un moment : après chaque match, ou un message par soirée.",
         "locale_invalid": "Choisis la langue des messages : français ou anglais.",
