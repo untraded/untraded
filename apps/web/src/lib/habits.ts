@@ -83,18 +83,6 @@ export function percentileRuler(percentile: number | null): Position | null {
   };
 }
 
-/**
- * Whether "the level above" fell back on the player's own band: the API compares with their own
- * band when none above it is published, and says `above` all the same. Told by the reference it
- * pools, which is then the same as for `level`.
- */
-export function aboveFellBack(above: HabitsReport, level: HabitsReport | null): boolean {
-  if (above.reference !== "above" || level === null) return false;
-  const a = above.band;
-  const b = level.band;
-  return a.used_low !== null && a.used_low === b.used_low && a.used_high === b.used_high;
-}
-
 /** A percentile as the sentences write it: "< 1" rather than a bottom 0 %. */
 export function percentileText(percentile: number): string {
   return percentile < 1 ? "< 1" : String(percentile);

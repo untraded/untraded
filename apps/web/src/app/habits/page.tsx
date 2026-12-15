@@ -15,17 +15,10 @@ import { buttonVariants } from "@/components/ui/button";
 import { ContextBar } from "@/components/ui/context-bar";
 import { Panel } from "@/components/ui/panel";
 import { type Locale, pickTone, TONE_COOKIE, TONES } from "@/i18n/locale";
-import { findHabits, findMatches, getHabits, type MatchSummary } from "@/lib/api";
+import { findMatches, getHabits, type MatchSummary } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { number } from "@/lib/format";
-import {
-  aboveFellBack,
-  byFamily,
-  HABIT_FAMILIES,
-  habitsHref,
-  habitsNotice,
-  pickReference,
-} from "@/lib/habits";
+import { byFamily, HABIT_FAMILIES, habitsHref, habitsNotice, pickReference } from "@/lib/habits";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("habits"))("title") };
@@ -54,11 +47,8 @@ export default async function Habits({
   ]);
   if (!report) redirect("/");
   // "The level above" with no band published above the player's: the API compares with their own.
-  // Read only when it can matter, and tolerantly: it only picks a wording.
-  const fellBack =
-    report.reference === "above" &&
-    habitsNotice(report) === null &&
-    aboveFellBack(report, await findHabits("level"));
+  // "The level above" with no band published above the player's: the API compared with their own.
+  const fellBack = report.reference_fallback === true;
   const tone = pickTone(store.get(TONE_COOKIE)?.value);
   const lang = locale as Locale;
   const days = report.window_days;

@@ -3,7 +3,6 @@
 import { describe, expect, it } from "vitest";
 import type { Habit, HabitsReport } from "../src/lib/api";
 import {
-  aboveFellBack,
   byFamily,
   evidenceByMatch,
   HABIT_BAND_CHOICES,
@@ -103,20 +102,6 @@ describe("habitsNotice", () => {
 describe("too few compared matches", () => {
   it("is said when the band is published but few Premier matches count", () => {
     expect(habitsNotice(report({ compared_matches: 3 }))).toBe("too_few_compared");
-  });
-});
-
-describe("aboveFellBack", () => {
-  it("tells the level above that is the player's own band", () => {
-    const above = report({ reference: "above" });
-    expect(aboveFellBack(above, report())).toBe(true);
-    const higher = report({
-      reference: "above",
-      band: { ...report().band, used_low: 20000, used_high: 27500 },
-    });
-    expect(aboveFellBack(higher, report())).toBe(false);
-    expect(aboveFellBack(report(), report())).toBe(false);
-    expect(aboveFellBack(above, null)).toBe(false);
   });
 });
 

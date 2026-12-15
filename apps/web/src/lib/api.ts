@@ -876,6 +876,9 @@ export interface HabitsReport {
     players: number | null;
   };
   reference: HabitReference;
+  /** `above` asked, but no band is published above the player's: compared with their own. Absent
+   * from an API that predates it. */
+  reference_fallback?: boolean;
   /** Costliest first. */
   habits: Habit[];
   not_enough: { id: string; reason: "too_few_cases" | "no_band" | "no_reference" }[];
@@ -899,8 +902,7 @@ export const getSession = (id: string) =>
 export const getHabits = (reference?: HabitReference) =>
   apiGet<HabitsReport>(reference ? `/me/habits?reference=${reference}` : "/me/habits");
 /** The habits, for a page that can do without them (the settings): `null` on any failure. */
-export const findHabits = (reference?: HabitReference) =>
-  apiGetOptional<HabitsReport>(reference ? `/me/habits?reference=${reference}` : "/me/habits");
+export const findHabits = () => apiGetOptional<HabitsReport>("/me/habits");
 export const getMatch = (id: string) => apiGet<MatchDetail>(`/matches/${encodeURIComponent(id)}`);
 /** The real players; with `demo`, the demo's invented accounts too (`demo_hidden` counts them
  * when they are left out). */

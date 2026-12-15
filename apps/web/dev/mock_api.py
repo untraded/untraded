@@ -3184,10 +3184,13 @@ def find_source(source_id: str) -> dict[str, Any] | None:
 # Habits over 30 days (`GET /me/habits`, lot G; `apps/api/src/untraded_api/habits.py`).
 # `/mock/habits/<state>` switches what the page shows (see `HABIT_STATES`); `PUT
 # /me/settings/habits` keeps the player's reference and manual band in memory.
-HABIT_STATES = ("habits", "unplaced", "few", "fewpremier", "noband", "unpublished", "none")
+HABIT_STATES = (
+    "habits", "unplaced", "few", "fewpremier", "noband", "unpublished", "none", "top",
+)  # fmt: skip
 """`habits` (the default): habits in every family, some placed; `unplaced`: no band can place a
 player yet (`percentile_reason`); `few`: fewer than 8 matches; `fewpremier`: enough matches but
-fewer than 8 Premier ones served by Valve (only positions); `noband`: no Premier rating and no
+fewer than 8 Premier ones served by Valve (only positions); `top`: the player's band is the highest
+published, so "level above" falls back on it (`reference_fallback`); `noband`: no Premier rating and no
 band chosen; `unpublished`: a band this instance does not publish; `none`: nothing stands out."""
 HABIT_STATE = {"state": "habits", "reference": "level", "band": None}
 HABIT_BANDS = list(range(5000, 30001, 2500))
@@ -3228,7 +3231,8 @@ def habits_out(reference: str) -> dict[str, Any]:
     if state == "noband" and manual is None:
         own, source = None, None
     else:
-        own, source = (manual, "manual") if manual is not None else (20000, "premier")
+        rated = HABIT_BANDS[-1] if state == "top" else 20000
+        own, source = (manual, "manual") if manual is not None else (rated, "premier")
     published = state != "unpublished" and own is not None
     compared = None if not published else min(own + (2500 if above else 0), HABIT_BANDS[-1])
     band = {
@@ -3298,6 +3302,7 @@ def habits_out(reference: str) -> dict[str, Any]:
         "min_matches": 8,
         "band": band,
         "reference": "above" if above else "level",
+        "reference_fallback": above and own is not None and published and own >= HABIT_BANDS[-1],
         "habits": habits,
         "not_enough": not_enough,
     }
