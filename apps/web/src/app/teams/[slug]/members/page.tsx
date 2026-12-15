@@ -4,7 +4,7 @@ import { CircleCheck, OctagonX } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { getLocale, getTranslations } from "next-intl/server";
+import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
 import {
   changeRole,
   deleteTeam,
@@ -16,16 +16,31 @@ import {
   setRoster,
 } from "@/app/teams/actions";
 import { ConfirmSubmit } from "@/components/confirm-submit";
+import { DiscordPanel } from "@/components/teams/discord-panel";
 import { InviteLinkForm } from "@/components/teams/invite-link-form";
 import { roleLabel } from "@/components/teams/role-label";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
-import { findTeamInvitations, getMe, getTeam, type Team, type TeamMember } from "@/lib/api";
+import {
+  findTeamDiscord,
+  findTeamInvitations,
+  getMe,
+  getTeam,
+  type Team,
+  type TeamMember,
+} from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { day } from "@/lib/format";
 import { managesRoles } from "@/lib/team-roles";
-import { allows, assignableRoles, defaultInviteRole, teamHref, validTeamParam } from "@/lib/teams";
+import {
+  allows,
+  assignableRoles,
+  defaultInviteRole,
+  readsMatches,
+  teamHref,
+  validTeamParam,
+} from "@/lib/teams";
 
 type Params = {
   params: Promise<{ slug: string }>;
@@ -55,18 +70,19 @@ const ERRORS = [
 type T = (key: string, values?: Record<string, string | number>) => string;
 
 /**
- * A team's members and roster, its invitation links, handing it over and leaving it, renaming and
- * deleting it. Each control shows only to a role allowed to use it (the API refuses the rest
+ * A team's members and roster, its invitation links, the Discord channel its match reports go to,
+ * handing it over and leaving it, renaming and deleting it. Each control shows only to a role allowed to use it (the API refuses the rest
  * anyway), none in the read-only demo; what cannot be undone asks first. While team mode is off
  * on the instance, no link can be made: the invitations panel says so.
  */
 export default async function TeamMembers({ params, searchParams }: Params) {
   const { slug } = await params;
   if (!validTeamParam(slug)) notFound();
-  const [me, t, locale, query] = await Promise.all([
+  const [me, t, locale, timeZone, query] = await Promise.all([
     getMe(),
     getTranslations("teams"),
     getLocale(),
+    getTimeZone(),
     searchParams,
   ]);
   if (!me) redirect("/");
@@ -83,7 +99,11 @@ export default async function TeamMembers({ params, searchParams }: Params) {
   };
   // An API older than the setting has no `teams_open`: team mode was always open there.
   const teamsOpen = me.teams_open !== false;
-  const invitations = may.manage ? ((await findTeamInvitations(team.slug)) ?? []) : [];
+  // The channel is read by whoever reads the team's matches: its messages publish their numbers.
+  const [invitations, discord] = await Promise.all([
+    may.manage ? findTeamInvitations(team.slug).then((found) => found ?? []) : [],
+    readsMatches(mine) ? findTeamDiscord(team.slug) : null,
+  ]);
   const self = team.members.find((m) => m.steam_id === me.steam_id);
   const owners = team.members.filter((m) => m.role.permissions.includes("*"));
   const done = DONE.find((d) => d === query.done);
@@ -226,6 +246,16 @@ export default async function TeamMembers({ params, searchParams }: Params) {
               </ul>
             )}
           </Panel>
+        )}
+        {discord && (
+          <DiscordPanel
+            slug={team.slug}
+            discord={discord}
+            demo={demo}
+            locale={locale as Locale}
+            timeZone={timeZone}
+            t={t}
+          />
         )}
         {may.own && self && <HandOver team={team} self={self} t={t} />}
         {(may.rename || may.remove) && <TeamSettings team={team} may={may} t={t} />}

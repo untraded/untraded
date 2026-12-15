@@ -15,6 +15,7 @@ export const ROLE_PERMISSIONS = [
   "review.comment",
   "review.manage",
   "stratbook.edit",
+  "discord.manage",
   "roster.edit",
   "members.manage",
   "settings.edit",
@@ -28,6 +29,7 @@ export const NEEDS_MATCHES_READ: readonly RolePermission[] = [
   "review.comment",
   "review.manage",
   "stratbook.edit",
+  "discord.manage",
 ];
 
 /** A team holds 12 roles at most, the owner's included. */
@@ -110,6 +112,7 @@ export const ROLE_TEMPLATES = {
     "review.comment",
     "review.manage",
     "stratbook.edit",
+    "discord.manage",
     "roster.edit",
     "members.manage",
   ],
