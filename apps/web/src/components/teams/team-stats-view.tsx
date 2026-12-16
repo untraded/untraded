@@ -341,6 +341,17 @@ async function TakeMapBlock({ take }: { take: TakeMap }) {
     getTranslations("teamStats"),
     getLocale() as Promise<Locale>,
   ]);
+  // Every match of the map still waits for its metrics: the page counts them as pending.
+  if (take.rounds === 0) {
+    return (
+      <div>
+        <Sub>
+          <span className="text-foreground">{mapName(take.map)}</span>
+        </Sub>
+        <p className="text-sm text-muted-foreground">{t("takesPending")}</p>
+      </div>
+    );
+  }
   return (
     <div>
       <Sub>

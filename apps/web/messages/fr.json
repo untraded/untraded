@@ -1978,7 +1978,8 @@
     "withSmokes": "Avec smokes",
     "above": "au-dessus du reste",
     "below": "en dessous du reste",
-    "takesUnavailable": "Formes non disponibles sur cette carte pour l'instant : ses zones ne sont pas encore tracées."
+    "takesUnavailable": "Formes non disponibles sur cette carte pour l'instant : ses zones ne sont pas encore tracées.",
+    "takesPending": "En attente de calcul : les matchs de cette carte ne comptent pas encore."
   },
   "install": {
     "menu": "Installer l'app",

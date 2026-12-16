@@ -1978,7 +1978,8 @@
     "withSmokes": "With smokes",
     "above": "above the rest",
     "below": "below the rest",
-    "takesUnavailable": "Takes not available on this map yet: its zones are not drawn yet."
+    "takesUnavailable": "Takes not available on this map yet: its zones are not drawn yet.",
+    "takesPending": "Waiting to be computed: this map's matches do not count yet."
   },
   "install": {
     "menu": "Install the app",

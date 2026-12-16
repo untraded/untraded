@@ -1844,8 +1844,13 @@ def _draw_takes(rng: random.Random, left: int, cell: dict[tuple[str, str], list[
     c[1] += _won(rng, left, 0.2)
 
 
-def _takes(counted: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
-    cells: dict[str, dict[tuple[str, str], list[int]]] = {}
+def _takes(
+    counted: list[dict[str, Any]], pending: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """A map whose matches all wait for their metrics comes with no round, as the API sends it."""
+    cells: dict[str, dict[tuple[str, str], list[int]]] = {
+        m["map"]: {} for m in pending if m["map"] in TAKE_MAPS
+    }
     for m in counted:
         if m["map"] not in TAKE_MAPS:
             continue
@@ -1860,18 +1865,20 @@ def _takes(counted: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[st
         count = functools.partial(_take_count, rounds, won)
         sites = []
         for site in ("A", "B"):
+            if (site, "early") not in cell:
+                continue
             early, late = cell[(site, "early")], cell[(site, "late")]
             total = [a + b for a, b in zip(early, late, strict=True)]
             if total[0]:
                 sites.append(
                     {"site": site, "all": count(total), "early": count(early), "late": count(late)}
                 )
-        if cell[("none", "")][0]:
+        if cell.get(("none", ""), [0])[0]:
             sites.append(
                 {"site": "none", "all": count(cell[("none", "")]), "early": None, "late": None}
             )
         out.append({"map": map_, "rounds": rounds, "won": won, "sites": sites})
-    others = sorted({m["map"] for m in counted if m["map"] and m["map"] not in TAKE_MAPS})
+    others = sorted({m["map"] for m in counted + pending if m["map"] and m["map"] not in TAKE_MAPS})
     return out, others
 
 
@@ -1974,7 +1981,7 @@ def team_stats(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]:
     order = {"A": 0, "B": 1, "none": 2, "unknown": 3}
     names = {p["steam_id"]: p["display_name"] for p in roster}
     players = [s for s, d in deaths.items() if d[0] > 0]
-    takes, takes_unavailable = _takes(counted)
+    takes, takes_unavailable = _takes(counted, pending)
     return 200, {
         "map": map_,
         "days": days,
