@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
 import { FollowUpList } from "@/components/follow-up";
+import { HabitBanner } from "@/components/habits";
 import { type GapRow, MetricGaps } from "@/components/metric-gaps";
 import { PositionRuler, RulerLegend } from "@/components/position-ruler";
 import { Priorities } from "@/components/priorities";
@@ -215,6 +216,8 @@ export async function Report({
           </div>
         )}
       </header>
+
+      {report.top_habit && <HabitBanner habit={report.top_habit} tone={tone} locale={locale} />}
 
       <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_18.75rem]">
         <Priorities

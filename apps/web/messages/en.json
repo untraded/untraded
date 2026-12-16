@@ -1,6 +1,7 @@
 {
   "nav": {
     "progress": "Progress",
+    "habits": "Habits",
     "upload": "Send a demo",
     "formulas": "How it's calculated",
     "matches": "Matches",
@@ -18,6 +19,7 @@
     "skip": "Skip to content",
     "short": {
       "home": "Home",
+      "habits": "Habits",
       "sessions": "Sessions",
       "matches": "Matches",
       "progress": "Progress",
@@ -302,6 +304,17 @@
   },
   "settings": {
     "title": "Settings",
+    "habitsTitle": "Habits",
+    "habitsReference": "Compare with",
+    "habitsReferenceHint": "The level the Habits page and the report's reminder compare you with.",
+    "habitsBand": "Your band",
+    "habitsBandHint": "Without a recent Premier rating, choose the band to compare you with. While it is chosen, it replaces your rating.",
+    "habitsBandAuto": "My Premier rating",
+    "habitsBandOption": "{low} – {high}",
+    "habitsSave": "Save",
+    "habitsBandInvalid": "This band has no reference published on this site: choose another one.",
+    "habitsFailed": "The setting could not be saved. Try again.",
+    "habitsSaved": "Setting saved.",
     "lead": "Saved in this browser.",
     "preferences": "Preferences",
     "tone": "Advice tone",
@@ -2285,6 +2298,151 @@
       "lineup_invalid": "A chosen lineup no longer exists, or is not on this map. Choose again, then save.",
       "read_only": "The demo is read-only: nothing is changed there.",
       "failed": "The action failed. Try again in a moment."
+    }
+  },
+  "habits": {
+    "title": "Your habits",
+    "lead": "What you always do over your last {days} days, against the Premier players of a level. A habit is only kept when chance rarely explains it and the gap is clear.",
+    "context": "Window and reference of the habits",
+    "window": "{matches, plural, one {# match} other {# matches}} over {days} days",
+    "compared": "{count, plural, one {# compared with the level} other {# compared with the level}}",
+    "band": "Your band: {low} – {high}",
+    "bandSource": {
+      "premier": "Premier rating",
+      "manual": "chosen by hand"
+    },
+    "noBand": "No band",
+    "referenceChoice": "Compare with",
+    "references": {
+      "level": "Your level",
+      "above": "Level above"
+    },
+    "referenceLine": "Reference: Premier players from {low} to {high} ({players, plural, one {# player} other {# players}}, anonymous).",
+    "atLevel": "at your level",
+    "atAbove": "at the level above",
+    "atThis": "at this level",
+    "families": {
+      "duels": "Duels and trades",
+      "economy": "Economy and end of round",
+      "positions": "Positions"
+    },
+    "familyCount": "{count, plural, one {# habit} other {# habits}}",
+    "familyEmpty": "Nothing in this family stands out from chance.",
+    "positionsNote": "Your own, per map and side: no level can say where to stand.",
+    "concerned": "{rounds, plural, one {# round affected} other {# rounds affected}} over {days} days",
+    "versus": "You: {value} · median {level}: {median}",
+    "percentile": "You are in the bottom {percentile} % {level} on this.",
+    "rulerLabel": "Percentile {percentile} out of 100 {level}, 100 being the best.",
+    "unplaced": "Not enough players followed {level} yet to rank you: the comparison with the median still holds.",
+    "ownOnly": "Against yourself: a position has no percentile.",
+    "spot": "{map} · {side} · {zone}",
+    "bombsite": "site {site}",
+    "evidence": "Rounds to review",
+    "evidenceRound": "R{round}",
+    "evidenceMatch": "{map}, {date}",
+    "evidenceLabel": "Round {round}, {map}, {date}: open in the 2D viewer",
+    "evidenceLabelBare": "Round {round}: open in the 2D viewer",
+    "legend": {
+      "title": "How to read the ruler",
+      "dot": "You",
+      "median": "The level's median player",
+      "band": "80 % of the level's players (10th to 90th percentile)",
+      "note": "The ruler places your mean among the level's players, better to the right. It only shows once the level has enough players followed over several matches to rank anyone."
+    },
+    "notice": {
+      "tooFewComparedTitle": "Not enough Premier matches to compare with the level",
+      "tooFewCompared": "{missing, plural, one {# more Premier match} other {# more Premier matches}} over {days} days and the comparison with the level is made ({compared} of {min} so far: only Premier matches served by Valve count). Only your positions show.",
+      "noBandAbove": "No band published above yours: compared with your level.",
+      "tooFewTitle": "Not enough matches yet",
+      "tooFew": "{missing, plural, one {# more match} other {# more matches}} over {days} days and your habits show ({matches} of {min} so far).",
+      "noBandTitle": "No band to compare you with",
+      "noBand": "No Premier rating in 90 days: the comparison with the level is not made, only your positions show. You can choose your band by hand.",
+      "noBandLink": "Choose my band",
+      "unpublishedTitle": "No reference for your band",
+      "unpublished": "This site does not publish a reference for the band {low} – {high} yet: too few players. Only your positions show."
+    },
+    "noneTitle": "Nothing stands out from chance over {days} days",
+    "none": "No habit measured departs clearly from the level: a good sign.",
+    "notEnough": "{count, plural, one {# point not measured} other {# points not measured}}",
+    "reasons": {
+      "too_few_cases": "too few cases",
+      "no_band": "no band",
+      "no_reference": "no reference at this level"
+    },
+    "banner": {
+      "label": "Your costliest habit over 30 days",
+      "link": "See your habits"
+    },
+    "rules": {
+      "trade": {
+        "traded_death_pct": {
+          "label": "Traded deaths",
+          "coach": "Only {value} of your deaths get traded, against {median} {level}. Play within trade range of a teammate.",
+          "analyst": "Traded deaths: {value}, against {median} {level}, over {cases} deaths."
+        },
+        "kill_conversion_pct": {
+          "label": "Missed trades",
+          "coach": "You convert only {value} of your chances to trade, against {median} {level}. Be ready to swing right after the contact.",
+          "analyst": "Chances to trade converted: {value}, against {median} {level}, over {cases} chances."
+        },
+        "slow_trade_pct": {
+          "label": "Slow trades",
+          "coach": "{value} of your trades take more than 3 seconds, against {median} {level}. Swing right after the contact.",
+          "analyst": "Slow trades: {value} of your trades, against {median} {level}, over {cases} trades."
+        }
+      },
+      "duel": {
+        "isolated_death_pct": {
+          "label": "Isolated deaths",
+          "coach": "{value} of your deaths come with no teammate in trade range, against {median} {level}. Don't take duels alone.",
+          "analyst": "Isolated deaths: {value} of your deaths, against {median} {level}, over {cases} deaths."
+        },
+        "nearest_teammate_at_death": {
+          "label": "Far from the team",
+          "coach": "When you die, your nearest teammate is {value} units away on average, against {median} {level}. Tighten up.",
+          "analyst": "Distance to the nearest teammate at your death: {value} units, against {median} {level}, over {cases} deaths."
+        },
+        "opening_success_pct": {
+          "label": "Opens often and loses",
+          "coach": "You take many opening duels and win only {value} of them, against {median} {level}. Open with info or utility, or let the duel come to you.",
+          "analyst": "Opening duels won: {value}, against {median} {level}, over {cases} duels, opening at least as often as the level."
+        },
+        "dry_peek_pct": {
+          "label": "Peeks without your flash",
+          "coach": "{value} of your lost peeks happen with a flash still on you, against {median} {level}. Flash yourself before you peek.",
+          "analyst": "Peeks lost with a flash in hand: {value}, against {median} {level}, over {cases} lost peeks."
+        },
+        "lost_without_damage_pct": {
+          "label": "Duels lost without damage",
+          "coach": "{value} of the duels you lose, you lose without hitting the enemy, against {median} {level}. Work on crosshair placement and the first bullet.",
+          "analyst": "Duels lost without damage: {value}, against {median} {level}, over {cases} lost duels."
+        }
+      },
+      "eco": {
+        "equipment_lost_at_death": {
+          "label": "Equipment lost at death",
+          "coach": "Each time you die, you leave {value} of equipment on average, against {median} {level}. Throw your grenades before the duel and save your gun when the round is lost.",
+          "analyst": "Equipment lost per death: {value}, against {median} {level}, over {cases} deaths."
+        }
+      },
+      "clutch": {
+        "win_pct": {
+          "label": "Clutches lost",
+          "coach": "You win only {value} of your clutches, against {median} {level}. Use the time and isolate the duels one by one.",
+          "analyst": "Clutches won: {value}, against {median} {level}, over {cases} clutches."
+        }
+      },
+      "pos": {
+        "recurring_death_spot": {
+          "label": "Recurring death spot",
+          "coach": "On {map} as {side}, {value} of your untraded deaths happen in the same place ({zone}). Change your position or your timing.",
+          "analyst": "{map}, {side}, {zone}: {rounds} untraded deaths, {value} of the side's."
+        }
+      }
+    },
+    "fallback": {
+      "coach": "Habit found: {value}, against {median} {level}.",
+      "analyst": "Habit found: {value}, against {median} {level}, over {cases} cases."
     }
   }
 }

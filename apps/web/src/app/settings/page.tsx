@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import {
   eraseMe,
   giveConsent,
+  setHabitSettings,
   setLocale,
   setTheme,
   setTone,
@@ -35,9 +36,10 @@ import {
   TONE_COOKIE,
   TONES,
 } from "@/i18n/locale";
-import { findExtension, findTeam, getMe, type Me } from "@/lib/api";
+import { findExtension, findHabits, findTeam, getMe, type HabitsReport, type Me } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { dateTime } from "@/lib/format";
+import { dateTime, number } from "@/lib/format";
+import { HABIT_BAND, HABIT_BAND_CHOICES } from "@/lib/habits";
 import { onboardingStep } from "@/lib/onboarding";
 import { teamsOf } from "@/lib/teams";
 
@@ -54,9 +56,9 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function Settings({
   searchParams,
 }: {
-  searchParams: Promise<{ erase?: string; share?: string; withdraw?: string }>;
+  searchParams: Promise<{ erase?: string; share?: string; withdraw?: string; habits?: string }>;
 }) {
-  const [me, t, advice, store, locale, params, extension] = await Promise.all([
+  const [me, t, advice, store, locale, params, extension, habits] = await Promise.all([
     getMe(),
     getTranslations("settings"),
     getTranslations("advice"),
@@ -64,6 +66,7 @@ export default async function Settings({
     getLocale(),
     searchParams,
     findExtension(),
+    findHabits(),
   ]);
   if (!me) redirect("/");
   const [demo, install] = await Promise.all([getTranslations("demo"), getTranslations("install")]);
@@ -115,6 +118,7 @@ export default async function Settings({
         <>
           <ConsentPanel me={me} refused={params.withdraw} />
           <FollowPanel me={me} />
+          {habits && <HabitsPanel habits={habits} outcome={params.habits} />}
           {teamsOf(me).length > 0 && <TeamsPanel me={me} failed={params.share === "failed"} />}
         </>
       )}
@@ -147,6 +151,101 @@ function Row({ title, hint, children }: { title: string; hint: string; children:
       </div>
       {children}
     </div>
+  );
+}
+
+/**
+ * What the habits compare the player with: their level or the one above, and a band chosen by
+ * hand for a player without a recent Premier rating. Kept on their account (`PUT
+ * /me/settings/habits`), so the habits page and the report's reminder follow it.
+ */
+async function HabitsPanel({ habits, outcome }: { habits: HabitsReport; outcome?: string }) {
+  const t = await getTranslations("settings");
+  const h = await getTranslations("habits");
+  const locale = (await getLocale()) as "en" | "fr";
+  // With no `reference` asked, the API answers with the player's own setting.
+  const reference = habits.reference;
+  const manual = habits.band.source === "manual" ? habits.band.low : null;
+  const segment =
+    "h-7 rounded-sm px-2.5 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground";
+  const range = (low: number) =>
+    t("habitsBandOption", { low: number(low, locale), high: number(low + HABIT_BAND, locale) });
+  return (
+    <Panel title={<span id="habits">{t("habitsTitle")}</span>} flush>
+      <form
+        action={setHabitSettings}
+        className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 px-3.5 py-3"
+      >
+        <input type="hidden" name="band" value={manual ?? ""} />
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold">{t("habitsReference")}</h3>
+          <p className="text-[0.8125rem] text-muted-foreground">{t("habitsReferenceHint")}</p>
+        </div>
+        <fieldset className="m-0 inline-flex shrink-0 rounded-md border border-border bg-card p-0.5">
+          <legend className="sr-only">{t("habitsReference")}</legend>
+          {(["level", "above"] as const).map((value) => (
+            <button
+              key={value}
+              type="submit"
+              name="reference"
+              value={value}
+              aria-pressed={reference === value}
+              className={segment}
+            >
+              {h(`references.${value}`)}
+            </button>
+          ))}
+        </fieldset>
+      </form>
+      <form
+        action={setHabitSettings}
+        className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3"
+      >
+        <input type="hidden" name="reference" value={reference} />
+        <div className="min-w-0">
+          <label htmlFor="habits-band" className="text-sm font-semibold">
+            {t("habitsBand")}
+          </label>
+          <p id="habits-band-hint" className="max-w-prose text-[0.8125rem] text-muted-foreground">
+            {t("habitsBandHint")}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <select
+            // Remounted on the saved value: React resets an uncontrolled form after its action,
+            // and a select keeps its first default otherwise.
+            key={manual ?? "auto"}
+            id="habits-band"
+            name="band"
+            defaultValue={manual ?? ""}
+            aria-describedby="habits-band-hint"
+            className="h-9 rounded-md border border-border bg-card px-2.5 text-sm tabular-nums"
+          >
+            <option value="">{t("habitsBandAuto")}</option>
+            {HABIT_BAND_CHOICES.map((low) => (
+              <option key={low} value={low}>
+                {range(low)}
+              </option>
+            ))}
+          </select>
+          <Button type="submit" variant="outline">
+            {t("habitsSave")}
+          </Button>
+        </div>
+      </form>
+      {/* Always there, so that "saved" is announced when it fills; an error is an alert. */}
+      <p role="status" className="px-3.5 pb-2.5 text-sm text-muted-foreground empty:pb-0">
+        {outcome === "saved" ? t("habitsSaved") : ""}
+      </p>
+      {(outcome === "band_invalid" || outcome === "failed") && (
+        <p
+          role="alert"
+          className="border-t border-line-soft px-3.5 py-2.5 text-sm text-destructive"
+        >
+          {t(outcome === "band_invalid" ? "habitsBandInvalid" : "habitsFailed")}
+        </p>
+      )}
+    </Panel>
   );
 }
 

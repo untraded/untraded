@@ -15,6 +15,7 @@ describe("shell", () => {
     expect(sectionOf("/upload")).toBe("upload");
     expect(sectionOf("/team/lineups")).toBeNull();
     expect(sectionOf("/progress")).toBe("progress");
+    expect(sectionOf("/habits")).toBe("habits");
     expect(sectionOf("/admin")).toBe("admin");
     expect(sectionOf("/admin/health")).toBe("admin");
     expect(sectionOf("/report")).toBeNull();

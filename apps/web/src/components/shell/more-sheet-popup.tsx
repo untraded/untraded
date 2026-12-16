@@ -36,6 +36,7 @@ export function MoreSheetPopup({
   const Formulas = SECTIONS.formulas.icon;
   const Send = SECTIONS.upload.icon;
   const Trend = SECTIONS.progress.icon;
+  const Habits = SECTIONS.habits.icon;
   const Stats = SECTIONS.stats.icon;
   const Review = SECTIONS.review.icon;
   const Stratbook = SECTIONS.stratbook.icon;
@@ -53,6 +54,12 @@ export function MoreSheetPopup({
       >
         <div aria-hidden="true" className="mx-auto mb-2 h-1 w-9 rounded-full bg-border" />
         <SheetTitle className="sr-only">{labels.more}</SheetTitle>
+        {labels.habits && (
+          <Link href={SECTIONS.habits.href} className={row} onClick={() => setOpen(false)}>
+            <Habits aria-hidden="true" />
+            {labels.habits}
+          </Link>
+        )}
         {labels.progress && (
           <Link href={SECTIONS.progress.href} className={row} onClick={() => setOpen(false)}>
             <Trend aria-hidden="true" />

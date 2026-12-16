@@ -13,6 +13,7 @@ import {
   House,
   type LucideIcon,
   MessagesSquare,
+  Repeat,
   ShieldCheck,
   Sigma,
   SlidersHorizontal,
@@ -25,6 +26,7 @@ export type Section =
   | "home"
   | "sessions"
   | "matches"
+  | "habits"
   | "progress"
   | "upload"
   | "formulas"
@@ -39,6 +41,7 @@ export const SECTIONS: Record<Section, { href: string; icon: LucideIcon }> = {
   home: { href: "/", icon: House },
   sessions: { href: "/sessions", icon: CalendarDays },
   matches: { href: "/matches", icon: Crosshair },
+  habits: { href: "/habits", icon: Repeat },
   progress: { href: "/progress", icon: TrendingUp },
   upload: { href: "/upload", icon: Upload },
   formulas: { href: "/formulas", icon: Sigma },
@@ -60,6 +63,7 @@ export function sectionOf(pathname: string): Section | null {
   for (const section of [
     "sessions",
     "matches",
+    "habits",
     "progress",
     "upload",
     "formulas",

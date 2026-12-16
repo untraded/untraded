@@ -14,6 +14,8 @@ export interface MoreSheetProps {
     settings: string;
     /** The player's own pages: null in a team's space, whose sheet leaves them out. */
     progress: string | null;
+    /** The player's habits: null in a team's space too. */
+    habits: string | null;
     /** In a team's space: its stats (`statsHref`), for members who read its matches. */
     stats?: string | null;
     /** In a team's space: its own upload page (`uploadHref`), for members who may send. */
