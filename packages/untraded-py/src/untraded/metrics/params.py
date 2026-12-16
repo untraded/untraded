@@ -114,6 +114,32 @@ PARAMETERS: dict[str, Parameter] = {
             calibrate=True,
         ),
         Parameter(
+            "team.take_min_players",
+            2,
+            "players",
+            "A site is taken at the first second this many living Ts stand in its zone "
+            "(`untraded.zones`).",
+        ),
+        Parameter(
+            "team.take_early_s",
+            40,
+            "s",
+            "A take is early when it happens before this many seconds after freeze-time end, late "
+            "from then on.",
+        ),
+        Parameter(
+            "team.take_utility_before_s",
+            15,
+            "s",
+            "A T smoke counts for a take when it bursts at most this long before it.",
+        ),
+        Parameter(
+            "team.take_utility_after_s",
+            1,
+            "s",
+            "A T smoke counts for a take when it bursts at most this long after it.",
+        ),
+        Parameter(
             "setup.offset_s",
             SETUP_OFFSET_S,
             "s",

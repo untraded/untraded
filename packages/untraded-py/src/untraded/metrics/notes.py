@@ -79,6 +79,19 @@ LIMITS: dict[str, tuple[str, ...]] = {
         "Players alive at the plant, as for `team.post_plant`; a retake is any CT round with an "
         "enemy plant, saves included.",
     ),
+    "team.take_t": (
+        "Only maps with a zone table (`untraded.zones`): Ancient, Anubis, Cache, Dust2, Inferno, "
+        "Mirage and Nuke. Checked against rounds read by hand in high-level matches: the site "
+        "taken is right in 95 % of them, before or after 40 s in 92 %.",
+        "A smoke it sees is right, but it misses some (thrown from far, a place in the wrong "
+        "lane): read `_smoke` as rounds with smokes, never the others as rounds without.",
+        "Positions are read once per second. A grenade's place is the place the game names most "
+        "often for players standing nearest its burst, in the same match.",
+        "`none` is a round without two Ts in a site and without a plant on a named site: a fake, "
+        "a save, or a round lost before the take.",
+        "A plant counts even once the round was decided (the last defender killed), unlike in "
+        "`team.site_t`: the Ts stand on the site.",
+    ),
     "team.buy": (
         "Buy types come from the round model (`BuyThresholds`, parameters on "
         "[parameters.md](parameters.md)); overtime rounds are never pistol rounds.",

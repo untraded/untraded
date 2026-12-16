@@ -16,6 +16,8 @@
 - **Radars** (`untraded.navmesh`, `untraded.vpk`, `untraded.radars`): reads CS2 navigation meshes (versions 31 to 36), from `.nav` files or a CS2 installation, and draws one SVG radar per map and level (#104).
 - **Command line**: `untraded radars` (#104), `untraded winprob train` and `untraded winprob swings` (#124).
 - `digest(path, max_size=...)` raises the new `DemoTooLargeError` when a demo decompresses to more than `max_size` bytes (#113).
+- **Zones** (`untraded.zones`, version 1.0.0): the game's place names grouped into lanes (A, mid, B, spawn) and bomb sites, for Ancient, Anubis, Cache, Dust2, Inferno, Mirage and Nuke.
+- New team metric `team.take_t`: the T rounds by the site taken (the first second 2 living Ts stand in a site's zone, or the plant), before or after 40 s, and with a T smoke on the way. Parameters `team.take_min_players`, `team.take_early_s`, `team.take_utility_before_s`, `team.take_utility_after_s`.
 - Fixtures: the weapon in hand of `player_tick` is made generic too, so a knife's name no longer shows in an extract (#105).
 
 ## 0.1.0 (2026-10-20)
