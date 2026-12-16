@@ -24,6 +24,7 @@ from untraded_api import (
     clips,
     extension,
     feedback,
+    habits,
     matches,
     onboarding,
     sessions,
@@ -78,6 +79,7 @@ def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) 
     app.include_router(auth.router)
     app.include_router(matches.router)
     app.include_router(sessions.router)
+    app.include_router(habits.router)
     app.include_router(feedback.router)
     app.include_router(onboarding.router)
     app.include_router(admin.router)

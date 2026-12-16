@@ -17,6 +17,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 
 from untraded_api.deps import ConnDep, UserDep
+from untraded_api.habits import HabitOut, top_habit
 from untraded_api.matches import MatchSummary, summary_fields, summary_query
 
 ROUNDS = "rounds"
@@ -184,6 +185,9 @@ class SessionReport(SessionSummary):
     or past the third)."""
     follow_up: list[FollowUp]
     """The previous session's priorities and their indicators since (vision § 5)."""
+    top_habit: HabitOut | None
+    """The player's costliest habit now (`GET /me/habits`, their setting), recalled above the
+    priorities; null when there is none."""
 
 
 # The results are counted per session inside the lateral subquery (no GROUP BY on the outer
@@ -428,6 +432,7 @@ def get_session(session_id: uuid.UUID, conn: ConnDep, user: UserDep) -> SessionR
         advice=[f for f in findings if f.priority <= PRIORITIES],
         other_findings=[f for f in findings if f.priority > PRIORITIES],
         follow_up=_follow_up(conn, session_id, window[8], window[9]),
+        top_habit=top_habit(conn, user),
     )
 
 
