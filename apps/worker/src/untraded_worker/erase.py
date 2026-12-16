@@ -6,7 +6,8 @@ Afterwards the player is what any non-registered player of a match is:
 - their account goes with everything tied to it: sources and their encrypted codes, consents,
   sign-in sessions, votes, invitation (or request for one), personal workspace, the browser
   extension's token and the FACEIT ids of their uploads;
-- their play sessions, advice and aggregates go too;
+- their play sessions, advice and aggregates go too, and so does their FACEIT ELO (in the
+  matches that stay, and the worker's cache of FACEIT's answers);
 - they leave every team: memberships, roster rows (history included) and followed-player rows go,
   and the teams' access to the matches that stay is recomputed. An owner must hand their teams
   over first: `request_erasure` refuses them before closing the account, and this job too;
@@ -52,6 +53,7 @@ import psycopg
 
 from untraded_worker import team_access
 from untraded_worker.credit import credited
+from untraded_worker.faceit_check import ELO_LOCK
 from untraded_worker.queue import Job
 from untraded_worker.store import LocalStore
 
@@ -162,6 +164,9 @@ def erase_player(conn: psycopg.Connection[Any], store: LocalStore, steam_id: int
             ).fetchone()
             if owner is not None:
                 raise EraseError("the player owns a team: hand it over first")
+        # A FACEIT check writing ELOs (`faceit_check`, another worker) waits for this erasure
+        # from here, then reads the opt-out it commits: no ELO of theirs is written back.
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", (ELO_LOCK,))
         own = conn.execute(OWN_MATCHES, {"steam": steam_id}).fetchall()
         if own:
             # Locked in id order, then read again: a team's copy of the same demo may have merged
@@ -175,6 +180,14 @@ def erase_player(conn: psycopg.Connection[Any], store: LocalStore, steam_id: int
         conn.execute("DELETE FROM play_session WHERE steam_id = %s", (steam_id,))
         conn.execute("DELETE FROM advice WHERE steam_id = %s", (steam_id,))
         conn.execute("DELETE FROM metric_aggregate WHERE steam_id = %s", (steam_id,))
+        # Their FACEIT ELO, read from FACEIT (migration 0032): in the matches that stay, and the
+        # worker's cache. Opted out and no longer a user, FACEIT is not asked about them again.
+        conn.execute(
+            "UPDATE match_player SET faceit_elo = NULL, faceit_elo_at = NULL "
+            "WHERE steam_id = %s AND faceit_elo IS NOT NULL",
+            (steam_id,),
+        )
+        conn.execute("DELETE FROM faceit_elo WHERE steam_id = %s", (steam_id,))
         # Off every roster, history included, and no longer followed by any team: an erased
         # Steam ID must not keep opening matches to a team. Their memberships go with the account.
         conn.execute("DELETE FROM roster_member WHERE steam_id = %s", (steam_id,))
@@ -223,6 +236,14 @@ def erase_player(conn: psycopg.Connection[Any], store: LocalStore, steam_id: int
                 "WHERE steam_id = %s",
                 (steam_id,),
             )
+        # Once more, now that they are opted out: a reload of a shared match (`load_match`) that
+        # put their ELO back meanwhile held their player row, so it is done and seen here; a
+        # later one waits for this erasure and then leaves their ELO out.
+        conn.execute(
+            "UPDATE match_player SET faceit_elo = NULL, faceit_elo_at = NULL "
+            "WHERE steam_id = %s AND faceit_elo IS NOT NULL",
+            (steam_id,),
+        )
         # The matches that stay: their teams' access without this player (and their own space).
         team_access.refresh_player(conn, steam_id)
         # A running job is not ours to delete; this job's own row goes with `ErasePlayerJob`.

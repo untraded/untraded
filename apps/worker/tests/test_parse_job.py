@@ -44,6 +44,22 @@ def _match(conn: psycopg.Connection[Any], demo_key: str | None = "demos/a.dem") 
     return uuid.UUID(str(row[0]))
 
 
+def test_a_reload_keeps_the_faceit_elo(db: psycopg.Connection[Any], analysis: Analysis) -> None:
+    match_id = _match(db)
+    load_match(db, match_id, analysis)
+    db.execute(
+        "UPDATE match_player SET faceit_elo = 2100, faceit_elo_at = now() "
+        "WHERE match_id = %s AND steam_id = 1",
+        (match_id,),
+    )
+    load_match(db, match_id, analysis)  # FACEIT's ELO is not the demo's: it stays
+    assert db.execute(
+        "SELECT steam_id, faceit_elo FROM match_player "
+        "WHERE match_id = %s AND faceit_elo IS NOT NULL",
+        (match_id,),
+    ).fetchall() == [(1, 2100)]
+
+
 def _count(conn: psycopg.Connection[Any], table: str, match_id: uuid.UUID) -> int:
     row = conn.execute(f"SELECT count(*) FROM {table} WHERE match_id = %s", (match_id,)).fetchone()
     assert row is not None

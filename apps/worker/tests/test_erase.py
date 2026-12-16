@@ -323,3 +323,21 @@ def test_the_extension_token_and_faceit_ids_go(db: psycopg.Connection[Any], tmp_
     for table in ("upload_faceit", "extension_token"):
         assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
     assert db.execute("SELECT count(*) FROM match WHERE id = %s", (shared,)).fetchone() == (1,)
+
+
+def test_their_faceit_elo_goes(db: psycopg.Connection[Any], tmp_path: Path) -> None:
+    store = LocalStore(tmp_path)
+    user(db, GONE)
+    user(db, OTHER)
+    shared = match(db, store, [GONE, OTHER], "demos/shared.dem")
+    db.execute("UPDATE match_player SET faceit_elo = 2100, faceit_elo_at = now()")
+    db.execute(
+        "INSERT INTO faceit_elo (steam_id, elo) VALUES (%s, 2100), (%s, 1800)", (GONE, OTHER)
+    )
+    erase_player(db, store, GONE)
+    assert db.execute(
+        "SELECT steam_id, faceit_elo, faceit_elo_at IS NULL FROM match_player "
+        "WHERE match_id = %s ORDER BY steam_id",
+        (shared,),
+    ).fetchall() == [(GONE, None, True), (OTHER, 2100, False)]
+    assert db.execute("SELECT steam_id FROM faceit_elo").fetchall() == [(OTHER,)]

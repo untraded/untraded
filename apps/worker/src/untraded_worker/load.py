@@ -243,7 +243,13 @@ def register_metrics(conn: psycopg.Connection[Any]) -> None:
 
 
 def load_match(conn: psycopg.Connection[Any], match_id: uuid.UUID, analysis: Analysis) -> None:
-    """Replaces the match's rows with `analysis`, and fills the match's own columns."""
+    """Replaces the match's rows with `analysis`, and fills the match's own columns. The players'
+    FACEIT ELO (`faceit_check`) is FACEIT's, not the demo's: it stays through a reload."""
+    elos = conn.execute(
+        "SELECT steam_id, faceit_elo, faceit_elo_at FROM match_player "
+        "WHERE match_id = %s AND faceit_elo IS NOT NULL",
+        (match_id,),
+    ).fetchall()
     for table in MATCH_TABLES:
         conn.execute(
             sql.SQL("DELETE FROM {} WHERE match_id = %s").format(sql.Identifier(table)),
@@ -260,6 +266,13 @@ def load_match(conn: psycopg.Connection[Any], match_id: uuid.UUID, analysis: Ana
     )
     for table, frame in frames.items():
         _copy_frame(conn, table, match_id, frame)
+    if elos:
+        conn.cursor().executemany(
+            "UPDATE match_player mp SET faceit_elo = %s, faceit_elo_at = %s FROM player p "
+            "WHERE mp.match_id = %s AND mp.steam_id = %s AND p.steam_id = mp.steam_id "
+            "AND NOT p.benchmark_opt_out",
+            [(elo, at, match_id, steam) for steam, elo, at in elos],
+        )
 
     register_metrics(conn)
     values = analysis.values.select(

@@ -17,6 +17,7 @@ One decision per file, numbered, never rewritten: a decision that changes gets a
 | [0011](0011-phase-2-database-schema.md) | Phase 2 database: configurable roles, materialized match access, events and metrics in SQL, row-level security | Accepted |
 | [0012](0012-team-access-and-permissions.md) | Teams: permissions checked in the database, no escalation, same-side roster rule, coaching rows private to the player, invitation links | Accepted |
 | [0013](0013-habits-against-a-level.md) | Habits: a player placed among a level's players (random-effects model), computed on read | Accepted |
+| [0014](0014-faceit-levels.md) | FACEIT levels: FACEIT matches confirmed by FACEIT's statistics count in references by ELO | Accepted |
 
 ## Template
 

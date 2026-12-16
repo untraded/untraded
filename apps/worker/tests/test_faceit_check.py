@@ -1,0 +1,353 @@
+# SPDX-FileCopyrightText: 2026 The Untraded Authors
+# SPDX-License-Identifier: AGPL-3.0-only
+"""FACEIT matches checked against FACEIT's statistics (`faceit_check`), with a fake FACEIT: no
+test calls FACEIT."""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from typing import Any
+
+import psycopg
+import pytest
+
+from untraded_worker import faceit_check, faceit_data
+from untraded_worker.faceit_check import Parsed, Player, compare, counted
+from untraded_worker.faceit_data import MapStats, MatchInfo, PlayerLine, TeamLine
+
+STEAM = 76561198000000000
+FACEIT_ID = "1-0a1b2c3d-0000-4000-8000-000000000001"
+
+
+def parsed(**changes: Any) -> Parsed:
+    """A 2v2 the demo shows: A won 13-7; each player 10 kills and 5 deaths."""
+    players = {STEAM + i: Player("A" if i < 2 else "B", *counted(10, 0, 0, 5)) for i in range(4)}
+    return Parsed(changes.get("map", "de_mirage"), {"A": 13, "B": 7}, players)
+
+
+INFO = MatchInfo({f"p{i}": STEAM + i for i in range(4)})
+
+
+def faceit(
+    *, map_name: str = "de_mirage", scores: tuple[int, int] = (13, 7), kills: int = 10
+) -> MapStats:
+    return MapStats(
+        1,
+        map_name,
+        (
+            TeamLine(scores[0], (PlayerLine("p0", kills, 5), PlayerLine("p1", 10, 5))),
+            TeamLine(scores[1], (PlayerLine("p2", 10, 5), PlayerLine("p3", 10, 5))),
+        ),
+    )
+
+
+def test_a_demo_that_agrees_is_verified() -> None:
+    assert compare(parsed(), INFO, faceit()) is None
+    # The teams' order does not matter.
+    stats = faceit()
+    assert compare(parsed(), INFO, MapStats(1, stats.map, stats.teams[::-1])) is None
+
+
+def test_each_disagreement_has_its_reason() -> None:
+    assert compare(parsed(), INFO, faceit(map_name="de_inferno")) == "map"
+    assert compare(parsed(map=None), INFO, faceit()) == "map"
+    assert compare(parsed(), INFO, faceit(scores=(13, 8))) == "score"
+    assert compare(parsed(), INFO, faceit(scores=(7, 13))) == "score"
+    assert compare(parsed(), INFO, faceit(kills=11)) == "kills"
+    missing = MatchInfo({k: v for k, v in INFO.roster.items() if k != "p3"})
+    assert compare(parsed(), missing, faceit()) == "players"
+    other = MatchInfo({**INFO.roster, "p3": STEAM + 9})
+    assert compare(parsed(), other, faceit()) == "players"
+    stats = faceit()
+    mixed = MapStats(
+        1,
+        stats.map,
+        (
+            TeamLine(13, (stats.teams[0].players[0], stats.teams[1].players[0])),
+            TeamLine(7, (stats.teams[0].players[1], stats.teams[1].players[1])),
+        ),
+    )
+    assert compare(parsed(), INFO, mixed) == "players"
+    deaths = MapStats(
+        1,
+        stats.map,
+        (TeamLine(13, (PlayerLine("p0", 10, 6), stats.teams[0].players[1])), stats.teams[1]),
+    )
+    assert compare(parsed(), INFO, deaths) == "deaths"
+    first = TeamLine(13, (PlayerLine("p0", None, 5), *stats.teams[0].players[1:]))
+    unknown = MapStats(1, stats.map, (first, stats.teams[1]))
+    assert compare(parsed(), INFO, unknown) == "kills"
+
+
+def test_the_scoreboard_may_take_a_team_kill_or_a_suicide_off() -> None:
+    kills, deaths = counted(enemy_kills=20, team_kills=1, self_deaths=1, deaths=15)
+    assert kills == {20, 19, 18}
+    assert deaths == {15, 14}
+    assert counted(20, 0, 0, 15) == (frozenset({20}), frozenset({15}))
+
+
+class FakeFaceit:
+    """FACEIT for the database tests: a match's roster and statistics, ELOs by Steam ID."""
+
+    def __init__(self, stats: list[MapStats] | None, elos: dict[int, int]) -> None:
+        self._stats = stats
+        self._elos = elos
+        self.calls: list[tuple[str, Any]] = []
+        self.limit_after: int | None = None
+
+    def _call(self, what: str, arg: Any) -> None:
+        if self.limit_after is not None and len(self.calls) >= self.limit_after:
+            raise faceit_data.RateLimitedError(30)
+        self.calls.append((what, arg))
+
+    def match(self, faceit_id: str) -> MatchInfo | None:
+        self._call("match", faceit_id)
+        return None if self._stats is None else MatchInfo({f"p{i}": STEAM + i for i in range(4)})
+
+    def stats(self, faceit_id: str) -> list[MapStats] | None:
+        self._call("stats", faceit_id)
+        return self._stats
+
+    def elo(self, steam_id: int) -> int | None:
+        self._call("elo", steam_id)
+        return self._elos.get(steam_id)
+
+
+@pytest.fixture
+def db(conn: psycopg.Connection[Any]) -> psycopg.Connection[Any]:
+    conn.execute("TRUNCATE match, app_user, player CASCADE")
+    for i in range(4):
+        conn.execute(
+            "INSERT INTO player (steam_id, last_name, benchmark_opt_out) VALUES (%s, 'p', %s)",
+            (STEAM + i, i == 3),  # the last one opted out of the references
+        )
+    return conn
+
+
+def faceit_match(db: psycopg.Connection[Any], *, faceit_id: str | None = FACEIT_ID) -> uuid.UUID:
+    """A FACEIT 2v2 sent by a user: A won 13-7, each player killed one of the other team ten
+    times (one team kill by the first) and died five times."""
+    user = db.execute(
+        "INSERT INTO app_user (steam_id, display_name) VALUES (%s, 'u') "
+        "ON CONFLICT (steam_id) DO UPDATE SET display_name = 'u' RETURNING id",
+        (STEAM,),
+    ).fetchone()
+    assert user is not None
+    db.execute(
+        "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
+        "VALUES (%s, '2', true, false, 'test')",
+        (user[0],),
+    )
+    row = db.execute(
+        "INSERT INTO match (mode, status, map, score_a, score_b, played_at) "
+        "VALUES ('faceit', 'ready', 'de_mirage', 13, 7, now() - interval '2 days') RETURNING id"
+    ).fetchone()
+    assert row is not None
+    match_id = uuid.UUID(str(row[0]))
+    external = str(uuid.uuid4())
+    db.execute(
+        "INSERT INTO match_source (match_id, kind, external_id) VALUES (%s, 'upload', %s)",
+        (match_id, external),
+    )
+    if faceit_id is not None:
+        db.execute(
+            "INSERT INTO upload_faceit (external_id, user_id, faceit_id) VALUES (%s, %s, %s)",
+            (external, user[0], faceit_id),
+        )
+    for i in range(4):
+        db.execute(
+            "INSERT INTO match_player (match_id, steam_id, team, name, rounds_on_team) "
+            "VALUES (%s, %s, %s, 'p', 20)",
+            (match_id, STEAM + i, "A" if i < 2 else "B"),
+        )
+    tick = 0
+    for i in range(4):
+        victim = STEAM + (i + 2) % 4  # the other team
+        for _ in range(10):
+            tick += 1
+            db.execute(
+                "INSERT INTO kill (match_id, tick, round, seq, attacker, victim, victim_bot, "
+                "flash_assist, weapon, headshot, wallbang, through_smoke, attacker_blind, "
+                "is_team_kill, is_suicide) "
+                "VALUES (%s, %s, 1, 0, %s, %s, false, false, 'ak47', false, false, false, "
+                "false, false, false)",
+                (match_id, tick, STEAM + i, victim),
+            )
+    # Ten deaths each so far; five of them are taken back so that each player died five times.
+    db.execute("DELETE FROM kill WHERE match_id = %s AND (tick - 1) %% 10 >= 5", (match_id,))
+    tick += 1
+    db.execute(
+        "INSERT INTO kill (match_id, tick, round, seq, attacker, victim, victim_bot, "
+        "flash_assist, weapon, headshot, wallbang, through_smoke, attacker_blind, "
+        "is_team_kill, is_suicide) "
+        "VALUES (%s, %s, 2, 0, %s, %s, false, false, 'ak47', false, false, false, false, "
+        "true, false)",
+        (match_id, tick, STEAM, STEAM + 1),
+    )
+    return match_id
+
+
+def stats_of_the_match() -> list[MapStats]:
+    # Each player: 5 kills of the other team (10 written, 5 taken back), 5 deaths; the first
+    # killed a teammate once (the scoreboard shows 4), who died once more (6).
+    lines = dict.fromkeys(range(4), (5, 5))
+    lines[0], lines[1] = (4, 5), (5, 6)
+    return [
+        MapStats(
+            1,
+            "de_mirage",
+            (
+                TeamLine(13, tuple(PlayerLine(f"p{i}", *lines[i]) for i in (0, 1))),
+                TeamLine(7, tuple(PlayerLine(f"p{i}", *lines[i]) for i in (2, 3))),
+            ),
+        )
+    ]
+
+
+@pytest.mark.db
+def test_a_verified_match_gets_its_players_elo(db: psycopg.Connection[Any]) -> None:
+    match_id = faceit_match(db)
+    fake = FakeFaceit(stats_of_the_match(), {STEAM: 2100, STEAM + 1: 2400})
+    checker = faceit_check.Checker(db, fake)  # type: ignore[arg-type]
+    done = checker.run()
+    assert done == {"verified": 1}  # the user's own ELO was read with the match
+    assert db.execute(
+        "SELECT faceit_id, verified, reason FROM faceit_match_check WHERE match_id = %s",
+        (match_id,),
+    ).fetchone() == (FACEIT_ID, True, None)
+    elos = db.execute(
+        "SELECT steam_id, faceit_elo FROM match_player WHERE match_id = %s ORDER BY steam_id",
+        (match_id,),
+    ).fetchall()
+    # No FACEIT account for the third; the fourth opted out: FACEIT is not asked about them.
+    assert elos == [(STEAM, 2100), (STEAM + 1, 2400), (STEAM + 2, None), (STEAM + 3, None)]
+    asked = [arg for what, arg in fake.calls if what == "elo"]
+    assert sorted(asked) == [STEAM, STEAM + 1, STEAM + 2]
+    # Kept a day: a second match of the same players asks FACEIT for no ELO.
+    faceit_match(db, faceit_id="1-0a1b2c3d-0000-4000-8000-000000000002")
+    fake.calls.clear()
+    faceit_check.Checker(db, fake).run()  # type: ignore[arg-type]
+    assert [what for what, _ in fake.calls] == ["match", "stats"]
+    # Nothing left: nothing asked.
+    fake.calls.clear()
+    faceit_check.Checker(db, fake).run()  # type: ignore[arg-type]
+    assert fake.calls == []
+
+
+@pytest.mark.db
+def test_a_match_that_disagrees_or_has_no_id_counts_for_no_reference(
+    db: psycopg.Connection[Any],
+) -> None:
+    edited = faceit_match(db)
+    unknown = faceit_match(db, faceit_id=None)
+    stats = stats_of_the_match()
+    stats[0] = MapStats(1, "de_mirage", (stats[0].teams[0], TeamLine(9, stats[0].teams[1].players)))
+    fake = FakeFaceit(stats, {STEAM: 2100})
+    faceit_check.Checker(db, fake).run()  # type: ignore[arg-type]
+    found = dict(db.execute("SELECT match_id, reason FROM faceit_match_check").fetchall())
+    assert found == {edited: "score", unknown: "no_faceit_id"}
+    # No ELO for a match that disagrees: only the user's own, for their band.
+    assert [arg for what, arg in fake.calls if what == "elo"] == [STEAM]
+    assert db.execute(
+        "SELECT count(*) FROM match_player WHERE faceit_elo IS NOT NULL"
+    ).fetchone() == (0,)
+    # Another upload of the same demo brings its FACEIT id: it is checked again.
+    user = db.execute("SELECT id FROM app_user").fetchone()
+    assert user is not None
+    external = str(uuid.uuid4())
+    db.execute(
+        "INSERT INTO match_source (match_id, kind, external_id) VALUES (%s, 'upload', %s)",
+        (unknown, external),
+    )
+    db.execute(
+        "INSERT INTO upload_faceit (external_id, user_id, faceit_id) VALUES (%s, %s, %s)",
+        (external, user[0], "1-0a1b2c3d-0000-4000-8000-000000000003"),
+    )
+    faceit_check.Checker(db, FakeFaceit(None, {})).run()  # type: ignore[arg-type]
+    assert db.execute(
+        "SELECT reason FROM faceit_match_check WHERE match_id = %s", (unknown,)
+    ).fetchone() == ("not_found",)
+
+
+@pytest.mark.db
+def test_after_a_429_the_check_waits_then_resumes(db: psycopg.Connection[Any]) -> None:
+    match_id = faceit_match(db)
+    fake = FakeFaceit(stats_of_the_match(), {STEAM: 2100})
+    fake.limit_after = 3  # the roster, the statistics, one ELO: then FACEIT refuses
+    now = [0.0]
+    task = faceit_check.Check(fake, clock=lambda: now[0])  # type: ignore[arg-type]
+    task(db)
+    assert task.held_until == 30
+    assert db.execute("SELECT count(*) FROM faceit_match_check").fetchone() == (0,)
+    assert db.execute("SELECT count(*) FROM faceit_elo").fetchone() == (1,)  # kept meanwhile
+    now[0] = 10
+    fake.limit_after = None
+    task(db)  # still waiting
+    assert db.execute("SELECT count(*) FROM faceit_match_check").fetchone() == (0,)
+    now[0] = 31
+    task(db)
+    assert db.execute(
+        "SELECT verified FROM faceit_match_check WHERE match_id = %s", (match_id,)
+    ).fetchone() == (True,)
+    assert [arg for what, arg in fake.calls if what == "elo"].count(STEAM) == 1
+
+
+@pytest.mark.db
+def test_a_match_faceit_keeps_erring_about_is_put_aside(db: psycopg.Connection[Any]) -> None:
+    stuck = faceit_match(db)
+    fake = FakeFaceit(stats_of_the_match(), {})
+
+    def failing(faceit_id: str) -> list[MapStats] | None:
+        raise faceit_data.UnavailableError("status 500")
+
+    fake.stats = failing  # type: ignore[method-assign]
+    now = [0.0]
+    task = faceit_check.Check(fake, clock=lambda: now[0])  # type: ignore[arg-type]
+    for turn in range(faceit_check.MAX_FAILURES):
+        task(db)
+        now[0] += faceit_check.HOLD_S + 1
+        recorded = db.execute("SELECT reason FROM faceit_match_check").fetchall()
+        assert recorded == ([] if turn < faceit_check.MAX_FAILURES - 1 else [("not_found",)])
+    assert task.failures == {}
+    assert stuck is not None
+
+
+@pytest.mark.db
+def test_a_user_gets_their_current_elo(db: psycopg.Connection[Any]) -> None:
+    faceit_match(db, faceit_id=None)
+    fake = FakeFaceit(None, {STEAM: 2600})
+    done = faceit_check.Checker(db, fake).run()  # type: ignore[arg-type]
+    assert done["users"] == 1
+    assert db.execute("SELECT steam_id, elo FROM faceit_elo").fetchall() == [(STEAM, 2600)]
+    # A day later only.
+    assert faceit_check.Checker(db, fake).run().get("users") is None  # type: ignore[arg-type]
+    db.execute("UPDATE faceit_elo SET read_at = now() - interval '25 hours'")
+    assert faceit_check.Checker(db, fake).run()["users"] == 1  # type: ignore[arg-type]
+    # Not once they withdraw their consent.
+    db.execute("UPDATE faceit_elo SET read_at = now() - interval '25 hours'")
+    db.execute(
+        "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
+        "SELECT id, '2', false, false, 'test' FROM app_user"
+    )
+    assert faceit_check.Checker(db, fake).run().get("users") is None  # type: ignore[arg-type]
+    # The cache forgets what is old.
+    db.execute("UPDATE faceit_elo SET read_at = %s", (dt.datetime.now(dt.UTC) - dt.timedelta(9),))
+    db.execute("UPDATE app_user SET deleted_at = now()")
+    faceit_check.Checker(db, fake).run()  # type: ignore[arg-type]
+    assert db.execute("SELECT count(*) FROM faceit_elo").fetchone() == (0,)
+
+
+def test_out_of_time_stops_between_calls() -> None:
+    class Conn:
+        def execute(self, *_: Any) -> Any:
+            raise AssertionError("no database expected")
+
+    checker = faceit_check.Checker(
+        Conn(),  # type: ignore[arg-type]
+        FakeFaceit(None, {}),  # type: ignore[arg-type]
+        deadline=0.0,
+        clock=lambda: 1.0,
+    )
+    with pytest.raises(faceit_check.OutOfTimeError):
+        checker._in_time()

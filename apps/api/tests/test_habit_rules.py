@@ -286,3 +286,39 @@ def test_the_band_above_is_the_next_published() -> None:
     assert rules.band_to_compare(5_000, "above", []) == 5_000
     # A band missing in between: the next one published.
     assert rules.band_to_compare(20_000, "above", [20_000, 25_000]) == 25_000
+
+
+def test_a_faceit_band_is_250_elo_wide() -> None:
+    faceit = rules.Band(2_250, "faceit", 2_250, 2_500, 120, 2_250, {}, width=rules.FACEIT_BAND)
+    assert faceit.high == 2_500
+    assert band().high == 22_500
+
+
+def test_without_a_faceit_key_nothing_is_compared_in_faceit() -> None:
+    matches = [match(i, values=deaths(30.0)) for i in range(10)]
+    unavailable = rules.Band(None, None, None, None, None, None, width=250, unavailable=True)
+    found = rules.habits(matches, unavailable, VERSIONS)
+    assert found.habits == []
+    assert {m.reason for m in found.not_enough} == {"faceit_unavailable"}
+
+
+def test_the_mode_compared() -> None:
+    def chosen(
+        setting: rules.ModeSetting, premier: int, faceit: int, played: tuple[int, int] = (0, 0)
+    ) -> rules.Mode | None:
+        return rules.choose_mode(
+            setting,
+            {"premier": premier, "faceit": faceit},
+            {"premier": played[0], "faceit": played[1]},
+        )
+
+    assert chosen("auto", 12, 3) == "premier"
+    assert chosen("auto", 3, 12) == "faceit"
+    assert chosen("auto", 5, 5) == "faceit"  # a tie: FACEIT, where most players are
+    # Nothing to compare in either: the mode played more, so the page can say why.
+    assert chosen("auto", 0, 0, (4, 9)) == "faceit"
+    assert chosen("auto", 0, 0, (9, 4)) == "premier"
+    assert chosen("auto", 0, 0) is None
+    # The player's choice, whatever they have.
+    assert chosen("premier", 0, 12) == "premier"
+    assert chosen("faceit", 12, 0) == "faceit"

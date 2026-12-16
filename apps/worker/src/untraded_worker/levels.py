@@ -9,6 +9,11 @@ sender alone (`credit`) and stays out of them, until the collector brings the sa
 who opted out (`player.benchmark_opt_out`) are left out, and a band is only
 published with at least `MIN_PLAYERS` distinct players, so no one can be singled out.
 
+FACEIT has references of its own (`mode = 'faceit'`), by FACEIT ELO in bands of `FACEIT_BAND`:
+a FACEIT demo is always sent by a player, so a match counts once FACEIT's own statistics agree
+with it (`faceit_check`), and each player by the ELO FACEIT gave when it was checked
+(`match_player.faceit_elo`). Everything else is the same as for Premier, rating for ELO.
+
 For each Premier rating band of `BAND` points, the (player, match) rows of that band are pooled,
 widening the band one step on each side until there are `MIN_PLAYER_MATCHES` rows and
 `MIN_PLAYERS` players. Then, per metric:
@@ -48,6 +53,8 @@ import psycopg
 from untraded.reference import SPREAD_HIGH, SPREAD_LOW, is_total
 
 BAND = 2500
+FACEIT_BAND = 250
+"""The width of a FACEIT band, in ELO (about a FACEIT level's, which spans 150 to 350)."""
 MIN_PLAYER_MATCHES = 300
 MIN_PLAYERS = 20
 MIN_ROUNDS = 10
@@ -72,11 +79,11 @@ LOCK = 0x756E7472_00000001
 
 log = logging.getLogger("untraded.worker")
 
-ROWS = """
+PREMIER_ROWS = """
 SELECT mp.rank, mp.steam_id, v.match_id::text, mp.rounds_on_team, v.metric_id, v.version, v.value
 FROM metric_value v
 JOIN metric_current c USING (metric_id, version)
-JOIN match m ON m.id = v.match_id AND m.status = 'ready' AND m.mode = %(mode)s
+JOIN match m ON m.id = v.match_id AND m.status = 'ready' AND m.mode = 'premier'
 JOIN match_player mp ON mp.match_id = v.match_id AND mp.steam_id = v.steam_id
 JOIN player p ON p.steam_id = v.steam_id AND NOT p.benchmark_opt_out
 WHERE v.scope = 'match' AND v.params_hash = 'default'
@@ -87,9 +94,27 @@ WHERE v.scope = 'match' AND v.params_hash = 'default'
   )
 """
 
+FACEIT_ROWS = """
+SELECT mp.faceit_elo, mp.steam_id, v.match_id::text, mp.rounds_on_team, v.metric_id, v.version,
+       v.value
+FROM metric_value v
+JOIN metric_current c USING (metric_id, version)
+JOIN match m ON m.id = v.match_id AND m.status = 'ready' AND m.mode = 'faceit'
+JOIN faceit_match_check fc ON fc.match_id = m.id AND fc.verified
+JOIN match_player mp ON mp.match_id = v.match_id AND mp.steam_id = v.steam_id
+JOIN player p ON p.steam_id = v.steam_id AND NOT p.benchmark_opt_out
+WHERE v.scope = 'match' AND v.params_hash = 'default'
+  AND mp.faceit_elo > 0 AND mp.rounds_on_team >= %(min_rounds)s
+"""
+"""FACEIT matches count once FACEIT's statistics confirm them (`faceit_check`), by the ELO each
+player had when they were checked."""
 
-def band_of(rank: int) -> int:
-    return rank // BAND * BAND
+MODES = {"premier": (PREMIER_ROWS, BAND), "faceit": (FACEIT_ROWS, FACEIT_BAND)}
+"""Each mode's rows (the level first) and band width."""
+
+
+def band_of(rank: int, width: int = BAND) -> int:
+    return rank // width * width
 
 
 def aggregate(rows: pl.DataFrame) -> pl.DataFrame:
@@ -193,17 +218,18 @@ def _within(rows: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def levels(rows: pl.DataFrame) -> pl.DataFrame:
-    """Every band's reference, widened as needed (columns of `level_reference`)."""
+def levels(rows: pl.DataFrame, width: int = BAND) -> pl.DataFrame:
+    """Every band's reference, `width` wide (`rank` is the level: a Premier rating or a FACEIT
+    ELO), widened as needed (columns of `level_reference`)."""
     if rows.is_empty():
         return pl.DataFrame()
     samples = rows.select("rank", "steam_id", "match_id", "rounds").unique(["steam_id", "match_id"])
-    lowest = band_of(int(samples["rank"].min()))  # type: ignore[arg-type]
-    highest = band_of(int(samples["rank"].max()))  # type: ignore[arg-type]
+    lowest = band_of(int(samples["rank"].min()), width)  # type: ignore[arg-type]
+    highest = band_of(int(samples["rank"].max()), width)  # type: ignore[arg-type]
     out = []
-    for band in range(lowest, highest + BAND, BAND):
-        for step in range(0, (highest - lowest) // BAND + 1):
-            low, high = band - step * BAND, band + BAND + step * BAND
+    for band in range(lowest, highest + width, width):
+        for step in range(0, (highest - lowest) // width + 1):
+            low, high = band - step * width, band + width + step * width
             pool = samples.filter((pl.col("rank") >= low) & (pl.col("rank") < high))
             if pool.height >= MIN_PLAYER_MATCHES and pool["steam_id"].n_unique() >= MIN_PLAYERS:
                 break
@@ -213,9 +239,9 @@ def levels(rows: pl.DataFrame) -> pl.DataFrame:
         out.append(
             aggregate(picked).with_columns(
                 pl.lit(band).alias("band_low"),
-                pl.lit(band + BAND).alias("band_high"),
+                pl.lit(band + width).alias("band_high"),
                 pl.lit(max(low, lowest)).alias("used_low"),
-                pl.lit(min(high, highest + BAND)).alias("used_high"),
+                pl.lit(min(high, highest + width)).alias("used_high"),
                 pl.lit(pool.height).alias("player_matches"),
                 pl.lit(pool["steam_id"].n_unique()).alias("players"),
                 pl.lit(int(pool["rounds"].sum())).alias("rounds"),
@@ -230,13 +256,14 @@ def compute_levels(conn: psycopg.Connection[Any], mode: str = "premier") -> int:
     write the same primary keys."""
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK,))
-        cursor = conn.execute(ROWS, {"mode": mode, "min_rounds": MIN_ROUNDS})
+        query, width = MODES[mode]
+        cursor = conn.execute(query, {"min_rounds": MIN_ROUNDS})
         rows = pl.DataFrame(
             cursor.fetchall(),
             schema=["rank", "steam_id", "match_id", "rounds", "metric_id", "version", "value"],
             orient="row",
         )
-        found = levels(rows)
+        found = levels(rows, width)
         conn.execute("DELETE FROM level_reference WHERE mode = %s", (mode,))
         if not found.is_empty():
             columns = [
@@ -252,6 +279,12 @@ def compute_levels(conn: psycopg.Connection[Any], mode: str = "premier") -> int:
     bands = 0 if found.is_empty() else found["band_low"].n_unique()
     log.info("level references: %s band(s) of %s", bands, mode)
     return bands
+
+
+def compute_all(conn: psycopg.Connection[Any]) -> None:
+    """Recomputes the level references of every mode (the worker's idle task)."""
+    for mode in MODES:
+        compute_levels(conn, mode)
 
 
 def level_reference(

@@ -6,7 +6,9 @@ matches and the level references, which are anonymous aggregates. The rules are 
 `untraded_api.habit_rules`; `docs/habits.md` explains them.
 
 Everything runs as the player (row-level security): their own matches and settings only. A team
-never sees its members' habits.
+never sees its members' habits. The comparison with a level is made in one mode, Premier or FACEIT
+(`habit_rules.choose_mode`): the player's FACEIT band comes from their own ELO
+(`my_faceit_elo()`); nobody else's ELO is readable here.
 """
 
 # No `from __future__ import annotations`: FastAPI reads the dependencies from the annotations.
@@ -23,7 +25,7 @@ from pydantic import BaseModel
 
 from untraded_api import habit_rules as rules
 from untraded_api.db import Database
-from untraded_api.deps import ConnDep, UserDep
+from untraded_api.deps import ConnDep, SettingsDep, UserDep
 from untraded_api.settings import FIRST_REAL_STEAM_ID
 
 router = APIRouter(prefix="/me", tags=["habits"])
@@ -35,10 +37,15 @@ RANK_DAYS = 90
 
 class BandOut(BaseModel):
     low: int | None
-    """The band of the player's rating (2,500 points wide); null without one."""
+    """The band of the player's level: their Premier rating (2,500 points wide) or their FACEIT
+    ELO (250 wide), as `unit` says; null without one."""
     high: int | None
-    source: Literal["premier", "manual"] | None
-    """`premier`: the latest Premier rating of 90 days; `manual`: chosen in the settings."""
+    unit: Literal["rating", "elo"]
+    """`elo` when FACEIT is compared, else `rating` (also when nothing is)."""
+    source: Literal["premier", "faceit", "manual"] | None
+    """`premier`: the latest Premier rating of 90 days; `faceit`: their FACEIT ELO (read from
+    FACEIT in the last 7 days, else that of their latest verified FACEIT match); `manual`: chosen
+    in the settings, for the mode compared."""
     used_low: int | None
     used_high: int | None
     """The ratings the band compared with pooled (widened when it is thin); null when it is not
@@ -88,7 +95,27 @@ class HabitOut(BaseModel):
 
 class MissingOut(BaseModel):
     id: str
-    reason: Literal["too_few_cases", "no_band", "no_reference"]
+    reason: Literal["too_few_cases", "no_band", "no_reference", "faceit_unavailable"]
+    """`faceit_unavailable`: FACEIT is compared, but this instance cannot verify FACEIT matches
+    (no FACEIT key)."""
+
+
+class ModesOut(BaseModel):
+    """The player's matches of the window that a level reference counts, per mode."""
+
+    premier: int
+    """Premier, served by Valve."""
+    faceit: int
+    """FACEIT, confirmed by FACEIT's statistics."""
+
+
+class SettingsOut(BaseModel):
+    """The player's habit settings as stored (`PUT /me/settings/habits`)."""
+
+    reference: Literal["level", "above"]
+    mode: Literal["auto", "premier", "faceit"]
+    band: int | None
+    faceit_band: int | None
 
 
 class HabitsOut(BaseModel):
@@ -96,7 +123,15 @@ class HabitsOut(BaseModel):
     matches: int
     """The player's matches in the window (every mode)."""
     compared_matches: int
-    """Those compared with the level: Premier, served by Valve."""
+    """Those compared with the level: of the mode compared, counted by its references."""
+    mode: Literal["premier", "faceit"] | None
+    """The mode compared with the level: the player's choice, else the one where they have more
+    matches to compare (FACEIT on a tie); null when they played neither."""
+    modes: ModesOut
+    faceit_available: bool
+    """This instance compares FACEIT players: its API has a FACEIT key, or FACEIT bands are
+    published (the worker verifies with its own). False: FACEIT counts for no comparison, and is
+    compared only to say so (`faceit_unavailable`)."""
     min_matches: int
     band: BandOut
     reference: Literal["level", "above"]
@@ -106,14 +141,20 @@ class HabitsOut(BaseModel):
     habits: list[HabitOut]
     """Costliest first."""
     not_enough: list[MissingOut]
+    settings: SettingsOut
 
 
 class HabitSettingsIn(BaseModel):
     reference: Literal["level", "above"]
     band: int | None = None
-    """A band chosen by hand (its low end, a multiple of 2,500 that is published), meant for a
-    player without a recent Premier rating; it replaces their rating while set. Null to use their
-    rating."""
+    """A Premier band chosen by hand (its low end, a multiple of 2,500 that is published), meant
+    for a player without a recent Premier rating; it replaces their rating while set. Null to use
+    their rating; absent: unchanged."""
+    mode: Literal["auto", "premier", "faceit"] | None = None
+    """The mode compared with the level; absent (or null): unchanged (`auto` at first)."""
+    faceit_band: int | None = None
+    """A FACEIT band chosen by hand (its low end, a multiple of 250 that is published); it
+    replaces their ELO while set. Null to use their ELO; absent: unchanged."""
 
 
 OWN = """
@@ -130,7 +171,11 @@ SELECT m.id::text, m.played_at, mp.rounds_on_team, m.map,
        m.mode = 'premier' AND EXISTS (
            SELECT 1 FROM match_source ms
            WHERE ms.match_id = m.id AND ms.kind = 'valve_bot' AND ms.rejected IS NULL
-       )
+       ),
+       m.mode = 'faceit' AND EXISTS (
+           SELECT 1 FROM faceit_match_check fc WHERE fc.match_id = m.id AND fc.verified
+       ),
+       m.mode::text
 FROM match m
 JOIN match_player mp ON mp.match_id = m.id AND mp.steam_id = %(steam)s
 WHERE m.status = 'ready' AND m.played_at >= %(since)s AND mp.rounds_on_team >= %(min_rounds)s
@@ -192,16 +237,19 @@ WHERE a.steam_id = %(steam)s AND a.message_args->>'metric' = ANY(%(metrics)s)
 """
 
 
-def _settings(conn: psycopg.Connection[Any], user: uuid.UUID) -> tuple[str, int | None]:
+def _settings(conn: psycopg.Connection[Any], user: uuid.UUID) -> SettingsOut:
     row = conn.execute(
-        "SELECT reference, band FROM habits_setting WHERE user_id = %s", (user,)
+        "SELECT reference, band, mode, faceit_band FROM habits_setting WHERE user_id = %s",
+        (user,),
     ).fetchone()
-    return (row[0], row[1]) if row else ("level", None)
+    if row is None:
+        return SettingsOut(reference="level", mode="auto", band=None, faceit_band=None)
+    return SettingsOut(reference=row[0], band=row[1], mode=row[2], faceit_band=row[3])
 
 
-def _published(conn: psycopg.Connection[Any]) -> list[int]:
+def _published(conn: psycopg.Connection[Any], mode: rules.Mode = "premier") -> list[int]:
     rows = conn.execute(
-        "SELECT DISTINCT band_low FROM level_reference WHERE mode = 'premier' ORDER BY band_low"
+        "SELECT DISTINCT band_low FROM level_reference WHERE mode = %s ORDER BY band_low", (mode,)
     ).fetchall()
     return [r[0] for r in rows]
 
@@ -210,28 +258,40 @@ def _band(
     conn: psycopg.Connection[Any],
     user: uuid.UUID,
     steam: int,
+    mode: rules.Mode | None,
     manual: int | None,
     reference: Literal["level", "above"],
     now: dt.datetime,
+    faceit_available: bool,
 ) -> rules.Band:
-    source: Literal["premier", "manual"] | None
+    if mode is None:
+        return rules.Band(None, None, None, None, None, None)
+    width = rules.WIDTH[mode]
+    if mode == "faceit" and not faceit_available:
+        return rules.Band(None, None, None, None, None, None, width=width, unavailable=True)
+    source: Literal["premier", "faceit", "manual"] | None
     own: int | None
     if manual is not None:
         own, source = manual, "manual"
+    elif mode == "faceit":
+        row = conn.execute("SELECT my_faceit_elo()").fetchone()
+        level = row[0] if row else None
+        own = None if level is None else level // width * width
+        source = None if level is None else "faceit"
     else:
         row = conn.execute(
             RANK, {"steam": steam, "user": user, "since": now - dt.timedelta(days=RANK_DAYS)}
         ).fetchone()
-        own = row[0] // rules.BAND * rules.BAND if row else None
+        own = row[0] // width * width if row else None
         source = "premier" if row else None
-    compared = rules.band_to_compare(own, reference, _published(conn))
+    compared = rules.band_to_compare(own, reference, _published(conn, mode))
     if compared is None:
-        return rules.Band(own, source, None, None, None, None)
+        return rules.Band(own, source, None, None, None, None, width=width)
     rows = conn.execute(
         "SELECT metric_id, version, value, mean, within_var, between_var, used_low, used_high, "
         "players "
-        "FROM level_reference WHERE mode = 'premier' AND band_low = %s",
-        (compared,),
+        "FROM level_reference WHERE mode = %s AND band_low = %s",
+        (mode, compared),
     ).fetchall()
     references = {r[0]: rules.Reference(r[1], r[2], r[3], r[4], r[5]) for r in rows}
     first = rows[0] if rows else None
@@ -243,6 +303,7 @@ def _band(
         first[8] if first else None,
         compared,
         references,
+        width=width,
     )
 
 
@@ -251,21 +312,39 @@ def compute(
     user: uuid.UUID,
     reference: Literal["level", "above"] | None = None,
     now: dt.datetime | None = None,
+    *,
+    faceit_available: bool = True,
+    mode: rules.ModeSetting | None = None,
 ) -> HabitsOut:
-    """The user's habits now, against the reference asked for (default: their setting)."""
+    """The user's habits now, against the reference asked for (default: their setting), in the
+    mode asked for (default: their setting). `faceit_available`: this instance verifies FACEIT
+    matches (it has a FACEIT key)."""
     now = now or dt.datetime.now(dt.UTC)
     row = conn.execute("SELECT steam_id FROM app_user WHERE id = %s", (user,)).fetchone()
     if row is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not signed in")
     steam: int = row[0]
-    stored, manual = _settings(conn, user)
-    chosen: Literal["level", "above"] = reference or ("above" if stored == "above" else "level")
-    band = _band(conn, user, steam, manual, chosen, now)
+    stored = _settings(conn, user)
+    chosen: Literal["level", "above"] = reference or stored.reference
     since = now - dt.timedelta(days=rules.WINDOW_DAYS)
     found = conn.execute(
         MATCHES,
         {"steam": steam, "user": user, "since": since, "min_rounds": rules.MIN_ROUNDS},
     ).fetchall()
+    kept = [r for r in found if r[1] is not None]
+    # One answer for the flag, the mode and the band.
+    available = faceit_available or bool(_published(conn, "faceit"))
+    comparable: dict[rules.Mode, int] = {
+        "premier": sum(1 for r in kept if r[4]),
+        "faceit": sum(1 for r in kept if r[5]) if available else 0,
+    }
+    played: dict[rules.Mode, int] = {
+        "premier": sum(1 for r in kept if r[6] == "premier"),
+        "faceit": sum(1 for r in kept if r[6] == "faceit"),
+    }
+    compared_mode = rules.choose_mode(mode or stored.mode, comparable, played)
+    manual = stored.faceit_band if compared_mode == "faceit" else stored.band
+    band = _band(conn, user, steam, compared_mode, manual, chosen, now, available)
     ids = [r[0] for r in found]
     values: dict[str, dict[str, float | None]] = {i: {} for i in ids}
     metrics = sorted(rules.needed_metrics())
@@ -278,10 +357,10 @@ def compute(
             "SELECT metric_id, version FROM metric_current WHERE metric_id = ANY(%s)", (metrics,)
         ).fetchall()
     )
+    column = 5 if compared_mode == "faceit" else 4
+    counted = compared_mode == "premier" or (compared_mode == "faceit" and available)
     matches = [
-        rules.MatchValues(r[0], r[1], r[2], bool(r[4]), values[r[0]])
-        for r in found
-        if r[1] is not None
+        rules.MatchValues(r[0], r[1], r[2], counted and bool(r[column]), values[r[0]]) for r in kept
     ]
     shared = {"steam": steam, "matches": ids, "window": rules.TRADE_WINDOW_S}
     result = rules.habits(
@@ -297,9 +376,13 @@ def compute(
         matches=result.matches,
         compared_matches=result.compared_matches,
         min_matches=rules.MIN_MATCHES,
+        mode=compared_mode,
+        modes=ModesOut(premier=comparable["premier"], faceit=comparable["faceit"]),
+        faceit_available=available,
         band=BandOut(
             low=band.low,
             high=band.high,
+            unit="elo" if compared_mode == "faceit" else "rating",
             source=band.source,
             used_low=band.used_low,
             used_high=band.used_high,
@@ -311,6 +394,7 @@ def compute(
         and band.compared_low == band.low,
         habits=[_habit(h) for h in result.habits],
         not_enough=[MissingOut(id=m.id, reason=m.reason) for m in result.not_enough],
+        settings=stored,
     )
 
 
@@ -356,12 +440,14 @@ def _habit(h: rules.Found) -> HabitOut:
     )
 
 
-def top_habit(conn: psycopg.Connection[Any], user: uuid.UUID) -> HabitOut | None:
+def top_habit(
+    conn: psycopg.Connection[Any], user: uuid.UUID, *, faceit_available: bool = True
+) -> HabitOut | None:
     """The costliest habit now, as the session report recalls it. A failure here never fails the
     report: it is logged, and the report has no habit (a savepoint keeps its transaction usable)."""
     try:
         with conn.transaction():
-            found = compute(conn, user)
+            found = compute(conn, user, faceit_available=faceit_available)
     except Exception:
         log.exception("habits of the session report")
         return None
@@ -372,35 +458,55 @@ def top_habit(conn: psycopg.Connection[Any], user: uuid.UUID) -> HabitOut | None
 def get_habits(
     conn: ConnDep,
     user: UserDep,
+    settings: SettingsDep,
     reference: Annotated[Literal["level", "above"] | None, Query()] = None,
+    mode: Annotated[Literal["auto", "premier", "faceit"] | None, Query()] = None,
 ) -> HabitsOut:
-    """The user's habits over 30 days, against their level or the one above (default: their
-    setting)."""
-    return compute(conn, user, reference)
+    """The user's habits over 30 days, against their level or the one above, in Premier or FACEIT
+    (default: their settings)."""
+    return compute(conn, user, reference, faceit_available=bool(settings.faceit_api_key), mode=mode)
+
+
+def _valid(band: int | None, width: int, published: list[int]) -> bool:
+    return band is None or (band >= 0 and band % width == 0 and band in published)
 
 
 @router.put("/settings/habits", status_code=status.HTTP_204_NO_CONTENT)
 def set_habit_settings(body: HabitSettingsIn, conn: ConnDep, user: UserDep) -> None:
-    """The level the habits compare with, and a band chosen by hand (422 `band_invalid` when it is
-    not a band that is published)."""
-    if body.band is not None and (
-        body.band < 0 or body.band % rules.BAND or body.band not in _published(conn)
-    ):
+    """The level the habits compare with, the mode, and a band chosen by hand per mode (422
+    `band_invalid`, or `faceit_band_invalid`, when a new one is not a band that is published).
+    `band`, `mode` and `faceit_band` absent: kept as they are."""
+    given = body.model_fields_set
+    stored = _settings(conn, user)
+    band = body.band if "band" in given else stored.band
+    faceit_band = body.faceit_band if "faceit_band" in given else stored.faceit_band
+    # A band kept as it was passes, even if it is no longer published (the references moved):
+    # changing the mode alone must not fail on it.
+    if band != stored.band and not _valid(band, rules.BAND, _published(conn, "premier")):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "band_invalid")
+    if faceit_band != stored.faceit_band and not _valid(
+        faceit_band, rules.FACEIT_BAND, _published(conn, "faceit")
+    ):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "faceit_band_invalid")
+    mode = body.mode if body.mode is not None else stored.mode
     conn.execute(
         """
-        INSERT INTO habits_setting (user_id, reference, band) VALUES (%s, %s, %s)
+        INSERT INTO habits_setting (user_id, reference, band, mode, faceit_band)
+        VALUES (%s, %s, %s, %s, %s)
         ON CONFLICT (user_id) DO UPDATE
-        SET reference = excluded.reference, band = excluded.band, updated_at = now()
+        SET reference = excluded.reference, band = excluded.band, mode = excluded.mode,
+            faceit_band = excluded.faceit_band, updated_at = now()
         """,
-        (user, body.reference, body.band),
+        (user, body.reference, band, mode, faceit_band),
     )
 
 
-def report(db: Database) -> dict[str, Any]:
+def report(db: Database, faceit_available: bool = True) -> dict[str, Any]:
     """Anonymous aggregates of every real user's habits now, to measure the rules on an instance
-    (`untraded-api habits-report`): no Steam ID, name or user id in it. Read only: each user's
-    habits are computed as that user, as the page would, and nothing is written."""
+    (`untraded-api habits-report`), apart for each mode compared (`by_mode`: every user measured
+    in Premier, then in FACEIT), and how the FACEIT matches fared against FACEIT's statistics
+    (`faceit_checks`): no Steam ID, name, ELO or user id in it. Read only: each user's habits are
+    computed as that user, as the page would, and nothing is written."""
     with db.admin() as conn:
         users = [
             r[0]
@@ -409,17 +515,49 @@ def report(db: Database) -> dict[str, Any]:
                 (FIRST_REAL_STEAM_ID,),
             )
         ]
+        checks = {
+            str(r[0]): r[1]
+            for r in conn.execute(
+                "SELECT coalesce(reason, 'verified'), count(*) FROM faceit_match_check "
+                "GROUP BY 1 ORDER BY 1"
+            )
+        }
+        unchecked = conn.execute(
+            "SELECT count(*) FROM match m WHERE m.mode = 'faceit' AND m.status = 'ready' "
+            "AND NOT EXISTS (SELECT 1 FROM faceit_match_check c WHERE c.match_id = m.id)"
+        ).fetchone()
+        bands = {
+            str(r[0]): r[1]
+            for r in conn.execute(
+                "SELECT mode, count(DISTINCT band_low) FROM level_reference GROUP BY mode "
+                "ORDER BY mode"
+            )
+        }
+    by_mode = {mode: _measure(db, users, mode, faceit_available) for mode in ("premier", "faceit")}
+    return {
+        "users": len(users),
+        "min_matches": rules.MIN_MATCHES,
+        "bands_published": bands,
+        "faceit_checks": {**checks, "unchecked": unchecked[0] if unchecked else 0},
+        "by_mode": by_mode,
+    }
+
+
+def _measure(
+    db: Database, users: list[uuid.UUID], mode: rules.Mode, faceit_available: bool
+) -> dict[str, Any]:
     measured = 0
     per_player: Counter[int] = Counter()
     fired: Counter[str] = Counter()
     unplaced: Counter[str] = Counter()
     missing: dict[str, Counter[str]] = defaultdict(Counter)
     bands: Counter[str] = Counter()
+    compared: Counter[str] = Counter()
     errors = 0
     for user in users:
         try:
             with db.transaction(user) as conn:
-                found = compute(conn, user, "level")
+                found = compute(conn, user, "level", faceit_available=faceit_available, mode=mode)
                 conn.rollback()  # read only, whatever happened
         except (psycopg.Error, HTTPException):
             errors += 1  # counted, never named; a bug in the rules still stops the report
@@ -429,6 +567,7 @@ def report(db: Database) -> dict[str, Any]:
         measured += 1
         per_player[len(found.habits)] += 1
         bands[found.band.source or "none"] += 1
+        compared[_bucket(found.compared_matches)] += 1
         for habit in found.habits:
             fired[habit.metric_id] += 1
             if habit.percentile_reason is not None:
@@ -437,14 +576,22 @@ def report(db: Database) -> dict[str, Any]:
             missing[item.reason][item.id] += 1
     catalogue = [h.metric for h in rules.CATALOGUE] + [rules.DEATH_SPOT]
     return {
-        "users": len(users),
         "players_measured": measured,
         "errors": errors,
-        "min_matches": rules.MIN_MATCHES,
         "band_source": dict(bands),
+        "compared_matches": dict(sorted(compared.items())),
         "habits_per_player": {str(k): v for k, v in sorted(per_player.items())},
         "fired": {m: fired[m] for m in catalogue},
         "never_fired": [m for m in catalogue if not fired[m]],
         "fired_without_percentile": dict(unplaced),
         "not_enough": {reason: dict(counts) for reason, counts in sorted(missing.items())},
     }
+
+
+def _bucket(count: int) -> str:
+    """A count of matches, in ranges coarse enough to name nobody."""
+    if count == 0:
+        return "0"
+    if count < rules.MIN_MATCHES:
+        return f"1-{rules.MIN_MATCHES - 1}"
+    return f"{rules.MIN_MATCHES}+"
