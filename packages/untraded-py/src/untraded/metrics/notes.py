@@ -79,6 +79,22 @@ LIMITS: dict[str, tuple[str, ...]] = {
         "Players alive at the plant, as for `team.post_plant`; a retake is any CT round with an "
         "enemy plant, saves included.",
     ),
+    "team.take_t": (
+        "Only maps with a zone table (`untraded.zones`): Ancient, Anubis, Cache, Dust2, Inferno, "
+        "Mirage and Nuke. Checked against rounds read by hand in high-level matches: the site "
+        "taken is right in 95 % of them, before or after 40 s in 92 %.",
+        "A smoke it sees is right, but it misses some (thrown from far, a place in the wrong "
+        "lane): read `_smoke` as rounds with smokes, never the others as rounds without.",
+        "Positions are read once per second. A grenade's place is the place the game names most "
+        "often for players standing nearest its burst, in the same match.",
+        "`none` is a round without two Ts in a site and without a plant on a named site: a fake, "
+        "a save, or a round lost before the take.",
+        "A take is no later than the plant: a plant is a T on the site, even before a second T "
+        "joins it. The rule checked by hand waited for the second T: on 1,284 rounds, 3 change "
+        "from late to early and 2 gain a smoke.",
+        "A plant counts even once the round was decided (the last defender killed), unlike in "
+        "`team.site_t`: the Ts stand on the site.",
+    ),
     "team.buy": (
         "Buy types come from the round model (`BuyThresholds`, parameters on "
         "[parameters.md](parameters.md)); overtime rounds are never pistol rounds.",
@@ -329,6 +345,7 @@ CHANGES["duel.duels_lost"] = {"1.0.0": "First version (#167)."}
 CHANGES["duel.lost_without_damage_pct"] = {"1.0.0": "First version (#167)."}
 CHANGES["duel.peeks_lost"] = {"1.0.0": "First version (#168)."}
 CHANGES["duel.dry_peek_pct"] = {"1.0.0": "First version (#168)."}
+CHANGES["team.take_t"] = {"1.0.0": "First version (#256)."}
 
 
 def history(metric_id: str, version: str) -> list[tuple[str, str]]:

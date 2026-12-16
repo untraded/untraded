@@ -30,7 +30,14 @@ pytestmark = [
     pytest.mark.skipif(not URL, reason="UNTRADED_TEST_DATABASE_URL is not set"),
 ]
 ROSTER = [OWNER, MEMBER, NEWCOMER]
-METRICS = ("team.buy", "team.post_plant", "team.retake", "team.site_t", "team.trades")
+METRICS = (
+    "team.buy",
+    "team.post_plant",
+    "team.retake",
+    "team.site_t",
+    "team.take_t",
+    "team.trades",
+)
 
 
 def register(db: psycopg.Connection[Any]) -> None:
@@ -95,6 +102,11 @@ def two_matches(people: People) -> tuple[str, str]:
         ("team.trades", MEMBER, "", 2, 0),
         ("team.trades", stand_in, "", 4, 1),
         ("team.trades", stand_in, OWNER, 4, 1),
+        ("team.take_t", "A", "", 4, 3),
+        ("team.take_t", "A", "early", 3, 2),
+        ("team.take_t", "A", "late", 1, 1),
+        ("team.take_t", "A", "early_smoke", 2, 2),
+        ("team.take_t", "none", "", 6, 2),
     ])  # fmt: skip
     # The other side's rows are the opponents': never ours.
     put(db, nuke, "A", [("team.site_t", "A", "", 5, 5), ("team.buy", "full", "", 10, 10)])
@@ -106,6 +118,9 @@ def two_matches(people: People) -> tuple[str, str]:
         ("team.buy", "eco", "full", 3, 1),
         ("team.trades", OWNER, "", 1, 1),
         ("team.trades", OWNER, NEWCOMER, 1, 1),
+        ("team.take_t", "B", "", 3, 1),
+        ("team.take_t", "B", "late", 3, 1),
+        ("team.take_t", "B", "late_smoke", 1, 0),
     ])  # fmt: skip
     return nuke, mirage
 
@@ -145,6 +160,60 @@ def test_the_team_reads_its_side_of_its_matches_added_up(people: People) -> None
         {"buy": "force", "rounds": 0, "won": 0},
         {"buy": "full", "rounds": 8, "won": 4},
     ]
+    none = {"rounds": 0, "won": 0, "smokes": 0, "smokes_won": 0, "gap": None}
+    assert body["takes"] == [
+        {
+            "map": "de_mirage",
+            "rounds": 3,
+            "won": 1,
+            "sites": [
+                {
+                    "site": "B",
+                    "all": {"rounds": 3, "won": 1, "smokes": 1, "smokes_won": 0, "gap": None},
+                    "early": none,
+                    "late": {"rounds": 3, "won": 1, "smokes": 1, "smokes_won": 0, "gap": None},
+                }
+            ],
+        },
+        {
+            "map": "de_nuke",
+            "rounds": 10,
+            "won": 5,
+            "sites": [
+                {
+                    "site": "A",
+                    "all": {"rounds": 4, "won": 3, "smokes": 2, "smokes_won": 2, "gap": None},
+                    "early": {"rounds": 3, "won": 2, "smokes": 2, "smokes_won": 2, "gap": None},
+                    "late": {"rounds": 1, "won": 1, "smokes": 0, "smokes_won": 0, "gap": None},
+                },
+                {
+                    "site": "none",
+                    "all": {"rounds": 6, "won": 2, "smokes": 0, "smokes_won": 0, "gap": None},
+                    "early": None,
+                    "late": None,
+                },
+            ],
+        },
+    ]
+    assert body["takes_unavailable"] == []
+
+
+def test_takes_need_a_zone_table_and_wait_for_the_backfill(people: People) -> None:
+    nuke, _ = two_matches(people)
+    db = people.db
+    vertigo = add_match(db, {"A": ROSTER, "B": []}, days_ago=2, score=(13, 9))
+    db.execute("UPDATE match SET map = 'de_vertigo' WHERE id = %s", (vertigo,))
+    put(db, vertigo, "A", [("team.site_t", "A", "", 2, 1), ("team.buy", "full", "full", 9, 5)])
+    # The Nuke match was parsed before the takes: it waits; Vertigo has no zone table, no takes.
+    db.execute(
+        "DELETE FROM team_metric_value WHERE match_id = %s AND metric_id = 'team.take_t'", (nuke,)
+    )
+    body = stats(people)
+    assert (body["matches"], body["pending"]) == (2, 1)
+    assert [t["map"] for t in body["takes"]] == ["de_mirage", "de_nuke"]
+    assert body["takes"][1] == {"map": "de_nuke", "rounds": 0, "won": 0, "sites": []}
+    assert body["takes_unavailable"] == ["de_vertigo"]
+    assert stats(people, "?map=de_vertigo")["takes"] == []
 
 
 def test_the_trade_network_names_the_teams_players_only(people: People) -> None:
@@ -171,7 +240,7 @@ def test_filters_by_map_period_and_type(people: People) -> None:
     nuke, mirage = two_matches(people)
     db = people.db
     old = add_match(db, {"A": ROSTER, "B": []}, days_ago=40, score=(13, 4))
-    put(db, old, "A", [("team.buy", "full", "full", 20, 10)])
+    put(db, old, "A", [("team.buy", "full", "full", 20, 10), ("team.take_t", "none", "", 20, 10)])
     # A match that would count but whose team metrics are not written yet.
     add_match(db, {"A": ROSTER, "B": []}, days_ago=2, score=(13, 4))
     # A shared solo match: no side of ours, never counted.
@@ -227,7 +296,7 @@ def test_the_team_reads_its_matches_only(people: People) -> None:
     db = people.db
     register(db)
     mine = add_match(db, {"A": ROSTER, "B": []}, days_ago=1, score=(13, 4))
-    put(db, mine, "A", [("team.buy", "full", "full", 17, 13)])
+    put(db, mine, "A", [("team.buy", "full", "full", 17, 13), ("team.take_t", "none", "", 8, 4)])
     assert stats(people, who=OWNER)["matches"] == 1
     db.execute(
         "DELETE FROM workspace_match WHERE workspace_id = %s AND match_id = %s", (team["id"], mine)
@@ -281,7 +350,11 @@ def test_a_team_sent_match_keeps_its_side_and_numbers_once_a_player_is_erased(
         (sent, sent, source[0]),
     )
     refresh_access(db, uuid.UUID(sent))
-    put(db, sent, "B", [("team.site_t", "A", "", 4, 3), ("team.buy", "pistol", "pistol", 2, 1)])
+    put(db, sent, "B", [
+        ("team.site_t", "A", "", 4, 3),
+        ("team.buy", "pistol", "pistol", 2, 1),
+        ("team.take_t", "A", "", 4, 3),
+    ])  # fmt: skip
 
     def seen() -> tuple[Any, ...]:
         listed = people.call(MEMBER, "GET", "/teams/team-one/matches").json()["items"]
