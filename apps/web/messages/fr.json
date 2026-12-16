@@ -1976,7 +1976,22 @@
     "traderSr": "Qui trade, puis la mort tradée",
     "tradedDeaths": "Morts tradées",
     "cell": "{trader} trade la mort de {victim} : {count}",
-    "noTrades": "Aucune mort dans cette sélection."
+    "noTrades": "Aucune mort dans cette sélection.",
+    "takes": "Prises T",
+    "takesHint": "Rounds T selon le site pris (deux T sur le site, ou la pose) et le moment de la prise, puis ceux avec des smokes de l'équipe sur le chemin. Sous {min} rounds, une ligne est grisée ; un taux n'est coloré que si son écart au reste des rounds T de la carte sort du hasard.",
+    "takesMap": "{rounds, plural, one {# round T} other {# rounds T}}, {rate} gagnés",
+    "take": {
+      "A": "Prise A",
+      "B": "Prise B",
+      "none": "Pas de prise"
+    },
+    "early": "Avant 0:40",
+    "late": "Après 0:40",
+    "withSmokes": "Avec smokes",
+    "above": "au-dessus du reste",
+    "below": "en dessous du reste",
+    "takesUnavailable": "Formes non disponibles sur cette carte pour l'instant : ses zones ne sont pas encore tracées.",
+    "takesPending": "En attente de calcul : les matchs de cette carte ne comptent pas encore."
   },
   "install": {
     "menu": "Installer l'app",

@@ -47,7 +47,9 @@ from __future__ import annotations
 
 import base64
 import datetime as dt
+import functools
 import json
+import math
 import os
 import random
 import re
@@ -1773,13 +1775,111 @@ def team_matches_get(
 # whose side is known. Every fourth of them waits for the backfill (`pending`) on Northwind.
 TEAM_STATS_METRICS = [
     {"id": m, "version": "1.0.0"}
-    for m in ("team.buy", "team.post_plant", "team.retake", "team.site_t", "team.trades")
+    for m in (
+        "team.buy",
+        "team.post_plant",
+        "team.retake",
+        "team.site_t",
+        "team.take_t",
+        "team.trades",
+    )
 ]
 BUYS = ("pistol", "eco", "semi", "force", "full")
 
 
 def _won(rng: random.Random, rounds: int, rate: float) -> int:
     return sum(rng.random() < rate for _ in range(rounds))
+
+
+# E10a takes: the maps with zones, and each kind of take's rate, so that the page shows a gap
+# above the rest, one below, and small rows (B before 0:40): per match, T rounds on each. The
+# mock teams play few matches, so each match's takes are drawn TAKE_DRAWS times, as a team
+# that plays its maps often would have them; they no longer add up to `rounds`.
+TAKE_MAPS = (
+    "de_ancient",
+    "de_anubis",
+    "de_cache",
+    "de_dust2",
+    "de_inferno",
+    "de_mirage",
+    "de_nuke",
+)
+TAKE_SPREAD = {
+    ("A", "early"): (3, 5),
+    ("A", "late"): (1, 3),
+    ("B", "early"): (0, 2),
+    ("B", "late"): (2, 4),
+}
+TAKE_DRAWS = 4
+TAKE_RATES = {("A", "early"): 0.85, ("A", "late"): 0.6, ("B", "early"): 0.35, ("B", "late"): 0.25}
+
+
+def _take_gap(n: int, won: int, rest_n: int, rest_won: int) -> list[float] | None:
+    """A normal interval of the difference, where the API bootstraps over matches."""
+    if n < 20 or rest_n < 20:
+        return None
+    p, q = won / n, rest_won / rest_n
+    half = 1.96 * math.sqrt(p * (1 - p) / n + q * (1 - q) / rest_n)
+    return [round(p - q - half, 4), round(p - q + half, 4)]
+
+
+def _take_count(rounds: int, won: int, c: list[int]) -> dict[str, Any]:
+    gap = _take_gap(c[0], c[1], rounds - c[0], won - c[1])
+    return {"rounds": c[0], "won": c[1], "smokes": c[2], "smokes_won": c[3], "gap": gap}
+
+
+def _draw_takes(rng: random.Random, left: int, cell: dict[tuple[str, str], list[int]]) -> None:
+    for (site, when), rate in TAKE_RATES.items():
+        n = min(left, rng.randint(*TAKE_SPREAD[site, when]))
+        left -= n
+        won = [rng.random() < rate for _ in range(n)]
+        smoked = [rng.random() < 0.6 for _ in range(n)]
+        c = cell.setdefault((site, when), [0, 0, 0, 0])
+        c[0] += n
+        c[1] += sum(won)
+        c[2] += sum(smoked)
+        c[3] += sum(w and s for w, s in zip(won, smoked, strict=True))
+    c = cell.setdefault(("none", ""), [0, 0, 0, 0])
+    c[0] += left
+    c[1] += _won(rng, left, 0.2)
+
+
+def _takes(
+    counted: list[dict[str, Any]], pending: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """A map whose matches all wait for their metrics comes with no round, as the API sends it."""
+    cells: dict[str, dict[tuple[str, str], list[int]]] = {
+        m["map"]: {} for m in pending if m["map"] in TAKE_MAPS
+    }
+    for m in counted:
+        if m["map"] not in TAKE_MAPS:
+            continue
+        rng = random.Random(f"{m['id']}:takes")
+        cell = cells.setdefault(m["map"], {})
+        for _ in range(TAKE_DRAWS):
+            _draw_takes(rng, (m["rounds_played"] or 24) // 2, cell)
+    out = []
+    for map_, cell in sorted(cells.items()):
+        rounds = sum(c[0] for c in cell.values())
+        won = sum(c[1] for c in cell.values())
+        count = functools.partial(_take_count, rounds, won)
+        sites = []
+        for site in ("A", "B"):
+            if (site, "early") not in cell:
+                continue
+            early, late = cell[(site, "early")], cell[(site, "late")]
+            total = [a + b for a, b in zip(early, late, strict=True)]
+            if total[0]:
+                sites.append(
+                    {"site": site, "all": count(total), "early": count(early), "late": count(late)}
+                )
+        if cell.get(("none", ""), [0])[0]:
+            sites.append(
+                {"site": "none", "all": count(cell[("none", "")]), "early": None, "late": None}
+            )
+        out.append({"map": map_, "rounds": rounds, "won": won, "sites": sites})
+    others = sorted({m["map"] for m in counted + pending if m["map"] and m["map"] not in TAKE_MAPS})
+    return out, others
 
 
 def team_stats(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]:
@@ -1881,6 +1981,7 @@ def team_stats(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]:
     order = {"A": 0, "B": 1, "none": 2, "unknown": 3}
     names = {p["steam_id"]: p["display_name"] for p in roster}
     players = [s for s, d in deaths.items() if d[0] > 0]
+    takes, takes_unavailable = _takes(counted, pending)
     return 200, {
         "map": map_,
         "days": days,
@@ -1910,6 +2011,8 @@ def team_stats(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]:
                 if n > 0
             ],
         },
+        "takes": takes,
+        "takes_unavailable": takes_unavailable,
     }
 
 

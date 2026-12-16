@@ -465,6 +465,32 @@ export interface TeamTradeLink {
   count: number;
 }
 
+/** T rounds of one kind of take, and those with smokes among them. */
+export interface TakeCount extends RoundCount {
+  /** Rounds with T smokes in the site's lane around the take (0 without a take). */
+  smokes: number;
+  smokes_won: number;
+  /** 95 % interval of (this rate − the rate of the map's other T rounds), 0 to 1; null when
+   * either side has fewer than 20 rounds. Colour only when it excludes zero. */
+  gap: [number, number] | null;
+}
+
+/** A team's T rounds on one site (`none`: no take), then before and after 0:40. */
+export interface TakeSite {
+  site: "A" | "B" | "none";
+  all: TakeCount;
+  /** Null for `none`. */
+  early: TakeCount | null;
+  late: TakeCount | null;
+}
+
+/** A team's T takes on one map that has zones (E10a contract in the HQ). */
+export interface TakeMap extends RoundCount {
+  map: string;
+  /** A, B, none; a site without a round is left out. */
+  sites: TakeSite[];
+}
+
 /** A team's tactical numbers (`GET /teams/{slug}/stats`, E6 contract in the HQ). */
 export interface TeamStats {
   map: string | null;
@@ -485,6 +511,10 @@ export interface TeamStats {
   economy: (RoundCount & { buy: BuyType })[];
   /** The team's players only: anyone else on our side is neither named nor counted. */
   trades: { players: TeamTradePlayer[]; links: TeamTradeLink[] };
+  /** One entry per map of the selection with zones; absent from an older API. */
+  takes?: TakeMap[];
+  /** Maps of the selection without zones, sorted; absent from an older API. */
+  takes_unavailable?: string[];
 }
 
 /** One metric of one player in one match, on the whole match (`match`) or on one side. */

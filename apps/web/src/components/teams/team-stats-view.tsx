@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
-import type { RoundCount, TeamPlantBlock, TeamStats } from "@/lib/api";
+import type { RoundCount, TakeCount, TakeMap, TeamPlantBlock, TeamStats } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { mapName, number } from "@/lib/format";
 
 /** Below this many rounds a rate is shown, but neither drawn as a bar nor tinted: a team's
@@ -223,7 +224,190 @@ async function TradeNetwork({ stats }: { stats: TeamStats }) {
   );
 }
 
-/** The team's tactical numbers: sites, post-plants and retakes, economy, trade network. */
+/** Below this many rounds a take row is greyed: the API gives no gap under it either. */
+export const TAKE_MIN_ROUNDS = 20;
+
+/** Whether the 95 % interval of a take's gap to the map's other T rounds excludes zero. */
+export function takeVerdict(count: TakeCount): "above" | "below" | null {
+  if (count.rounds < TAKE_MIN_ROUNDS || !count.gap) return null;
+  if (count.gap[0] > 0) return "above";
+  if (count.gap[1] < 0) return "below";
+  return null;
+}
+
+/**
+ * One line of the takes: like `RateRow`, with a depth (site, then before or after 0:40, then
+ * with smokes) and a verdict. Under `TAKE_MIN_ROUNDS` the whole line is greyed and says so in
+ * words: shown on a site's line, for screen readers only below it (the panel's hint gives the
+ * rule once); a rate is tinted only with a verdict, which is also written, never the colour alone.
+ */
+async function TakeRow({
+  name,
+  context,
+  count,
+  verdict = null,
+  depth,
+}: {
+  name: string;
+  /** What a screen reader hears before the name, the line's parents: "Take A, before 0:40". */
+  context?: string;
+  count: RoundCount;
+  verdict?: "above" | "below" | null;
+  depth: 0 | 1 | 2;
+}) {
+  const [t, locale] = await Promise.all([
+    getTranslations("teamStats"),
+    getLocale() as Promise<Locale>,
+  ]);
+  const value = rate(count);
+  const enough = count.rounds >= TAKE_MIN_ROUNDS;
+  const tone = verdict === "above" ? "text-win" : verdict === "below" ? "text-loss" : "";
+  const bar = verdict === "above" ? "bg-win" : verdict === "below" ? "bg-loss" : "bg-foreground/70";
+  return (
+    <li
+      className={cn(
+        "grid grid-cols-[minmax(0,1fr)_auto_3rem] items-center gap-x-3 border-t border-line-soft py-1.5 text-sm first:border-t-0 sm:grid-cols-[minmax(7rem,1fr)_auto_minmax(2.5rem,1fr)_3rem]",
+        !enough && "text-muted-foreground",
+      )}
+    >
+      <span
+        className={cn(
+          "min-w-0 truncate",
+          depth === 0 && "font-medium",
+          depth === 1 && "pl-3",
+          depth === 2 && "pl-6 text-xs",
+        )}
+      >
+        {context && <span className="sr-only">{`${context}, `}</span>}
+        {name}
+      </span>
+      <span className="text-right text-xs text-muted-foreground tabular-nums">
+        {t("won", { won: count.won, rounds: count.rounds })}
+        {!enough &&
+          (depth === 0 ? (
+            <span className="block">{t("few")}</span>
+          ) : (
+            <span className="sr-only">{`, ${t("few")}`}</span>
+          ))}
+        {verdict && <span className={cn("block font-medium", tone)}>{t(verdict)}</span>}
+      </span>
+      <span aria-hidden="true" className="hidden sm:block">
+        {enough && value !== null && (
+          <span className="block h-2 overflow-hidden rounded-full bg-muted">
+            <span
+              className={cn("block h-full rounded-full", bar)}
+              style={{ width: `${value * 100}%` }}
+            />
+          </span>
+        )}
+      </span>
+      <span className={cn("text-right tabular-nums", enough && "font-semibold", tone)}>
+        {percentOf(value, locale)}
+      </span>
+    </li>
+  );
+}
+
+/** Before or after 0:40 on one site, then those with smokes when there are: their count, never
+ * a "no smoke" line, and no verdict (the API gives no gap for them). */
+async function TakeTiming({
+  site,
+  when,
+  count,
+}: {
+  site: string;
+  when: "early" | "late";
+  count: TakeCount | null;
+}) {
+  const t = await getTranslations("teamStats");
+  if (!count || count.rounds === 0) return null;
+  return (
+    <>
+      <TakeRow name={t(when)} context={site} count={count} verdict={takeVerdict(count)} depth={1} />
+      {count.smokes > 0 && (
+        <TakeRow
+          name={t("withSmokes")}
+          context={`${site}, ${t(when)}`}
+          count={{ rounds: count.smokes, won: count.smokes_won }}
+          depth={2}
+        />
+      )}
+    </>
+  );
+}
+
+async function TakeMapBlock({ take }: { take: TakeMap }) {
+  const [t, locale] = await Promise.all([
+    getTranslations("teamStats"),
+    getLocale() as Promise<Locale>,
+  ]);
+  // Every match of the map still waits for its metrics: the page counts them as pending.
+  if (take.rounds === 0) {
+    return (
+      <div>
+        <Sub>
+          <span className="text-foreground">{mapName(take.map)}</span>
+        </Sub>
+        <p className="text-sm text-muted-foreground">{t("takesPending")}</p>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <Sub>
+        <span className="text-foreground">{mapName(take.map)}</span>
+        <span className="tabular-nums">
+          {` · ${t("takesMap", { rounds: take.rounds, rate: percentOf(rate(take), locale) })}`}
+        </span>
+      </Sub>
+      <ul>
+        {take.sites.map((s) => {
+          const site = t(`take.${s.site}`);
+          return (
+            <Fragment key={s.site}>
+              <TakeRow name={site} count={s.all} verdict={takeVerdict(s.all)} depth={0} />
+              <TakeTiming site={site} when="early" count={s.early} />
+              <TakeTiming site={site} when="late" count={s.late} />
+            </Fragment>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** T takes per map (E10a): the site taken, before or after 0:40, with smokes. A map without
+ * zones gets a line saying so, not a block. */
+async function TakesPanel({ takes, unavailable }: { takes: TakeMap[]; unavailable: string[] }) {
+  const t = await getTranslations("teamStats");
+  return (
+    <Panel title={t("takes")} aside={<How metric="team.take_t" of={t("takes")} />}>
+      <p className="mb-2 max-w-prose text-xs text-muted-foreground">
+        {t("takesHint", { min: TAKE_MIN_ROUNDS })}
+      </p>
+      {takes.length === 0 && unavailable.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("noRounds")}</p>
+      ) : (
+        <div className="grid gap-x-8 lg:grid-cols-2">
+          {takes.map((take) => (
+            <TakeMapBlock key={take.map} take={take} />
+          ))}
+          {unavailable.map((map) => (
+            <div key={map}>
+              <Sub>
+                <span className="text-foreground">{mapName(map)}</span>
+              </Sub>
+              <p className="text-sm text-muted-foreground">{t("takesUnavailable")}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+/** The team's tactical numbers: sites, post-plants and retakes, economy, T takes, trade
+ * network. */
 export async function TeamStatsView({ stats }: { stats: TeamStats }) {
   const t = await getTranslations("teamStats");
   const maps = [...new Set(stats.sites.map((s) => s.map))];
@@ -260,6 +444,9 @@ export async function TeamStatsView({ stats }: { stats: TeamStats }) {
         <PlantPanel title={t("postPlant")} metric="team.post_plant" block={stats.post_plant} />
         <PlantPanel title={t("retakes")} metric="team.retake" block={stats.retakes} />
       </div>
+      {stats.takes && (
+        <TakesPanel takes={stats.takes} unavailable={stats.takes_unavailable ?? []} />
+      )}
       <TradeNetwork stats={stats} />
     </div>
   );
