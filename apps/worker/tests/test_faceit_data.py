@@ -163,13 +163,23 @@ def test_no_key_no_client(monkeypatch: pytest.MonkeyPatch) -> None:
     assert faceit_data.from_env() is None
 
 
-def test_an_answer_of_an_unexpected_shape_is_a_failure_for_now() -> None:
+def test_an_answer_of_an_unexpected_shape_is_a_failure_for_now(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     odd = {"rounds": [{"teams": 3}, {"teams": [{"players": True}]}]}
     assert len(faceit_data.parse_stats(odd)) == 2
-    deep = b"[" * 100_000 + b"]" * 100_000
-    for body in (deep,):
-        with pytest.raises(faceit_data.UnavailableError):
-            Client("k", transport=Fake(Reply(200, body)), sleep=lambda _: None).stats(FACEIT_ID)
+    # JSON of another shape: nothing read from it.
+    assert Client("k", transport=Fake(ok([[[]]])), sleep=lambda _: None).stats(FACEIT_ID) == []
+
+    # JSON nested too deep for the decoder: how deep depends on the machine's stack (Python
+    # 3.14), so the decoder's refusal is made here rather than looked for.
+    def too_deep(_: bytes) -> Any:
+        raise RecursionError
+
+    monkeypatch.setattr("untraded_worker.faceit_data.json.loads", too_deep)
+    with pytest.raises(faceit_data.UnavailableError):
+        Client("k", transport=Fake(Reply(200, b"[[]]")), sleep=lambda _: None).stats(FACEIT_ID)
+    monkeypatch.undo()
 
     def boom(_: Any) -> Any:
         raise TypeError("odd")
