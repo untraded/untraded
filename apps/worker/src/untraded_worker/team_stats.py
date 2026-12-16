@@ -10,6 +10,11 @@ It can be run again: it only visits the ready matches without a row of the curre
 `MARKER`, or with a team row of a version that is no longer current (after a new formula), and
 replaces a visited match's team rows whole. A match with no round whose winner is
 known has no team rows and is visited again each time, at no cost but its reading.
+
+`team.take_t` only has rows on a map with a zone table (`untraded.zones`): a match on such a map
+without a row of its current version is visited too (a match parsed before the takes). Every
+ready match has the positions it reads (`player_tick`, with its `place`, is a canonical table
+since the first parsed match).
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ import psycopg
 from untraded.derive import derive
 from untraded.metrics import REGISTRY, Dataset
 from untraded.parsing.schema import TABLES as CANONICAL
+from untraded.zones import ZONES
 from untraded_worker import load
 from untraded_worker.analysis import team_values
 from untraded_worker.store import LocalStore
@@ -32,6 +38,8 @@ log = logging.getLogger("untraded.worker")
 MARKER = "team.buy"
 """Every round has a buy type: a match without a row of this metric's current version has no team
 rows of the current versions."""
+TAKES = "team.take_t"
+"""Rows only on the maps with a zone table."""
 
 TODO = """
 SELECT m.id FROM match m
@@ -39,6 +47,9 @@ WHERE m.status = 'ready' AND m.parquet_prefix IS NOT NULL
   AND (NOT EXISTS (
           SELECT 1 FROM team_metric_value v
           WHERE v.match_id = m.id AND v.metric_id = %(marker)s AND v.version = %(version)s)
+       OR (m.map = ANY(%(zone_maps)s) AND NOT EXISTS (
+          SELECT 1 FROM team_metric_value v
+          WHERE v.match_id = m.id AND v.metric_id = %(takes)s AND v.version = %(takes_version)s))
        -- A team metric of a version that is no longer the current one (a new formula).
        OR EXISTS (
           SELECT 1 FROM team_metric_value v
@@ -72,7 +83,16 @@ def backfill(conn: psycopg.Connection[Any], store: LocalStore) -> int:
     """Fills the team metrics of the ready matches that miss them; returns how many matches were
     filled. A match that fails is logged and skipped."""
     done = 0
-    rows = conn.execute(TODO, {"marker": MARKER, "version": REGISTRY[MARKER].version}).fetchall()
+    rows = conn.execute(
+        TODO,
+        {
+            "marker": MARKER,
+            "version": REGISTRY[MARKER].version,
+            "zone_maps": sorted(ZONES),
+            "takes": TAKES,
+            "takes_version": REGISTRY[TAKES].version,
+        },
+    ).fetchall()
     for (match_id,) in rows:
         try:
             if not fill(conn, store, match_id):

@@ -240,6 +240,15 @@ def test_parse_job_end_to_end(
     assert _count(db, "team_metric_value", match_id) == team_rows
     assert db.execute("SELECT count(*) FROM job WHERE kind = 'session'").fetchone() == (0,)
     assert team_stats.backfill(db, store) == 0  # nothing left to do
+    # A match parsed before the takes (a map with a zone table) gets them.
+    takes = db.execute(
+        "DELETE FROM team_metric_value WHERE match_id = %s AND metric_id = 'team.take_t'",
+        (match_id,),
+    ).rowcount
+    assert takes > 0
+    assert team_stats.backfill(db, store) == 1
+    assert _count(db, "team_metric_value", match_id) == team_rows
+    assert team_stats.backfill(db, store) == 0
     # A row of a version that is no longer the current one (a new formula) is filled again.
     db.execute(
         "INSERT INTO metric_definition (metric_id, version, name, unit, kind, params, doc) "
