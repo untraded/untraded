@@ -588,6 +588,30 @@ SELECT expect('a role that writes without reading', unchecked(
 SELECT expect('a new role that comments without reading', unchecked(
     $q$INSERT INTO workspace_role (workspace_id, name, permissions)
        VALUES ('00000000-0000-0000-0000-0000000000f1', 'commenter', '{review.comment}')$q$), 1);
+
+-- FACEIT levels (migration 0032): a match's check is seen with the match; the ELOs, the
+-- players' as the cache's, never: a user reads their own, through `my_faceit_elo` alone.
+INSERT INTO faceit_match_check (match_id, faceit_id, verified) VALUES
+    ('00000000-0000-0000-0000-000000000001', '1-00000000-0000-0000-0000-000000000001', true),
+    ('00000000-0000-0000-0000-000000000002', '1-00000000-0000-0000-0000-000000000002', true);
+UPDATE match_player SET faceit_elo = 2000, faceit_elo_at = now()
+WHERE match_id = '00000000-0000-0000-0000-000000000001';
+INSERT INTO faceit_elo (steam_id, elo) VALUES (102, 2600), (999, 1500);
+SET LOCAL ROLE untraded_api;
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000b';  -- Bob
+SELECT expect('Bob sees the check of the shared match only',
+    (SELECT count(*) FROM faceit_match_check), 1);
+SELECT expect('faceit_elo is not readable', denied('SELECT 1 FROM faceit_elo'), 1);
+SELECT expect('the ELOs of a match are not readable',
+    denied('SELECT faceit_elo FROM match_player'), 1);
+SELECT expect('nor when they were read', denied('SELECT faceit_elo_at FROM match_player'), 1);
+SELECT expect('nor the whole row', denied('SELECT * FROM match_player'), 1);
+SELECT expect('the rest of match_player is readable', (SELECT count(*) FROM match_player
+    WHERE match_id = '00000000-0000-0000-0000-000000000001' AND name <> ''), 2);
+SELECT expect('Bob''s own ELO, from the cache', (SELECT my_faceit_elo()), 2600);
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000a';  -- Alice
+SELECT expect('Alice''s own ELO, from her verified match', (SELECT my_faceit_elo()), 2000);
+RESET ROLE;
 ROLLBACK;
 
 \echo 'RLS check passed'

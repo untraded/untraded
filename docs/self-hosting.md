@@ -62,7 +62,7 @@ stack variables.
 | `UNTRADED_MAX_USERS` | no | with `UNTRADED_SIGNUP=open`, the most accounts open sign-up lets in; past it, a newcomer is told the beta is full and may ask for a place (admins' invitations and teams' links still work). Counted: real accounts not erased, whatever their consent (an account that has not consented yet, or withdrew, may consent at any time): only erasing an account frees its place (`/admin` shows the count). An erased player may sign up again once the erasure is done, as a new account. Unset or `0`: no cap. Mind the load: each new player's past month of Premier matches is downloaded and parsed, by a single worker |
 | `UNTRADED_TEAMS` | no | team mode: `off` (the default) or `on`. Off, an admin creates no team, nobody joins one and no invitation link is made; the teams that exist (the demo's included) stay readable. Turn it on only once the consent text your players agree to covers teams (see "Teams") |
 | `UNTRADED_DEMO_STEAM_ID` | no | the demo account's SteamID64 (`76561190000100001`), once loaded (`untraded-worker import-demo`, below): `/api/auth/demo` opens it to anyone, read-only, and the landing page offers it (give the web service the same value; `compose.yaml` does). Only a fake id (below `76561197960265728`) is accepted |
-| `FACEIT_API_KEY` | no | a FACEIT Data API key (server side, from FACEIT's developer portal): FACEIT demos sent from the site take the date of their match instead of the file's (the download's), and the browser extension lists the matches to import |
+| `FACEIT_API_KEY` | no | a FACEIT Data API key (server side, from FACEIT's developer portal), for the API and the worker (`compose.yaml` gives both the same): FACEIT demos sent from the site take the date of their match instead of the file's (the download's), the browser extension lists the matches to import, and the worker checks the FACEIT matches against FACEIT's statistics so that they count in the FACEIT level references ("Habits") |
 | `UNTRADED_FACEIT_LINKS` | no | `on` lets players import FACEIT matches with the browser extension ("FACEIT matches", below); `off`, the default, refuses every link and new token at once |
 | `UNTRADED_EXTENSION_FIREFOX_URL`, `UNTRADED_EXTENSION_CHROME_URL` | no | where players install the extension from (https), shown in their settings |
 | `UNTRADED_CONSENT_VERSION` | no | the version of the consent text invited players agree to on the site (`2`, which covers the demos players send). Change it when the text changes: players then agree again |
@@ -318,7 +318,9 @@ copy of an upload it was stopped in the middle of (`store/demos/*.part`).
 
 ## Habits
 
-The habits page compares a player's last 30 days with the Premier players of their level, from the level references the worker publishes (a band needs 20 players and 300 player-matches of collected Premier matches, see `docs/advice.md`). A small instance has no band published: the page then shows the player's own position habits alone, and says why the rest is missing (`docs/habits.md`). `untraded-api habits-report` (in the `api` container) prints anonymous aggregates of your users' habits, to see how often each fires.
+The habits page compares a player's last 30 days with the Premier or the FACEIT players of their level, from the level references the worker publishes (a band needs 20 players and 300 player-matches, see `docs/advice.md`): collected Premier matches by Premier rating, and FACEIT matches whose demo agrees with FACEIT's own statistics by FACEIT ELO. A small instance has no band published: the page then shows the player's own position habits alone, and says why the rest is missing (`docs/habits.md`). `untraded-api habits-report` (in the `api` container) prints anonymous aggregates of your users' habits, apart for each mode, to see how often each fires.
+
+FACEIT needs `FACEIT_API_KEY` in the worker too (`compose.yaml` gives the `api` and the `worker` the same one). The worker's key verifies the matches and reads the ELOs; the API's only says whether FACEIT players can be compared (`faceit_available` in `GET /me/habits`), which it also takes as true once FACEIT bands are published. So a key in the worker alone works once the first FACEIT band is published (before that, the page says FACEIT cannot be compared); a key in the API alone verifies nothing, and FACEIT players get no band. The worker then checks each FACEIT match when it is idle, at most one call to FACEIT a second and 20 seconds of calls a minute, and waits as long as FACEIT asks after a refusal (429): about 12 calls a match, one a day per player for their ELO. After the upgrade that brings it, `docker compose exec worker untraded-worker faceit-check` checks the FACEIT matches already parsed at once (it waits through FACEIT's limits; run it again if it stops). Without the key, nothing is asked of FACEIT: FACEIT matches still count in their players' own habits, and the page says FACEIT players cannot be compared on this instance (`faceit_unavailable`). FACEIT is asked about the players of the FACEIT matches your users send (their ELO, by Steam ID): mention it in your consent text.
 
 ## FACEIT matches
 
@@ -488,6 +490,8 @@ followed by the collector. The worker's `erase_player` job then deletes:
 - the extension's token, and which FACEIT matches they imported;
 - their habit settings;
 - their play sessions, advice and aggregates;
+- their FACEIT ELO, in the matches that stay and in the worker's cache of FACEIT's answers (FACEIT
+  is not asked about them again);
 - the matches no other user played in: rows, Parquet and raw demo;
 - their memberships and their rows of every roster (history included).
 

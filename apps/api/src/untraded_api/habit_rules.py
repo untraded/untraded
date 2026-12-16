@@ -7,7 +7,9 @@ A session is compared with the player's own days before, and it looks like them:
 departs from its player's habits. Here the habits themselves are compared with a level.
 
 - **Duels and trades, economy and end of round**: one habit per metric of `CATALOGUE`, over the
-  player's Premier matches served by Valve (as the level references: a sent demo can be edited).
+  player's matches of one mode that a level reference counts: Premier matches served by Valve, or
+  FACEIT matches FACEIT's statistics confirm (a sent demo can be edited). The mode is the one where
+  the player has more of them (`choose_mode`), or the one they chose.
   The player's value is the **mean** of their per-match values over the window. It is a habit
   when chance alone rarely gives it (`MAX_CHANCE`) **and** the gap is large enough
   (`MIN_EFFECT`): the player's mean lies on the bad side of the band's mean by at least
@@ -55,6 +57,8 @@ MAX_CHANCE = 0.05
 `advice.max_chance` (0.2): a month is not an evening, and the page lists every habit at once."""
 BAND = 2500
 """The width of a Premier rating band (`untraded_worker.levels.BAND`)."""
+FACEIT_BAND = 250
+"""The width of a FACEIT ELO band (`untraded_worker.levels.FACEIT_BAND`)."""
 MIN_EFFECT = 0.35
 """A habit's gap to the band's mean, in within-player standard deviations (√within_var), at least:
 the test alone would call a tiny gap a habit over a month of matches."""
@@ -75,7 +79,10 @@ out of four are half of them, and one bad match is not a habit."""
 Family = Literal["duels", "economy", "positions"]
 Direction = Literal["low_is_bad", "high_is_bad"]
 Unit = Literal["share", "per_round", "count", "seconds", "units", "dollars"]
-Reason = Literal["too_few_cases", "no_band", "no_reference"]
+Reason = Literal["too_few_cases", "no_band", "no_reference", "faceit_unavailable"]
+Mode = Literal["premier", "faceit"]
+ModeSetting = Literal["auto", "premier", "faceit"]
+WIDTH: dict[Mode, int] = {"premier": BAND, "faceit": FACEIT_BAND}
 PercentileReason = Literal["few_repeat_players"]
 
 
@@ -156,7 +163,8 @@ class MatchValues:
     played_at: dt.datetime
     rounds: int
     comparable: bool
-    """Premier, served by Valve: compared with the level references."""
+    """Of the mode compared, and counted by its level references: Premier served by Valve, or
+    FACEIT verified."""
     values: Mapping[str, float | None]
     """The player's value of each metric over the match (as stored: percentages 0-100)."""
 
@@ -188,8 +196,8 @@ class Reference:
 @dataclass(frozen=True)
 class Band:
     low: int | None
-    """The band of the player's rating; null without one."""
-    source: Literal["premier", "manual"] | None
+    """The band of the player's level (Premier rating, or FACEIT ELO); null without one."""
+    source: Literal["premier", "faceit", "manual"] | None
     used_low: int | None
     """The band compared with (`reference`), and the ratings it pooled."""
     used_high: int | None
@@ -198,10 +206,15 @@ class Band:
     """The band compared with: `low`, or the one above."""
     references: Mapping[str, Reference] = field(default_factory=dict)
     """Its references, by metric (empty when it is not published)."""
+    width: int = BAND
+    """`BAND` for Premier, `FACEIT_BAND` for FACEIT."""
+    unavailable: bool = False
+    """FACEIT compared, on an instance that cannot verify FACEIT matches (no FACEIT key): every
+    metric is `faceit_unavailable`."""
 
     @property
     def high(self) -> int | None:
-        return None if self.low is None else self.low + BAND
+        return None if self.low is None else self.low + self.width
 
 
 @dataclass(frozen=True)
@@ -325,6 +338,8 @@ def compared(
     habit: Habit, matches: Sequence[MatchValues], band: Band, versions: Mapping[str, str]
 ) -> Found | Missing | None:
     """One metric against the band: a habit, why it could not be told, or nothing (not one)."""
+    if band.unavailable:
+        return Missing(habit.metric, "faceit_unavailable")
     if band.low is None:
         return Missing(habit.metric, "no_band")
     reference = band.references.get(habit.metric)
@@ -559,3 +574,21 @@ def band_to_compare(
         above = [b for b in published if b > own]
         return min(above) if above else own
     return own
+
+
+def choose_mode(
+    setting: ModeSetting,
+    comparable: Mapping[Mode, int],
+    played: Mapping[Mode, int],
+) -> Mode | None:
+    """The mode the habits compare with the level: the player's choice, else the one where they
+    have more matches a reference counts (`comparable`), FACEIT on a tie. With none in either, the
+    mode they played more (`played`, FACEIT on a tie), so the page can say why nothing is
+    compared; None when they played neither."""
+    if setting != "auto":
+        return setting
+    for counts in (comparable, played):
+        premier, faceit = counts.get("premier", 0), counts.get("faceit", 0)
+        if premier or faceit:
+            return "premier" if premier > faceit else "faceit"
+    return None

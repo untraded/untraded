@@ -139,6 +139,9 @@ services:
       # sealed, and the site's address makes the link to the match (unset: no link).
       UNTRADED_SECRET_KEY: ${UNTRADED_SECRET_KEY:?set UNTRADED_SECRET_KEY}
       UNTRADED_SITE_URL: ${UNTRADED_SITE_URL:-}
+      # FACEIT Data API key (the api's): the FACEIT matches are checked against FACEIT's
+      # statistics and count in the FACEIT level references. Unset: they count for their players.
+      FACEIT_API_KEY: ${FACEIT_API_KEY:-}
     # A demo that eats all the memory kills the worker's parse, not the database next to it.
     mem_limit: ${UNTRADED_WORKER_MEMORY:-6g}
     memswap_limit: ${UNTRADED_WORKER_MEMORY:-6g}
@@ -239,8 +242,9 @@ services:
       # The consent text players agree to on the site (its version).
       UNTRADED_CONSENT_VERSION: ${UNTRADED_CONSENT_VERSION:-2}
       UNTRADED_DEMO_STEAM_ID: ${UNTRADED_DEMO_STEAM_ID:-}
-      # FACEIT Data API key: a FACEIT demo sent takes its match's date, and the browser extension
-      # lists the matches to import.
+      # FACEIT Data API key: a FACEIT demo sent takes its match's date, the browser extension
+      # lists the matches to import, and the habits compare FACEIT players (give the worker the
+      # same key).
       FACEIT_API_KEY: ${FACEIT_API_KEY:-}
       # `on`: players import FACEIT matches with the browser extension, which sends the link of a
       # demo for the API to download. And where the extension is installed from, if published.

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 from __future__ import annotations
 
+import datetime as dt
 from typing import Any
 
 import polars as pl
@@ -322,3 +323,74 @@ def test_an_infinite_value_is_not_in_the_spread() -> None:
     kast = levels.aggregate(data).filter(pl.col("metric_id") == KAST).row(0, named=True)
     assert kast["p90"] is not None
     assert kast["p90"] < 100  # the top 16 % are infinite: not the 90th percentile
+
+
+def test_faceit_bands_are_250_elo_wide() -> None:
+    assert levels.band_of(2_249, levels.FACEIT_BAND) == 2_000
+    assert levels.band_of(2_250, levels.FACEIT_BAND) == 2_250
+    found = levels.levels(rows(25, 15, 2_300), levels.FACEIT_BAND)
+    first = found.row(0, named=True)
+    assert (first["band_low"], first["band_high"]) == (2_250, 2_500)
+    assert (first["used_low"], first["used_high"]) == (2_250, 2_500)
+    thin = pl.concat([rows(5, 10, 1_900), rows(25, 15, 2_300)])
+    widened = levels.levels(thin, levels.FACEIT_BAND).filter(pl.col("band_low") == 1_750)
+    assert (widened["used_low"][0], widened["used_high"][0]) == (1_750, 2_500)
+
+
+@pytest.mark.db
+def test_faceit_references_count_the_verified_matches_by_elo(
+    conn: psycopg.Connection[Any],
+) -> None:
+    conn.execute("TRUNCATE match, player, app_user, metric_definition CASCADE")
+    conn.execute(
+        "INSERT INTO metric_definition (metric_id, version, name, unit, kind, params, doc) "
+        "VALUES ('base.kills', '1.0.0', 'Kills', 'count', 'value', '{}', '')"
+    )
+    conn.execute("INSERT INTO metric_current VALUES ('base.kills', '1.0.0')")
+
+    def faceit_match(verified: bool | None, kills: float, elo: int | None) -> None:
+        match = conn.execute(
+            "INSERT INTO match (mode, status) VALUES ('faceit', 'ready') RETURNING id"
+        ).fetchone()
+        assert match is not None
+        conn.execute(
+            "INSERT INTO match_source (match_id, kind, external_id) VALUES (%s, 'upload', %s)",
+            (match[0], str(match[0])),
+        )
+        if verified is not None:
+            conn.execute(
+                "INSERT INTO faceit_match_check (match_id, faceit_id, verified, reason) "
+                "VALUES (%s, '1-00000000-0000-0000-0000-000000000001', %s, %s)",
+                (match[0], verified, None if verified else "kills"),
+            )
+        for p in range(20):
+            steam = 76561198000000000 + p
+            conn.execute(
+                "INSERT INTO player (steam_id, last_name) VALUES (%s, 'p') ON CONFLICT DO NOTHING",
+                (steam,),
+            )
+            conn.execute(
+                "INSERT INTO match_player (match_id, steam_id, team, name, rounds_on_team, "
+                "faceit_elo, faceit_elo_at) VALUES (%s, %s, 'A', 'p', 20, %s, %s)",
+                (match[0], steam, elo, None if elo is None else dt.datetime.now(dt.UTC)),
+            )
+            conn.execute(
+                "INSERT INTO metric_value (match_id, steam_id, scope, metric_id, version, "
+                "params_hash, value) "
+                "VALUES (%s, %s, 'match', 'base.kills', '1.0.0', 'default', %s)",
+                (match[0], steam, kills),
+            )
+
+    for _ in range(16):
+        faceit_match(True, 20, 2_300)
+    faceit_match(False, 4000, 2_300)  # its statistics disagree with FACEIT's: left out
+    faceit_match(None, 4000, 2_300)  # not checked yet: left out
+    faceit_match(True, 4000, None)  # verified, but nobody has an ELO: left out
+    assert levels.compute_levels(conn, "faceit") == 1
+    assert levels.compute_levels(conn, "premier") == 0
+    stored = conn.execute(
+        "SELECT mode, band_low, band_high, value, player_matches FROM level_reference"
+    ).fetchall()
+    assert stored == [("faceit", 2_250, 2_500, pytest.approx(1.0), 16 * 20)]
+    levels.compute_all(conn)
+    assert conn.execute("SELECT count(*) FROM level_reference").fetchone() == (1,)

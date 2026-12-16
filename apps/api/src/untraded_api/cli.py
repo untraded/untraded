@@ -3,8 +3,9 @@
 """`untraded-api`: serves the API (UNTRADED_DATABASE_URL, UNTRADED_PUBLIC_URL, UNTRADED_WEB_URL).
 
 `untraded-api habits-report`: prints anonymous aggregates of the users' habits as JSON (how many
-players, habits per player, how often each habit fires, what could not be told), to measure the
-rules on an instance. Read only; no Steam ID or name in its output."""
+players, habits per player, how often each habit fires, what could not be told), apart for
+Premier and FACEIT, with how the FACEIT matches fared against FACEIT's statistics, to measure the
+rules on an instance. Read only; no Steam ID, name or ELO in its output."""
 
 from __future__ import annotations
 
@@ -27,10 +28,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
     if args.action == "habits-report":
-        db = Database(Settings.from_env().database_url, max_size=1)
+        settings = Settings.from_env()
+        db = Database(settings.database_url, max_size=1)
         db.open()
         try:
-            print(json.dumps(report(db), indent=2, sort_keys=True))
+            found = report(db, faceit_available=bool(settings.faceit_api_key))
+            print(json.dumps(found, indent=2, sort_keys=True))
         finally:
             db.close()
         return 0

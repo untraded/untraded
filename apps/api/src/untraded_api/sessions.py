@@ -16,7 +16,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 
-from untraded_api.deps import ConnDep, UserDep
+from untraded_api.deps import ConnDep, SettingsDep, UserDep
 from untraded_api.habits import HabitOut, top_habit
 from untraded_api.matches import MatchSummary, summary_fields, summary_query
 
@@ -371,7 +371,9 @@ def list_sessions(
 
 
 @router.get("/{session_id}")
-def get_session(session_id: uuid.UUID, conn: ConnDep, user: UserDep) -> SessionReport:
+def get_session(
+    session_id: uuid.UUID, conn: ConnDep, user: UserDep, settings: SettingsDep
+) -> SessionReport:
     """A session's report: its matches, and every metric against the reference."""
     row = conn.execute(
         f"{SESSION} AND s.id = %(session)s", {"user": user, "session": session_id}
@@ -432,7 +434,7 @@ def get_session(session_id: uuid.UUID, conn: ConnDep, user: UserDep) -> SessionR
         advice=[f for f in findings if f.priority <= PRIORITIES],
         other_findings=[f for f in findings if f.priority > PRIORITIES],
         follow_up=_follow_up(conn, session_id, window[8], window[9]),
-        top_habit=top_habit(conn, user),
+        top_habit=top_habit(conn, user, faceit_available=bool(settings.faceit_api_key)),
     )
 
 

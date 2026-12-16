@@ -3,7 +3,7 @@
 """`untraded-worker run`: process the job queue (UNTRADED_DATABASE_URL, UNTRADED_STORE_DIR,
 UNTRADED_UPLOADS_DIR, UNTRADED_UPLOAD_MAX_DEMO_GB, UNTRADED_DEMO_RETENTION_DAYS,
 UNTRADED_WORKER_MIN_FREE_GB; UNTRADED_SECRET_KEY and UNTRADED_SITE_URL for the teams' Discord
-reports); `--kinds` and
+reports; FACEIT_API_KEY to check the FACEIT matches against FACEIT's statistics); `--kinds` and
 `--skip-kinds` split the kinds between workers (an optional second one for the downloads).
 `untraded-worker replays`: write the 2D viewer's round replays of the matches parsed before.
 `untraded-worker swings`: write the `swing` table of the matches parsed before.
@@ -16,7 +16,9 @@ without recomputing anything else.
 `untraded-worker refresh-access`: recompute which workspaces see every match (teams).
 `untraded-worker import-demo <dir> [--team <dir>]`: load the demo account (`untraded demo build`)
 and its team (`untraded demo team`).
-`untraded-worker remove-demo-team`: delete the demo's team and erase its invented members."""
+`untraded-worker remove-demo-team`: delete the demo's team and erase its invented members.
+`untraded-worker faceit-check`: check every FACEIT match not checked yet against FACEIT's
+statistics, and read the ELOs (FACEIT_API_KEY), at once; the worker otherwise does it when idle."""
 
 from __future__ import annotations
 
@@ -37,6 +39,8 @@ from untraded_worker import (
     demo_dates,
     demo_team,
     disk,
+    faceit_check,
+    faceit_data,
     faceit_links,
     isolated,
     levels,
@@ -109,6 +113,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     actions.add_parser(
         "remove-demo-team", help="delete the demo's team and erase its invented members"
     )
+    actions.add_parser(
+        "faceit-check",
+        help="check the FACEIT matches against FACEIT's statistics now (FACEIT_API_KEY)",
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -169,6 +177,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             done = demo_team.remove_demo_team(conn, owner_steam_id=PROTAGONIST, slug=TEAM_SLUG)
         logging.info("demo team deleted, %s member(s) to erase", done)
         return 0
+    if args.action == "faceit-check":
+        client = faceit_data.from_env()
+        if client is None:
+            logging.error("no %s: the FACEIT matches cannot be checked", faceit_data.VARIABLE)
+            return 1
+        with psycopg.connect(conninfo(), autocommit=True) as conn:
+            try:
+                checked = faceit_check.catch_up(conn, client)
+            except faceit_data.UnavailableError as error:
+                logging.error("FACEIT unavailable (%s): run it again later", error)
+                return 1
+        logging.info("FACEIT checks: %s (%s calls)", checked or "nothing to do", client.calls)
+        return 0
     if args.action == "swings":
         with psycopg.connect(conninfo(), autocommit=True) as conn:
             done = swings.backfill(conn, store, force=args.force)
@@ -191,12 +212,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     keep = retention.configured()
     keep_uploads = retention.configured(retention.UPLOADS_VARIABLE)
     periodic = [
-        Periodic(levels.EVERY, levels.compute_levels),
+        Periodic(levels.EVERY, levels.compute_all),
         Periodic(RETENTION_EVERY, retention.purge_sessions),
         Periodic(demo_dates.EVERY, demo_dates.shift),
         Periodic(disk.SWEEP_EVERY, disk.SweepIncoming(store)),
         Periodic(RETENTION_EVERY, faceit_links.Sweep(uploads)),
     ]
+    faceit = faceit_data.from_env()
+    if faceit is not None:
+        periodic.append(Periodic(faceit_check.EVERY, faceit_check.Check(faceit)))
+    else:
+        logging.info("no %s: the FACEIT matches are not checked", faceit_data.VARIABLE)
     if keep is not None or keep_uploads is not None:
         periodic.append(Periodic(RETENTION_EVERY, retention.Sweep(store, keep, keep_uploads)))
     if args.no_housekeeping:
