@@ -205,7 +205,7 @@ def smoke(rnd: int, place: str, burst_s: float, side: str = "T") -> dict[str, An
     }
 
 
-def takes_dataset(map_name: str = "de_dust2") -> Dataset:
+def takes_dataset(map_name: str = "de_dust2", plant_3_s: int = 50) -> Dataset:
     # A is T in rounds 1 to 3 and 5, B in round 4. Round 5 has no known winner.
     rounds = pl.DataFrame(
         {
@@ -215,7 +215,7 @@ def takes_dataset(map_name: str = "de_dust2") -> Dataset:
             "winner_team": ["A", "B", "A", "A", None],
             "ct_team": ["B", "B", "B", "A", "B"],
             "t_team": ["A", "A", "A", "B", "A"],
-            "bomb_planted_tick": [None, None, 50 * TICKRATE, 70 * TICKRATE, None],
+            "bomb_planted_tick": [None, None, plant_3_s * TICKRATE, 70 * TICKRATE, None],
             "bomb_site": [None, None, "A", "B", None],
             "end_tick": [100 * TICKRATE] * 5,
         }
@@ -299,6 +299,15 @@ def test_t_takes_follow_their_parameters() -> None:
     # Round 1's take is late from 30 s on; round 3's CT-spawn smoke falls out of a 10 s window.
     assert ("A", "B", "late", 1, 1) in take_rows(ds, **{"team.take_early_s": 30})
     assert ("A", "A", "late_smoke", 1, 1) not in take_rows(ds, **{"team.take_utility_before_s": 10})
+
+
+def test_a_take_is_no_later_than_the_plant() -> None:
+    # Round 3's bomb goes down on A at 30 s, before the second T reaches A at 45 s: the take is at
+    # the plant, early, and the CT-spawn smoke at 31 s still counts (1 s after).
+    rows = take_rows(takes_dataset(plant_3_s=30))
+    assert ("A", "A", "early", 1, 1) in rows
+    assert ("A", "A", "early_smoke", 1, 1) in rows
+    assert not any(r[1] == "A" and r[2].startswith("late") for r in rows if r[0] == "A")
 
 
 def test_t_takes_need_a_zone_table() -> None:

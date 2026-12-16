@@ -89,6 +89,9 @@ LIMITS: dict[str, tuple[str, ...]] = {
         "often for players standing nearest its burst, in the same match.",
         "`none` is a round without two Ts in a site and without a plant on a named site: a fake, "
         "a save, or a round lost before the take.",
+        "A take is no later than the plant: a plant is a T on the site, even before a second T "
+        "joins it. The rule checked by hand waited for the second T: on 1,284 rounds, 3 change "
+        "from late to early and 2 gain a smoke.",
         "A plant counts even once the round was decided (the last defender killed), unlike in "
         "`team.site_t`: the Ts stand on the site.",
     ),

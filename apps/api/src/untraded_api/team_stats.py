@@ -60,6 +60,8 @@ GAP_MIN_ROUNDS = 20
 GAP_DRAWS = 1000
 """Bootstrap draws for a gap's interval (about 1 ms per match of the map, `MAX_DAYS` bounds it)."""
 GAP_LEVEL = 0.95
+GAP_MIN_DRAWS = 900
+"""Draws with a gap needed for an interval (with 20 rounds on each side, nearly all have one)."""
 
 
 class TeamStatsMetric(BaseModel):
@@ -323,12 +325,14 @@ def _gaps(
         for cell, (cell_rounds, cell_won) in columns.items():
             these = sum(map(cell_rounds.__getitem__, idx))
             these_won = sum(map(cell_won.__getitem__, idx))
+            # A draw without any of these rounds, or with nothing else, has no gap: it is left
+            # out, and an interval needs most draws (`GAP_MIN_DRAWS`).
             if 0 < these < rounds:
                 diffs[cell].append(these_won / these - (won - these_won) / (rounds - these))
     tail = (1 - GAP_LEVEL) / 2
     out = {}
     for cell, values in diffs.items():
-        if values:
+        if len(values) >= GAP_MIN_DRAWS:
             values.sort()
             out[cell] = (round(_quantile(values, tail), 4), round(_quantile(values, 1 - tail), 4))
     return out

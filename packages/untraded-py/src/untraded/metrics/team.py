@@ -388,7 +388,12 @@ def _takes(
         .then(pl.col("held_site"))
         .otherwise(pl.col("plant_site"))
         .alias("site"),
-        pl.when(pl.col("held_s").is_not_null())
+        # A plant is a T on the site: the take is no later than the plant, whether a teammate
+        # joins the planter later or not (unlike the detector measured by hand, which waited for
+        # the second T).
+        pl.when(pl.col("held_s").is_not_null() & pl.col("plant_site").is_not_null())
+        .then(pl.min_horizontal(pl.col("held_s"), plant_s))
+        .when(pl.col("held_s").is_not_null())
         .then(pl.col("held_s"))
         .otherwise(plant_s)
         .alias("take_s"),
@@ -411,6 +416,8 @@ def _takes(
             on="round",
         )
         .with_columns(
+            # Not rounded, unlike the take's second, as in the detector measured by hand: the
+            # window runs from 15 s before the start of the take's second to 1 s after it.
             ((pl.col("detonate_tick") - pl.col("freeze_end_tick")) / tickrate).alias("burst_s")
         )
         .filter(
