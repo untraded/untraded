@@ -57,4 +57,4 @@ See also the [shared conventions](README.md#shared-conventions) of every metric.
 
 ## History
 
-- **1.0.0**: First version (#210).
+- **1.0.0**: First version (#256).

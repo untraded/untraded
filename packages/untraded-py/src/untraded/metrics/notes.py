@@ -345,6 +345,7 @@ CHANGES["duel.duels_lost"] = {"1.0.0": "First version (#167)."}
 CHANGES["duel.lost_without_damage_pct"] = {"1.0.0": "First version (#167)."}
 CHANGES["duel.peeks_lost"] = {"1.0.0": "First version (#168)."}
 CHANGES["duel.dry_peek_pct"] = {"1.0.0": "First version (#168)."}
+CHANGES["team.take_t"] = {"1.0.0": "First version (#256)."}
 
 
 def history(metric_id: str, version: str) -> list[tuple[str, str]]:
