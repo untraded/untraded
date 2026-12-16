@@ -3181,20 +3181,35 @@ def find_source(source_id: str) -> dict[str, Any] | None:
     return next((p for p in PLAYERS if p["source"] and p["source"]["id"] == source_id), None)
 
 
-# Habits over 30 days (`GET /me/habits`, lot G; `apps/api/src/untraded_api/habits.py`).
+# Habits over 30 days (`GET /me/habits`, lots G and G2; `apps/api/src/untraded_api/habits.py`).
 # `/mock/habits/<state>` switches what the page shows (see `HABIT_STATES`); `PUT
-# /me/settings/habits` keeps the player's reference and manual band in memory.
+# /me/settings/habits` keeps the player's reference, mode and manual bands in memory.
 HABIT_STATES = (
     "habits", "unplaced", "few", "fewpremier", "noband", "unpublished", "none", "top",
+    "faceit", "both", "faceitfew", "faceitnoband", "faceitunpublished", "faceitoff",
 )  # fmt: skip
 """`habits` (the default): habits in every family, some placed; `unplaced`: no band can place a
 player yet (`percentile_reason`); `few`: fewer than 8 matches; `fewpremier`: enough matches but
 fewer than 8 Premier ones served by Valve (only positions); `top`: the player's band is the highest
 published, so "level above" falls back on it (`reference_fallback`); `noband`: no Premier rating and no
-band chosen; `unpublished`: a band this instance does not publish; `none`: nothing stands out."""
-HABIT_STATE = {"state": "habits", "reference": "level", "band": None}
+band chosen; `unpublished`: a band this instance does not publish; `none`: nothing stands out.
+FACEIT (lot G2): `faceit`: a FACEIT-only player, compared in their ELO band; `both`: Premier and
+FACEIT matches (auto takes FACEIT, with more; the page offers both); `faceitfew`: fewer than 8
+checked FACEIT matches; `faceitnoband`: no known ELO and none chosen; `faceitunpublished`: an ELO
+band this instance does not publish; `faceitoff`: the instance has no FACEIT key (FACEIT is
+compared, as the mode played most, but nothing can be checked)."""
+HABIT_STATE: dict[str, Any] = {
+    "state": "habits", "reference": "level", "band": None, "mode": "auto", "faceit_band": None,
+}  # fmt: skip
 HABIT_BANDS = list(range(5000, 30001, 2500))
-"""The bands this mock publishes (`level_reference`), for the manual choice."""
+"""The Premier bands this mock publishes (`level_reference`), for the manual choice."""
+HABIT_ELO_BANDS = list(range(500, 3751, 250))
+"""The FACEIT ELO bands this mock publishes."""
+HABIT_MODES = {
+    # state: comparable Premier matches, comparable FACEIT matches
+    "few": (3, 0), "fewpremier": (3, 0), "faceit": (0, 13), "both": (9, 12), "faceitfew": (0, 3),
+    "faceitnoband": (0, 11), "faceitunpublished": (0, 11), "faceitoff": (0, 0),
+}  # fmt: skip
 HABIT_CATALOGUE = [
     # metric, family, unit, direction, value, median, percentile, cases, rounds, cost
     ("trade.traded_death_pct", "duels", "share", "low_is_bad", 0.27, 0.41, 12, 212, 155, 29.7),
@@ -3224,40 +3239,70 @@ def habit_evidence(seed: int, count: int, map_: str | None = None) -> list[dict[
     ]
 
 
-def habits_out(reference: str) -> dict[str, Any]:
+def habits_out(reference: str, asked_mode: str = "") -> dict[str, Any]:
     state = HABIT_STATE["state"]
-    manual = HABIT_STATE["band"]
     above = reference == "above"
-    if state == "noband" and manual is None:
-        own, source = None, None
+    premier_n, faceit_n = HABIT_MODES.get(state, (12, 0))
+    faceit_off = state == "faceitoff"
+    setting = asked_mode or HABIT_STATE["mode"]
+    # As `habit_rules.choose_mode`: the setting, else the mode with more comparable matches (FACEIT
+    # on a tie), else the one played more (here: FACEIT in the FACEIT states).
+    if setting in ("premier", "faceit"):
+        mode: str | None = setting
+    elif premier_n or faceit_n:
+        mode = "faceit" if faceit_n >= premier_n else "premier"
     else:
-        rated = HABIT_BANDS[-1] if state == "top" else 20000
-        own, source = (manual, "manual") if manual is not None else (rated, "premier")
-    published = state != "unpublished" and own is not None
-    compared = None if not published else min(own + (2500 if above else 0), HABIT_BANDS[-1])
+        mode = "faceit" if state.startswith("faceit") else "premier"
+    elo = mode == "faceit"
+    if elo:
+        width, bands, manual = 250, HABIT_ELO_BANDS, HABIT_STATE["faceit_band"]
+        # Without a FACEIT key, the API reads no ELO and ignores a band chosen by hand.
+        manual = None if faceit_off else manual
+        rated = None if state in ("faceitnoband", "faceitoff") or faceit_n == 0 else 2250
+        unpublished = state == "faceitunpublished"
+    else:
+        width, bands, manual = 2500, HABIT_BANDS, HABIT_STATE["band"]
+        rated = None if state == "noband" or (mode is None or premier_n == 0) else 20000
+        rated = HABIT_BANDS[-1] if state == "top" else rated
+        unpublished = state == "unpublished"
+    if manual is not None:
+        own, source = manual, "manual"
+    elif rated is not None:
+        own, source = rated, "faceit" if elo else "premier"
+    else:
+        own, source = None, None
+    published = not unpublished and own is not None
+    compared = None if not published else min(own + (width if above else 0), bands[-1])
     band = {
         "low": own,
-        "high": own + 2500 if own is not None else None,
+        "high": own + width if own is not None else None,
         "source": source,
-        "used_low": compared - 2500 if compared is not None else None,
-        "used_high": compared + 5000 if compared is not None else None,
-        "players": (240 if above else 291) if compared is not None else None,
+        "unit": "elo" if elo else "rating",
+        "used_low": compared - width if compared is not None else None,
+        "used_high": compared + 2 * width if compared is not None else None,
+        "players": ((64 if above else 81) if elo else (240 if above else 291))
+        if compared is not None
+        else None,
     }
-    matches = 5 if state == "few" else 17
+    compared_matches = faceit_n if elo else premier_n
+    matches = 5 if state == "few" else 14 if faceit_off else 17
+    few_compared = compared_matches < 8
+    # Without a band, why: the instance cannot read ELOs, or the player has none.
+    missing = (
+        "faceit_unavailable" if faceit_off and elo else "no_band" if own is None else "no_reference"
+    )
     habits: list[dict[str, Any]] = []
     not_enough: list[dict[str, str]] = []
     if state not in ("few", "none"):
         for n, (metric_id, family, unit, direction, value, median, pct, cases, rounds, cost) in enumerate(HABIT_CATALOGUE):  # fmt: skip
-            if not published or state == "fewpremier":
-                reason = (
-                    "too_few_cases" if published else "no_band" if own is None else "no_reference"
-                )
+            if not published or few_compared:
+                reason = "too_few_cases" if published else missing
                 not_enough.append({"id": metric_id, "reason": reason})
                 continue
             if metric_id == "clutch.win_pct" and above:
                 not_enough.append({"id": metric_id, "reason": "no_reference"})
                 continue
-            shift = 1.08 if above else 1.0
+            shift = (1.08 if above else 1.0) * (1.03 if elo else 1.0)
             placed = pct is not None and state != "unplaced"
             habits.append(
                 {
@@ -3273,14 +3318,7 @@ def habits_out(reference: str) -> dict[str, Any]:
                 }
             )  # fmt: skip
         not_enough.append(
-            {
-                "id": "trade.slow_trade_pct",
-                "reason": "too_few_cases"
-                if published
-                else "no_band"
-                if own is None
-                else "no_reference",
-            }
+            {"id": "trade.slow_trade_pct", "reason": "too_few_cases" if published else missing}
         )
         for n, (map_, side, zone, share, deaths, cost) in enumerate(HABIT_SPOTS):
             habits.append(
@@ -3298,11 +3336,19 @@ def habits_out(reference: str) -> dict[str, Any]:
     return {
         "window_days": 30,
         "matches": matches,
-        "compared_matches": 3 if state in ("few", "fewpremier") else 12,
+        "compared_matches": compared_matches,
         "min_matches": 8,
+        "mode": mode,
+        "modes": {"premier": premier_n, "faceit": faceit_n},
+        "settings": {
+            "reference": HABIT_STATE["reference"],
+            "mode": HABIT_STATE["mode"],
+            "band": HABIT_STATE["band"],
+            "faceit_band": HABIT_STATE["faceit_band"],
+        },
         "band": band,
         "reference": "above" if above else "level",
-        "reference_fallback": above and own is not None and published and own >= HABIT_BANDS[-1],
+        "reference_fallback": above and own is not None and published and own >= bands[-1],
         "habits": habits,
         "not_enough": not_enough,
     }
@@ -3318,17 +3364,21 @@ def top_habit() -> dict[str, Any] | None:
 
 def habits_get(handler: Handler, path: str, query: str) -> bool:
     if path == "/me/habits":
-        asked = urllib.parse.parse_qs(query).get("reference", [""])[0]
-        if asked not in ("", "level", "above"):
-            handler.reply(422, {"detail": "reference"})
+        params = urllib.parse.parse_qs(query)
+        asked = params.get("reference", [""])[0]
+        mode = params.get("mode", [""])[0]
+        if asked not in ("", "level", "above") or mode not in ("", "premier", "faceit"):
+            handler.reply(
+                422, {"detail": "reference" if mode in ("", "premier", "faceit") else "mode"}
+            )
             return True
-        handler.reply(200, habits_out(asked or str(HABIT_STATE["reference"])))
+        handler.reply(200, habits_out(asked or str(HABIT_STATE["reference"]), mode))
         return True
     if found := re.fullmatch(r"/mock/habits/(\w+)", path):
         if found[1] not in HABIT_STATES:
             handler.reply(404, {"detail": f"states: {', '.join(HABIT_STATES)}"})
             return True
-        HABIT_STATE.update(state=found[1], band=None)
+        HABIT_STATE.update(state=found[1], band=None, mode="auto", faceit_band=None)
         handler.reply(303, headers={"location": f"{WEB}/habits"})
         return True
     return False
@@ -3339,12 +3389,20 @@ def habits_put(handler: Handler, path: str, body: dict[str, Any]) -> bool:
         return False
     reference = body.get("reference")
     band = body.get("band")
-    if reference not in ("level", "above"):
-        handler.reply(422, {"detail": "reference"})
+    mode = body.get("mode", "auto")
+    faceit_band = body.get("faceit_band")
+    if reference not in ("level", "above") or mode not in ("auto", "premier", "faceit"):
+        handler.reply(
+            422, {"detail": "reference" if mode in ("auto", "premier", "faceit") else "mode"}
+        )
     elif band is not None and (not isinstance(band, int) or band not in HABIT_BANDS):
         handler.reply(422, {"detail": "band_invalid"})
+    elif faceit_band is not None and (
+        not isinstance(faceit_band, int) or faceit_band not in HABIT_ELO_BANDS
+    ):
+        handler.reply(422, {"detail": "faceit_band_invalid"})
     else:
-        HABIT_STATE.update(reference=reference, band=band)
+        HABIT_STATE.update(reference=reference, band=band, mode=mode, faceit_band=faceit_band)
         handler.reply(204)
     return True
 

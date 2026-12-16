@@ -16,6 +16,7 @@ import {
 } from "@/i18n/locale";
 import { apiPost, apiSend, refusalCode, refusedField, SESSION_COOKIE } from "@/lib/api";
 import { type CodeField, type CodeIssue, codeIssue, placeCodes } from "@/lib/codes";
+import { HABIT_BAND, HABIT_ELO_BAND } from "@/lib/habits";
 
 /** Ends the session in the database, then drops the cookie. */
 export async function signOut(): Promise<void> {
@@ -127,22 +128,40 @@ export async function withdrawConsent(formData: FormData): Promise<void> {
 }
 
 /**
- * What the habits compare the player with: their level or the one above, and a band chosen by hand
- * (a multiple of 2,500; empty for their Premier rating). The API refuses a band it does not
- * publish (`band_invalid`), which the settings say.
+ * What the habits compare the player with: their level or the one above, the mode (`auto`,
+ * `premier` or `faceit`), and a band chosen by hand in each mode (a multiple of 2,500 rating or
+ * 250 ELO; empty for the player's own rating or ELO). Every form sends the whole setting. The API
+ * refuses a band it does not publish (`band_invalid`, `faceit_band_invalid`), which the settings
+ * say.
  */
 export async function setHabitSettings(formData: FormData): Promise<void> {
-  const reference = String(formData.get("reference") ?? "");
-  const raw = String(formData.get("band") ?? "");
-  const band = raw === "" ? null : Number(raw);
+  const field = (name: string) => String(formData.get(name) ?? "");
+  const band = (raw: string, width: number): number | null | undefined => {
+    if (raw === "") return null;
+    const value = Number(raw);
+    return Number.isSafeInteger(value) && value >= 0 && value % width === 0 ? value : undefined;
+  };
+  const reference = field("reference");
+  const mode = field("mode") || "auto";
+  const premier = band(field("band"), HABIT_BAND);
+  const faceit = band(field("faceit_band"), HABIT_ELO_BAND);
   if (reference !== "level" && reference !== "above") return;
-  if (band !== null && !(Number.isSafeInteger(band) && band >= 0 && band % 2500 === 0)) return;
-  const result = await apiSend("/me/settings/habits", "PUT", { reference, band });
+  if (mode !== "auto" && mode !== "premier" && mode !== "faceit") return;
+  if (premier === undefined || faceit === undefined) return;
+  const result = await apiSend("/me/settings/habits", "PUT", {
+    reference,
+    band: premier,
+    mode,
+    faceit_band: faceit,
+  });
   revalidatePath("/habits");
   revalidatePath("/settings");
   if (!result.ok) {
-    const invalid = result.status === 422 && refusalCode(result) === "band_invalid";
-    redirect(`/settings?habits=${invalid ? "band_invalid" : "failed"}#habits`);
+    // `band_invalid` for the Premier band, `faceit_band_invalid` for the ELO band: a form also
+    // sends the band it keeps, which the API may refuse too, so its code says which.
+    const code = result.status === 422 ? refusalCode(result) : undefined;
+    const invalid = code === "band_invalid" || code === "faceit_band_invalid";
+    redirect(`/settings?habits=${invalid ? code : "failed"}#habits`);
   }
   redirect("/settings?habits=saved#habits");
 }

@@ -17,27 +17,38 @@ import { Panel } from "@/components/ui/panel";
 import { type Locale, pickTone, TONE_COOKIE, TONES } from "@/i18n/locale";
 import { findMatches, getHabits, type MatchSummary } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { number } from "@/lib/format";
-import { byFamily, HABIT_FAMILIES, habitsHref, habitsNotice, pickReference } from "@/lib/habits";
+import {
+  bandEnds,
+  bandUnit,
+  byFamily,
+  comparedMode,
+  HABIT_FAMILIES,
+  habitsHref,
+  habitsNotice,
+  pickMode,
+  pickReference,
+  switchableModes,
+} from "@/lib/habits";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("habits"))("title") };
 }
 
 /**
- * What the player always does over 30 days (`GET /me/habits`), against the Premier players of their
- * band or the one above: the context bar holds the window, the band and that choice; then one panel
- * per family, costliest habits first. Too few matches, no band or a band the instance does not
- * publish are said above them; with no band, only the positions (the player's own) can show.
+ * What the player always does over 30 days (`GET /me/habits`), against the players of their band
+ * or the one above, in Premier (rating) or on FACEIT (ELO): the context bar holds the window, the
+ * compared mode and its band, and those choices; then one panel per family, costliest habits
+ * first. Too few matches, no band, a band the instance does not publish or FACEIT unavailable are
+ * said above them; with no band, only the positions (the player's own) can show.
  */
 export default async function Habits({
   searchParams,
 }: {
-  searchParams: Promise<{ reference?: string }>;
+  searchParams: Promise<{ reference?: string; mode?: string }>;
 }) {
-  const asked = pickReference((await searchParams).reference);
+  const params = await searchParams;
   const [report, recent, t, advice, locale, timeZone, store] = await Promise.all([
-    getHabits(asked),
+    getHabits(pickReference(params.reference), pickMode(params.mode)),
     findMatches(),
     getTranslations("habits"),
     getTranslations("advice"),
@@ -46,19 +57,25 @@ export default async function Habits({
     cookies(),
   ]);
   if (!report) redirect("/");
-  // "The level above" with no band published above the player's: the API compares with their own.
   // "The level above" with no band published above the player's: the API compared with their own.
   const fellBack = report.reference_fallback === true;
   const tone = pickTone(store.get(TONE_COOKIE)?.value);
   const lang = locale as Locale;
   const days = report.window_days;
   const { band } = report;
+  const mode = comparedMode(report);
+  // An ELO band reads as FACEIT, a rating as Premier.
+  const elo = bandUnit(report) === "elo";
+  const modeName = mode && t(`modes.${mode}`);
+  const switchable = switchableModes(report);
+  // A mode forced in the settings: the notices point there, where it can be changed.
+  const forced = report.settings !== undefined && report.settings.mode !== "auto";
   const level = t(report.reference === "above" && !fellBack ? "atAbove" : "atLevel");
   const notice = habitsNotice(report);
   const families = byFamily(report.habits);
   const placed = report.habits.some((h) => h.percentile !== null);
   const matches = new Map<string, MatchSummary>((recent?.items ?? []).map((m) => [m.id, m]));
-  const n = (value: number | null) => number(value, lang);
+  const ends = (low: number, high: number) => bandEnds(low, high, lang);
 
   return (
     <>
@@ -74,7 +91,9 @@ export default async function Habits({
           {band.low !== null && band.high !== null ? (
             <>
               <span className="font-semibold">
-                {t("band", { low: n(band.low), high: n(band.high) })}
+                {t(`modes.${elo ? "faceit" : "premier"}`)}
+                {" · "}
+                {t(elo ? "bandElo" : "band", ends(band.low, band.high))}
               </span>
               {band.source && (
                 <span className="text-muted-foreground">
@@ -84,9 +103,38 @@ export default async function Habits({
               )}
             </>
           ) : (
-            <span className="text-muted-foreground">{t("noBand")}</span>
+            <span className="text-muted-foreground">
+              {modeName && `${modeName} · `}
+              {t("noBand")}
+            </span>
           )}
         </span>
+        {/* Both modes have comparable matches: the player may look at either. */}
+        {switchable.length > 0 && (
+          <nav
+            aria-label={t("modeChoice")}
+            className="inline-flex shrink-0 overflow-hidden rounded-sm border border-border"
+          >
+            {switchable.map((m) => (
+              <Link
+                key={m}
+                href={habitsHref(report.reference, m)}
+                aria-current={m === mode ? "page" : undefined}
+                aria-label={t("modeLink", {
+                  mode: t(`modes.${m}`),
+                  count: report.modes?.[m] ?? 0,
+                })}
+                className={cn(
+                  "flex h-8 items-center gap-1.5 border-l border-border px-3 text-[0.8125rem] first:border-l-0 hover:bg-muted focus-visible:outline-offset-[-2px] xl:h-7 xl:px-2.5 xl:text-xs",
+                  m === mode && "bg-highlight-soft font-semibold hover:bg-highlight-soft",
+                )}
+              >
+                {t(`modes.${m}`)}
+                <span className="text-muted-foreground tabular-nums">{report.modes?.[m]}</span>
+              </Link>
+            ))}
+          </nav>
+        )}
         {/* Without a band, there is no level to choose between. */}
         {band.low !== null && (
           <nav
@@ -96,7 +144,7 @@ export default async function Habits({
             {(["level", "above"] as const).map((r) => (
               <Link
                 key={r}
-                href={habitsHref(r)}
+                href={habitsHref(r, mode)}
                 aria-current={r === report.reference ? "page" : undefined}
                 className={cn(
                   "flex h-8 items-center border-l border-border px-3 text-[0.8125rem] first:border-l-0 hover:bg-muted focus-visible:outline-offset-[-2px] xl:h-7 xl:px-2.5 xl:text-xs",
@@ -119,9 +167,8 @@ export default async function Habits({
               <p className="flex max-w-[78ch] gap-2.5 text-sm text-muted-foreground">
                 <Scale aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                 <span>
-                  {t("referenceLine", {
-                    low: n(band.used_low),
-                    high: n(band.used_high),
+                  {t(elo ? "referenceLineFaceit" : "referenceLine", {
+                    ...ends(band.used_low, band.used_high),
                     players: band.players,
                   })}
                 </span>
@@ -150,10 +197,23 @@ export default async function Habits({
           </Notice>
         ) : (
           <>
+            {notice === "faceit_unavailable" && (
+              <Notice title={t("notice.faceitUnavailableTitle")}>
+                <span className="flex flex-col items-start gap-2.5">
+                  <span>{t("notice.faceitUnavailable")}</span>
+                  <Link
+                    href="/settings#habits"
+                    className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+                  >
+                    {t("notice.changeModeLink")}
+                  </Link>
+                </span>
+              </Notice>
+            )}
             {notice === "no_band" && (
               <Notice title={t("notice.noBandTitle")}>
                 <span className="flex flex-col items-start gap-2.5">
-                  <span>{t("notice.noBand")}</span>
+                  <span>{t(mode === "faceit" ? "notice.noBandFaceit" : "notice.noBand")}</span>
                   <Link
                     href="/settings#habits"
                     className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
@@ -165,17 +225,42 @@ export default async function Habits({
             )}
             {notice === "unpublished" && band.low !== null && band.high !== null && (
               <Notice title={t("notice.unpublishedTitle")}>
-                {t("notice.unpublished", { low: n(band.low), high: n(band.high) })}
+                {t(
+                  elo ? "notice.unpublishedFaceit" : "notice.unpublished",
+                  ends(band.low, band.high),
+                )}
               </Notice>
             )}
             {notice === "too_few_compared" && (
-              <Notice title={t("notice.tooFewComparedTitle")}>
-                {t("notice.tooFewCompared", {
-                  missing: report.min_matches - report.compared_matches,
-                  days,
-                  compared: report.compared_matches,
-                  min: report.min_matches,
-                })}
+              <Notice
+                title={t(
+                  mode === "faceit"
+                    ? "notice.tooFewComparedTitleFaceit"
+                    : "notice.tooFewComparedTitle",
+                )}
+              >
+                <span className="flex flex-col items-start gap-2.5">
+                  <span>
+                    {t(
+                      mode === "faceit" ? "notice.tooFewComparedFaceit" : "notice.tooFewCompared",
+                      {
+                        missing: report.min_matches - report.compared_matches,
+                        days,
+                        compared: report.compared_matches,
+                        min: report.min_matches,
+                      },
+                    )}
+                  </span>
+                  {/* The mode is forced in the settings: say where to change it. */}
+                  {forced && (
+                    <Link
+                      href="/settings#habits"
+                      className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+                    >
+                      {t("notice.changeModeLink")}
+                    </Link>
+                  )}
+                </span>
               </Notice>
             )}
             {fellBack && notice === null && (

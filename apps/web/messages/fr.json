@@ -307,12 +307,24 @@
     "habitsTitle": "Habitudes",
     "habitsReference": "Comparer à",
     "habitsReferenceHint": "Le niveau auquel la page Habitudes et le rappel du rapport te comparent.",
-    "habitsBand": "Ta tranche",
+    "habitsMode": "Mode comparé",
+    "habitsModeHint": "Le mode où tes habitudes se comparent au niveau. Auto prend celui où tu as le plus de matchs comparables sur 30 jours.",
+    "habitsModes": {
+      "auto": "Auto",
+      "premier": "Premier",
+      "faceit": "FACEIT"
+    },
+    "habitsBand": "Ta tranche Premier",
     "habitsBandHint": "Sans classement Premier récent, choisis la tranche à laquelle te comparer. Tant qu'elle est choisie, elle remplace ton classement.",
     "habitsBandAuto": "Mon classement Premier",
     "habitsBandOption": "{low} – {high}",
+    "habitsEloBand": "Ta tranche FACEIT",
+    "habitsEloBandHint": "Sans ELO FACEIT connu, choisis la tranche d'ELO à laquelle te comparer. Tant qu'elle est choisie, elle remplace ton ELO.",
+    "habitsEloBandAuto": "Mon ELO FACEIT",
+    "habitsEloBandOption": "ELO {low} – {high}",
     "habitsSave": "Enregistrer",
     "habitsBandInvalid": "Cette tranche n'a pas de référence publiée sur ce site : choisis-en une autre.",
+    "habitsEloBandInvalid": "Cette tranche d'ELO n'a pas de référence publiée sur ce site : choisis-en une autre.",
     "habitsFailed": "Le réglage n'a pas pu être enregistré. Réessaie.",
     "habitsSaved": "Réglage enregistré.",
     "lead": "Enregistrés dans ce navigateur.",
@@ -2302,22 +2314,31 @@
   },
   "habits": {
     "title": "Tes habitudes",
-    "lead": "Ce que tu fais toujours sur tes {days} derniers jours, face aux joueurs Premier d'un niveau. Une habitude n'est retenue que si le hasard l'explique rarement et que l'écart est net.",
+    "lead": "Ce que tu fais toujours sur tes {days} derniers jours, face aux joueurs d'un niveau, en Premier ou sur FACEIT. Une habitude n'est retenue que si le hasard l'explique rarement et que l'écart est net.",
     "context": "Fenêtre et référence des habitudes",
     "window": "{matches, plural, one {# match} other {# matchs}} sur {days} jours",
     "compared": "{count, plural, one {# comparé au niveau} other {# comparés au niveau}}",
-    "band": "Ta tranche : {low} – {high}",
+    "band": "{low} – {high}",
+    "bandElo": "ELO {low} – {high}",
     "bandSource": {
-      "premier": "classement Premier",
+      "premier": "ton classement",
+      "faceit": "ton ELO",
       "manual": "choisie à la main"
     },
     "noBand": "Pas de tranche",
     "referenceChoice": "Comparer à",
+    "modeChoice": "Mode comparé",
+    "modes": {
+      "premier": "Premier",
+      "faceit": "FACEIT"
+    },
+    "modeLink": "{mode} : {count, plural, one {# match comparable} other {# matchs comparables}} sur 30 jours",
     "references": {
       "level": "Ton niveau",
       "above": "Niveau au-dessus"
     },
     "referenceLine": "Référence : joueurs Premier de {low} à {high} ({players, plural, one {# joueur} other {# joueurs}}, anonymes).",
+    "referenceLineFaceit": "Référence : joueurs FACEIT d'ELO {low} à {high} ({players, plural, one {# joueur} other {# joueurs}}, anonymes).",
     "atLevel": "à ton niveau",
     "atAbove": "au niveau au-dessus",
     "atThis": "à ce niveau",
@@ -2351,15 +2372,22 @@
     },
     "notice": {
       "tooFewComparedTitle": "Pas assez de matchs Premier pour comparer au niveau",
+      "tooFewComparedTitleFaceit": "Pas assez de matchs FACEIT vérifiés pour comparer au niveau",
       "tooFewCompared": "{missing, plural, one {# match Premier de plus} other {# matchs Premier de plus}} sur {days} jours et la comparaison au niveau se fait ({compared} sur {min} pour l'instant : seuls les matchs Premier servis par Valve comptent). Seules tes positions s'affichent.",
+      "tooFewComparedFaceit": "{missing, plural, one {# match FACEIT vérifié de plus} other {# matchs FACEIT vérifiés de plus}} sur {days} jours et la comparaison au niveau se fait ({compared} sur {min} pour l'instant : seuls comptent les matchs FACEIT dont la carte, le score et les kills concordent avec les statistiques de FACEIT). Seules tes positions s'affichent.",
       "noBandAbove": "Aucune tranche publiée au-dessus de la tienne : comparaison à ton niveau.",
       "tooFewTitle": "Pas encore assez de matchs",
       "tooFew": "{missing, plural, one {# match de plus} other {# matchs de plus}} sur {days} jours et tes habitudes s'affichent ({matches} sur {min} pour l'instant).",
       "noBandTitle": "Pas de tranche pour te comparer",
       "noBand": "Aucun classement Premier sur 90 jours : la comparaison au niveau n'est pas faite, seules tes positions s'affichent. Tu peux choisir ta tranche à la main.",
+      "noBandFaceit": "Aucun ELO FACEIT connu : la comparaison au niveau n'est pas faite, seules tes positions s'affichent. Tu peux choisir ta tranche d'ELO à la main.",
       "noBandLink": "Choisir ma tranche",
       "unpublishedTitle": "Pas de référence pour ta tranche",
-      "unpublished": "Ce site ne publie pas encore de référence pour la tranche {low} – {high} : trop peu de joueurs. Seules tes positions s'affichent."
+      "unpublished": "Ce site ne publie pas encore de référence pour la tranche Premier {low} – {high} : trop peu de joueurs. Seules tes positions s'affichent.",
+      "unpublishedFaceit": "Ce site ne publie pas encore de référence pour la tranche FACEIT ELO {low} – {high} : trop peu de joueurs. Seules tes positions s'affichent.",
+      "faceitUnavailableTitle": "Comparaison FACEIT indisponible sur ce site",
+      "faceitUnavailable": "Ce site ne peut ni vérifier les matchs FACEIT ni lire l'ELO des joueurs (aucune clé FACEIT configurée) : tes matchs FACEIT ne sont pas comparés au niveau. Seules tes positions s'affichent.",
+      "changeModeLink": "Changer de mode"
     },
     "noneTitle": "Rien qui sorte du hasard sur {days} jours",
     "none": "Aucune habitude mesurée ne s'écarte nettement du niveau : bon signe.",
@@ -2367,7 +2395,8 @@
     "reasons": {
       "too_few_cases": "trop peu de cas",
       "no_band": "pas de tranche",
-      "no_reference": "pas de référence à ce niveau"
+      "no_reference": "pas de référence à ce niveau",
+      "faceit_unavailable": "comparaison FACEIT indisponible sur ce site"
     },
     "banner": {
       "label": "Ton habitude la plus coûteuse sur 30 jours",

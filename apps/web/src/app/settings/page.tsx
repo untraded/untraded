@@ -38,8 +38,17 @@ import {
 } from "@/i18n/locale";
 import { findExtension, findHabits, findTeam, getMe, type HabitsReport, type Me } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { dateTime, number } from "@/lib/format";
-import { HABIT_BAND, HABIT_BAND_CHOICES } from "@/lib/habits";
+import { dateTime } from "@/lib/format";
+import {
+  bandEnds,
+  faceitUnavailable,
+  HABIT_BAND,
+  HABIT_BAND_CHOICES,
+  HABIT_ELO_BAND,
+  HABIT_ELO_BAND_CHOICES,
+  HABIT_MODES,
+  storedHabitSettings,
+} from "@/lib/habits";
 import { onboardingStep } from "@/lib/onboarding";
 import { teamsOf } from "@/lib/teams";
 
@@ -155,28 +164,86 @@ function Row({ title, hint, children }: { title: string; hint: string; children:
 }
 
 /**
- * What the habits compare the player with: their level or the one above, and a band chosen by
- * hand for a player without a recent Premier rating. Kept on their account (`PUT
- * /me/settings/habits`), so the habits page and the report's reminder follow it.
+ * What the habits compare the player with: their level or the one above, the mode (the one with
+ * the most comparable matches, or Premier or FACEIT), and a band chosen by hand in each mode for a
+ * player without a recent Premier rating or a known FACEIT ELO. Kept on their account (`PUT
+ * /me/settings/habits`), so the habits page and the report's reminder follow it. Each form sends
+ * the whole setting, the rest as it stands.
  */
 async function HabitsPanel({ habits, outcome }: { habits: HabitsReport; outcome?: string }) {
   const t = await getTranslations("settings");
   const h = await getTranslations("habits");
   const locale = (await getLocale()) as "en" | "fr";
-  // With no `reference` asked, the API answers with the player's own setting.
-  const reference = habits.reference;
-  const manual = habits.band.source === "manual" ? habits.band.low : null;
+  const settings = storedHabitSettings(habits);
+  // Without a FACEIT key the instance has no ELO band to compare with: choosing one would not help
+  // (the API only says so while FACEIT is the compared mode).
+  const faceit = !faceitUnavailable(habits);
   const segment =
     "h-7 rounded-sm px-2.5 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground";
-  const range = (low: number) =>
-    t("habitsBandOption", { low: number(low, locale), high: number(low + HABIT_BAND, locale) });
+  const row =
+    "flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3";
+  /** The parts of the setting a form does not change, as they stand. */
+  const kept = (...names: (keyof typeof settings)[]) =>
+    names.map((name) => (
+      <input key={name} type="hidden" name={name} value={settings[name] ?? ""} />
+    ));
+  const bandRow = (
+    kind: "band" | "faceit_band",
+    choices: readonly number[],
+    width: number,
+    keys: { label: string; hint: string; auto: string; option: string },
+  ) => {
+    const chosen = settings[kind];
+    const id = kind === "band" ? "habits-band" : "habits-elo-band";
+    return (
+      <form action={setHabitSettings} className={row}>
+        {kept("reference", "mode", kind === "band" ? "faceit_band" : "band")}
+        <div className="min-w-0">
+          <label htmlFor={id} className="text-sm font-semibold">
+            {t(keys.label)}
+          </label>
+          <p id={`${id}-hint`} className="max-w-prose text-[0.8125rem] text-muted-foreground">
+            {t(keys.hint)}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <select
+            // Remounted on the saved value: React resets an uncontrolled form after its action,
+            // and a select keeps its first default otherwise.
+            key={chosen ?? "auto"}
+            id={id}
+            name={kind}
+            defaultValue={chosen ?? ""}
+            aria-describedby={`${id}-hint`}
+            className="h-9 rounded-md border border-border bg-card px-2.5 text-sm tabular-nums"
+          >
+            <option value="">{t(keys.auto)}</option>
+            {choices.map((low) => (
+              <option key={low} value={low}>
+                {t(keys.option, bandEnds(low, low + width, locale))}
+              </option>
+            ))}
+          </select>
+          <Button type="submit" variant="outline">
+            {t("habitsSave")}
+          </Button>
+        </div>
+      </form>
+    );
+  };
+  const errors: Record<string, string> = {
+    band_invalid: "habitsBandInvalid",
+    faceit_band_invalid: "habitsEloBandInvalid",
+    failed: "habitsFailed",
+  };
+  const error = outcome ? errors[outcome] : undefined;
   return (
     <Panel title={<span id="habits">{t("habitsTitle")}</span>} flush>
       <form
         action={setHabitSettings}
         className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 px-3.5 py-3"
       >
-        <input type="hidden" name="band" value={manual ?? ""} />
+        {kept("mode", "band", "faceit_band")}
         <div className="min-w-0">
           <h3 className="text-sm font-semibold">{t("habitsReference")}</h3>
           <p className="text-[0.8125rem] text-muted-foreground">{t("habitsReferenceHint")}</p>
@@ -189,7 +256,7 @@ async function HabitsPanel({ habits, outcome }: { habits: HabitsReport; outcome?
               type="submit"
               name="reference"
               value={value}
-              aria-pressed={reference === value}
+              aria-pressed={settings.reference === value}
               className={segment}
             >
               {h(`references.${value}`)}
@@ -197,52 +264,53 @@ async function HabitsPanel({ habits, outcome }: { habits: HabitsReport; outcome?
           ))}
         </fieldset>
       </form>
-      <form
-        action={setHabitSettings}
-        className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3"
-      >
-        <input type="hidden" name="reference" value={reference} />
+      <form action={setHabitSettings} className={row}>
+        {kept("reference", "band", "faceit_band")}
         <div className="min-w-0">
-          <label htmlFor="habits-band" className="text-sm font-semibold">
-            {t("habitsBand")}
-          </label>
-          <p id="habits-band-hint" className="max-w-prose text-[0.8125rem] text-muted-foreground">
-            {t("habitsBandHint")}
+          <h3 className="text-sm font-semibold">{t("habitsMode")}</h3>
+          <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
+            {t("habitsModeHint")}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <select
-            // Remounted on the saved value: React resets an uncontrolled form after its action,
-            // and a select keeps its first default otherwise.
-            key={manual ?? "auto"}
-            id="habits-band"
-            name="band"
-            defaultValue={manual ?? ""}
-            aria-describedby="habits-band-hint"
-            className="h-9 rounded-md border border-border bg-card px-2.5 text-sm tabular-nums"
-          >
-            <option value="">{t("habitsBandAuto")}</option>
-            {HABIT_BAND_CHOICES.map((low) => (
-              <option key={low} value={low}>
-                {range(low)}
-              </option>
-            ))}
-          </select>
-          <Button type="submit" variant="outline">
-            {t("habitsSave")}
-          </Button>
-        </div>
+        <fieldset className="m-0 inline-flex shrink-0 rounded-md border border-border bg-card p-0.5">
+          <legend className="sr-only">{t("habitsMode")}</legend>
+          {(["auto", ...HABIT_MODES] as const).map((value) => (
+            <button
+              key={value}
+              type="submit"
+              name="mode"
+              value={value}
+              aria-pressed={settings.mode === value}
+              className={segment}
+            >
+              {t(`habitsModes.${value}`)}
+            </button>
+          ))}
+        </fieldset>
       </form>
+      {bandRow("band", HABIT_BAND_CHOICES, HABIT_BAND, {
+        label: "habitsBand",
+        hint: "habitsBandHint",
+        auto: "habitsBandAuto",
+        option: "habitsBandOption",
+      })}
+      {faceit &&
+        bandRow("faceit_band", HABIT_ELO_BAND_CHOICES, HABIT_ELO_BAND, {
+          label: "habitsEloBand",
+          hint: "habitsEloBandHint",
+          auto: "habitsEloBandAuto",
+          option: "habitsEloBandOption",
+        })}
       {/* Always there, so that "saved" is announced when it fills; an error is an alert. */}
       <p role="status" className="px-3.5 pb-2.5 text-sm text-muted-foreground empty:pb-0">
         {outcome === "saved" ? t("habitsSaved") : ""}
       </p>
-      {(outcome === "band_invalid" || outcome === "failed") && (
+      {error && (
         <p
           role="alert"
           className="border-t border-line-soft px-3.5 py-2.5 text-sm text-destructive"
         >
-          {t(outcome === "band_invalid" ? "habitsBandInvalid" : "habitsFailed")}
+          {t(error)}
         </p>
       )}
     </Panel>

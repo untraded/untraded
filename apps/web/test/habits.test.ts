@@ -3,15 +3,23 @@
 import { describe, expect, it } from "vitest";
 import type { Habit, HabitsReport } from "../src/lib/api";
 import {
+  bandEnds,
+  bandUnit,
   byFamily,
+  comparedMode,
   evidenceByMatch,
+  faceitUnavailable,
   HABIT_BAND_CHOICES,
+  HABIT_ELO_BAND_CHOICES,
   habitsHref,
   habitsNotice,
   habitValue,
   percentileRuler,
   percentileText,
+  pickMode,
   pickReference,
+  storedHabitSettings,
+  switchableModes,
 } from "../src/lib/habits";
 
 function report(overrides: Partial<HabitsReport> = {}): HabitsReport {
@@ -172,5 +180,91 @@ describe("the reference in the address", () => {
 
   it("offers bands on the API's 2,500-point grid", () => {
     expect(HABIT_BAND_CHOICES.every((b) => b % 2500 === 0)).toBe(true);
+  });
+});
+
+describe("FACEIT", () => {
+  const noBand = {
+    low: null,
+    high: null,
+    source: null,
+    used_low: null,
+    used_high: null,
+    players: null,
+  };
+  const elo = {
+    low: 2250,
+    high: 2500,
+    source: "faceit" as const,
+    unit: "elo" as const,
+    used_low: 2000,
+    used_high: 2750,
+    players: 81,
+  };
+
+  it("reads an API that predates FACEIT as Premier, in rating", () => {
+    expect(comparedMode(report())).toBe("premier");
+    expect(bandUnit(report())).toBe("rating");
+    expect(switchableModes(report())).toEqual([]);
+  });
+
+  it("reads the mode and unit the API gives", () => {
+    const faceit = report({ mode: "faceit", band: elo, modes: { premier: 0, faceit: 13 } });
+    expect(comparedMode(faceit)).toBe("faceit");
+    expect(bandUnit(faceit)).toBe("elo");
+    expect(comparedMode(report({ mode: null, band: noBand }))).toBeNull();
+  });
+
+  it("offers the mode choice only when both modes have comparable matches", () => {
+    expect(switchableModes(report({ modes: { premier: 0, faceit: 13 } }))).toEqual([]);
+    expect(switchableModes(report({ modes: { premier: 9, faceit: 12 } }))).toEqual([
+      "premier",
+      "faceit",
+    ]);
+  });
+
+  it("says FACEIT is unavailable on the instance before the missing band", () => {
+    const off = report({
+      mode: "faceit",
+      band: noBand,
+      not_enough: [{ id: "trade.traded_death_pct", reason: "faceit_unavailable" }],
+    });
+    expect(faceitUnavailable(off)).toBe(true);
+    expect(habitsNotice(off)).toBe("faceit_unavailable");
+    // A player forced to Premier without a rating: choosing a band by hand helps.
+    expect(habitsNotice({ ...off, mode: "premier" })).toBe("no_band");
+    expect(habitsNotice(report({ mode: "faceit", band: noBand }))).toBe("no_band");
+  });
+
+  it("writes a band with its upper end included", () => {
+    expect(bandEnds(2250, 2500, "en")).toEqual({ low: "2,250", high: "2,499" });
+    expect(bandEnds(20000, 22500, "en")).toEqual({ low: "20,000", high: "22,499" });
+  });
+
+  it("keeps the mode in the address, and only one the API knows", () => {
+    expect(habitsHref("level", "faceit")).toBe("/habits?reference=level&mode=faceit");
+    expect(habitsHref("above", null)).toBe("/habits?reference=above");
+    expect(pickMode("faceit")).toBe("faceit");
+    expect(pickMode("auto")).toBeUndefined();
+  });
+
+  it("offers ELO bands on the API's 250 grid", () => {
+    expect(HABIT_ELO_BAND_CHOICES.every((b) => b % 250 === 0)).toBe(true);
+  });
+
+  it("reads the stored setting, or guesses it from an older API", () => {
+    const stored = {
+      reference: "above" as const,
+      mode: "faceit" as const,
+      band: null,
+      faceit_band: 2000,
+    };
+    expect(storedHabitSettings(report({ settings: stored }))).toEqual(stored);
+    expect(
+      storedHabitSettings(report({ band: { ...report().band, source: "manual", low: 15000 } })),
+    ).toEqual({ reference: "level", mode: "auto", band: 15000, faceit_band: null });
+    expect(
+      storedHabitSettings(report({ mode: "faceit", band: { ...elo, source: "manual" } })),
+    ).toEqual({ reference: "level", mode: "auto", band: null, faceit_band: 2250 });
   });
 });
