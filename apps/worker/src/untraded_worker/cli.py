@@ -17,8 +17,9 @@ without recomputing anything else.
 `untraded-worker import-demo <dir> [--team <dir>]`: load the demo account (`untraded demo build`)
 and its team (`untraded demo team`).
 `untraded-worker remove-demo-team`: delete the demo's team and erase its invented members.
-`untraded-worker faceit-check`: check every FACEIT match not checked yet against FACEIT's
-statistics, and read the ELOs (FACEIT_API_KEY), at once; the worker otherwise does it when idle."""
+`untraded-worker faceit-check [--recheck kills,deaths]`: check every FACEIT match not checked yet
+(and those refused for the reasons given) against FACEIT's statistics, and read the ELOs
+(FACEIT_API_KEY), at once; the worker otherwise does it when idle."""
 
 from __future__ import annotations
 
@@ -113,9 +114,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     actions.add_parser(
         "remove-demo-team", help="delete the demo's team and erase its invented members"
     )
-    actions.add_parser(
+    faceit_parser = actions.add_parser(
         "faceit-check",
         help="check the FACEIT matches against FACEIT's statistics now (FACEIT_API_KEY)",
+    )
+    faceit_parser.add_argument(
+        "--recheck",
+        default="",
+        help="comma-separated reasons whose refused matches are checked again first (after a "
+        "change of the rules), e.g. `kills,deaths`",
     )
     args = parser.parse_args(argv)
 
@@ -183,6 +190,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             logging.error("no %s: the FACEIT matches cannot be checked", faceit_data.VARIABLE)
             return 1
         with psycopg.connect(conninfo(), autocommit=True) as conn:
+            if _kinds(args.recheck):
+                try:
+                    reopened = faceit_check.recheck(conn, _kinds(args.recheck))
+                except ValueError as error:
+                    parser.error(str(error))
+                logging.info("%s refused FACEIT match(es) to check again", reopened)
             try:
                 checked = faceit_check.catch_up(conn, client)
             except faceit_data.UnavailableError as error:
