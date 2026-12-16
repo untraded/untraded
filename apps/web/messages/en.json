@@ -1964,7 +1964,21 @@
     "traderSr": "Who trades, then whose death",
     "tradedDeaths": "Traded deaths",
     "cell": "{trader} trades {victim}'s death: {count}",
-    "noTrades": "No death in this selection."
+    "noTrades": "No death in this selection.",
+    "takes": "T takes",
+    "takesHint": "T rounds by the site taken (two Ts on the site, or the plant) and when, then those with the team's smokes on the way. Under {min} rounds a line is greyed; a rate is coloured only when its gap to the map's other T rounds is beyond chance.",
+    "takesMap": "{rounds, plural, one {# T round} other {# T rounds}}, {rate} won",
+    "take": {
+      "A": "A take",
+      "B": "B take",
+      "none": "No take"
+    },
+    "early": "Before 0:40",
+    "late": "After 0:40",
+    "withSmokes": "With smokes",
+    "above": "above the rest",
+    "below": "below the rest",
+    "takesUnavailable": "Takes not available on this map yet: its zones are not drawn yet."
   },
   "install": {
     "menu": "Install the app",
