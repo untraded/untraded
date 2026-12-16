@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 The Untraded Authors
 # SPDX-License-Identifier: AGPL-3.0-only
 """A team's tactical numbers over its matches: sites, post-plants and retakes, economy, and who
-trades whom (`untraded.metrics.team`, docs/metrics-v1.md § 6b).
+trades whom, and the sites the Ts take (`untraded.metrics.team`, docs/metrics-v1.md § 6b).
 
 The worker stores team metrics per side of a match (`team_metric_value`): counts, not rates, so
 that a rate over many matches is recomputed over all their rounds. The team's side is "our side"
@@ -15,10 +15,17 @@ on the match's date or are members now (`team_matches.MEMBER`). Anyone else on o
 stand-in who is not registered, an erased player) is neither named nor counted: added up over
 matches, even without a name, a regular stand-in's numbers would follow them from match to match,
 and a player who is not registered is only ever seen inside a match.
+
+Takes (`team.take_t`) exist on the maps with a zone table only (`TAKE_MAPS`); each count comes
+with the interval of its gap to the map's other T rounds, from a bootstrap over the matches,
+seeded by the team and the filters so that the same request gives the same numbers.
 """
 
 # No `from __future__ import annotations`: FastAPI reads the dependencies from the annotations.
 
+import hashlib
+import math
+import random
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
@@ -41,6 +48,18 @@ SITE_ORDER = {"A": 0, "B": 1, "none": 2, "unknown": 3}
 DEFAULT_DAYS = 30
 MAX_DAYS = 365
 MAP = r"^[a-z0-9_]{1,40}$"
+TAKES = "team.take_t"
+TAKE_MAPS = frozenset(
+    ("de_ancient", "de_anubis", "de_cache", "de_dust2", "de_inferno", "de_mirage", "de_nuke")
+)
+"""The maps with a zone table (`untraded.zones.ZONES`, a test keeps them in step): the API does
+not import the analysis package."""
+TAKE_SITES = ("A", "B", "none")
+GAP_MIN_ROUNDS = 20
+"""Below this many rounds on either side of a comparison, a gap has no interval."""
+GAP_DRAWS = 1000
+"""Bootstrap draws for a gap's interval (about 1 ms per match of the map, `MAX_DAYS` bounds it)."""
+GAP_LEVEL = 0.95
 
 
 class TeamStatsMetric(BaseModel):
@@ -107,6 +126,34 @@ class TradeNetwork(BaseModel):
     """Between named players; a player may trade their own death (their grenade or fire)."""
 
 
+class TakeCount(BaseModel):
+    rounds: int
+    won: int
+    smokes: int
+    """Rounds with a T smoke on the way, among `rounds` (0 for `none`)."""
+    smokes_won: int
+    gap: tuple[float, float] | None
+    """95 % interval of (win rate of these rounds - win rate of the map's other T rounds), from
+    0 to 1, from a bootstrap over the team's matches; null under 20 rounds on either side."""
+
+
+class TakeSite(BaseModel):
+    site: Literal["A", "B", "none"]
+    all: TakeCount
+    early: TakeCount | None
+    """Taken before 40 s after freeze-time end; null for `none`."""
+    late: TakeCount | None
+
+
+class TakeMap(BaseModel):
+    map: str
+    rounds: int
+    """The map's T rounds, against which every gap is measured."""
+    won: int
+    sites: list[TakeSite]
+    """A, B, none; a site without a round is left out."""
+
+
 class TeamStats(BaseModel):
     map: str | None
     days: int
@@ -125,6 +172,10 @@ class TeamStats(BaseModel):
     retakes: PlantBlock
     economy: list[BuyRow]
     trades: TradeNetwork
+    takes: list[TakeMap]
+    """One entry per map of the selection that has a zone table, by map."""
+    takes_unavailable: list[str]
+    """The maps of the selection without a zone table, sorted."""
 
 
 # The team's matches that can count: parsed, our side known, in the period, of the type.
@@ -138,7 +189,8 @@ WHERE m.status = 'ready' AND ours.team IS NOT NULL
 """
 
 # `fresh`: the match's team metrics are all of their current version. A match parsed before them,
-# or holding a version that is no longer current (a new formula, until the backfill), waits.
+# or holding a version that is no longer current (a new formula, until the backfill), waits. On a
+# map with a zone table, the takes must be there too.
 FILTERED = f"""
 SELECT c.*,
        EXISTS (SELECT 1 FROM team_metric_value v
@@ -146,7 +198,11 @@ SELECT c.*,
                WHERE v.match_id = c.id AND v.metric_id = 'team.buy')
        AND NOT EXISTS (SELECT 1 FROM team_metric_value v
                JOIN metric_current cur ON cur.metric_id = v.metric_id AND cur.version <> v.version
-               WHERE v.match_id = c.id) AS fresh
+               WHERE v.match_id = c.id)
+       AND (NOT coalesce(c.map = ANY(%(take_maps)s), false)
+            OR EXISTS (SELECT 1 FROM team_metric_value v
+               JOIN metric_current cur ON cur.metric_id = v.metric_id AND cur.version = v.version
+               WHERE v.match_id = c.id AND v.metric_id = '{TAKES}')) AS fresh
 FROM ({CHOSEN}) c
 WHERE %(map)s::text IS NULL OR c.map = %(map)s
 """
@@ -216,6 +272,123 @@ def _plants(rows: list[tuple[str, str, int, int]]) -> PlantBlock:
     )
 
 
+Cell = tuple[str, str]
+"""(key, sub_key) of `team.take_t`."""
+
+
+def _seed(team: uuid.UUID, map_: str | None, days: int, type_: str, take_map: str) -> int:
+    text = f"{team}|{map_ or ''}|{days}|{type_}|{take_map}"
+    return int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "big")
+
+
+def _quantile(ordered: list[float], q: float) -> float:
+    """Linear interpolation between the closest ranks (numpy's default)."""
+    at = q * (len(ordered) - 1)
+    low = math.floor(at)
+    high = min(low + 1, len(ordered) - 1)
+    return ordered[low] + (ordered[high] - ordered[low]) * (at - low)
+
+
+def _gaps(
+    per_match: list[dict[Cell, tuple[int, int]]], cells: list[Cell], seed: int
+) -> dict[Cell, tuple[float, float]]:
+    """For each cell, the interval of (its win rate - the rate of the map's other T rounds) over
+    `GAP_DRAWS` draws of the matches with replacement. A draw where either side has no round
+    says nothing about that cell."""
+    if not cells:
+        return {}
+    total = [
+        (
+            sum(m.get((site, ""), (0, 0))[0] for site in TAKE_SITES),
+            sum(m.get((site, ""), (0, 0))[1] for site in TAKE_SITES),
+        )
+        for m in per_match
+    ]
+    total_rounds = [t[0] for t in total]
+    total_won = [t[1] for t in total]
+    columns = {
+        cell: (
+            [m.get(cell, (0, 0))[0] for m in per_match],
+            [m.get(cell, (0, 0))[1] for m in per_match],
+        )
+        for cell in cells
+    }
+    diffs: dict[Cell, list[float]] = {cell: [] for cell in cells}
+    rng = random.Random(seed)
+    indices = range(len(per_match))
+    for _ in range(GAP_DRAWS):
+        idx = rng.choices(indices, k=len(per_match))
+        rounds = sum(map(total_rounds.__getitem__, idx))
+        won = sum(map(total_won.__getitem__, idx))
+        for cell, (cell_rounds, cell_won) in columns.items():
+            these = sum(map(cell_rounds.__getitem__, idx))
+            these_won = sum(map(cell_won.__getitem__, idx))
+            if 0 < these < rounds:
+                diffs[cell].append(these_won / these - (won - these_won) / (rounds - these))
+    tail = (1 - GAP_LEVEL) / 2
+    out = {}
+    for cell, values in diffs.items():
+        if values:
+            values.sort()
+            out[cell] = (round(_quantile(values, tail), 4), round(_quantile(values, 1 - tail), 4))
+    return out
+
+
+def _takes(take_map: str, per_match: list[dict[Cell, tuple[int, int]]], seed: int) -> TakeMap:
+    """One map's takes, from each match's `team.take_t` rows (cell -> cases, hits)."""
+    sums: dict[Cell, Count] = defaultdict(Count)
+    for m in per_match:
+        for cell, (cases, hits) in m.items():
+            sums[cell].add(cases, hits)
+    total = Count()
+    for site in TAKE_SITES:
+        total.add(sums[(site, "")].rounds, sums[(site, "")].won)
+    shown: list[Cell] = [(site, "") for site in TAKE_SITES if sums[(site, "")].rounds > 0]
+    shown += [
+        (site, speed)
+        for site in ("A", "B")
+        if sums[(site, "")].rounds > 0
+        for speed in ("early", "late")
+    ]
+    wanted = [
+        cell
+        for cell in shown
+        if sums[cell].rounds >= GAP_MIN_ROUNDS
+        and total.rounds - sums[cell].rounds >= GAP_MIN_ROUNDS
+    ]
+    gaps = _gaps(per_match, wanted, seed)
+
+    def count(site: str, speeds: tuple[str, ...]) -> TakeCount:
+        cell = (site, speeds[0] if len(speeds) == 1 else "")
+        smokes = Count()
+        for speed in speeds:
+            if site != "none":
+                smokes.add(
+                    sums[(site, f"{speed}_smoke")].rounds, sums[(site, f"{speed}_smoke")].won
+                )
+        return TakeCount(
+            rounds=sums[cell].rounds,
+            won=sums[cell].won,
+            smokes=smokes.rounds,
+            smokes_won=smokes.won,
+            gap=gaps.get(cell),
+        )
+
+    sites = [
+        TakeSite.model_validate(
+            {
+                "site": site,
+                "all": count(site, ("early", "late")),
+                "early": None if site == "none" else count(site, ("early",)),
+                "late": None if site == "none" else count(site, ("late",)),
+            }
+        )
+        for site in TAKE_SITES
+        if sums[(site, "")].rounds > 0
+    ]
+    return TakeMap(map=take_map, rounds=total.rounds, won=total.won, sites=sites)
+
+
 def _trades(
     rows: list[tuple[uuid.UUID, str, str, int, int]], players: list[tuple[Any, ...]]
 ) -> TradeNetwork:
@@ -250,22 +423,33 @@ def _trades(
 def team_stats(
     conn: psycopg.Connection[Any], team: uuid.UUID, map_: str | None, days: int, type_: MatchType
 ) -> TeamStats:
-    params = {"team": team, "days": days, "type": type_, "map": map_}
+    params = {
+        "team": team,
+        "days": days,
+        "type": type_,
+        "map": map_,
+        "take_maps": sorted(TAKE_MAPS),
+    }
     maps = [
         r[0]
         for r in conn.execute(
             f"SELECT DISTINCT map FROM ({CHOSEN}) c WHERE map IS NOT NULL ORDER BY map", params
         )
     ]
-    fresh = [r[0] for r in conn.execute(f"SELECT fresh FROM ({FILTERED}) c", params)]
+    selection = conn.execute(f"SELECT fresh, map FROM ({FILTERED}) c", params).fetchall()
+    fresh = [r[0] for r in selection]
+    chosen_maps = {r[1] for r in selection if r[1] is not None}
     values = conn.execute(VALUES, params).fetchall()
 
     sites: dict[tuple[str, str], Count] = defaultdict(Count)
     plants: dict[str, list[tuple[str, str, int, int]]] = defaultdict(list)
     buys = {b: Count() for b in BUYS}
     trades: list[tuple[uuid.UUID, str, str, int, int]] = []
+    takes: dict[str, dict[uuid.UUID, dict[Cell, tuple[int, int]]]] = defaultdict(dict)
     rounds = 0
     for match_id, map_name, metric, key, sub_key, cases, hits in values:
+        if metric == TAKES and map_name in TAKE_MAPS:
+            takes[map_name].setdefault(match_id, {})[(key, sub_key)] = (cases, hits)
         if metric == "team.site_t" and map_name is not None and key in SITE_ORDER:
             sites[(map_name, key)].add(cases, hits)
         elif metric in ("team.post_plant", "team.retake"):
@@ -301,6 +485,15 @@ def team_stats(
             for b, c in buys.items()
         ],
         trades=_trades(trades, players),
+        takes=[
+            _takes(
+                m,
+                [takes[m][i] for i in sorted(takes[m], key=str)],
+                _seed(team, map_, days, type_, m),
+            )
+            for m in sorted(chosen_maps & TAKE_MAPS)
+        ],
+        takes_unavailable=sorted(chosen_maps - TAKE_MAPS),
     )
 
 
