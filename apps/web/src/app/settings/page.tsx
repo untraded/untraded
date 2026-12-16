@@ -41,7 +41,7 @@ import { cn } from "@/lib/cn";
 import { dateTime } from "@/lib/format";
 import {
   bandEnds,
-  faceitUnavailable,
+  faceitOff,
   HABIT_BAND,
   HABIT_BAND_CHOICES,
   HABIT_ELO_BAND,
@@ -175,9 +175,8 @@ async function HabitsPanel({ habits, outcome }: { habits: HabitsReport; outcome?
   const h = await getTranslations("habits");
   const locale = (await getLocale()) as "en" | "fr";
   const settings = storedHabitSettings(habits);
-  // Without a FACEIT key the instance has no ELO band to compare with: choosing one would not help
-  // (the API only says so while FACEIT is the compared mode).
-  const faceit = !faceitUnavailable(habits);
+  // Without a FACEIT key the instance compares in Premier only: no mode to choose, no ELO band.
+  const faceit = !faceitOff(habits);
   const segment =
     "h-7 rounded-sm px-2.5 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground";
   const row =
@@ -264,30 +263,33 @@ async function HabitsPanel({ habits, outcome }: { habits: HabitsReport; outcome?
           ))}
         </fieldset>
       </form>
-      <form action={setHabitSettings} className={row}>
-        {kept("reference", "band", "faceit_band")}
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold">{t("habitsMode")}</h3>
-          <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
-            {t("habitsModeHint")}
-          </p>
-        </div>
-        <fieldset className="m-0 inline-flex shrink-0 rounded-md border border-border bg-card p-0.5">
-          <legend className="sr-only">{t("habitsMode")}</legend>
-          {(["auto", ...HABIT_MODES] as const).map((value) => (
-            <button
-              key={value}
-              type="submit"
-              name="mode"
-              value={value}
-              aria-pressed={settings.mode === value}
-              className={segment}
-            >
-              {t(`habitsModes.${value}`)}
-            </button>
-          ))}
-        </fieldset>
-      </form>
+      {/* Kept while a mode is forced, so that it can be set back to auto. */}
+      {(faceit || settings.mode !== "auto") && (
+        <form action={setHabitSettings} className={row}>
+          {kept("reference", "band", "faceit_band")}
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold">{t("habitsMode")}</h3>
+            <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
+              {t("habitsModeHint")}
+            </p>
+          </div>
+          <fieldset className="m-0 inline-flex shrink-0 rounded-md border border-border bg-card p-0.5">
+            <legend className="sr-only">{t("habitsMode")}</legend>
+            {(["auto", ...HABIT_MODES] as const).map((value) => (
+              <button
+                key={value}
+                type="submit"
+                name="mode"
+                value={value}
+                aria-pressed={settings.mode === value}
+                className={segment}
+              >
+                {t(`habitsModes.${value}`)}
+              </button>
+            ))}
+          </fieldset>
+        </form>
+      )}
       {bandRow("band", HABIT_BAND_CHOICES, HABIT_BAND, {
         label: "habitsBand",
         hint: "habitsBandHint",

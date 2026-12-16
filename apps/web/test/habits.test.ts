@@ -8,6 +8,7 @@ import {
   byFamily,
   comparedMode,
   evidenceByMatch,
+  faceitOff,
   faceitUnavailable,
   HABIT_BAND_CHOICES,
   HABIT_ELO_BAND_CHOICES,
@@ -234,6 +235,15 @@ describe("FACEIT", () => {
     // A player forced to Premier without a rating: choosing a band by hand helps.
     expect(habitsNotice({ ...off, mode: "premier" })).toBe("no_band");
     expect(habitsNotice(report({ mode: "faceit", band: noBand }))).toBe("no_band");
+  });
+
+  it("knows FACEIT is off from the flag, or from the reason of an API without it", () => {
+    expect(faceitOff(report())).toBe(false);
+    expect(faceitOff(report({ faceit_available: true }))).toBe(false);
+    expect(faceitOff(report({ faceit_available: false }))).toBe(true);
+    expect(faceitOff(report({ not_enough: [{ id: "x", reason: "faceit_unavailable" }] }))).toBe(
+      true,
+    );
   });
 
   it("writes a band with its upper end included", () => {

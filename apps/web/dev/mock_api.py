@@ -3339,6 +3339,7 @@ def habits_out(reference: str, asked_mode: str = "") -> dict[str, Any]:
         "compared_matches": compared_matches,
         "min_matches": 8,
         "mode": mode,
+        "faceit_available": not faceit_off,
         "modes": {"premier": premier_n, "faceit": faceit_n},
         "settings": {
             "reference": HABIT_STATE["reference"],

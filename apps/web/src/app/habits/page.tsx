@@ -201,12 +201,15 @@ export default async function Habits({
               <Notice title={t("notice.faceitUnavailableTitle")}>
                 <span className="flex flex-col items-start gap-2.5">
                   <span>{t("notice.faceitUnavailable")}</span>
-                  <Link
-                    href="/settings#habits"
-                    className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-                  >
-                    {t("notice.changeModeLink")}
-                  </Link>
+                  {/* FACEIT forced in the settings: say where to change it. */}
+                  {forced && (
+                    <Link
+                      href="/settings#habits"
+                      className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+                    >
+                      {t("notice.changeModeLink")}
+                    </Link>
+                  )}
                 </span>
               </Notice>
             )}

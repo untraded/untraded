@@ -869,6 +869,9 @@ export interface HabitsReport {
   /** The mode compared with the level (where the player has the most comparable matches, or the
    * one asked or set); null when none can be. Absent from an API that predates FACEIT: Premier. */
   mode?: HabitMode | null;
+  /** This instance can check FACEIT matches and read ELOs (it has a FACEIT key). Absent from an
+   * API that predates it: taken as true. */
+  faceit_available?: boolean;
   /** Comparable matches of each mode in the window. Absent from an API that predates FACEIT. */
   modes?: Record<HabitMode, number>;
   /** The player's stored setting (the compared `mode` may differ: `auto`, or a mode asked in the

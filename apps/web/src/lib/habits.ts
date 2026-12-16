@@ -64,6 +64,12 @@ export function switchableModes(report: HabitsReport): HabitMode[] {
     : [];
 }
 
+/** This instance cannot check FACEIT matches nor read ELOs (no FACEIT key): the API's flag, or
+ * (an API without it) the reason it gives while FACEIT is compared. */
+export function faceitOff(report: HabitsReport): boolean {
+  return report.faceit_available === false || faceitUnavailable(report);
+}
+
 /** FACEIT is compared, but this instance cannot check FACEIT matches (no FACEIT key): the API says
  * so in the reasons of what it could not measure (only when FACEIT is the compared mode). */
 export function faceitUnavailable(report: HabitsReport): boolean {
