@@ -307,12 +307,24 @@
     "habitsTitle": "Habits",
     "habitsReference": "Compare with",
     "habitsReferenceHint": "The level the Habits page and the report's reminder compare you with.",
-    "habitsBand": "Your band",
+    "habitsMode": "Compared mode",
+    "habitsModeHint": "The mode your habits are compared with the level in. Auto takes the one where you have the most comparable matches over 30 days.",
+    "habitsModes": {
+      "auto": "Auto",
+      "premier": "Premier",
+      "faceit": "FACEIT"
+    },
+    "habitsBand": "Your Premier band",
     "habitsBandHint": "Without a recent Premier rating, choose the band to compare you with. While it is chosen, it replaces your rating.",
     "habitsBandAuto": "My Premier rating",
     "habitsBandOption": "{low} – {high}",
+    "habitsEloBand": "Your FACEIT band",
+    "habitsEloBandHint": "Without a known FACEIT ELO, choose the ELO band to compare you with. While it is chosen, it replaces your ELO.",
+    "habitsEloBandAuto": "My FACEIT ELO",
+    "habitsEloBandOption": "ELO {low} – {high}",
     "habitsSave": "Save",
     "habitsBandInvalid": "This band has no reference published on this site: choose another one.",
+    "habitsEloBandInvalid": "This ELO band has no reference published on this site: choose another one.",
     "habitsFailed": "The setting could not be saved. Try again.",
     "habitsSaved": "Setting saved.",
     "lead": "Saved in this browser.",
@@ -2302,22 +2314,31 @@
   },
   "habits": {
     "title": "Your habits",
-    "lead": "What you always do over your last {days} days, against the Premier players of a level. A habit is only kept when chance rarely explains it and the gap is clear.",
+    "lead": "What you always do over your last {days} days, against the players of a level, in Premier or on FACEIT. A habit is only kept when chance rarely explains it and the gap is clear.",
     "context": "Window and reference of the habits",
     "window": "{matches, plural, one {# match} other {# matches}} over {days} days",
     "compared": "{count, plural, one {# compared with the level} other {# compared with the level}}",
-    "band": "Your band: {low} – {high}",
+    "band": "{low} – {high}",
+    "bandElo": "ELO {low} – {high}",
     "bandSource": {
-      "premier": "Premier rating",
+      "premier": "your rating",
+      "faceit": "your ELO",
       "manual": "chosen by hand"
     },
     "noBand": "No band",
     "referenceChoice": "Compare with",
+    "modeChoice": "Compared mode",
+    "modes": {
+      "premier": "Premier",
+      "faceit": "FACEIT"
+    },
+    "modeLink": "{mode}: {count, plural, one {# comparable match} other {# comparable matches}} over 30 days",
     "references": {
       "level": "Your level",
       "above": "Level above"
     },
     "referenceLine": "Reference: Premier players from {low} to {high} ({players, plural, one {# player} other {# players}}, anonymous).",
+    "referenceLineFaceit": "Reference: FACEIT players from {low} to {high} ELO ({players, plural, one {# player} other {# players}}, anonymous).",
     "atLevel": "at your level",
     "atAbove": "at the level above",
     "atThis": "at this level",
@@ -2351,15 +2372,22 @@
     },
     "notice": {
       "tooFewComparedTitle": "Not enough Premier matches to compare with the level",
+      "tooFewComparedTitleFaceit": "Not enough checked FACEIT matches to compare with the level",
       "tooFewCompared": "{missing, plural, one {# more Premier match} other {# more Premier matches}} over {days} days and the comparison with the level is made ({compared} of {min} so far: only Premier matches served by Valve count). Only your positions show.",
+      "tooFewComparedFaceit": "{missing, plural, one {# more checked FACEIT match} other {# more checked FACEIT matches}} over {days} days and the comparison with the level is made ({compared} of {min} so far: only FACEIT matches whose map, score and kills agree with FACEIT's statistics count). Only your positions show.",
       "noBandAbove": "No band published above yours: compared with your level.",
       "tooFewTitle": "Not enough matches yet",
       "tooFew": "{missing, plural, one {# more match} other {# more matches}} over {days} days and your habits show ({matches} of {min} so far).",
       "noBandTitle": "No band to compare you with",
       "noBand": "No Premier rating in 90 days: the comparison with the level is not made, only your positions show. You can choose your band by hand.",
+      "noBandFaceit": "No known FACEIT ELO: the comparison with the level is not made, only your positions show. You can choose your ELO band by hand.",
       "noBandLink": "Choose my band",
       "unpublishedTitle": "No reference for your band",
-      "unpublished": "This site does not publish a reference for the band {low} – {high} yet: too few players. Only your positions show."
+      "unpublished": "This site does not publish a reference for the Premier band {low} – {high} yet: too few players. Only your positions show.",
+      "unpublishedFaceit": "This site does not publish a reference for the FACEIT band {low} – {high} ELO yet: too few players. Only your positions show.",
+      "faceitUnavailableTitle": "FACEIT comparison unavailable on this site",
+      "faceitUnavailable": "This site can neither check FACEIT matches nor read players' ELO (no FACEIT key configured): your FACEIT matches are not compared with the level. Only your positions show.",
+      "changeModeLink": "Change mode"
     },
     "noneTitle": "Nothing stands out from chance over {days} days",
     "none": "No habit measured departs clearly from the level: a good sign.",
@@ -2367,7 +2395,8 @@
     "reasons": {
       "too_few_cases": "too few cases",
       "no_band": "no band",
-      "no_reference": "no reference at this level"
+      "no_reference": "no reference at this level",
+      "faceit_unavailable": "FACEIT comparison unavailable on this site"
     },
     "banner": {
       "label": "Your costliest habit over 30 days",

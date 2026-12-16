@@ -5,7 +5,14 @@
 // ruler of a placed habit. Pure (tested without a browser).
 
 import type { Locale } from "@/i18n/locale";
-import type { Habit, HabitFamily, HabitsReport } from "./api";
+import type {
+  Habit,
+  HabitFamily,
+  HabitMode,
+  HabitReference,
+  HabitSettings,
+  HabitsReport,
+} from "./api";
 import { number } from "./format";
 import type { Position } from "./position";
 
@@ -21,6 +28,78 @@ export const HABIT_BAND_CHOICES: readonly number[] = Array.from(
   { length: 14 },
   (_, i) => i * HABIT_BAND,
 );
+
+/** The width of a FACEIT band, in ELO, as the API cuts them. */
+export const HABIT_ELO_BAND = 250;
+
+/** The FACEIT bands a player may choose by hand (their low ends): from 500 to 3,999 ELO, 250 at a
+ * time (a manual band is for a player without a known ELO). The API refuses one it does not
+ * publish, which the settings say. */
+export const HABIT_ELO_BAND_CHOICES: readonly number[] = Array.from(
+  { length: 14 },
+  (_, i) => 500 + i * HABIT_ELO_BAND,
+);
+
+/** The modes, in the order the page and the settings offer them. */
+export const HABIT_MODES: readonly HabitMode[] = ["premier", "faceit"];
+
+/** The mode the report compares in: an API that predates FACEIT only compared in Premier. */
+export function comparedMode(report: HabitsReport): HabitMode | null {
+  return report.mode === undefined ? "premier" : report.mode;
+}
+
+/** What the report's bands count: a FACEIT ELO or a Premier rating. */
+export function bandUnit(report: HabitsReport): "rating" | "elo" {
+  if (report.band.unit) return report.band.unit;
+  return comparedMode(report) === "faceit" ? "elo" : "rating";
+}
+
+/** The modes the player could switch between on the page: both only when each has comparable
+ * matches in the window. */
+export function switchableModes(report: HabitsReport): HabitMode[] {
+  const modes = report.modes;
+  if (!modes) return [];
+  return HABIT_MODES.filter((mode) => (modes[mode] ?? 0) > 0).length === HABIT_MODES.length
+    ? [...HABIT_MODES]
+    : [];
+}
+
+/** This instance cannot check FACEIT matches nor read ELOs (no FACEIT key): the API's flag, or
+ * (an API without it) the reason it gives while FACEIT is compared. */
+export function faceitOff(report: HabitsReport): boolean {
+  return report.faceit_available === false || faceitUnavailable(report);
+}
+
+/** FACEIT is compared, but this instance cannot check FACEIT matches (no FACEIT key): the API says
+ * so in the reasons of what it could not measure (only when FACEIT is the compared mode). */
+export function faceitUnavailable(report: HabitsReport): boolean {
+  return report.not_enough.some((item) => item.reason === "faceit_unavailable");
+}
+
+/**
+ * The player's stored setting, for the settings to show and send back whole. An API that predates
+ * FACEIT does not give it: the reference of the report (read without asking one), `auto`, and the
+ * band chosen by hand when the report says so.
+ */
+export function storedHabitSettings(
+  report: HabitsReport,
+): Required<Pick<HabitSettings, "reference">> & HabitSettings {
+  const manual = report.band.source === "manual" ? report.band.low : null;
+  const elo = bandUnit(report) === "elo";
+  const stored = report.settings;
+  return {
+    reference: stored?.reference ?? report.reference,
+    mode: stored?.mode ?? "auto",
+    band: stored ? stored.band : elo ? null : manual,
+    faceit_band: stored ? stored.faceit_band : elo ? manual : null,
+  };
+}
+
+/** A band's ends as the page writes them, the upper one included (the API's is excluded):
+ * 20,000 to 22,499, or 2,250 to 2,499 ELO. */
+export function bandEnds(low: number, high: number, locale: Locale): { low: string; high: string } {
+  return { low: number(low, locale, 0), high: number(Math.max(low, high - 1), locale, 0) };
+}
 
 /** A habit's value (or its band's median) as its unit reads: a share in whole %, a sum in $. */
 export function habitValue(value: number | null, unit: Habit["unit"], locale: Locale): string {
@@ -43,15 +122,27 @@ export function habitValue(value: number | null, unit: Habit["unit"], locale: Lo
 
 /**
  * What the page says above its habits, if anything, the first that applies: too few matches in
- * the window (no habit at all); no band (no Premier rating and none chosen by hand: positions
- * only); a band this instance does not publish (positions only); too few matches compared with the
- * level (Premier, served by Valve: positions only, the API leaves the rest `too_few_cases`).
+ * the window (no habit at all); FACEIT compared but this instance cannot check FACEIT matches
+ * (positions only); no band (no rating or ELO and none chosen by hand: positions only); a band
+ * this instance does not publish (positions only); too few matches compared with the level
+ * (Premier served by Valve, or checked FACEIT: positions only, the API leaves the rest
+ * `too_few_cases`).
  */
-export type HabitsNotice = "too_few" | "no_band" | "unpublished" | "too_few_compared";
+export type HabitsNotice =
+  | "too_few"
+  | "faceit_unavailable"
+  | "no_band"
+  | "unpublished"
+  | "too_few_compared";
 
 export function habitsNotice(report: HabitsReport): HabitsNotice | null {
   if (report.matches < report.min_matches) return "too_few";
-  if (report.band.low === null) return "no_band";
+  if (report.band.low === null) {
+    // No band because the instance cannot read FACEIT ELOs: choosing one by hand would not help.
+    return faceitUnavailable(report) && comparedMode(report) !== "premier"
+      ? "faceit_unavailable"
+      : "no_band";
+  }
   if (report.band.used_low === null) return "unpublished";
   if (report.compared_matches < report.min_matches) return "too_few_compared";
   return null;
@@ -102,13 +193,18 @@ export function evidenceByMatch(
   return [...groups].map(([matchId, rounds]) => ({ matchId, rounds }));
 }
 
-/** The address of the habits page for a reference (always explicit: the player's setting may
- * name the other one). */
-export function habitsHref(reference: "level" | "above"): string {
-  return `/habits?reference=${reference}`;
+/** The address of the habits page for a reference and a mode (always explicit: the player's
+ * setting may name others). Without a mode, the API picks it. */
+export function habitsHref(reference: HabitReference, mode?: HabitMode | null): string {
+  return mode ? `/habits?reference=${reference}&mode=${mode}` : `/habits?reference=${reference}`;
+}
+
+/** The `mode` asked for in the page's address, if it is one the API knows. */
+export function pickMode(value: string | undefined): HabitMode | undefined {
+  return value === "premier" || value === "faceit" ? value : undefined;
 }
 
 /** The `reference` asked for in the page's address, if it is one the API knows. */
-export function pickReference(value: string | undefined): "level" | "above" | undefined {
+export function pickReference(value: string | undefined): HabitReference | undefined {
   return value === "level" || value === "above" ? value : undefined;
 }

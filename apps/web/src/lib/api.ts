@@ -862,14 +862,31 @@ export interface HabitsReport {
   window_days: number;
   /** The player's matches in the window, every mode. */
   matches: number;
-  /** Those compared with the level: Premier, served by Valve. */
+  /** Those compared with the level, in the compared `mode`: Premier served by Valve, or FACEIT
+   * checked against FACEIT's own statistics. */
   compared_matches: number;
   min_matches: number;
+  /** The mode compared with the level (where the player has the most comparable matches, or the
+   * one asked or set); null when none can be. Absent from an API that predates FACEIT: Premier. */
+  mode?: HabitMode | null;
+  /** This instance can check FACEIT matches and read ELOs (it has a FACEIT key). Absent from an
+   * API that predates it: taken as true. */
+  faceit_available?: boolean;
+  /** Comparable matches of each mode in the window. Absent from an API that predates FACEIT. */
+  modes?: Record<HabitMode, number>;
+  /** The player's stored setting (the compared `mode` may differ: `auto`, or a mode asked in the
+   * address). Absent from an API that predates FACEIT. */
+  settings?: HabitSettings;
   band: {
-    /** The player's band (2,500 points wide); null without a rating or a band chosen by hand. */
+    /** The player's band (2,500 rating points or 250 FACEIT ELO wide, the upper end excluded);
+     * null without a rating or ELO, or a band chosen by hand. */
     low: number | null;
     high: number | null;
-    source: "premier" | "manual" | null;
+    /** `premier`: the latest Premier rating; `faceit`: the player's FACEIT ELO; `manual`: chosen
+     * in the settings. */
+    source: "premier" | "faceit" | "manual" | null;
+    /** What `low` and `high` count: a Premier rating or a FACEIT ELO. Absent: a rating. */
+    unit?: "rating" | "elo";
     /** The ratings the compared reference pools; null when that band is not published. */
     used_low: number | null;
     used_high: number | null;
@@ -881,10 +898,27 @@ export interface HabitsReport {
   reference_fallback?: boolean;
   /** Costliest first. */
   habits: Habit[];
-  not_enough: { id: string; reason: "too_few_cases" | "no_band" | "no_reference" }[];
+  not_enough: {
+    id: string;
+    /** `faceit_unavailable`: the instance cannot check FACEIT matches nor read ELOs (no FACEIT
+     * key). */
+    reason: "too_few_cases" | "no_band" | "no_reference" | "faceit_unavailable";
+  }[];
 }
 
 export type HabitReference = "level" | "above";
+/** The modes the habits compare with a level in. */
+export type HabitMode = "premier" | "faceit";
+
+/** What the player set in the settings (`PUT /me/settings/habits`). */
+export interface HabitSettings {
+  reference?: HabitReference;
+  mode: HabitMode | "auto";
+  /** The Premier band chosen by hand (its low end), or null for the player's rating. */
+  band: number | null;
+  /** The FACEIT ELO band chosen by hand (its low end), or null for the player's ELO. */
+  faceit_band: number | null;
+}
 
 export const getMe = () => apiGet<Me>("/me");
 /** The matches list's page size. The list reads one more, to know whether an older page exists. */
@@ -898,9 +932,14 @@ export const getSessions = (offset = 0) =>
 export const getSession = (id: string) =>
   apiGet<SessionReport>(`/sessions/${encodeURIComponent(id)}`);
 /** The player's habits over 30 days, against their level, the one above, or (no `reference`) the
- * one their settings name. */
-export const getHabits = (reference?: HabitReference) =>
-  apiGet<HabitsReport>(reference ? `/me/habits?reference=${reference}` : "/me/habits");
+ * one their settings name; in a mode, or (no `mode`) the one their settings name. */
+export const getHabits = (reference?: HabitReference, mode?: HabitMode) => {
+  const query = new URLSearchParams();
+  if (reference) query.set("reference", reference);
+  if (mode) query.set("mode", mode);
+  const asked = query.toString();
+  return apiGet<HabitsReport>(asked ? `/me/habits?${asked}` : "/me/habits");
+};
 /** The habits, for a page that can do without them (the settings): `null` on any failure. */
 export const findHabits = () => apiGetOptional<HabitsReport>("/me/habits");
 export const getMatch = (id: string) => apiGet<MatchDetail>(`/matches/${encodeURIComponent(id)}`);
