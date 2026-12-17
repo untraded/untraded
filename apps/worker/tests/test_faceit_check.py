@@ -54,7 +54,7 @@ def test_each_disagreement_has_its_reason() -> None:
     assert compare(parsed(map=None), INFO, faceit()) == "map"
     assert compare(parsed(), INFO, faceit(scores=(13, 8))) == "score"
     assert compare(parsed(), INFO, faceit(scores=(7, 13))) == "score"
-    assert compare(parsed(), INFO, faceit(kills=11)) == "kills"
+    assert compare(parsed(), INFO, faceit(kills=13)) == "kills"
     missing = MatchInfo({k: v for k, v in INFO.roster.items() if k != "p3"})
     assert compare(parsed(), missing, faceit()) == "players"
     other = MatchInfo({**INFO.roster, "p3": STEAM + 9})
@@ -72,12 +72,41 @@ def test_each_disagreement_has_its_reason() -> None:
     deaths = MapStats(
         1,
         stats.map,
-        (TeamLine(13, (PlayerLine("p0", 10, 6), stats.teams[0].players[1])), stats.teams[1]),
+        (TeamLine(13, (PlayerLine("p0", 10, 9), stats.teams[0].players[1])), stats.teams[1]),
     )
     assert compare(parsed(), INFO, deaths) == "deaths"
     first = TeamLine(13, (PlayerLine("p0", None, 5), *stats.teams[0].players[1:]))
     unknown = MapStats(1, stats.map, (first, stats.teams[1]))
     assert compare(parsed(), INFO, unknown) == "kills"
+
+
+def gaps(kills: tuple[int, ...], deaths: tuple[int, ...]) -> MapStats:
+    """FACEIT's statistics of `parsed()` with each player's kills and deaths this far off."""
+    lines = [PlayerLine(f"p{i}", 10 + kills[i], 5 + deaths[i]) for i in range(4)]
+    return MapStats(1, "de_mirage", (TeamLine(13, tuple(lines[:2])), TeamLine(7, tuple(lines[2:]))))
+
+
+def test_kills_and_deaths_may_be_a_little_off() -> None:
+    # A player's gap, at most 2 kills and 3 deaths, either way.
+    assert compare(parsed(), INFO, gaps((2, -2, 0, 0), (3, -3, 0, 0))) is None
+    assert compare(parsed(), INFO, gaps((3, 0, 0, 0), (0, 0, 0, 0))) == "kills"
+    assert compare(parsed(), INFO, gaps((0, 0, 0, 0), (0, 0, -4, 0))) == "deaths"
+    # A match's gaps, at most 10 summed: 3 + 3 + 3 + 1 deaths passes, 3 + 3 + 3 + 2 does not.
+    assert compare(parsed(), INFO, gaps((0, 0, 0, 0), (3, 3, -3, 1))) is None
+    assert compare(parsed(), INFO, gaps((0, 0, 0, 0), (3, 3, -3, 2))) == "deaths"
+    # Measured in production (16/12): one death off, the most common refusal, now verified...
+    assert compare(parsed(), INFO, gaps((0, 0, 0, 0), (1, 0, 0, 0))) is None
+    # ...and the matches far off stay refused: 0 kills and 11 deaths off for a player, 6 and 5.
+    assert compare(parsed(), INFO, gaps((0, 0, 0, 0), (11, 0, 0, 0))) == "deaths"
+    assert compare(parsed(), INFO, gaps((6, 1, 1, 1), (5, 1, 1, 0))) == "kills"
+    # The map, the score, the players and their sides stay exact.
+    assert compare(parsed(), INFO, faceit(scores=(13, 8))) == "score"
+
+
+def test_the_kills_summed_over_a_match(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(faceit_check, "MAX_KILL_GAPS", 5)  # four players cannot reach 10
+    assert compare(parsed(), INFO, gaps((2, 2, 1, 0), (0, 0, 0, 0))) is None
+    assert compare(parsed(), INFO, gaps((2, 2, 2, 0), (0, 0, 0, 0))) == "kills"
 
 
 def test_the_scoreboard_may_take_a_team_kill_or_a_suicide_off() -> None:
@@ -351,3 +380,29 @@ def test_out_of_time_stops_between_calls() -> None:
     )
     with pytest.raises(faceit_check.OutOfTimeError):
         checker._in_time()
+
+
+@pytest.mark.db
+def test_refused_matches_are_checked_again_after_a_change_of_rules(
+    db: psycopg.Connection[Any],
+) -> None:
+    refused = {reason: faceit_match(db) for reason in ("deaths", "kills", "score")}
+    for reason, match_id in refused.items():
+        db.execute(
+            "INSERT INTO faceit_match_check (match_id, faceit_id, verified, reason) "
+            "VALUES (%s, %s, false, %s)",
+            (match_id, FACEIT_ID, reason),
+        )
+    with pytest.raises(ValueError, match="not a reason"):
+        faceit_check.recheck(db, ["deaths", "no_faceit_id"])
+    assert faceit_check.recheck(db, ["kills", "deaths"]) == 2
+    # Checked again under the rules of now: those two agree, the score stays refused.
+    faceit_check.Checker(db, FakeFaceit(stats_of_the_match(), {})).run()  # type: ignore[arg-type]
+    found = dict(
+        db.execute("SELECT match_id, coalesce(reason, 'verified') FROM faceit_match_check")
+    )
+    assert found == {
+        refused["deaths"]: "verified",
+        refused["kills"]: "verified",
+        refused["score"]: "score",
+    }

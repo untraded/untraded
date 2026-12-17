@@ -126,9 +126,23 @@ class Parsed:
     """By Steam ID."""
 
 
+MAX_KILL_GAP = 2
+MAX_DEATH_GAP = 3
+"""A player's kills, and deaths, may be this far from FACEIT's (after the scoreboard's ways of
+counting): measured in production on 16/12, 18 of 22 refused matches had one player one death
+apart (a disconnection, a death between rounds); the others were 2 to 11 apart for a player."""
+MAX_KILL_GAPS = 10
+MAX_DEATH_GAPS = 10
+"""The gaps of a match's players, summed, at most: an edited demo moves many counts, a parse
+moves one or two. One match of the measure, 11 deaths apart for a player, stays refused."""
+RECHECKABLE = ("kills", "deaths", "map", "score", "players", "no_map_stats")
+
+
 def compare(parsed: Parsed, info: MatchInfo, stats: MapStats) -> Reason | None:
     """None when FACEIT's statistics of the map agree with the demo, else the first thing that
-    does not."""
+    does not. The map, the players, their sides and the final score must agree exactly; kills and
+    deaths within `MAX_KILL_GAP` and `MAX_DEATH_GAP` a player, `MAX_KILL_GAPS` and
+    `MAX_DEATH_GAPS` a match."""
     if stats.map is None or parsed.map is None or stats.map != parsed.map.lower():
         return "map"
     lines = [(team, line) for team in stats.teams for line in team.players]
@@ -151,15 +165,36 @@ def compare(parsed: Parsed, info: MatchInfo, stats: MapStats) -> Reason | None:
     for team, letter in zip(stats.teams, letters, strict=True):
         if team.final_score is None or parsed.score.get(letter) != team.final_score:
             return "score"
-    for _, line in lines:
-        player = parsed.players[steam_of[line.player_id] or 0]
-        if line.kills is None or line.kills not in player.kills:
-            return "kills"
-    for _, line in lines:
-        player = parsed.players[steam_of[line.player_id] or 0]
-        if line.deaths is None or line.deaths not in player.deaths:
-            return "deaths"
+    counted_by: tuple[tuple[Reason, int, int], ...] = (
+        ("kills", MAX_KILL_GAP, MAX_KILL_GAPS),
+        ("deaths", MAX_DEATH_GAP, MAX_DEATH_GAPS),
+    )
+    for what, gap, total in counted_by:
+        gaps = []
+        for _, line in lines:
+            player = parsed.players[steam_of[line.player_id] or 0]
+            told = line.kills if what == "kills" else line.deaths
+            if told is None:
+                return what
+            counts = player.kills if what == "kills" else player.deaths
+            gaps.append(min(abs(told - c) for c in counts))
+        if max(gaps, default=0) > gap or sum(gaps) > total:
+            return what
     return None
+
+
+def recheck(conn: psycopg.Connection[Any], reasons: Iterable[str]) -> int:
+    """Puts the matches refused for `reasons` back among those to check (after a change of the
+    rules); returns how many. Their next check records them afresh."""
+    wanted = sorted(set(reasons))
+    if not wanted:
+        raise ValueError("no reason given")
+    unknown = set(wanted) - set(RECHECKABLE)
+    if unknown:
+        raise ValueError(f"not a reason that can be checked again: {sorted(unknown)}")
+    return conn.execute(
+        "DELETE FROM faceit_match_check WHERE NOT verified AND reason = ANY(%s)", (wanted,)
+    ).rowcount
 
 
 PENDING = """
