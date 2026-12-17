@@ -17,21 +17,60 @@ collector ──(match + download job)──▶ PostgreSQL ◀──(jobs, table
 browser ──▶ reverse proxy ──▶ web ──/api──▶ api ──(demos players send: uploads)──┘
 ```
 
-| Service | Image | Role |
+| Service | Image (built from) | Role |
 |---|---|---|
 | `db` | `postgres:16` | everything, including the job queue (ADR 0004, 0011) |
 | `backup` | `postgres:16` | dumps the database every day into the `backups` volume (see [Backups](#backups)) |
-| `migrate` | `apps/worker/Dockerfile` | applies the migrations, then exits (`untraded-db upgrade`) |
-| `worker` | `apps/worker/Dockerfile` | the jobs `download`, `ingest_upload`, `parse` (with the round replays), `session` (reports and priorities) and `erase_player`; hourly level references and raw demo retention (`apps/worker`) |
-| `downloader` | `apps/worker/Dockerfile` | optional, off by default (`downloads` profile): the `download` jobs only, so a slow Valve transfer never holds up the analyses ("The queue", below) |
-| `collector` | `apps/collector/Dockerfile` | follows players' Valve matches (`apps/collector`) |
-| `api` | `apps/api/Dockerfile` | Steam sign-in, matches, session reports and round replays under row-level security, consent and codes, uploads, erasure, admin (`apps/api`) |
-| `web` | `apps/web/Dockerfile` | the site; it relays `/api/*` to `api` (`apps/web`) |
+| `migrate` | `ghcr.io/untraded/worker` (`apps/worker/Dockerfile`) | applies the migrations, then exits (`untraded-db upgrade`) |
+| `worker` | `ghcr.io/untraded/worker` (`apps/worker/Dockerfile`) | the jobs `download`, `ingest_upload`, `parse` (with the round replays), `session` (reports and priorities) and `erase_player`; hourly level references and raw demo retention (`apps/worker`) |
+| `downloader` | `ghcr.io/untraded/worker` (`apps/worker/Dockerfile`) | optional, off by default (`downloads` profile): the `download` jobs only, so a slow Valve transfer never holds up the analyses ("The queue", below) |
+| `collector` | `ghcr.io/untraded/collector` (`apps/collector/Dockerfile`) | follows players' Valve matches (`apps/collector`) |
+| `api` | `ghcr.io/untraded/api` (`apps/api/Dockerfile`) | Steam sign-in, matches, session reports and round replays under row-level security, consent and codes, uploads, erasure, admin (`apps/api`) |
+| `web` | `ghcr.io/untraded/web` (`apps/web/Dockerfile`) | the site; it relays `/api/*` to `api` (`apps/web`) |
 
 Only the web and the API are published, on the loopback by default, for the reverse proxy (see
 [The site](#the-site)).
 
-Every image builds on amd64 and arm64.
+Every image is published for amd64 and arm64, and builds on both.
+
+## Images
+
+The worker, collector, API and web images are built from this repository by GitHub Actions
+(`.github/workflows/images.yml`) and published on GitHub's registry, public: pulling them needs
+no account and no token. The latest push to `main` publishes them under two tags (a push
+overtaken by a newer one while a build runs may get only the first, or none):
+
+- `sha-<commit>` (the first 7 characters of the commit), as soon as they are built; later
+  commits never move it;
+- `main`, which `compose.yaml` pulls by default, once the stack has started from them (on
+  arm64): a commit whose images fail to start keeps its `sha-` tag, but never becomes `main`.
+
+Pin only the `sha-` tag of a commit whose `Images` run passed its `smoke` job
+(<https://github.com/untraded/untraded/actions/workflows/images.yml>). Registry tags can be
+rewritten: to be sure of the exact image, pin its digest too
+(`ghcr.io/untraded/web:sha-1a2b3c4@sha256:…`, shown by `docker buildx imagetools inspect`), in
+`compose.override.yaml`.
+
+| Variable | Default | |
+|---|---|---|
+| `UNTRADED_IMAGE_TAG` | `main` | the version to run: `sha-1a2b3c4` keeps this one until you change it |
+| `UNTRADED_IMAGE_REGISTRY` | `ghcr.io/untraded` | where the images come from: your own registry, if you publish a fork's |
+
+A fixed version is the safer choice on a server you update by hand: read the changes, then
+move `UNTRADED_IMAGE_TAG` to the new commit. Every image of a stack has the same tag; the
+commits are at <https://github.com/untraded/untraded/commits/main>.
+
+**Building them yourself.** `compose.build.yaml` builds the images on your machine from your
+checkout (a fork, a change of your own, or no trust in images you did not build):
+
+```bash
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
+```
+
+or, to keep it for every command, `COMPOSE_FILE=compose.yaml:compose.build.yaml` in `.env` (with
+`;` instead of `:` on Windows). The images are then named `untraded/<service>:local`. A build
+takes a few GB of Docker's build cache, which grows with each one: `docker builder prune` clears
+it.
 
 ## What you need
 
@@ -91,8 +130,11 @@ stack variables.
 ## First start
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
+
+(add `-f compose.yaml -f compose.build.yaml` and `--build` to build the images here: see
+[Images](#images)).
 
 Then, once:
 
@@ -538,8 +580,13 @@ cannot be decrypted, and every source has to be added again.
 ## Updating
 
 ```bash
-git pull && docker compose up -d --build
+git pull && docker compose pull && docker compose up -d
 ```
+
+`git pull` brings the new `compose.yaml`, `docker compose pull` the new images (with
+`UNTRADED_IMAGE_TAG` set, change it to the new commit first). Building them here instead:
+`git pull && docker compose -f compose.yaml -f compose.build.yaml up -d --build`. Old images stay
+on the disk until `docker image prune`.
 
 `migrate` applies any new migration before the services start, and sessions are recomputed as
 new matches arrive. The files derived from the Parquet are not rewritten by themselves: after an

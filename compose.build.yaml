@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 The Untraded Authors
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Builds the images on this machine, from this checkout, instead of pulling the published ones:
+#
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+#
+# or COMPOSE_FILE=compose.yaml:compose.build.yaml in `.env` (`;` between the files on Windows).
+# The images are named untraded/<service>:local, never pulled: a re-pull would look for them on
+# Docker Hub. See docs/self-hosting.md, "Images".
+
+x-worker: &worker
+  build:
+    context: .
+    dockerfile: apps/worker/Dockerfile
+  image: untraded/worker:local
+  pull_policy: build
+
+services:
+  migrate: *worker
+  worker: *worker
+  downloader: *worker
+  collector:
+    build:
+      context: .
+      dockerfile: apps/collector/Dockerfile
+    image: untraded/collector:local
+    pull_policy: build
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: untraded/api:local
+    pull_policy: build
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: untraded/web:local
+    pull_policy: build

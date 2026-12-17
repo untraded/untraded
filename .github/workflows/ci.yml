@@ -82,10 +82,14 @@ jobs:
       # The collector's database tests (skipped by the typescript job).
       - run: pnpm --filter @untraded/collector test
 
-  # The images of compose.yaml build, and the stack starts: migrations, then worker and collector.
+  # The images of compose.yaml build here, from the pull request's code (compose.build.yaml), and
+  # the stack starts: migrations, then worker, API, web and collector. On main, images.yml builds
+  # and checks the published images instead.
   images:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     env:
+      COMPOSE_FILE: compose.yaml:compose.build.yaml
       UNTRADED_DB_PASSWORD: ci
       UNTRADED_SECRET_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
       STEAM_WEB_API_KEY: unused
@@ -93,27 +97,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: docker compose build
-      - run: docker compose up -d worker
-      - name: Migrations applied, worker running
-        run: |
-          timeout 180 sh -c 'until [ "$(docker compose ps -a migrate --format "{{.State}}")" = exited ]; do sleep 2; done'
-          test "$(docker compose ps -a migrate --format '{{.ExitCode}}')" = 0
-          docker compose exec -T db psql -U untraded -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM job"
-          sleep 5
-          test "$(docker compose ps worker --format '{{.State}}')" = running
-          # The clips' tools are in the worker's image.
-          docker compose exec -T worker ffprobe -version | head -1
-          docker image ls untraded/worker:local
-      - name: API and web answer, the web relaying /api
-        run: |
-          docker compose up -d web
-          for i in $(seq 60); do curl -fsS http://127.0.0.1:3000/api/health && break; sleep 2; done
-          curl -fsS http://127.0.0.1:3000/api/health | grep '"ok"'
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/me)" = 401
-          curl -fsS http://127.0.0.1:3000/ | grep -i 'steam'
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/auth/steam)" = 303
-      - name: Collector loads (prints its usage)
-        run: docker compose run --rm --no-deps collector ./node_modules/.bin/tsx src/main.ts help 2>&1 | grep usage
+      - run: sh .github/scripts/stack-smoke.sh
       - run: docker compose logs migrate worker api web
         if: always()
 
