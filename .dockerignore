@@ -17,3 +17,9 @@
 **/.hypothesis
 **/data
 **/store
+**/.env.*
+!**/.env.example
+.claude
+.github
+# Test data (players' names and SteamIDs in the fixtures' Parquet): never in a published image.
+**/tests/fixtures

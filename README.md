@@ -34,7 +34,7 @@ Licensing follows the [REUSE](https://reuse.software) specification: every file 
 
 ## Self-hosting
 
-`docker compose up -d --build` runs the whole stack: PostgreSQL, the collector, the worker, the API and the web app. The Valve matches of the players you follow are collected, parsed and analysed into PostgreSQL, players send their other demos from the site, and each player signs in with Steam, by invitation. See [docs/self-hosting.md](docs/self-hosting.md).
+`docker compose up -d` runs the whole stack: PostgreSQL, the collector, the worker, the API and the web app, from the images published for each commit (or built on your machine with `compose.build.yaml`). The Valve matches of the players you follow are collected, parsed and analysed into PostgreSQL, players send their other demos from the site, and each player signs in with Steam, by invitation. See [docs/self-hosting.md](docs/self-hosting.md).
 
 ## Development
 

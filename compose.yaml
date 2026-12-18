@@ -5,7 +5,12 @@
 # and web). See docs/self-hosting.md. Secrets come from the environment (a `.env` next to this file, or the
 # stack variables of Portainer), never from git.
 #
-#   docker compose up -d --build
+# The images of the worker, collector, API and web are pulled from GitHub's registry, built
+# there from this repository: `main` by default, or a fixed version with UNTRADED_IMAGE_TAG
+# (sha-<commit>). To build them on this machine instead, add compose.build.yaml.
+#
+#   docker compose pull && docker compose up -d
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build   (built here)
 name: untraded
 
 x-database-url: &database-url
@@ -95,12 +100,7 @@ services:
 
   # Applies the migrations, then exits; the services wait for it.
   migrate:
-    build:
-      context: .
-      dockerfile: apps/worker/Dockerfile
-    image: untraded/worker:local
-    # Built here, never pulled (a re-pull would look for it on Docker Hub).
-    pull_policy: build
+    image: ${UNTRADED_IMAGE_REGISTRY:-ghcr.io/untraded}/worker:${UNTRADED_IMAGE_TAG:-main}
     command: ["untraded-db", "upgrade"]
     environment:
       <<: *database-url
@@ -111,12 +111,7 @@ services:
     logging: *logging
 
   worker:
-    build:
-      context: .
-      dockerfile: apps/worker/Dockerfile
-    image: untraded/worker:local
-    # Built here, never pulled (a re-pull would look for it on Docker Hub).
-    pull_policy: build
+    image: ${UNTRADED_IMAGE_REGISTRY:-ghcr.io/untraded}/worker:${UNTRADED_IMAGE_TAG:-main}
     restart: unless-stopped
     # Job kinds left to another worker: `download` when the optional `downloader` runs (below).
     command: ["untraded-worker", "run", "--skip-kinds", "${UNTRADED_WORKER_SKIP_KINDS:-}"]
@@ -166,12 +161,7 @@ services:
   # queue".
   downloader:
     profiles: ["downloads"]
-    build:
-      context: .
-      dockerfile: apps/worker/Dockerfile
-    image: untraded/worker:local
-    # Built here, never pulled (a re-pull would look for it on Docker Hub).
-    pull_policy: build
+    image: ${UNTRADED_IMAGE_REGISTRY:-ghcr.io/untraded}/worker:${UNTRADED_IMAGE_TAG:-main}
     restart: unless-stopped
     command: ["untraded-worker", "run", "--kinds", "download", "--no-housekeeping"]
     environment:
@@ -188,12 +178,7 @@ services:
     logging: *logging
 
   collector:
-    build:
-      context: .
-      dockerfile: apps/collector/Dockerfile
-    image: untraded/collector:local
-    # Built here, never pulled (a re-pull would look for it on Docker Hub).
-    pull_policy: build
+    image: ${UNTRADED_IMAGE_REGISTRY:-ghcr.io/untraded}/collector:${UNTRADED_IMAGE_TAG:-main}
     restart: unless-stopped
     environment:
       <<: *database-url
@@ -217,12 +202,7 @@ services:
     logging: *logging
 
   api:
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
-    image: untraded/api:local
-    # Built here, never pulled (a re-pull would look for it on Docker Hub).
-    pull_policy: build
+    image: ${UNTRADED_IMAGE_REGISTRY:-ghcr.io/untraded}/api:${UNTRADED_IMAGE_TAG:-main}
     restart: unless-stopped
     environment:
       <<: [*database-url, *clips]
@@ -299,12 +279,7 @@ services:
     logging: *logging
 
   web:
-    build:
-      context: .
-      dockerfile: apps/web/Dockerfile
-    image: untraded/web:local
-    # Built here, never pulled (a re-pull would look for it on Docker Hub).
-    pull_policy: build
+    image: ${UNTRADED_IMAGE_REGISTRY:-ghcr.io/untraded}/web:${UNTRADED_IMAGE_TAG:-main}
     restart: unless-stopped
     environment:
       UNTRADED_API_INTERNAL_URL: http://api:8000
