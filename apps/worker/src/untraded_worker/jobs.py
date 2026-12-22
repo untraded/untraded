@@ -22,7 +22,8 @@ Both wait while the disk is short of space (`disk`): the job goes back to the qu
 `ingest_upload` (a demo a player or a team sent) is in `uploads`; `refresh_team_access` (who
 sees a player's matches, after a team change) in `team_access`; `drop_team_matches` (the matches
 a deleted team sent) in `erase`; `discord_post` and `discord_remove` (a team's report in its
-Discord channel, queued here once a team match is analysed) in `team_discord`.
+Discord channel, queued here once a team match is analysed) in `team_discord`; `notify_session`
+(a player's report sent to them once their session is over) in `notify`.
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ from untraded_worker import (
     clips,
     erase,
     load,
+    notify,
     queue,
     replays,
     sessions,
@@ -367,6 +369,7 @@ def handlers(
         "erase_player": erase.ErasePlayerJob(store),
         "drop_team_matches": erase.DropTeamMatchesJob(store),
         "refresh_team_access": team_access.refresh_team_access,
+        "notify_session": notify.NotifyJob.from_env(team_discord.site_url()),
     }
     if secret is not None:
         found["discord_post"] = team_discord.PostJob(secret, team_discord.site_url())

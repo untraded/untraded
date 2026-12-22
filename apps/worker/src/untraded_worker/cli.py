@@ -3,7 +3,8 @@
 """`untraded-worker run`: process the job queue (UNTRADED_DATABASE_URL, UNTRADED_STORE_DIR,
 UNTRADED_UPLOADS_DIR, UNTRADED_UPLOAD_MAX_DEMO_GB, UNTRADED_DEMO_RETENTION_DAYS,
 UNTRADED_WORKER_MIN_FREE_GB; UNTRADED_SECRET_KEY and UNTRADED_SITE_URL for the teams' Discord
-reports; FACEIT_API_KEY to check the FACEIT matches against FACEIT's statistics); `--kinds` and
+reports; UNTRADED_VAPID_* and UNTRADED_DISCORD_BOT_TOKEN for the players' own reports;
+FACEIT_API_KEY to check the FACEIT matches against FACEIT's statistics); `--kinds` and
 `--skip-kinds` split the kinds between workers (an optional second one for the downloads).
 `untraded-worker replays`: write the 2D viewer's round replays of the matches parsed before.
 `untraded-worker swings`: write the `swing` table of the matches parsed before.
@@ -19,7 +20,9 @@ and its team (`untraded demo team`).
 `untraded-worker remove-demo-team`: delete the demo's team and erase its invented members.
 `untraded-worker faceit-check [--recheck kills,deaths]`: check every FACEIT match not checked yet
 (and those refused for the reasons given) against FACEIT's statistics, and read the ELOs
-(FACEIT_API_KEY), at once; the worker otherwise does it when idle."""
+(FACEIT_API_KEY), at once; the worker otherwise does it when idle.
+`untraded-worker vapid-keys <subject>`: print a new pair of VAPID keys for the app notifications
+(`UNTRADED_VAPID_*`); nothing is stored."""
 
 from __future__ import annotations
 
@@ -33,7 +36,7 @@ import psycopg
 
 from untraded.demo import PROTAGONIST
 from untraded.demo_team import TEAM_SLUG
-from untraded_store import clips
+from untraded_store import clips, webpush
 from untraded_worker import (
     conninfo,
     demo,
@@ -45,6 +48,7 @@ from untraded_worker import (
     faceit_links,
     isolated,
     levels,
+    notify,
     reanalyze,
     replays,
     retention,
@@ -124,8 +128,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="comma-separated reasons whose refused matches are checked again first (after a "
         "change of the rules), e.g. `kills,deaths`",
     )
+    vapid_parser = actions.add_parser(
+        "vapid-keys", help="print a new pair of VAPID keys for the app notifications"
+    )
+    vapid_parser.add_argument(
+        "subject",
+        help="how push services reach you: mailto:you@example.org, or your site's origin "
+        "(https://example.org, no path)",
+    )
     args = parser.parse_args(argv)
 
+    if args.action == "vapid-keys":
+        try:
+            keys = webpush.Vapid.generate(args.subject)
+        except ValueError as error:
+            parser.error(str(error))
+        print(f"UNTRADED_VAPID_PUBLIC_KEY={keys.public_key}")
+        print(f"UNTRADED_VAPID_PRIVATE_KEY={keys.private_key}")
+        print(f"UNTRADED_VAPID_SUBJECT={keys.subject}")
+        return 0
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     store = LocalStore(Path(store_dir()))
     if args.action == "replays":
@@ -227,6 +248,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     periodic = [
         Periodic(levels.EVERY, levels.compute_all),
         Periodic(RETENTION_EVERY, retention.purge_sessions),
+        Periodic(RETENTION_EVERY, notify.forget),
         Periodic(demo_dates.EVERY, demo_dates.shift),
         Periodic(disk.SWEEP_EVERY, disk.SweepIncoming(store)),
         Periodic(RETENTION_EVERY, faceit_links.Sweep(uploads)),

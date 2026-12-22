@@ -5,7 +5,8 @@
 Afterwards the player is what any non-registered player of a match is:
 - their account goes with everything tied to it: sources and their encrypted codes, consents,
   sign-in sessions, votes, invitation (or request for one), personal workspace, the browser
-  extension's token and the FACEIT ids of their uploads;
+  extension's token, the FACEIT ids of their uploads, and their notifications: switches, push
+  devices, Discord link and the record of what was sent to them;
 - their play sessions, advice and aggregates go too, and so does their FACEIT ELO (in the
   matches that stay, and the worker's cache of FACEIT's answers);
 - they leave every team: memberships, roster rows (history included) and followed-player rows go,
@@ -188,6 +189,9 @@ def erase_player(conn: psycopg.Connection[Any], store: LocalStore, steam_id: int
             (steam_id,),
         )
         conn.execute("DELETE FROM faceit_elo WHERE steam_id = %s", (steam_id,))
+        # What was sent to them (migration 0033); their switches, devices and Discord link go
+        # with the account.
+        conn.execute("DELETE FROM notification_sent WHERE steam_id = %s", (steam_id,))
         # Off every roster, history included, and no longer followed by any team: an erased
         # Steam ID must not keep opening matches to a team. Their memberships go with the account.
         conn.execute("DELETE FROM roster_member WHERE steam_id = %s", (steam_id,))
@@ -248,7 +252,8 @@ def erase_player(conn: psycopg.Connection[Any], store: LocalStore, steam_id: int
         team_access.refresh_player(conn, steam_id)
         # A running job is not ours to delete; this job's own row goes with `ErasePlayerJob`.
         conn.execute(
-            "DELETE FROM job WHERE kind IN ('session', 'erase_player', 'refresh_team_access') "
+            "DELETE FROM job WHERE kind IN ('session', 'erase_player', 'refresh_team_access', "
+            "'notify_session') "
             "AND payload->>'steam_id' = %s AND status <> 'running'",
             (str(steam_id),),
         )

@@ -122,7 +122,9 @@ stack variables.
 | `UNTRADED_CLIPS_STORE` | no | where a team's clips are kept: `local` (the default, the `store` volume) or `sftp` (below, "Team clips") |
 | `UNTRADED_CLIP_MAX_MB`, `UNTRADED_CLIP_MAX_SECONDS` | no | the largest clip a member may send (30 MB) and the longest (30 s) |
 | `UNTRADED_CLIPS_PER_TEAM`, `UNTRADED_CLIPS_TEAM_GB`, `UNTRADED_CLIPS_PER_DAY` | no | clips a team keeps (200) and their size (5 GB), clips it sends in 24 hours (20); `0` lifts a limit |
-| `UNTRADED_DISCORD_URL` | no | an invitation link to your Discord server (`https://discord.gg/...`), shown on the sign-in page, next to the invitation request |
+| `UNTRADED_DISCORD_URL` | no | an invitation link to your Discord server (`https://discord.gg/...`), shown on the sign-in page, next to the invitation request, and to a player whom your Discord bot cannot write to ("Notifications") |
+| `UNTRADED_VAPID_PUBLIC_KEY`, `UNTRADED_VAPID_PRIVATE_KEY`, `UNTRADED_VAPID_SUBJECT` | no | the instance's keys for the notifications of the installed app, and how push services reach you (`mailto:` or your site's address): see "Notifications". The API needs the public key only, the worker all three. Unset: the site does not offer app notifications |
+| `UNTRADED_DISCORD_CLIENT_ID`, `UNTRADED_DISCORD_CLIENT_SECRET`, `UNTRADED_DISCORD_BOT_TOKEN` | no | your Discord application, for the direct messages of its bot: the API links a player's Discord account with the first two, the worker sends with the token. See "Notifications". Unset: the site does not offer Discord |
 | `UNTRADED_OPERATOR_NAME`, `UNTRADED_OPERATOR_EMAIL` | for invited players | who runs this instance and where players write to use their rights: the consent text names them as the data controller |
 | `UNTRADED_HOSTING` | no | where the data lives, as the consent text states it, e.g. `Oracle Cloud, Frankfurt (EU); backups on Hetzner, Germany`. Unset, the text asks players to write to the operator |
 | `UNTRADED_TIME_ZONE` | no | time zone of the dates on the site until each player's browser sends its own (`Europe/Paris`), as an IANA name such as `America/New_York`; an unknown name falls back to `Europe/Paris` |
@@ -521,6 +523,52 @@ go too, unless they count for a registered user or another source brought them (
 `drop_team_matches` job); its members' own matches stay theirs. The public demo's team is removed
 with `untraded-worker remove-demo-team` instead.
 
+## Notifications
+
+Once a player's play session is over and analysed, Untraded can send them a summary and a link to
+its report ("Session of 3 matches analysed: 2 priorities, including Untraded deaths."), by a
+notification of the installed app and by a direct message of your Discord bot. Nothing is sent
+unless the player turns a channel on in their settings; each channel is off on the instance
+until you give it its variables. A session is reported about two and a half hours after its
+last match ended (the time a next match may start, be played and reach the instance), once per
+session and channel; a session that ended more than 24 hours ago is never reported, so analysing
+old matches again (`untraded-worker reanalyze`) sends nothing.
+
+**App notifications** (Web Push, for the site installed as an app or open in a browser that
+supports it): generate the instance's VAPID keys once,
+
+```bash
+docker compose run --rm --no-deps worker untraded-worker vapid-keys mailto:you@example.org
+```
+
+and set the three lines it prints (`UNTRADED_VAPID_PUBLIC_KEY`, `UNTRADED_VAPID_PRIVATE_KEY`,
+`UNTRADED_VAPID_SUBJECT`); `compose.yaml` gives the worker all three and the API the public key.
+Keep the private key with your other secrets, and keep the pair: browsers subscribe with the
+public key, and a new pair makes every device subscribe again. Only the browsers' own push
+services are called (Google's, Mozilla's, Apple's and Microsoft's): the worker needs to reach them
+over HTTPS. The message is encrypted for the player's browser: the push service reads neither
+the text nor who the player is.
+
+**Discord direct messages**: in the [Discord developer portal](https://discord.com/developers/applications),
+use the application of your server's bot, or create one:
+
+1. *OAuth2*: add the redirect `https://<your site>/api/me/notifications/discord/callback`
+   (`UNTRADED_SITE_URL` followed by that path), and copy the client id and secret into
+   `UNTRADED_DISCORD_CLIENT_ID` and `UNTRADED_DISCORD_CLIENT_SECRET`;
+2. *Bot*: copy its token into `UNTRADED_DISCORD_BOT_TOKEN`, and invite the bot to your server (no
+   permission is needed: it writes to players directly, never in a channel);
+3. set `UNTRADED_DISCORD_URL` to an invitation to your server.
+
+A player links their Discord account from their settings: Discord asks them to share their
+account's id only (the `identify` scope); the API reads it once, revokes the token Discord gave,
+and keeps the id alone. Discord lets a bot write to someone only if they share a server and that
+person accepts direct messages from its members: otherwise the site tells the player to join your
+server (`UNTRADED_DISCORD_URL`) and open their direct messages. Discord is outside the EU: say so
+in your consent text if you turn it on.
+
+Erasing a player deletes their devices, their Discord link and the record of what was sent to
+them; from the moment they ask, nothing more is sent.
+
 ## Erasing a player
 
 A player erases their account from their settings (`POST /me/erase`), or an admin erases them
@@ -531,6 +579,7 @@ followed by the collector. The worker's `erase_player` job then deletes:
   invitation and personal workspace;
 - the extension's token, and which FACEIT matches they imported;
 - their habit settings;
+- their notifications: switches, app devices, Discord link, and the record of what was sent;
 - their play sessions, advice and aggregates;
 - their FACEIT ELO, in the matches that stay and in the worker's cache of FACEIT's answers (FACEIT
   is not asked about them again);

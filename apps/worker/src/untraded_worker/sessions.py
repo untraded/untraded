@@ -16,7 +16,8 @@ too (payload `"follow": false`, so they do not queue others in turn).
 
 Without enough history of their own, the player is compared with players of the same Premier
 rating band (`levels`), and failing that with nothing: the report then shows the session alone.
-Its findings (`advice`) follow, against the same reference.
+Its findings (`advice`) follow, against the same reference. A player who turned on the report
+that comes to them gets it once the session is over (`notify.schedule`).
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from untraded import reference
-from untraded_worker import advice, levels, load, queue
+from untraded_worker import advice, levels, load, notify, queue
 from untraded_worker.credit import credited
 from untraded_worker.queue import Job
 from untraded_worker.store import LocalStore
@@ -199,6 +200,8 @@ class SessionJob:
             chosen.kind,
         )
         advice.restore_votes(conn, session_id, votes)
+        # The report that comes to the player, once the session is over (`notify`).
+        notify.schedule(conn, steam_id, max(m.ended_at for m in session))
         if job.payload.get("follow", True):
             for later in later_sessions(played, session, self.window_days):
                 queue.enqueue(

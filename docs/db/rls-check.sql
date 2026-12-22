@@ -612,6 +612,35 @@ SELECT expect('Bob''s own ELO, from the cache', (SELECT my_faceit_elo()), 2600);
 SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000a';  -- Alice
 SELECT expect('Alice''s own ELO, from her verified match', (SELECT my_faceit_elo()), 2000);
 RESET ROLE;
+
+-- Notifications (migration 0033): each user's switches and devices are their own; the devices'
+-- address and keys, and what the worker sent, are not readable at all; a browser subscribed by
+-- another account moves to the one that subscribes it now.
+INSERT INTO notification_setting (user_id, push) VALUES
+    ('00000000-0000-0000-0000-00000000000a', true);
+INSERT INTO push_subscription (user_id, endpoint, p256dh, auth, label) VALUES
+    ('00000000-0000-0000-0000-00000000000a', 'https://fcm.googleapis.com/fcm/send/alice',
+     repeat('A', 87), repeat('A', 22), 'Firefox');
+INSERT INTO notification_sent (session_id, steam_id, channel, match_ids, outcome) VALUES
+    (gen_random_uuid(), 101, 'push', '{}', 'sent');
+SET LOCAL ROLE untraded_api;
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000b';  -- Bob
+SELECT expect('Bob sees no one else''s switches', (SELECT count(*) FROM notification_setting), 0);
+SELECT expect('nor their devices', (SELECT count(*) FROM push_subscription), 0);
+SELECT expect('a device''s address is not readable', denied('SELECT endpoint FROM push_subscription'), 1);
+SELECT expect('nor its keys', denied('SELECT p256dh, auth FROM push_subscription'), 1);
+SELECT expect('what was sent is not readable', denied('SELECT 1 FROM notification_sent'), 1);
+SELECT expect('Bob cannot turn Alice''s channels', denied(
+    $q$INSERT INTO notification_setting (user_id, push)
+       VALUES ('00000000-0000-0000-0000-00000000000a', false)$q$), 1);
+DELETE FROM push_subscription;  -- Bob's own only: Alice's stays
+SELECT save_push_subscription('https://fcm.googleapis.com/fcm/send/alice', repeat('B', 87),
+                              repeat('B', 22), 'Chrome', 10);
+SELECT expect('the shared browser is Bob''s now', (SELECT count(*) FROM push_subscription), 1);
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000a';  -- Alice
+SELECT expect('and no longer Alice''s', (SELECT count(*) FROM push_subscription), 0);
+SELECT expect('Alice sees her switches', (SELECT count(*) FROM notification_setting), 1);
+RESET ROLE;
 ROLLBACK;
 
 \echo 'RLS check passed'
