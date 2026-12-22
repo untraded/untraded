@@ -14,6 +14,9 @@ const code = (n: number) =>
     tvPort: 1,
   });
 
+/** The matches of the codes the sources start from, below. */
+const START_IDS = new Set([0n, 10n].map((n) => (3_000_000_000_000_000_000n + n).toString()));
+
 class FakeSession implements HeldSession {
   dead = false;
   closed = false;
@@ -117,11 +120,17 @@ describe("BotHolder", () => {
       steamId: "765",
       authCode: "x",
       knownShareCode: code(id === "a" ? 0 : 10),
+      refusedShareCode: undefined,
+      fresh: false,
     }));
     const recorded: FoundMatch[] = [];
     const store: Store = {
       sources: async () => sources,
-      hasMatch: async () => false,
+      // The start codes' matches are known: only the chain is collected.
+      hasMatch: async (id) => START_IDS.has(id),
+      refuseStart: async () => undefined,
+      startFailed: async () => false,
+      joinKnownMatches: async () => 0,
       inFlight: async () => 0,
       recordMatch: async (source, match) => {
         recorded.push(match);

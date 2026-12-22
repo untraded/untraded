@@ -7,7 +7,7 @@
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { connectionString, PgStore } from "../src/db.js";
+import { connectionString, PgStore, SourceChangedError } from "../src/db.js";
 
 const url = process.env.UNTRADED_TEST_DATABASE_URL;
 const pool = url ? new pg.Pool({ connectionString: connectionString(url) }) : undefined;
@@ -35,6 +35,8 @@ describe.skipIf(!pool)("PgStore", () => {
       steamId: player.steamId,
       authCode: player.authCode,
       knownShareCode: "CSGO-a",
+      refusedShareCode: undefined,
+      fresh: true,
     });
     const { rows } = await db.query(
       `SELECT count(*)::int AS n FROM workspace w JOIN membership m ON m.workspace_id = w.id
@@ -121,6 +123,133 @@ describe.skipIf(!pool)("PgStore", () => {
     expect(await s.inFlight(source)).toBe(0);
   });
 
+  it("queues the reports of the matches another player already brought, once", async () => {
+    await s.addSource({ ...player, shareCode: "CSGO-a" });
+    const [source] = await s.sources();
+    if (!source) throw new Error("no source");
+    const add = async (kind: string, status: string, steamId = player.steamId) => {
+      const { rows } = await db.query(
+        `INSERT INTO match (mode, played_at, status) VALUES ('premier', now(), $1) RETURNING id`,
+        [status],
+      );
+      const id = rows[0].id as string;
+      await db.query("INSERT INTO match_source (match_id, kind, external_id) VALUES ($1, $2, $3)", [
+        id,
+        kind,
+        id,
+      ]);
+      await db.query(
+        `INSERT INTO player (steam_id, last_name) VALUES ($1, 'x') ON CONFLICT DO NOTHING`,
+        [steamId],
+      );
+      await db.query(
+        `INSERT INTO match_player (match_id, steam_id, team, name, rounds_on_team)
+         VALUES ($1, $2, 'A', 'x', 20)`,
+        [id, steamId],
+      );
+      return id;
+    };
+    const mine = await add("valve_bot", "ready");
+    await add("upload", "ready"); // someone else's demo: it counts for its sender only
+    await add("valve_bot", "parsing"); // its analysis queues the report
+    await add("valve_bot", "ready", "76561198000000002");
+    expect(await s.joinKnownMatches(source)).toBe(1);
+    expect(await s.joinKnownMatches(source)).toBe(0);
+    const { rows } = await db.query("SELECT kind, payload, priority FROM job ORDER BY priority");
+    expect(rows).toEqual([
+      {
+        kind: "session",
+        payload: { steam_id: player.steamId, match_id: mine, follow: false },
+        priority: 12,
+      },
+      { kind: "refresh_team_access", payload: { steam_id: player.steamId }, priority: 13 },
+    ]);
+    const earlier = await add("valve_bot", "ready");
+    const later = await add("valve_bot", "ready");
+    await db.query("UPDATE match SET played_at = now() - interval '2 days' WHERE id = $1", [
+      earlier,
+    ]);
+    const old = await add("valve_bot", "ready");
+    await db.query("UPDATE match SET played_at = now() - interval '31 days' WHERE id = $1", [old]);
+    expect(await s.joinKnownMatches(source)).toBe(2);
+    const jobs = await db.query(
+      `SELECT payload ->> 'match_id' AS id, priority FROM job
+       WHERE payload ->> 'match_id' <> $1 ORDER BY priority`,
+      [mine],
+    );
+    expect(jobs.rows).toEqual([
+      { id: earlier, priority: -1 },
+      { id: later, priority: 12 },
+    ]);
+  });
+
+  it("writes nothing for a player who changed codes, withdrew or left meanwhile", async () => {
+    const id = await s.addSource({ ...player, shareCode: "CSGO-a" });
+    const found = {
+      shareCode: "CSGO-b",
+      matchId: "3000000000000000001",
+      url: "http://replay/730/1.dem.bz2",
+      playedAt: new Date(),
+      endedAt: undefined,
+    };
+    const refused = async (change: string, undo: string) => {
+      const [source] = await s.sources();
+      if (!source) throw new Error("no source");
+      await db.query(change);
+      await expect(s.recordMatch(source, found)).rejects.toThrow(SourceChangedError);
+      await expect(s.advance(source, "CSGO-b")).rejects.toThrow(SourceChangedError);
+      expect((await db.query("SELECT 1 FROM match UNION ALL SELECT 1 FROM job")).rowCount).toBe(0);
+      if (undo) await expect(s.joinKnownMatches(source)).rejects.toThrow(SourceChangedError);
+      if (undo) await db.query(undo);
+      return source;
+    };
+    await refused(
+      "UPDATE ingest_source SET enabled = false",
+      "UPDATE ingest_source SET enabled = true",
+    );
+    await refused(
+      "UPDATE app_user SET deleted_at = now()",
+      "UPDATE app_user SET deleted_at = NULL",
+    );
+    const stale = await refused(
+      `UPDATE ingest_source SET config = config || '{"known_share_code": "CSGO-older"}'`,
+      "",
+    );
+    await s.sourceDone(stale, "412: about the previous code");
+    const [info] = await s.listSources();
+    expect(info).toMatchObject({ id, knownShareCode: "CSGO-older", lastError: undefined });
+  });
+
+  it("gives a start code up after three failures, and counts a new one afresh", async () => {
+    await s.addSource({ ...player, shareCode: "CSGO-a" });
+    const [source] = await s.sources();
+    if (!source) throw new Error("no source");
+    expect(await s.startFailed(source, "CSGO-a")).toBe(false);
+    expect(await s.startFailed(source, "CSGO-a")).toBe(false);
+    expect(await s.startFailed(source, "CSGO-b")).toBe(false);
+    expect(await s.startFailed(source, "CSGO-b")).toBe(false);
+    expect(await s.startFailed(source, "CSGO-b")).toBe(true);
+    expect((await s.sources())[0]?.refusedShareCode).toBe("CSGO-b");
+  });
+
+  it("remembers a refused start code, and lists the others", async () => {
+    await s.addSource({ ...player, shareCode: "CSGO-a" });
+    const [source] = await s.sources();
+    if (!source) throw new Error("no source");
+    expect(await s.startCodes()).toEqual([{ id: source.id, code: "CSGO-a", fresh: true }]);
+    await s.refuseStart(source, "CSGO-a");
+    expect(await s.startCodes()).toEqual([]);
+    expect((await s.sources())[0]?.refusedShareCode).toBe("CSGO-a");
+    await s.updateSource(source.id, { shareCode: "CSGO-b" });
+    expect(await s.startCodes()).toEqual([{ id: source.id, code: "CSGO-b", fresh: true }]);
+    await s.refuseStart(source, "CSGO-b");
+    await s.updateSource(source.id, { shareCode: "CSGO-b" }); // given again: tried again
+    expect(await s.startCodes()).toHaveLength(1);
+    const [changed] = await s.sources();
+    await s.sourceDone(changed as typeof source, undefined);
+    expect((await s.sources())[0]?.fresh).toBe(false);
+  });
+
   it("records the outcome of a round on the source", async () => {
     await s.addSource({ ...player, shareCode: "CSGO-a" });
     const [source] = await s.sources();
@@ -149,7 +278,14 @@ describe.skipIf(!pool)("PgStore", () => {
     // A new code clears the error, and the collector reads the new values.
     await s.updateSource(id, { shareCode: "CSGO-z", authCode: "CCCC-22222-DDDD" });
     expect(await s.sources()).toEqual([
-      { id, steamId: player.steamId, authCode: "CCCC-22222-DDDD", knownShareCode: "CSGO-z" },
+      {
+        id,
+        steamId: player.steamId,
+        authCode: "CCCC-22222-DDDD",
+        knownShareCode: "CSGO-z",
+        refusedShareCode: undefined,
+        fresh: true,
+      },
     ]);
     expect((await s.listSources())[0]?.lastError).toBeUndefined();
 

@@ -142,7 +142,7 @@ export async function openBotSession(
       });
       csgo.requestGame(shareCode);
       try {
-        return await withTimeout(response, MATCH_REQUEST_TIMEOUT_MS, `match info for ${shareCode}`);
+        return await withTimeout(response, MATCH_REQUEST_TIMEOUT_MS, `match info for ${wanted}`);
       } finally {
         // Also after a timeout: a listener left behind would take the next request's answer.
         if (listener) csgo.removeListener("matchList", listener);

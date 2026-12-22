@@ -14,6 +14,10 @@ export interface Source {
   steamId: string;
   authCode: string;
   knownShareCode: string | undefined;
+  /** A start code not to ask for again: not a match of the player, or never answered. */
+  refusedShareCode: string | undefined;
+  /** No round has succeeded yet: the player just gave their codes. */
+  fresh: boolean;
 }
 
 /** A source as `sources` lists it: everything but its authentication code. */
@@ -71,9 +75,36 @@ export interface Store {
   inFlight(source: Source): Promise<number>;
   /** Records a new match, its source and its `download` job, and advances the chain. */
   recordMatch(source: Source, match: FoundMatch): Promise<void>;
+  /** Remembers not to ask for the source's start code again. */
+  refuseStart(source: Source, shareCode: string): Promise<void>;
+  /** Counts a start code the Game Coordinator did not answer; true once it is given up. */
+  startFailed(source: Source, shareCode: string): Promise<boolean>;
+  /** For a new player: queues the report of their matches other players already brought. */
+  joinKnownMatches(source: Source): Promise<number>;
   /** Moves the source's known share code forward (a match already known). */
   advance(source: Source, shareCode: string): Promise<void>;
   sourceDone(source: Source, error: string | undefined): Promise<void>;
+}
+
+/** The Game Coordinator requests a start code gets, over as many rounds. */
+export const START_TRIES = 3;
+
+/**
+ * The source is no longer what the round read: the player gave other codes, withdrew their
+ * consent or left. Nothing is written for them; the next round reads it again.
+ */
+export class SourceChangedError extends Error {
+  constructor() {
+    super("the source changed meanwhile");
+  }
+}
+
+/** Where a source's chain stands, for `hasNewStart`. */
+export interface StartCode {
+  id: string;
+  code: string;
+  /** No round has gone through yet, for better or worse. */
+  fresh: boolean;
 }
 
 /** `postgresql+psycopg://` (the Python services' form) is accepted too. */
@@ -87,8 +118,9 @@ export function connectionString(url: string | undefined): string {
 interface SourceRow {
   id: string;
   steam_id: string;
-  config: { known_share_code?: string };
+  config: { known_share_code?: string; refused_share_code?: string };
   secret: Buffer | null;
+  last_success_at: Date | null;
 }
 
 export class PgStore implements Store {
@@ -99,7 +131,7 @@ export class PgStore implements Store {
 
   async sources(): Promise<Source[]> {
     const { rows } = await this.pool.query<SourceRow>(
-      `SELECT s.id, u.steam_id::text AS steam_id, s.config, s.secret
+      `SELECT s.id, u.steam_id::text AS steam_id, s.config, s.secret, s.last_success_at
        FROM ingest_source s JOIN app_user u ON u.id = s.user_id
        WHERE s.kind = 'valve_bot' AND s.enabled AND u.deleted_at IS NULL
        ORDER BY s.created_at`,
@@ -112,10 +144,26 @@ export class PgStore implements Store {
               steamId: row.steam_id,
               authCode: decrypt(this.key, row.secret, row.id),
               knownShareCode: row.config.known_share_code,
+              refusedShareCode: row.config.refused_share_code,
+              fresh: row.last_success_at === null,
             },
           ]
         : [],
     );
+  }
+
+  /** The enabled sources' codes, without their secrets: read often, between rounds. */
+  async startCodes(): Promise<StartCode[]> {
+    const { rows } = await this.pool.query<StartCode>(
+      `SELECT s.id, s.config ->> 'known_share_code' AS code,
+              s.last_success_at IS NULL AND s.last_error IS NULL AS fresh
+       FROM ingest_source s JOIN app_user u ON u.id = s.user_id
+       WHERE s.kind = 'valve_bot' AND s.enabled AND u.deleted_at IS NULL
+         AND s.secret IS NOT NULL AND s.config ->> 'known_share_code' IS NOT NULL
+         AND s.config ->> 'known_share_code' IS DISTINCT FROM s.config ->> 'refused_share_code'
+       ORDER BY s.created_at`,
+    );
+    return rows;
   }
 
   async hasMatch(matchId: string): Promise<boolean> {
@@ -140,6 +188,8 @@ export class PgStore implements Store {
 
   async recordMatch(source: Source, match: FoundMatch): Promise<void> {
     await this.transaction(async (client) => {
+      // First: it also checks that the player still wants to be followed.
+      await this.setKnownCode(client, source, match.shareCode);
       // The share-code chain also holds Competitive and Wingman matches: the mode is only
       // known from the demo, so the worker checks it when parsing. The job's priority comes
       // from the match (migration 0024): played less than 12 hours ago, it goes first.
@@ -164,9 +214,74 @@ export class PgStore implements Store {
           { match_id: id, url: match.url },
         ]);
       }
-      await this.setKnownCode(client, source, match.shareCode);
     });
     source.knownShareCode = match.shareCode;
+  }
+
+  async refuseStart(source: Source, shareCode: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE ingest_source
+       SET config = jsonb_set(config, '{refused_share_code}', to_jsonb($2::text))
+       WHERE id = $1`,
+      [source.id, shareCode],
+    );
+    source.refusedShareCode = shareCode;
+  }
+
+  async startFailed(source: Source, shareCode: string): Promise<boolean> {
+    const { rows } = await this.pool.query<{ tries: number }>(
+      `UPDATE ingest_source
+       SET config = jsonb_set(config, '{start_failed}', jsonb_build_object(
+             'code', $2::text,
+             'tries', 1 + CASE WHEN config #>> '{start_failed,code}' = $2::text
+                               THEN (config #>> '{start_failed,tries}')::int ELSE 0 END))
+       WHERE id = $1
+       RETURNING (config #>> '{start_failed,tries}')::int AS tries`,
+      [source.id, shareCode],
+    );
+    if ((rows[0]?.tries ?? START_TRIES) < START_TRIES) return false;
+    await this.refuseStart(source, shareCode);
+    return true;
+  }
+
+  async joinKnownMatches(source: Source): Promise<number> {
+    // A `session` job follows each analysis, for the players who had an account then. A player
+    // who signs up later gets theirs here, once each. Only matches Valve served: a demo someone
+    // else sent never counts for them (the worker's `credit`).
+    // The latest match goes first (12, as a match just played; who sees them, 13, before it), the
+    // others after everyone's work (-1: the backfill starts at 0). `follow` false: every session is queued here already.
+    return this.transaction(async (client) => {
+      const current = await client.query(
+        `SELECT 1 FROM ingest_source s JOIN app_user u ON u.id = s.user_id
+         WHERE s.id = $1 AND s.enabled AND u.deleted_at IS NULL FOR SHARE`,
+        [source.id],
+      );
+      if (current.rowCount === 0) throw new SourceChangedError();
+      const { rowCount } = await client.query(
+        `INSERT INTO job (kind, payload, priority)
+         SELECT 'session',
+                jsonb_build_object('steam_id', $1::text, 'match_id', m.id::text, 'follow', false),
+                CASE row_number() OVER (ORDER BY m.played_at DESC) WHEN 1 THEN 12 ELSE -1 END
+         FROM match_player mp JOIN match m ON m.id = mp.match_id
+         WHERE mp.steam_id = $1::bigint AND m.status = 'ready'
+           AND m.played_at > now() - interval '30 days'
+           AND EXISTS (SELECT 1 FROM match_source ms
+                       WHERE ms.match_id = m.id AND ms.kind = 'valve_bot' AND ms.rejected IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM job j
+                           WHERE j.kind = 'session' AND j.payload ->> 'steam_id' = $1::text
+                             AND j.payload ->> 'match_id' = m.id::text)`,
+        [source.steamId],
+      );
+      const joined = rowCount ?? 0;
+      if (joined > 0) {
+        // Who sees a match is written at its analysis too: this job writes it again.
+        await client.query(
+          "INSERT INTO job (kind, payload, priority) VALUES ('refresh_team_access', $1, 13)",
+          [{ steam_id: source.steamId }],
+        );
+      }
+      return joined;
+    });
   }
 
   async advance(source: Source, shareCode: string): Promise<void> {
@@ -175,11 +290,13 @@ export class PgStore implements Store {
   }
 
   async sourceDone(source: Source, error: string | undefined): Promise<void> {
+    // Not when the player gave another code meanwhile: this outcome is about the previous one.
     await this.pool.query(
-      error
-        ? "UPDATE ingest_source SET last_error = $2 WHERE id = $1"
-        : "UPDATE ingest_source SET last_error = NULL, last_success_at = now() WHERE id = $1",
-      error ? [source.id, error] : [source.id],
+      `UPDATE ingest_source
+       SET last_error = $3, last_success_at = CASE WHEN $3::text IS NULL THEN now()
+                                                   ELSE last_success_at END
+       WHERE id = $1 AND enabled AND config ->> 'known_share_code' IS NOT DISTINCT FROM $2::text`,
+      [source.id, source.knownShareCode ?? null, error ?? null],
     );
   }
 
@@ -252,7 +369,8 @@ export class PgStore implements Store {
     if (change.shareCode !== undefined) {
       values.push(change.shareCode);
       sets.push(
-        `config = jsonb_set(config, '{known_share_code}', to_jsonb($${values.length}::text))`,
+        `config = jsonb_set(config - 'refused_share_code' - 'start_failed',
+                            '{known_share_code}', to_jsonb($${values.length}::text))`,
       );
     }
     if (change.authCode !== undefined) {
@@ -360,17 +478,21 @@ export class PgStore implements Store {
     await insertConsent(this.pool, userId, consent);
   }
 
+  /** Only from the code the round read, for a player still followed: else SourceChangedError. */
   private async setKnownCode(
     client: pg.Pool | pg.PoolClient,
     source: Source,
     shareCode: string,
   ): Promise<void> {
-    await client.query(
-      `UPDATE ingest_source
-       SET config = jsonb_set(config, '{known_share_code}', to_jsonb($2::text))
-       WHERE id = $1`,
-      [source.id, shareCode],
+    const { rowCount } = await client.query(
+      `UPDATE ingest_source s
+       SET config = jsonb_set(s.config, '{known_share_code}', to_jsonb($2::text))
+       FROM app_user u
+       WHERE s.id = $1 AND s.enabled AND u.id = s.user_id AND u.deleted_at IS NULL
+         AND s.config ->> 'known_share_code' IS NOT DISTINCT FROM $3::text`,
+      [source.id, shareCode, source.knownShareCode ?? null],
     );
+    if (rowCount === 0) throw new SourceChangedError();
   }
 
   private async transaction<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {

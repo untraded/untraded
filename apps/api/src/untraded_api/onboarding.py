@@ -65,7 +65,8 @@ class SourceIn(BaseModel):
     auth_code: str
     """The match history authentication code, e.g. `AAAA-BBBBB-CCCC`."""
     share_code: str
-    """The share code of one of their recent matches: following starts after it."""
+    """The share code of one of their recent matches: following starts there, with that
+    match first."""
 
 
 @router.post("/consent", status_code=status.HTTP_204_NO_CONTENT)
