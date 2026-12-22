@@ -10,7 +10,7 @@ import os
 from dataclasses import dataclass
 
 from untraded_api.secrets_box import secret_key
-from untraded_store import clips
+from untraded_store import clips, discord_user, webpush
 
 
 @dataclass(frozen=True)
@@ -98,6 +98,16 @@ class Settings:
     extension_chrome_url: str | None = None
     """`UNTRADED_EXTENSION_CHROME_URL`, the same."""
 
+    vapid_public_key: str | None = None
+    """`UNTRADED_VAPID_PUBLIC_KEY`: the key browsers subscribe to the app notifications with (the
+    worker holds the private one). None: the channel is off, and the site does not offer it."""
+    discord_oauth: discord_user.OAuthApp | None = None
+    """`UNTRADED_DISCORD_CLIENT_ID` and `UNTRADED_DISCORD_CLIENT_SECRET`: the Discord application
+    a player links their account with, for the bot's direct messages. None: the channel is off."""
+    discord_url: str | None = None
+    """`UNTRADED_DISCORD_URL`: the instance's Discord server, which a player joins so that the
+    bot may write to them."""
+
     @classmethod
     def from_env(cls) -> Settings:
         url = os.environ.get(
@@ -132,6 +142,12 @@ class Settings:
             faceit_links=on_off("UNTRADED_FACEIT_LINKS"),
             extension_firefox_url=https_url("UNTRADED_EXTENSION_FIREFOX_URL"),
             extension_chrome_url=https_url("UNTRADED_EXTENSION_CHROME_URL"),
+            vapid_public_key=vapid_public_key(os.environ.get("UNTRADED_VAPID_PUBLIC_KEY")),
+            discord_oauth=discord_oauth(
+                os.environ.get("UNTRADED_DISCORD_CLIENT_ID"),
+                os.environ.get("UNTRADED_DISCORD_CLIENT_SECRET"),
+            ),
+            discord_url=optional_https_url("UNTRADED_DISCORD_URL"),
             clip_store=clips.from_env(),
             clip_max_bytes=int(float(os.environ.get("UNTRADED_CLIP_MAX_MB", "30")) * 1e6),
             clip_max_seconds=round(float(os.environ.get("UNTRADED_CLIP_MAX_SECONDS", "30"))),
@@ -219,3 +235,34 @@ def https_url(variable: str) -> str | None:
     if value and not value.startswith("https://"):
         raise ValueError(f"{variable} must be an https address")
     return value or None
+
+
+def vapid_public_key(value: str | None) -> str | None:
+    """`UNTRADED_VAPID_PUBLIC_KEY`, or None when unset; a value that is not a P-256 public key in
+    base64url is refused at start (browsers would refuse it, silently)."""
+    key = (value or "").strip()
+    if not key:
+        return None
+    if not webpush.public_key_valid(key):
+        raise ValueError("UNTRADED_VAPID_PUBLIC_KEY is not a P-256 public key in base64url")
+    return key
+
+
+def discord_oauth(client_id: str | None, secret: str | None) -> discord_user.OAuthApp | None:
+    """The Discord application, or None when either variable is unset; one set without the
+    other is refused at start."""
+    client_id, secret = (client_id or "").strip(), (secret or "").strip()
+    if not client_id and not secret:
+        return None
+    if not (client_id and secret):
+        raise ValueError(
+            "UNTRADED_DISCORD_CLIENT_ID and UNTRADED_DISCORD_CLIENT_SECRET go together"
+        )
+    return discord_user.OAuthApp(client_id, secret)
+
+
+def optional_https_url(variable: str) -> str | None:
+    """A page the site links to, or None when unset or not https: a variable the site already
+    reads on its own, which must not stop the API on a value the site tolerates."""
+    value = os.environ.get(variable, "").strip()
+    return value if value.startswith("https://") and not any(c.isspace() for c in value) else None

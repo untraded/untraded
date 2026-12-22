@@ -875,3 +875,25 @@ def test_backfill_visits_nothing_the_second_time(
     calls = count_match_values(monkeypatch)
     assert spread.backfill(db, store, min_spread_matches=3, refresh_levels=False) == 0
     assert calls == []
+
+
+@pytest.mark.db
+def test_a_player_with_a_channel_on_gets_their_report_queued(
+    db: psycopg.Connection[Any], tmp_path: Path, analysis: Analysis
+) -> None:
+    store = LocalStore(tmp_path)
+    now = db.execute("SELECT now()").fetchone()
+    assert now is not None
+    start = now[0] - dt.timedelta(hours=1)
+    first = add_match(db, store, analysis, (start, start + dt.timedelta(minutes=40)))
+    job = SessionJob(store, min_matches=2, min_rounds=5)
+    run(job, db, first)
+    count = "SELECT count(*) FROM job WHERE kind = 'notify_session'"
+    assert db.execute(count).fetchone() == (0,)  # nothing turned on
+    db.execute(
+        "INSERT INTO notification_setting (user_id, push) SELECT id, true FROM app_user "
+        "WHERE steam_id = %s",
+        (ME,),
+    )
+    run(job, db, first)
+    assert db.execute(count).fetchone() == (1,)

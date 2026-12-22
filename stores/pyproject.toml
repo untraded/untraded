@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "untraded-store"
 version = "0.0.0"
-description = "Shared by the Untraded API and worker: the team clips (local or SFTP), sealed secrets, Discord webhooks."
+description = "Shared by the Untraded API and worker: the team clips (local or SFTP), sealed secrets, Discord webhooks, a player's notifications (Web Push, Discord)."
 license = "AGPL-3.0-only"
 requires-python = ">=3.14"
 dependencies = [
@@ -13,6 +13,13 @@ dependencies = [
     "cryptography==50.0.2",
     # The SFTP backend of the clip store (a Hetzner Storage Box in the hosted version).
     "paramiko==5.1.0",
+    # Web Push (a player's report, by a notification of the installed app): the message's
+    # encryption (RFC 8291, aes128gcm) and the server's VAPID signature (RFC 8292), from Mozilla's
+    # libraries that pywebpush is built on; the request itself is ours (`webpush`), so that no
+    # redirect is followed and only the push services' hosts are called. http-ece 1.2.1: the
+    # later versions are less than two weeks old.
+    "http-ece==1.2.1",
+    "py-vapid==1.9.6",
 ]
 
 [tool.hatch.build.targets.wheel]

@@ -137,6 +137,14 @@ services:
       # FACEIT Data API key (the api's): the FACEIT matches are checked against FACEIT's
       # statistics and count in the FACEIT level references. Unset: they count for their players.
       FACEIT_API_KEY: ${FACEIT_API_KEY:-}
+      # A player's report sent to them once their session is over, on the channels they turn on:
+      # a notification of the installed app (the three VAPID variables, from
+      # `untraded-worker vapid-keys`) and a direct message of your Discord bot (its token). Each
+      # channel is off without its variables. See docs/self-hosting.md, "Notifications".
+      UNTRADED_VAPID_PUBLIC_KEY: ${UNTRADED_VAPID_PUBLIC_KEY:-}
+      UNTRADED_VAPID_PRIVATE_KEY: ${UNTRADED_VAPID_PRIVATE_KEY:-}
+      UNTRADED_VAPID_SUBJECT: ${UNTRADED_VAPID_SUBJECT:-}
+      UNTRADED_DISCORD_BOT_TOKEN: ${UNTRADED_DISCORD_BOT_TOKEN:-}
     # A demo that eats all the memory kills the worker's parse, not the database next to it.
     mem_limit: ${UNTRADED_WORKER_MEMORY:-6g}
     memswap_limit: ${UNTRADED_WORKER_MEMORY:-6g}
@@ -231,6 +239,14 @@ services:
       UNTRADED_FACEIT_LINKS: ${UNTRADED_FACEIT_LINKS:-off}
       UNTRADED_EXTENSION_FIREFOX_URL: ${UNTRADED_EXTENSION_FIREFOX_URL:-}
       UNTRADED_EXTENSION_CHROME_URL: ${UNTRADED_EXTENSION_CHROME_URL:-}
+      # A player's report sent to them (the worker sends): the VAPID public key browsers
+      # subscribe with, and the Discord application players link their account with (the bot's
+      # direct messages). Unset: the site does not offer that channel. Your Discord server's
+      # invitation, which a player joins for the bot to write to them.
+      UNTRADED_VAPID_PUBLIC_KEY: ${UNTRADED_VAPID_PUBLIC_KEY:-}
+      UNTRADED_DISCORD_CLIENT_ID: ${UNTRADED_DISCORD_CLIENT_ID:-}
+      UNTRADED_DISCORD_CLIENT_SECRET: ${UNTRADED_DISCORD_CLIENT_SECRET:-}
+      UNTRADED_DISCORD_URL: ${UNTRADED_DISCORD_URL:-}
       # Encrypts the codes players give on the site, and checks them with Steam.
       UNTRADED_SECRET_KEY: ${UNTRADED_SECRET_KEY:?set UNTRADED_SECRET_KEY}
       STEAM_WEB_API_KEY: ${STEAM_WEB_API_KEY:?set STEAM_WEB_API_KEY}
