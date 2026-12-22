@@ -16,9 +16,10 @@ counts. For each FACEIT match parsed (`ready`) and not checked yet:
   team kill or a suicide taken off, or not): an edit that changes who killed whom still shows;
 - a match that agrees is `verified`, and each of its players gets their FACEIT ELO now
   (`/players?game=cs2&game_player_id=`), close to the match's (imports are less than 28 days old):
-  `match_player.faceit_elo`. A player who opted out of the references gets none, and FACEIT is
-  not asked about them. One that does not agree gets the first `reason` found, and stays its
-  players' match: it only counts for no reference.
+  `match_player.faceit_elo`. An erased player (opted out of the references, and no user any more)
+  gets none, and FACEIT is not asked about them; a user who opted out keeps theirs, which
+  `levels` leaves out of the references while they stay out. One that does not agree gets the
+  first `reason` found, and stays its players' match: it only counts for no reference.
 
 The users who consent to the analysis and played a FACEIT match in the last 30 days also get
 their current ELO (`faceit_elo`), which places them in a FACEIT band (`my_faceit_elo`): their own,
@@ -219,8 +220,15 @@ ORDER BY m.created_at DESC, m.id
 LIMIT %(batch)s
 """
 
-PLAYERS = """
-SELECT mp.steam_id, mp.team, p.benchmark_opt_out,
+ERASED = (
+    "(p.benchmark_opt_out AND NOT EXISTS (SELECT 1 FROM app_user u "
+    "WHERE u.steam_id = p.steam_id AND u.deleted_at IS NULL))"
+)
+"""An erased player, for `player p`: opted out of the references, and no user any more. FACEIT
+is not asked about them, nor their ELO kept. A user who only opted out is not one."""
+
+PLAYERS = f"""
+SELECT mp.steam_id, mp.team, {ERASED},
        count(*) FILTER (WHERE k.attacker = mp.steam_id AND NOT k.is_suicide
                         AND NOT k.is_team_kill),
        count(*) FILTER (WHERE k.attacker = mp.steam_id AND k.is_team_kill),
@@ -231,7 +239,7 @@ JOIN player p ON p.steam_id = mp.steam_id
 LEFT JOIN kill k ON k.match_id = mp.match_id
     AND (k.attacker = mp.steam_id OR k.victim = mp.steam_id)
 WHERE mp.match_id = %s AND mp.rounds_on_team > 0
-GROUP BY mp.steam_id, mp.team, p.benchmark_opt_out
+GROUP BY mp.steam_id, mp.team, p.steam_id
 """
 """The players of the demo, with what the scoreboard may show; one who played no round (a coach,
 a spectator on a team) is not one of FACEIT's ten."""
@@ -357,15 +365,15 @@ class Checker:
         with self.conn.transaction():
             # An erasure meanwhile wins: this waits for it, then reads the opt-out it committed.
             self.conn.execute("SELECT pg_advisory_xact_lock(%s)", (ELO_LOCK,))
-            opted_out = {
+            erased = {
                 r[0]
                 for r in self.conn.execute(
-                    "SELECT steam_id FROM player WHERE steam_id = ANY(%s) AND benchmark_opt_out",
+                    f"SELECT p.steam_id FROM player p WHERE p.steam_id = ANY(%s) AND {ERASED}",
                     (sorted(elos),),
                 )
             }
             for steam, (elo, read_at) in elos.items():
-                if elo is not None and steam not in opted_out:
+                if elo is not None and steam not in erased:
                     self.conn.execute(
                         "UPDATE match_player SET faceit_elo = %s, faceit_elo_at = %s "
                         "WHERE match_id = %s AND steam_id = %s",
@@ -393,9 +401,7 @@ class Checker:
         with self.conn.transaction():
             self.conn.execute("SELECT pg_advisory_xact_lock(%s)", (ELO_LOCK,))
             erased = self.conn.execute(
-                "SELECT p.benchmark_opt_out AND NOT EXISTS (SELECT 1 FROM app_user u "
-                "WHERE u.steam_id = p.steam_id AND u.deleted_at IS NULL) "
-                "FROM player p WHERE p.steam_id = %s",
+                f"SELECT {ERASED} FROM player p WHERE p.steam_id = %s",
                 (steam,),
             ).fetchone()
             if erased is not None and not erased[0]:

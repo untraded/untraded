@@ -972,6 +972,10 @@ export const getHabits = (reference?: HabitReference, mode?: HabitMode) => {
 };
 /** The habits, for a page that can do without them (the settings): `null` on any failure. */
 export const findHabits = () => apiGetOptional<HabitsReport>("/me/habits");
+/** Whether the player's statistics count in the references by level (`opt_out` false), or are
+ * left out of them: `null` when the API cannot say. */
+export const findReferencesSetting = () =>
+  apiGetOptional<{ opt_out: boolean }>("/me/settings/references");
 export const getMatch = (id: string) => apiGet<MatchDetail>(`/matches/${encodeURIComponent(id)}`);
 /** The real players; with `demo`, the demo's invented accounts too (`demo_hidden` counts them
  * when they are left out). */

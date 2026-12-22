@@ -23,7 +23,7 @@ A session is compared with, in this order:
 
 1. **the player's own 30 days** before it, once they hold at least 5 matches and 100 rounds (`untraded.reference`);
 2. else **players of the same level**: every player of the collected Premier matches in the same Premier rating band of 2,500 points (`level_reference`, recomputed by the worker every hour when it is idle). The player's band is that of their rating in the session's most recent rated match. These are anonymous aggregates, computed as follows:
-   - players who opted out are left out;
+   - players who opted out are left out (`player.benchmark_opt_out`: a player sets it in their settings, `PUT /me/settings/references`, and erasure sets it, kept with the Steam ID until that account signs up again and chooses otherwise), from the next rebuild, in Premier and FACEIT alike;
    - a band needs at least 300 (player, match) rows and **20 distinct players**, and is widened one step on each side until it has them;
    - totals are compared per round (sum ÷ rounds), the other metrics by the median of the per-match values;
    - a match the player left in fewer than 10 rounds does not count;

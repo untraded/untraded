@@ -1,11 +1,12 @@
 # SPDX-FileCopyrightText: 2026 The Untraded Authors
 # SPDX-License-Identifier: AGPL-3.0-only
 """What an invited player does on the site after their first sign-in: give their consent, then
-the two codes that let the collector follow their Valve matches.
+the two codes that let the collector follow their Valve matches; later, in the settings, whether
+they count in the level references.
 
-Both run as the player (row-level security: their own rows only). The codes are checked with
-Steam before they are kept, and the authentication code is stored encrypted, as the collector's
-`add-source` does.
+These run as the player (row-level security: their own rows only), but for the references: see
+`references_setting`. The codes are checked with Steam before they are kept, and the
+authentication code is stored encrypted, as the collector's `add-source` does.
 """
 
 # No `from __future__ import annotations`: FastAPI reads the dependencies from the annotations.
@@ -19,7 +20,15 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel
 
 from untraded_api import steam
-from untraded_api.deps import CLEAR_CACHE, COOKIE, ConnDep, SettingsDep, UserDep, refusals
+from untraded_api.deps import (
+    CLEAR_CACHE,
+    COOKIE,
+    ConnDep,
+    DatabaseDep,
+    SettingsDep,
+    UserDep,
+    refusals,
+)
 from untraded_api.secrets_box import encrypt
 
 router = APIRouter(prefix="/me", tags=["onboarding"])
@@ -149,3 +158,51 @@ def erase_me(body: EraseIn, response: Response, conn: ConnDep, settings: Setting
         conn.execute("SELECT request_my_erasure()")
     response.delete_cookie(COOKIE, path="/", secure=settings.cookie_secure, httponly=True)
     response.headers.update(CLEAR_CACHE)
+
+
+class ReferencesSetting(BaseModel):
+    opt_out: bool
+    """True: the player's matches are left out of the level references, Premier and FACEIT
+    (`player.benchmark_opt_out`). They keep their own comparison with their band."""
+
+
+@router.get("/settings/references")
+def references_setting(db: DatabaseDep, user: UserDep) -> ReferencesSetting:
+    """Whether the player counts in the level references. `player` is out of the API role's
+    reach (it reads only the players of the matches it sees, and writes none), and this is the
+    signed-in user's own row, found from their account: read as the connection's role, keyed on
+    the user, never on a Steam ID the request gives. No row yet: they count, as everyone."""
+    with db.admin() as conn:
+        row = conn.execute(
+            "SELECT coalesce(p.benchmark_opt_out, false) FROM app_user u "
+            "LEFT JOIN player p ON p.steam_id = u.steam_id "
+            "WHERE u.id = %s AND u.deleted_at IS NULL",
+            (user,),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not signed in")
+    return ReferencesSetting(opt_out=row[0])
+
+
+@router.put("/settings/references", status_code=status.HTTP_204_NO_CONTENT)
+def set_references_setting(body: ReferencesSetting, db: DatabaseDep, user: UserDep) -> None:
+    """Leaves the player out of the level references, or counts them again, from the next
+    rebuild (the worker's, within the hour when idle): they are aggregates, nothing else to
+    purge. Their `player` row is made if they have no match yet. Written as the connection's
+    role (see `references_setting`), on the signed-in user's own Steam ID only. The account row
+    is locked first: an erasure under way (which opts out for good) is either waited for, then
+    refused here, or comes after and opts out again."""
+    with db.admin() as conn:
+        row = conn.execute(
+            "SELECT steam_id FROM app_user WHERE id = %s AND deleted_at IS NULL FOR UPDATE",
+            (user,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not signed in")
+        conn.execute(
+            """
+            INSERT INTO player (steam_id, last_name, benchmark_opt_out) VALUES (%s, '', %s)
+            ON CONFLICT (steam_id) DO UPDATE SET benchmark_opt_out = excluded.benchmark_opt_out
+            """,
+            (row[0], body.opt_out),
+        )

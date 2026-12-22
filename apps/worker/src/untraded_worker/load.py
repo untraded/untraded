@@ -21,6 +21,7 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from untraded.metrics import REGISTRY
+from untraded_worker import faceit_check
 from untraded_worker.analysis import Analysis
 from untraded_worker.credit import credited
 
@@ -244,7 +245,9 @@ def register_metrics(conn: psycopg.Connection[Any]) -> None:
 
 def load_match(conn: psycopg.Connection[Any], match_id: uuid.UUID, analysis: Analysis) -> None:
     """Replaces the match's rows with `analysis`, and fills the match's own columns. The players'
-    FACEIT ELO (`faceit_check`) is FACEIT's, not the demo's: it stays through a reload."""
+    FACEIT ELO (`faceit_check`) is FACEIT's, not the demo's: it stays through a reload, but an
+    erased player's (`faceit_check.ERASED`). A user who opted out of the references keeps theirs:
+    `levels` leaves them out while they stay out."""
     elos = conn.execute(
         "SELECT steam_id, faceit_elo, faceit_elo_at FROM match_player "
         "WHERE match_id = %s AND faceit_elo IS NOT NULL",
@@ -270,7 +273,7 @@ def load_match(conn: psycopg.Connection[Any], match_id: uuid.UUID, analysis: Ana
         conn.cursor().executemany(
             "UPDATE match_player mp SET faceit_elo = %s, faceit_elo_at = %s FROM player p "
             "WHERE mp.match_id = %s AND mp.steam_id = %s AND p.steam_id = mp.steam_id "
-            "AND NOT p.benchmark_opt_out",
+            f"AND NOT {faceit_check.ERASED}",
             [(elo, at, match_id, steam) for steam, elo, at in elos],
         )
 

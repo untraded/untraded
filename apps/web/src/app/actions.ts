@@ -166,6 +166,18 @@ export async function setHabitSettings(formData: FormData): Promise<void> {
   redirect("/settings?habits=saved#habits");
 }
 
+/**
+ * Counts the player's statistics in the references by level ("on"), or leaves them out ("off"):
+ * the API keeps the choice, and the worker follows it at its next rebuild of the references.
+ */
+export async function setReferencesSetting(formData: FormData): Promise<void> {
+  const count = String(formData.get("count") ?? "");
+  if (count !== "on" && count !== "off") return;
+  const result = await apiSend("/me/settings/references", "PUT", { opt_out: count === "off" });
+  revalidatePath("/settings");
+  redirect(result.ok ? "/settings#references" : "/settings?references=failed#references");
+}
+
 export type CodesState = {
   /**
    * What is wrong with each field: the other code, no code at all (both seen here, before Steam

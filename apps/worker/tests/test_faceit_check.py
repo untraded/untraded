@@ -264,6 +264,43 @@ def test_a_verified_match_gets_its_players_elo(db: psycopg.Connection[Any]) -> N
     assert fake.calls == []
 
 
+LEVEL_ROWS = """
+SELECT count(*) FROM match_player mp JOIN player p ON p.steam_id = mp.steam_id
+WHERE mp.steam_id = %s AND mp.faceit_elo > 0 AND NOT p.benchmark_opt_out
+"""
+"""A player's rows the FACEIT references take, as `levels.FACEIT_ROWS` joins them."""
+
+
+@pytest.mark.db
+def test_a_user_out_of_the_references_keeps_their_elo(db: psycopg.Connection[Any]) -> None:
+    """Out of the references, a user still gets their ELO with the match: the references leave
+    them out while they stay out, and take their matches again when they come back. Only an
+    erased player (opted out, no user any more) gets none, and FACEIT is not asked about them."""
+    out, erased = STEAM + 1, STEAM + 3
+    db.execute("UPDATE player SET benchmark_opt_out = true WHERE steam_id = %s", (out,))
+    db.execute("INSERT INTO app_user (steam_id, display_name) VALUES (%s, 'out')", (out,))
+    match_id = faceit_match(db)
+    fake = FakeFaceit(stats_of_the_match(), {STEAM: 2100, out: 2400, erased: 1500})
+    faceit_check.Checker(db, fake).run()  # type: ignore[arg-type]
+    elos = dict(
+        db.execute(
+            "SELECT steam_id, faceit_elo FROM match_player WHERE match_id = %s", (match_id,)
+        ).fetchall()
+    )
+    assert elos == {STEAM: 2100, out: 2400, STEAM + 2: None, erased: None}
+    assert erased not in [arg for what, arg in fake.calls if what == "elo"]
+    assert db.execute(LEVEL_ROWS, (out,)).fetchone() == (0,)
+    # Back in the references: their match counts again, with the ELO kept.
+    db.execute("UPDATE player SET benchmark_opt_out = false WHERE steam_id = %s", (out,))
+    assert db.execute(LEVEL_ROWS, (out,)).fetchone() == (1,)
+    # A closed account (erasure under way) is erased already: nothing is read for it.
+    db.execute("UPDATE player SET benchmark_opt_out = true WHERE steam_id = %s", (out,))
+    db.execute("UPDATE app_user SET deleted_at = now() WHERE steam_id = %s", (out,))
+    assert db.execute(
+        f"SELECT {faceit_check.ERASED} FROM player p WHERE p.steam_id = %s", (out,)
+    ).fetchone() == (True,)
+
+
 @pytest.mark.db
 def test_a_match_that_disagrees_or_has_no_id_counts_for_no_reference(
     db: psycopg.Connection[Any],

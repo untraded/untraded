@@ -8,6 +8,10 @@ ADR 0011 decide what the request sees, whatever the query.
 
 The one exception is `admin()`: the `/admin` routes manage every player, so they run as the
 connection's own role. Only `deps.admin` opens it, after checking the signed-in user is an admin.
+Besides command-line reports, its one other caller is the player's own choice to count in the
+level references (`onboarding.references_setting`): no function of the database writes `player`
+for them yet, so it reads and writes their own row, found from their account id, never from the
+request. A migration that adds such a function can drop that use.
 """
 
 from __future__ import annotations
