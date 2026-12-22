@@ -12,6 +12,7 @@ import {
   giveConsent,
   setHabitSettings,
   setLocale,
+  setReferencesSetting,
   setTheme,
   setTone,
   signOut,
@@ -36,7 +37,15 @@ import {
   TONE_COOKIE,
   TONES,
 } from "@/i18n/locale";
-import { findExtension, findHabits, findTeam, getMe, type HabitsReport, type Me } from "@/lib/api";
+import {
+  findExtension,
+  findHabits,
+  findReferencesSetting,
+  findTeam,
+  getMe,
+  type HabitsReport,
+  type Me,
+} from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { dateTime } from "@/lib/format";
 import {
@@ -65,9 +74,15 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function Settings({
   searchParams,
 }: {
-  searchParams: Promise<{ erase?: string; share?: string; withdraw?: string; habits?: string }>;
+  searchParams: Promise<{
+    erase?: string;
+    share?: string;
+    withdraw?: string;
+    habits?: string;
+    references?: string;
+  }>;
 }) {
-  const [me, t, advice, store, locale, params, extension, habits] = await Promise.all([
+  const [me, t, advice, store, locale, params, extension, habits, references] = await Promise.all([
     getMe(),
     getTranslations("settings"),
     getTranslations("advice"),
@@ -76,6 +91,7 @@ export default async function Settings({
     searchParams,
     findExtension(),
     findHabits(),
+    findReferencesSetting(),
   ]);
   if (!me) redirect("/");
   const [demo, install] = await Promise.all([getTranslations("demo"), getTranslations("install")]);
@@ -125,7 +141,12 @@ export default async function Settings({
         </p>
       ) : (
         <>
-          <ConsentPanel me={me} refused={params.withdraw} />
+          <ConsentPanel
+            me={me}
+            refused={params.withdraw}
+            references={references}
+            referencesFailed={params.references === "failed"}
+          />
           <FollowPanel me={me} />
           {habits && <HabitsPanel habits={habits} outcome={params.habits} />}
           {teamsOf(me).length > 0 && <TeamsPanel me={me} failed={params.share === "failed"} />}
@@ -319,8 +340,21 @@ async function HabitsPanel({ habits, outcome }: { habits: HabitsReport; outcome?
   );
 }
 
-/** The player's consent: read the text they agreed to, change box 2, or withdraw it. */
-async function ConsentPanel({ me, refused }: { me: Me; refused: string | undefined }) {
+/**
+ * The player's consent: read the text they agreed to, change box 2, count in the references by
+ * level or not (whatever the consent: their matches stay), or withdraw it.
+ */
+async function ConsentPanel({
+  me,
+  refused,
+  references,
+  referencesFailed,
+}: {
+  me: Me;
+  refused: string | undefined;
+  references: { opt_out: boolean } | null;
+  referencesFailed: boolean;
+}) {
   const t = await getTranslations("settings");
   const locale = (await getLocale()) as "en" | "fr";
   const timeZone = await getTimeZone();
@@ -386,6 +420,44 @@ async function ConsentPanel({ me, refused }: { me: Me; refused: string | undefin
               ))}
             </fieldset>
           </form>
+        </>
+      )}
+      {references && (
+        <form
+          id="references"
+          action={setReferencesSetting}
+          className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3"
+        >
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold">{t("references")}</h3>
+            <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
+              {t("referencesHint")}
+            </p>
+            {referencesFailed && (
+              <p role="alert" className="mt-1 text-sm text-destructive">
+                {t("referencesFailed")}
+              </p>
+            )}
+          </div>
+          <fieldset className="m-0 inline-flex shrink-0 rounded-md border border-border bg-card p-0.5">
+            <legend className="sr-only">{t("references")}</legend>
+            {(["on", "off"] as const).map((value) => (
+              <button
+                key={value}
+                type="submit"
+                name="count"
+                value={value}
+                aria-pressed={references.opt_out === (value === "off")}
+                className={segment}
+              >
+                {t(value === "on" ? "yes" : "no")}
+              </button>
+            ))}
+          </fieldset>
+        </form>
+      )}
+      {current && (
+        <>
           <form
             action={withdrawConsent}
             className="flex flex-col items-start gap-2.5 border-t border-line-soft px-3.5 py-3"

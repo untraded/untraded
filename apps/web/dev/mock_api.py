@@ -3511,6 +3511,23 @@ def habits_put(handler: Handler, path: str, body: dict[str, Any]) -> bool:
     return True
 
 
+# Counting in the level references (`/me/settings/references`, lot R; `apps/api/src/untraded_api/
+# onboarding.py`): the player's choice, kept in memory.
+REFERENCES: dict[str, bool] = {"opt_out": False}
+
+
+def references_put(handler: Handler, path: str, body: dict[str, Any]) -> bool:
+    if path != "/me/settings/references":
+        return False
+    opt_out = body.get("opt_out")
+    if not isinstance(opt_out, bool):
+        handler.reply(422, {"detail": "opt_out"})
+    else:
+        REFERENCES["opt_out"] = opt_out
+        handler.reply(204)
+    return True
+
+
 def read_body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
     size = int(handler.headers.get("content-length") or 0)
     data: dict[str, Any] = json.loads(handler.rfile.read(size) or b"{}")
@@ -3615,6 +3632,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(303, headers={"location": f"{WEB}/admin/health"})
         if habits_get(self, path, query):
             return None
+        if path == "/me/settings/references":
+            if not self.signed_in():
+                return self.reply(401, {"detail": "not signed in"})
+            # The demo account is left out of the references (`import-demo`).
+            return self.reply(200, {"opt_out": True} if self.demo() else dict(REFERENCES))
         if path == "/me":
             if self.demo():
                 demo = me() | STATES["followed"] | {"admin": False, "can_add_source": False}
@@ -3825,6 +3847,8 @@ class Handler(BaseHTTPRequestHandler):
         if team_write(self, "PUT", self.path, body):
             return None
         if habits_put(self, self.path, body):
+            return None
+        if references_put(self, self.path, body):
             return None
         if self.path != "/me/source":
             return self.reply(404, {"detail": "not found"})
