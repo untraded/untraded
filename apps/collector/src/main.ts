@@ -3,7 +3,8 @@
 //
 // The collector (`pnpm start <command>`): follows players' Valve matches and queues their demos for the worker.
 //
-//   run [--once]   collect every COLLECTOR_INTERVAL_SECONDS (default 3600)
+//   run [--once]   collect every COLLECTOR_INTERVAL_SECONDS (default 3600); a player who just
+//                  gave their codes is collected within about half a minute
 //   login          logs the bot in once, asking for Steam Guard, and keeps its refresh token
 //   add-source     follows a player: --steam-id, --name, --share-code; the authentication
 //                  code is asked on the terminal (or PLAYER_AUTH_CODE)
@@ -29,13 +30,18 @@ import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import pg from "pg";
 import { BotHolder } from "./bot-holder.js";
-import { collect, type Deps, type Limits } from "./collect.js";
+import { collect, type Deps, type Limits, NewStarts } from "./collect.js";
 import { connectionString, PgStore } from "./db.js";
 import { type BotSession, openBotSession } from "./gc.js";
 import { secretKey } from "./secrets.js";
 import { nextShareCode } from "./share-codes.js";
 import { formatSources, sourceRef } from "./sources.js";
 import { loadState, saveState } from "./state.js";
+
+/** Between two looks at the database for a player who just gave their codes. */
+const NEW_START_POLL_MS = 30_000;
+/** How far new players are hurried: at most 10 rounds an hour beyond the usual ones. */
+const NEW_START_LIMITS = { retryMs: 5 * 60_000, perSource: 4, rounds: 10 };
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -64,8 +70,18 @@ async function bot(interactive: boolean): Promise<BotSession> {
   );
 }
 
-/** Collects once; returns whether a source stopped at a limit with more of its chain left. */
-async function round(store: PgStore, limits: Limits, held: BotHolder): Promise<boolean> {
+/**
+ * Collects once, every source or only the `hurried` ones; returns whether one of them stopped at a
+ * limit with more of its chain left.
+ */
+async function round(
+  store: PgStore,
+  limits: Limits,
+  held: BotHolder,
+  /** Players who just gave their codes, between two rounds of everyone; `keep` when the bot's
+   * session is held for the next one. */
+  hurried?: { only: ReadonlySet<string>; keep: boolean },
+): Promise<boolean> {
   const apiKey = requireEnv("STEAM_WEB_API_KEY");
   const deps: Deps = {
     store,
@@ -76,7 +92,7 @@ async function round(store: PgStore, limits: Limits, held: BotHolder): Promise<b
   };
   let more = false;
   try {
-    for (const report of await collect(deps, limits)) {
+    for (const report of await collect(deps, limits, hurried?.only)) {
       more ||= report.more === true;
       const error = report.error ? `, ${report.error}` : "";
       const full = report.full ? ", waiting for its matches on their way" : "";
@@ -84,7 +100,7 @@ async function round(store: PgStore, limits: Limits, held: BotHolder): Promise<b
     }
   } finally {
     // Kept only for the next catch-up round; a round that throws starts afresh.
-    held.endRound(more);
+    held.endRound(more || hurried?.keep === true);
   }
   return more;
 }
@@ -173,6 +189,7 @@ async function main(): Promise<void> {
       // While a player's past matches wait in their chain, rounds come this often instead.
       const catchUpMs = positiveInteger("COLLECTOR_CATCH_UP_SECONDS", 300) * 1000;
       const held = new BotHolder(() => bot(false));
+      const starts = new NewStarts((matchId) => store.hasMatch(matchId), NEW_START_LIMITS);
       while (true) {
         let more = false;
         try {
@@ -186,7 +203,20 @@ async function main(): Promise<void> {
           held.endRound(false);
           break;
         }
-        await sleep(more ? Math.min(catchUpMs, intervalMs) : intervalMs);
+        // Until the next round of everyone, players who just gave their codes do not wait for it.
+        let next = Date.now() + (more ? Math.min(catchUpMs, intervalMs) : intervalMs);
+        while (Date.now() < next) {
+          await sleep(Math.min(NEW_START_POLL_MS, Math.max(next - Date.now(), 0)));
+          try {
+            const only = await starts.among(await store.startCodes());
+            if (only.size > 0 && (await round(store, limits, held, { only, keep: more }))) {
+              more = true;
+              next = Math.min(next, Date.now() + catchUpMs);
+            }
+          } catch (error) {
+            console.error(error);
+          }
+        }
       }
     } else {
       throw new Error(

@@ -11,6 +11,8 @@ declare module "globaloffensive" {
     map?: string;
     match_duration?: number;
     team_scores?: number[];
+    /** Who the match was reserved for, as 32-bit account ids. */
+    reservation?: { account_ids?: number[] } | null;
   }
 
   export interface MatchInfo {

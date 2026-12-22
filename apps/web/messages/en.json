@@ -57,7 +57,8 @@
     "codesBroken": "Following your matches stopped: give your codes again in the Settings.",
     "codesBrokenLink": "Open the Settings",
     "waiting": "We follow your matches",
-    "waitingLead": "Your first report arrives after your next Premier session, a few minutes after its last match ends.",
+    "waitingLead": "The match of your share code goes first: its report usually shows here a few minutes after you send your codes. If it was not a Premier match, or Valve has no demo of it, your first report arrives after your next Premier session, usually within the hour.",
+    "waitingOperator": "Your first report arrives after your next Premier session, usually within the hour.",
     "waitingUpload": "Meanwhile, you can send a FACEIT, ESEA or scrim demo.",
     "waitingUploadLink": "Send a demo",
     "notFollowed": "We do not follow your matches yet",
@@ -501,7 +502,7 @@
       "unavailable": "Not analysed: the reason is on the match page",
       "ready": "Ready"
     },
-    "empty": "No match yet. New Premier matches appear here a few minutes after they end.",
+    "empty": "No match yet. New Premier matches usually appear here within an hour of their end.",
     "date": "Date",
     "map": "Map",
     "score": "Score",
@@ -1179,7 +1180,7 @@
     "codesLead": "With these two codes, our bot account fetches your Premier matches from Valve. They cannot sign in to your account.",
     "operator": "This server cannot keep the codes: the site's operator will set up following your matches. There is nothing else to do.",
     "done": "You're set: we follow your matches",
-    "doneLead": "Your first report arrives after your next Premier session, a few minutes after its last match ends.",
+    "doneLead": "The match of your share code goes first: its report usually shows here a few minutes after you send your codes. If it was not a Premier match, or Valve has no demo of it, your first report arrives after your next Premier session, usually within the hour.",
     "emailUnset": "contact address not set",
     "codesOptional": "Your team does not need them: you can give them later, from the settings.",
     "codesLater": "Go to my team"
@@ -1202,7 +1203,7 @@
     "share": {
       "label": "Share code",
       "formatHint": "Format: CSGO- then 5 blocks of 5 letters or digits.",
-      "help": "On the same page, under \"Your most recent match\". If the page shows none yet, play a Premier match in CS2, then come back.",
+      "help": "On the same page, under \"Your most recent match\". An older code, less than a month old, also gets the matches played since analysed. If the page shows none yet, play a Premier match in CS2, then come back.",
       "other": "This code goes in the other field: it is an authentication code.",
       "format": "Wrong format: a share code is written CSGO-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX.",
       "refused": "The format is right, but Steam does not know this share code, or it is more than a month old. Take your most recent match's code from the help page."

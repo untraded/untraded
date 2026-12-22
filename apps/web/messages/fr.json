@@ -57,7 +57,8 @@
     "codesBroken": "Le suivi de tes matchs s'est arrêté : redonne tes codes dans les Réglages.",
     "codesBrokenLink": "Ouvrir les Réglages",
     "waiting": "On suit tes matchs",
-    "waitingLead": "Ton premier rapport arrive après ta prochaine session Premier, quelques minutes après la fin du dernier match.",
+    "waitingLead": "Le match de ton code de partage passe en premier : son rapport s'affiche ici, en général quelques minutes après l'envoi de tes codes. S'il n'était pas en Premier, ou si Valve n'a pas sa démo, ton premier rapport arrive après ta prochaine session Premier, en général dans l'heure.",
+    "waitingOperator": "Ton premier rapport arrive après ta prochaine session Premier, en général dans l'heure.",
     "waitingUpload": "En attendant, tu peux envoyer une démo FACEIT, ESEA ou de scrim.",
     "waitingUploadLink": "Envoyer une démo",
     "notFollowed": "Nous ne suivons pas encore tes matchs",
@@ -501,7 +502,7 @@
       "unavailable": "Pas analysé : la raison est sur la page du match",
       "ready": "Prêt"
     },
-    "empty": "Aucun match pour l'instant. Tes nouveaux matchs Premier apparaissent ici quelques minutes après leur fin.",
+    "empty": "Aucun match pour l'instant. Tes nouveaux matchs Premier apparaissent ici en général dans l'heure qui suit leur fin.",
     "date": "Date",
     "map": "Carte",
     "score": "Score",
@@ -1179,7 +1180,7 @@
     "codesLead": "Avec ces deux codes, notre compte bot récupère tes matchs Premier auprès de Valve. Ils ne permettent pas de se connecter à ton compte.",
     "operator": "Ce serveur ne peut pas garder les codes : l'opérateur du site ajoutera lui-même le suivi de tes matchs. Tu n'as rien d'autre à faire.",
     "done": "C'est parti : on suit tes matchs",
-    "doneLead": "Ton premier rapport arrive après ta prochaine session Premier, quelques minutes après la fin du dernier match.",
+    "doneLead": "Le match de ton code de partage passe en premier : son rapport s'affiche ici, en général quelques minutes après l'envoi de tes codes. S'il n'était pas en Premier, ou si Valve n'a pas sa démo, ton premier rapport arrive après ta prochaine session Premier, en général dans l'heure.",
     "emailUnset": "adresse de contact non renseignée",
     "codesOptional": "Ton équipe n'en a pas besoin : tu peux les donner plus tard, depuis les réglages.",
     "codesLater": "Aller à mon équipe"
@@ -1202,7 +1203,7 @@
     "share": {
       "label": "Code de partage",
       "formatHint": "Format : CSGO- suivi de 5 blocs de 5 lettres ou chiffres.",
-      "help": "Sur la même page, sous « Ton dernier match ». Si la page n'en affiche pas encore, joue un match Premier dans CS2, puis reviens.",
+      "help": "Sur la même page, sous « Ton dernier match ». Un code plus ancien, de moins d'un mois, fait aussi analyser les matchs joués depuis. Si la page n'en affiche pas encore, joue un match Premier dans CS2, puis reviens.",
       "other": "Ce code va dans l'autre champ : c'est un code d'authentification.",
       "format": "Mauvais format : un code de partage s'écrit CSGO-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX.",
       "refused": "Le format est bon, mais Steam ne reconnaît pas ce code de partage, ou il date de plus d'un mois. Reprends celui de ton dernier match sur la page d'aide."

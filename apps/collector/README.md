@@ -11,16 +11,26 @@ The proper version of spike S0.1.
 Each round, for each enabled `ingest_source` of kind `valve_bot` whose player's account is not
 being erased:
 
-1. walks the player's share-code chain from the last known code (Steam Web API,
+1. collects the match of the code the player gave, when it is not known yet: the chain only
+   gives the matches after a code, and a new player would otherwise wait for their next match.
+   A code whose match the player did not play is set aside (`config.refused_share_code`) and
+   only starts the chain. For a source that has never succeeded, the player's matches that other
+   players already brought get their session too;
+2. walks the player's share-code chain from the last known code (Steam Web API,
    `GetNextMatchSharingCode`), at most `MAX_MATCHES_PER_RUN` new codes, and no more than leaves
    `MAX_MATCHES_IN_FLIGHT` of the player's matches between recorded and parsed (a player at the
    limit is skipped until the worker catches up);
-2. asks the Game Coordinator, through a bot account, for each new match's demo URL (the bot
+3. asks the Game Coordinator, through a bot account, for each new match's demo URL (the bot
    asks for the free CS2 license itself if it does not own it);
-3. records the match (`match`, `match_source`) and its `download` job in one transaction, and
+4. records the match (`match`, `match_source`) and its `download` job in one transaction, and
    moves the known code forward. The worker downloads, parses and analyses it: a match played
    less than 12 hours ago before the backfill of past matches (migration 0024). A match Valve has
    no demo for is recorded `unavailable`, without a job.
+
+Between two rounds, the collector looks every 30 seconds for players who just gave a code, and
+collects them alone, at once, in at most 10 such rounds an hour (Steam limits the bot's logons).
+When the Game Coordinator does not answer for that match, it is asked again 5 minutes later, 3
+times in all; then only the chain counts. In a round of everyone, these players go last.
 
 A match another followed player already brought is not asked again. A failure on a match keeps
 the known code before it, so the next round retries it. A broken chain (412: code older than a
@@ -67,7 +77,7 @@ To manage the followed players (`--source <id>`, or `--steam-id` when the player
 
 ```bash
 pnpm start sources                                       # id, player, state, known code, last round, error
-pnpm start update-source --steam-id 7656119... --share-code CSGO-...  # restart the chain there
+pnpm start update-source --steam-id 7656119... --share-code CSGO-...  # restart the chain there, with that match first
 pnpm start update-source --steam-id 7656119... --auth-code            # asks for a new authentication code
 pnpm start pause-source --steam-id 7656119...            # resume-source to follow them again
 pnpm start remove-source --steam-id 7656119... --yes

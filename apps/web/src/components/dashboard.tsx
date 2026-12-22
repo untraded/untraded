@@ -15,6 +15,7 @@ import {
 import { Loading, Skeleton, SkeletonLine, slots } from "@/components/skeleton";
 import { buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
+import { RefreshWhile } from "@/components/upload/refresh-while";
 import type { Locale, Tone } from "@/i18n/locale";
 import {
   type Advice,
@@ -81,7 +82,11 @@ export async function Dashboard({ me, tone }: { me: Me; tone: Tone }) {
           </Loading>
         }
       >
-        <Sessions tone={tone} followed={onboardingStep(me) !== "codes"} />
+        <Sessions
+          tone={tone}
+          followed={onboardingStep(me) !== "codes"}
+          collected={me.source?.enabled === true}
+        />
       </Suspense>
     </div>
   );
@@ -149,8 +154,16 @@ async function PendingPanel() {
 
 /** The latest session's report and what follows it, or the wait for a first session. A team
  * member may not have given their codes (`followed` false): then nothing is collected, and the
- * wait says so. */
-async function Sessions({ tone, followed }: { tone: Tone; followed: boolean }) {
+ * wait says so. `collected`: the collector has their codes; else the operator follows them. */
+async function Sessions({
+  tone,
+  followed,
+  collected,
+}: {
+  tone: Tone;
+  followed: boolean;
+  collected: boolean;
+}) {
   const [sessions, t, actions] = await Promise.all([
     findSessions(0),
     getTranslations("dashboard"),
@@ -168,9 +181,11 @@ async function Sessions({ tone, followed }: { tone: Tone; followed: boolean }) {
     const faceit = (await findExtension())?.enabled === true;
     return (
       <>
+        {/* Their first match is on its way: the report shows by itself. */}
+        <RefreshWhile active={collected} seconds={20} minutes={30} />
         <Panel title={t(followed ? "waiting" : "notFollowed")} bodyClassName={HEAD_BODY}>
           <p className="max-w-prose text-muted-foreground">
-            {t(followed ? "waitingLead" : "notFollowedLead")}
+            {t(collected ? "waitingLead" : followed ? "waitingOperator" : "notFollowedLead")}
           </p>
           {!followed && (
             <Link href="/welcome" className={cn(buttonVariants({ size: "sm" }), "mt-3 w-fit")}>
