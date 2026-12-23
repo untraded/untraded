@@ -3,14 +3,16 @@
 """The user's play sessions and their report, as the worker computed them (`play_session`).
 
 A session groups matches with at most one hour between the end of one and the start of the
-next; its report compares it with the player's own 30 days before. Totals (kills, damage...)
-are compared per round (`basis = per_round`).
+next; its report compares it with the player's own 30 days before, in the session's mode when they
+hold enough of it (`Reference.modes`), else with players of the same level in that mode. Totals
+(kills, damage...) are compared per round (`basis = per_round`).
 """
 
 # No `from __future__ import annotations`: FastAPI reads the dependencies from the annotations.
 
 import datetime as dt
 import uuid
+from collections import Counter
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -103,6 +105,8 @@ class SessionSummary(BaseModel):
     headlines: list[Comparison]
     maps: list[PlayedMap]
     """Its matches in the order played."""
+    modes: list[str]
+    """The modes of its matches (`premier`, `faceit`, `esea`, `scrim`), the most played first."""
     top_priority: TopPriority | None
     """Null when no rule fired on the session."""
 
@@ -115,11 +119,16 @@ class SessionList(BaseModel):
 
 class Reference(BaseModel):
     kind: str
-    """`self` (the player's own days before), `level` (players of the same rating band, pooled
-    anonymously) or `none` (too little history, no level published)."""
+    """`self` (the player's own days before), `level` (players of the same level in the session's
+    mode, pooled anonymously) or `none` (too little history, no level published)."""
+    modes: list[str]
+    """The modes of the reference's matches: one, the session's own when they are enough; several
+    when it mixes them (`self` only). Empty without a reference, and for a `self` reference
+    computed before the modes were noted."""
     level_low: int | None
     level_high: int | None
-    """The ratings pooled, for `level`."""
+    """The levels pooled, for `level`: Premier ratings, or FACEIT ELOs when `modes` is `faceit`.
+    A band's bounds, as the habits give them: never the player's own ELO."""
     since: dt.date
     until: dt.date
     """Inclusive: the day before the session."""
@@ -276,7 +285,8 @@ SELECT sm.session_id, m.id, m.map,
             WHEN (mp.team = 'A') = (m.score_a > m.score_b) THEN 'win'
             ELSE 'loss' END,
        CASE WHEN mp.team = 'A' THEN m.score_a ELSE m.score_b END,
-       CASE WHEN mp.team = 'A' THEN m.score_b ELSE m.score_a END
+       CASE WHEN mp.team = 'A' THEN m.score_b ELSE m.score_a END,
+       m.mode::text
 FROM play_session_match sm
 JOIN play_session s ON s.id = sm.session_id
 JOIN match m ON m.id = sm.match_id
@@ -291,15 +301,20 @@ FROM advice WHERE session_id = ANY(%(sessions)s) AND priority = 1
 """
 
 
-def _extras(
-    conn: ConnDep, sessions: list[uuid.UUID]
-) -> tuple[dict[uuid.UUID, list[PlayedMap]], dict[uuid.UUID, TopPriority]]:
-    """The matches and the first priority of each session, in one query each."""
+Extras = tuple[
+    dict[uuid.UUID, list[PlayedMap]], dict[uuid.UUID, TopPriority], dict[uuid.UUID, list[str]]
+]
+
+
+def _extras(conn: ConnDep, sessions: list[uuid.UUID]) -> Extras:
+    """The matches with their modes, and the first priority of each session, in one query each."""
     played: dict[uuid.UUID, list[PlayedMap]] = {s: [] for s in sessions}
+    modes: dict[uuid.UUID, Counter[str]] = {s: Counter() for s in sessions}
     for r in conn.execute(PLAYED, {"sessions": sessions}):
         played[r[0]].append(
             PlayedMap(match_id=r[1], map=r[2], result=r[3], my_score=r[4], their_score=r[5])
         )
+        modes[r[0]][r[6]] += 1
     top = {
         r[0]: TopPriority(
             rule_id=r[1],
@@ -311,13 +326,14 @@ def _extras(
         )
         for r in conn.execute(TOP, {"sessions": sessions})
     }
-    return played, top
+    # On a tie, the mode played first.
+    return played, top, {s: [m for m, _ in found.most_common()] for s, found in modes.items()}
 
 
 def _summary(
     row: tuple[Any, ...],
     comparisons: list[Comparison],
-    extras: tuple[dict[uuid.UUID, list[PlayedMap]], dict[uuid.UUID, TopPriority]],
+    extras: Extras,
 ) -> dict[str, Any]:
     by_id = {c.metric_id: c for c in comparisons}
     return {
@@ -333,6 +349,7 @@ def _summary(
         "headlines": [by_id[m] for m in HEADLINES if m in by_id],
         "maps": extras[0].get(row[0], []),
         "top_priority": extras[1].get(row[0]),
+        "modes": extras[2].get(row[0], []),
     }
 
 
@@ -419,6 +436,8 @@ def get_session(
         **_summary(row, comparisons, _extras(conn, [session_id])),
         reference=Reference(
             kind=window[5],
+            # A level reference written before the modes were noted was Premier's.
+            modes=params.get("reference_modes") or (["premier"] if window[5] == "level" else []),
             level_low=window[6],
             level_high=window[7],
             since=window[0],

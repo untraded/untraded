@@ -14,8 +14,16 @@ is also in the reference of the sessions of the `window_days` that follow it: wh
 (a demo sent days after it was played), the job queues a `session` job for each of those sessions
 too (payload `"follow": false`, so they do not queue others in turn).
 
-Without enough history of their own, the player is compared with players of the same Premier
-rating band (`levels`), and failing that with nothing: the report then shows the session alone.
+A session whose matches are all of one mode is compared with the player's own matches **of that
+mode** when they are enough; else, and for a session that mixes modes, with those of every mode
+(`params.reference_modes` says which the reference holds, and the report names them). Without
+enough history of their own, the player is compared with players of the same level in the session's
+mode (`levels`): the Premier rating band for a Premier session, the FACEIT ELO band for a FACEIT
+one, never one for the other, and no level for another mode or a mix. Failing that, with nothing:
+the report then shows the session alone. A FACEIT ELO is only read once FACEIT confirmed the match
+(`faceit_check`), often after the report: the session is then computed again
+(`faceit_check.queue_leveled`).
+A session computed again with the same matches keeps its id, so a link to its report still works.
 Its findings (`advice`) follow, against the same reference. A player who turned on the report
 that comes to them gets it once the session is over (`notify.schedule`).
 """
@@ -55,6 +63,9 @@ class ChosenReference:
     rounds: int
     level_low: int | None = None
     level_high: int | None = None
+    modes: tuple[str, ...] = ()
+    """The modes of the reference's matches, sorted: several when it mixes them, none without a
+    reference."""
 
 
 @dataclass(frozen=True)
@@ -64,6 +75,14 @@ class PlayedMatch:
     started_at: dt.datetime
     ended_at: dt.datetime
     prefix: str
+    mode: str
+    """`match.mode`: `premier`, `faceit`, `esea`, `scrim`..."""
+
+
+def one_mode(matches: Sequence[PlayedMatch]) -> str | None:
+    """The mode of a session's matches when they all share one, else None."""
+    modes = {m.mode for m in matches}
+    return modes.pop() if len(modes) == 1 else None
 
 
 def session_rank(
@@ -79,6 +98,36 @@ def session_rank(
         (steam_id, list(match_ids)),
     ).fetchone()
     return int(ranked[0]) if ranked else None
+
+
+def session_elo(
+    conn: psycopg.Connection[Any], steam_id: int, match_ids: Sequence[uuid.UUID]
+) -> int | None:
+    """The player's FACEIT ELO in the most recent match of `match_ids` that FACEIT confirmed. It
+    only picks their band: the report never holds it."""
+    known = conn.execute(
+        """
+        SELECT mp.faceit_elo FROM match_player mp JOIN match m ON m.id = mp.match_id
+        WHERE mp.steam_id = %s AND mp.match_id = ANY(%s) AND mp.faceit_elo IS NOT NULL
+        ORDER BY m.played_at DESC LIMIT 1
+        """,
+        (steam_id, list(match_ids)),
+    ).fetchone()
+    return int(known[0]) if known else None
+
+
+def session_level(
+    conn: psycopg.Connection[Any], steam_id: int, match_ids: Sequence[uuid.UUID], mode: str | None
+) -> pl.DataFrame:
+    """The level reference of a session of `mode` (`levels.level_reference`): by the Premier rating
+    or by the FACEIT ELO. Empty for another mode or a mix: no level is published for them, and a
+    FACEIT match is not judged against Premier players."""
+    level = None
+    if mode == "premier":
+        level = session_rank(conn, steam_id, match_ids)
+    elif mode == "faceit":
+        level = session_elo(conn, steam_id, match_ids)
+    return levels.level_reference(conn, level, "faceit" if mode == "faceit" else "premier")
 
 
 def sessions_of(matches: Sequence[PlayedMatch]) -> list[list[PlayedMatch]]:
@@ -175,16 +224,8 @@ class SessionJob:
         first_day = start.date() - dt.timedelta(days=self.window_days)
         window = [m for m in played if first_day <= m.started_at.date() < start.date()]
         tables = [self._tables(m) for m in [*session, *window]]
-        comparison = reference.compare_to_self(
-            tables,
-            steam_id,
-            {m.sha256 for m in session},
-            window_days=self.window_days,
-            min_matches=self.min_matches,
-            min_rounds=self.min_rounds,
-            min_spread_matches=self.min_spread_matches,
-        )
-        chosen = self._reference(conn, steam_id, session, comparison)
+        comparison, modes = self._compare(steam_id, session, window, tables)
+        chosen = self._reference(conn, steam_id, session, comparison, modes)
         # Read before `_save`: deleting the sessions it replaces deletes their votes.
         votes = advice.votes_on_sessions_of(conn, steam_id, [m.id for m in session])
         session_id = self._save(conn, steam_id, session, comparison, chosen)
@@ -210,6 +251,37 @@ class SessionJob:
                     {"steam_id": str(steam_id), "match_id": str(later[0].id), "follow": False},
                 )
 
+    def _compare(
+        self,
+        steam_id: int,
+        session: Sequence[PlayedMatch],
+        window: Sequence[PlayedMatch],
+        tables: Sequence[dict[str, pl.DataFrame]],
+    ) -> tuple[reference.SelfComparison, tuple[str, ...]]:
+        """The session against the player's own matches of `window`, and the modes of those: the
+        session's mode alone when it has one and holds enough of them, else every mode. `tables`
+        are those of `session`, then of `window`."""
+
+        def against(kept: Sequence[bool]) -> reference.SelfComparison:
+            before = [t for t, keep in zip(tables[len(session) :], kept, strict=True) if keep]
+            return reference.compare_to_self(
+                [*tables[: len(session)], *before],
+                steam_id,
+                {m.sha256 for m in session},
+                window_days=self.window_days,
+                min_matches=self.min_matches,
+                min_rounds=self.min_rounds,
+                min_spread_matches=self.min_spread_matches,
+            )
+
+        mode = one_mode(session)
+        same = [m.mode == mode for m in window]
+        if self.min_matches <= sum(same) < len(window):
+            comparison = against(same)
+            if comparison.enough:
+                return comparison, (str(mode),)
+        return against([True] * len(window)), tuple(sorted({m.mode for m in window}))
+
     def _registered(self, conn: psycopg.Connection[Any], steam_id: int) -> bool:
         """Whether the player has an account not marked deleted. The lock makes `erase_player`,
         which locks the account first, wait until this job commits: it then deletes what the job
@@ -226,17 +298,21 @@ class SessionJob:
         steam_id: int,
         session: Sequence[PlayedMatch],
         comparison: reference.SelfComparison,
+        modes: tuple[str, ...],
     ) -> ChosenReference:
-        """The player's own 30 days when they are enough; else players of the same level; else
-        none (the report shows the session alone)."""
+        """The player's own 30 days when they are enough (`modes`: those `comparison` holds); else
+        players of the same level in the session's mode; else none (the report shows the session
+        alone)."""
         if comparison.enough:
             return ChosenReference(
                 "self",
                 comparison.values,
                 comparison.reference_matches,
                 comparison.reference_rounds,
+                modes=modes,
             )
-        level = levels.level_reference(conn, session_rank(conn, steam_id, [m.id for m in session]))
+        mode = one_mode(session)
+        level = session_level(conn, steam_id, [m.id for m in session], mode)
         values = comparison.values.select("metric", "version", "basis", "session")
         if level.is_empty():
             return ChosenReference(
@@ -277,13 +353,14 @@ class SessionJob:
             int(first["rounds"]),
             int(first["used_low"]),
             int(first["used_high"]),
+            modes=(str(mode),),
         )
 
     def _played(self, conn: psycopg.Connection[Any], steam_id: int) -> list[PlayedMatch]:
         rows = conn.execute(
             f"""
             SELECT m.id, m.sha256, m.played_at, coalesce(m.ended_at, m.played_at),
-                   m.parquet_prefix
+                   m.parquet_prefix, m.mode::text
             FROM match m JOIN match_player mp ON mp.match_id = m.id AND mp.steam_id = %s
             WHERE m.status = 'ready' AND m.played_at IS NOT NULL AND m.parquet_prefix IS NOT NULL
               AND {credited("m.id", "mp.steam_id")}
@@ -291,7 +368,7 @@ class SessionJob:
             """,
             (steam_id,),
         ).fetchall()
-        return [PlayedMatch(r[0], r[1].strip(), r[2], r[3], r[4]) for r in rows]
+        return [PlayedMatch(r[0], r[1].strip(), r[2], r[3], r[4], r[5]) for r in rows]
 
     def _tables(self, match: PlayedMatch) -> dict[str, pl.DataFrame]:
         tables = self.store.read_tables(match.prefix)
@@ -315,6 +392,19 @@ class SessionJob:
         # recorded yet (a new version, and no match parsed since the update).
         load.register_metrics(conn)
         ids = [m.id for m in session]
+        # The same session computed again keeps its id: a link to its report still leads to it.
+        known = conn.execute(
+            """
+            SELECT s.id FROM play_session s JOIN play_session_match sm ON sm.session_id = s.id
+            WHERE s.steam_id = %s AND EXISTS (
+                SELECT 1 FROM play_session_match o
+                WHERE o.session_id = s.id AND o.match_id = ANY(%s)
+            )
+            GROUP BY s.id HAVING count(*) = %s AND bool_and(sm.match_id = ANY(%s))
+            ORDER BY s.id LIMIT 1
+            """,
+            (steam_id, ids, len(ids), ids),
+        ).fetchone()
         # Sessions this one replaces: any holding one of its matches (two sessions joined by a
         # match played between them, or the same session recomputed).
         conn.execute(
@@ -328,13 +418,15 @@ class SessionJob:
         )
         row = conn.execute(
             """
-            INSERT INTO play_session (steam_id, started_at, ended_at, matches, rounds,
+            INSERT INTO play_session (id, steam_id, started_at, ended_at, matches, rounds,
                                       reference_from, reference_to, reference_matches,
                                       reference_rounds, enough, params, reference_kind,
                                       reference_level_low, reference_level_high)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id
+            VALUES (coalesce(%s, gen_random_uuid()), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s) RETURNING id
             """,
             (
+                known[0] if known else None,
                 steam_id,
                 session[0].started_at,
                 max(m.ended_at for m in session),
@@ -351,6 +443,7 @@ class SessionJob:
                         "min_matches": self.min_matches,
                         "min_rounds": self.min_rounds,
                         "gap_minutes": GAP.total_seconds() / 60,
+                        "reference_modes": list(chosen.modes),
                     }
                     # `backfill-spread` leaves alone a session that carries this key. A session
                     # against a level may have been written before the band's spread was

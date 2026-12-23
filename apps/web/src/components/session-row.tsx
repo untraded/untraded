@@ -4,6 +4,7 @@ import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
 import { MapChips } from "@/components/map-chips";
+import { sessionModes } from "@/components/reference";
 import { SkeletonLine, slots } from "@/components/skeleton";
 import type { Locale } from "@/i18n/locale";
 import type { Comparison, SessionSummary } from "@/lib/api";
@@ -75,8 +76,8 @@ export async function SessionRowsHeader() {
 }
 
 /**
- * One session in a list, as a link to its report: the day and hours, the record and the maps
- * with their result on one line, then the four key figures with their signed gap to the
+ * One session in a list, as a link to its report: the day and hours, the record, the mode and the
+ * maps with their result on one line, then the four key figures with their signed gap to the
  * reference (an arrow and the word for assistive technologies, never the colour alone).
  */
 export async function SessionRow({ session }: { session: SessionSummary }) {
@@ -86,6 +87,7 @@ export async function SessionRow({ session }: { session: SessionSummary }) {
     getLocale() as Promise<Locale>,
     getTimeZone(),
   ]);
+  const modes = await sessionModes(session.modes, locale);
   const record =
     session.wins > session.losses ? "better" : session.losses > session.wins ? "worse" : "same";
   return (
@@ -109,6 +111,7 @@ export async function SessionRow({ session }: { session: SessionSummary }) {
           <span className={cn("shrink-0 text-sm font-semibold tabular-nums", trendClass(record))}>
             {t("record", { wins: session.wins, losses: session.losses, ties: session.ties })}
           </span>
+          {modes && <span className="shrink-0 text-xs text-muted-foreground">{modes}</span>}
           <ul aria-label={t("mapsPlayed")} className="sr-only">
             {session.maps.map((played) => (
               <li key={played.match_id}>

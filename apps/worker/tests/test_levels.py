@@ -394,3 +394,8 @@ def test_faceit_references_count_the_verified_matches_by_elo(
     assert stored == [("faceit", 2_250, 2_500, pytest.approx(1.0), 16 * 20)]
     levels.compute_all(conn)
     assert conn.execute("SELECT count(*) FROM level_reference").fetchone() == (1,)
+    # An ELO finds its band by the FACEIT width, and only among the FACEIT references.
+    assert levels.level_reference(conn, 2_300, "faceit")["value"].to_list() == [pytest.approx(1.0)]
+    assert levels.level_reference(conn, 2_200, "faceit").is_empty()
+    assert levels.level_reference(conn, 2_300, "premier").is_empty()
+    assert levels.level_reference(conn, None, "faceit").is_empty()

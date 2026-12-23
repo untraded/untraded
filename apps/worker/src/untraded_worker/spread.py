@@ -4,8 +4,7 @@
 `untraded-worker backfill-spread` (migration 0015).
 
 It writes `play_session_metric.reference_p10` and `reference_p90` and nothing else: no session is
-recomputed, so no session changes its id (a `reanalyze --force` would, and an old report link
-would lead to the 404 page), and the report, the priorities and the votes stay as they are. It
+recomputed, and the report, the priorities and the votes stay as they are. It
 can be run again: it only visits sessions with a metric row of the current version that has a
 reference and no spread, never overwrites a spread, and marks each session it has visited
 (`params.min_spread_matches`, the key the session job writes too) so that one whose band cannot
@@ -20,9 +19,10 @@ session against a level either, for the same reason (it may predate the band's s
   uses (`untraded.reference.spread`). Fewer than `min_spread_matches` matches: nothing.
 - A session against **a level** gets the `p10` and `p90` of the player's band in `level_reference`
   as published now; the level references are recomputed first, since the rows written before the
-  migration have none. The band is the player's rating in the session's most recent rated match,
-  as in the session job. The `reference` of the session stays the value it had then: a level
-  reference moves every hour, so the band may not be centred on it to the decimal.
+  migration have none. The band is the player's rating (or FACEIT ELO) in the session's most
+  recent match that has one, in the mode the session was compared in, as in the session job.
+  The `reference` of the session stays the value it had then: a level reference moves every hour,
+  so the band may not be centred on it to the decimal.
 
 A metric row whose version is no longer the current one stays without a spread: its reference
 was computed by a formula that is not the one now.
@@ -40,13 +40,14 @@ import psycopg
 
 from untraded import reference
 from untraded_worker import levels
-from untraded_worker.sessions import PlayedMatch, SessionJob, session_rank
+from untraded_worker.sessions import PlayedMatch, SessionJob, session_level
 from untraded_worker.store import LocalStore
 
 log = logging.getLogger("untraded.worker")
 
 TODO = """
-SELECT s.id, s.steam_id, s.reference_kind, s.reference_from, s.reference_to
+SELECT s.id, s.steam_id, s.reference_kind, s.reference_from, s.reference_to,
+       coalesce(s.params->'reference_modes'->>0, 'premier')
 FROM play_session s
 JOIN app_user u ON u.steam_id = s.steam_id AND u.deleted_at IS NULL
 WHERE s.reference_kind IN ('self', 'level')
@@ -92,13 +93,15 @@ def backfill(
     """Returns how many sessions got at least one spread. `refresh_levels` recomputes the level
     references first, when a session is against a level."""
     sessions = conn.execute(TODO, {"min_matches": min_spread_matches}).fetchall()
-    if refresh_levels and any(kind == "level" for _, _, kind, _, _ in sessions):
-        levels.compute_levels(conn)
+    if refresh_levels:
+        # A session against a level written before the modes were noted was against Premier.
+        for level_mode in sorted({row[5] for row in sessions if row[2] == "level"}):
+            levels.compute_levels(conn, level_mode)
     job = SessionJob(store)
     played: dict[int, list[PlayedMatch]] = {}
     per_match: dict[tuple[int, uuid.UUID], pl.DataFrame | None] = {}
     filled = 0
-    for session_id, steam_id, kind, first, last in sessions:
+    for session_id, steam_id, kind, first, last, mode in sessions:
         members = [
             row[0]
             for row in conn.execute(
@@ -133,7 +136,7 @@ def backfill(
                     ]
                     sql = UPDATE_SELF
                 else:
-                    level = levels.level_reference(conn, session_rank(conn, steam_id, members))
+                    level = session_level(conn, steam_id, members, mode)
                     visited = not level.is_empty()  # no band published yet: try again later
                     params = [
                         (_finite(p10), _finite(p90), session_id, metric, version, basis)

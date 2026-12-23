@@ -18,8 +18,9 @@ counts. For each FACEIT match parsed (`ready`) and not checked yet:
   (`/players?game=cs2&game_player_id=`), close to the match's (imports are less than 28 days old):
   `match_player.faceit_elo`. An erased player (opted out of the references, and no user any more)
   gets none, and FACEIT is not asked about them; a user who opted out keeps theirs, which
-  `levels` leaves out of the references while they stay out. One that does not agree gets the
-  first `reason` found, and stays its players' match: it only counts for no reference.
+  `levels` leaves out of the references while they stay out. The users' sessions left without a
+  reference are then computed again (`queue_leveled`). One that does not agree gets the first
+  `reason` found, and stays its players' match: it only counts for no reference.
 
 The users who consent to the analysis and played a FACEIT match in the last 30 days also get
 their current ELO (`faceit_elo`), which places them in a FACEIT band (`my_faceit_elo`): their own,
@@ -39,13 +40,14 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import time
+import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import psycopg
 
-from untraded_worker import faceit_data
+from untraded_worker import faceit_data, queue
 from untraded_worker.faceit_data import MapStats, MatchInfo
 
 log = logging.getLogger("untraded.worker")
@@ -196,6 +198,35 @@ def recheck(conn: psycopg.Connection[Any], reasons: Iterable[str]) -> int:
     return conn.execute(
         "DELETE FROM faceit_match_check WHERE NOT verified AND reason = ANY(%s)", (wanted,)
     ).rowcount
+
+
+def queue_leveled(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
+    """Queues again the sessions without a reference that hold the match, now that its players'
+    FACEIT ELO is known, when their band is published; returns how many. Called once per match,
+    as it is verified. A session with a reference stays as it is, and so do those of a user who
+    withdrew their consent to the analysis."""
+    players = conn.execute(
+        """
+        SELECT s.steam_id FROM play_session s
+        JOIN play_session_match sm ON sm.session_id = s.id
+        JOIN app_user u ON u.steam_id = s.steam_id AND u.deleted_at IS NULL
+        JOIN consent_current cc ON cc.user_id = u.id AND cc.analysis
+        JOIN match_player mp ON mp.match_id = sm.match_id AND mp.steam_id = s.steam_id
+        WHERE sm.match_id = %s AND s.reference_kind = 'none' AND EXISTS (
+            SELECT 1 FROM level_reference l
+            WHERE l.mode = 'faceit' AND mp.faceit_elo >= l.band_low AND mp.faceit_elo < l.band_high
+        )
+        """,
+        (match_id,),
+    ).fetchall()
+    for (steam_id,) in players:
+        queue.enqueue(
+            conn,
+            "session",
+            # Its own reference is the one that changes, not that of the sessions after it.
+            {"steam_id": str(steam_id), "match_id": str(match_id), "follow": False},
+        )
+    return len(players)
 
 
 PENDING = """
@@ -380,6 +411,8 @@ class Checker:
                         (elo, read_at, match_id, steam),
                     )
             self._record(match_id, faceit_id, None)
+            # Their report came first, without a reference: it can now have their level's.
+            queue_leveled(self.conn, match_id)
         return None
 
     def elo(self, steam: int) -> tuple[int | None, dt.datetime]:

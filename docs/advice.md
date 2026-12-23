@@ -21,8 +21,8 @@ What the player always does over 30 days, against a level, is not a session's fi
 
 A session is compared with, in this order:
 
-1. **the player's own 30 days** before it, once they hold at least 5 matches and 100 rounds (`untraded.reference`);
-2. else **players of the same level**: every player of the collected Premier matches in the same Premier rating band of 2,500 points (`level_reference`, recomputed by the worker every hour when it is idle). The player's band is that of their rating in the session's most recent rated match. These are anonymous aggregates, computed as follows:
+1. **the player's own 30 days** before it, once they hold at least 5 matches and 100 rounds (`untraded.reference`): the matches of the session's mode (Premier, FACEIT, ESEA, scrim) when those alone reach both minimums, else the matches of every mode;
+2. else **players of the same level in the session's mode** (`level_reference`, recomputed by the worker every hour when it is idle): for a Premier session, every player of the collected Premier matches in the same Premier rating band of 2,500 points; for a FACEIT session, every player of the verified FACEIT matches in the same band of 250 FACEIT ELO (`docs/habits.md`, "FACEIT references"). The player's band is that of their rating, or their ELO, in the session's most recent match that has one. These are anonymous aggregates, computed as follows:
    - players who opted out are left out (`player.benchmark_opt_out`: a player sets it in their settings, `PUT /me/settings/references`, and erasure sets it, kept with the Steam ID until that account signs up again and chooses otherwise), from the next rebuild, in Premier and FACEIT alike;
    - a band needs at least 300 (player, match) rows and **20 distinct players**, and is widened one step on each side until it has them;
    - totals are compared per round (sum ÷ rounds), the other metrics by the median of the per-match values;
@@ -30,11 +30,15 @@ A session is compared with, in this order:
    - the **spread** (`p10`, `p90`) is the 10th and 90th percentile of the per-match values (totals per round), by linear interpolation, published only for a metric with at least 300 values from at least 20 players, an effective number of players of at least 15 (20 equal contributors count 20, a few heavy ones count few) and none holding more than 10 % (so no player's own percentiles are published); infinite values are left out;
 3. else nothing: the report shows the session alone and says what is missing.
 
-The worker also publishes FACEIT references (`mode = 'faceit'`), by FACEIT ELO in bands of 250, from the FACEIT matches whose demo agrees with FACEIT's own statistics, under the same guards (`docs/habits.md`, "FACEIT references"). The habits use them; session reports compare with Premier bands only.
+**The mode.** A session has a mode when all its matches share it. One that mixes modes is compared with the player's matches of every mode, and with no level: its figures belong to neither. A FACEIT session is never compared with Premier players, nor the reverse, and ESEA and scrims have no level. `reference.modes` holds the modes of the reference's matches; when it is not the session's own mode alone, the report says so and why. A report computed before the modes were noted gives none, or Premier when it is against a level (there was no other).
+
+**A FACEIT ELO comes after the report**: the worker reads it from FACEIT once it has checked the match, when it is idle. A session that has no reference by then is computed again, once, as the match is checked, if the band of that ELO is published then. `untraded-worker reanalyze --force` does it for the matches checked before. A match FACEIT did not confirm gives no ELO, so no level. The report names the band pooled, as the habits do, never the player's ELO.
+
+A session computed again with the same matches keeps its id (a link to its report still works) and its votes, as below.
 
 Each metric of the report also carries the **spread** of its reference, `reference_p10` and `reference_p90` (same unit and basis as `reference`): the range of an ordinary match, from the per-match values of the player's own matches (at least 10), or of the level's pooled rows. It is `null` when the reference is not shown or rests on too few matches. Findings do not use it. A session is about two matches and so less dispersed than one match: read its place in the band with care.
 
-The report always names its reference ("your 14 matches from … to …", or "Premier players rated 15,000–22,500, 812 player-matches").
+The report always names its reference ("your 14 FACEIT matches from … to …", "your 14 matches, FACEIT and Premier together", "Premier players rated 15,000–22,500, 812 player-matches", or "FACEIT players from 2,000 to 2,750 ELO").
 
 ## How a rule fires
 
@@ -52,7 +56,7 @@ The test is skipped, so a finding is never a clear signal, in three cases: patte
 
 **The evidence is what the metric counts.** Each rule's events apply the metric's own filter and parameters (trade window, isolation radius, minimum blind…), and the tests check the counts match on every fixture.
 
-**Pattern rules** look at the session and the days before it (the same 30-day window as the reference) together, and compare nothing: for example, a zone that holds a recurring share of the player's untraded deaths (`pos.recurring_death_spot`). Such a rule fires when the session holds at least `advice.min_events` of those events. It keeps one spot per finding, the map, side and zone where most of the session's events fall, and shows the session's deaths there.
+**Pattern rules** look at the session and the days before it (the same 30-day window as the reference, in every mode whatever the mode of the reference) together, and compare nothing: for example, a zone that holds a recurring share of the player's untraded deaths (`pos.recurring_death_spot`). Such a rule fires when the session holds at least `advice.min_events` of those events. It keeps one spot per finding, the map, side and zone where most of the session's events fall, and shows the session's deaths there.
 
 ## Priorities
 
