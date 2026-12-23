@@ -3,10 +3,11 @@
 """Erases a player who asked for it, or whom an admin removed (`erase_player` job).
 
 Afterwards the player is what any non-registered player of a match is:
-- their account goes with everything tied to it: sources and their encrypted codes, consents,
-  sign-in sessions, votes, invitation (or request for one), personal workspace, the browser
-  extension's token, the FACEIT ids of their uploads, and their notifications: switches, push
-  devices, Discord link and the record of what was sent to them;
+- their account goes with everything tied to it: sources and their encrypted codes, those of the
+  matches whose demo is still asked for included (`demo_request`), consents, sign-in sessions,
+  votes, invitation (or request for one), personal workspace, the browser extension's token, the
+  FACEIT ids of their uploads, and their notifications: switches, push devices, Discord link and
+  the record of what was sent to them;
 - their play sessions, advice and aggregates go too, and so does their FACEIT ELO (in the
   matches that stay, and the worker's cache of FACEIT's answers);
 - they leave every team: memberships, roster rows (history included) and followed-player rows go,

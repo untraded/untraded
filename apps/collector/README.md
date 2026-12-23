@@ -24,13 +24,46 @@ being erased:
    asks for the free CS2 license itself if it does not own it);
 4. records the match (`match`, `match_source`) and its `download` job in one transaction, and
    moves the known code forward. The worker downloads, parses and analyses it: a match played
-   less than 12 hours ago before the backfill of past matches (migration 0024). A match Valve has
-   no demo for is recorded `unavailable`, without a job.
+   less than 12 hours ago before the backfill of past matches (migration 0024). A match Valve gives
+   no link for is recorded `pending`, without a job, and the chain goes on;
+5. asks again for the matches whose demo is still awaited and due, in the same bot session (below).
 
 Between two rounds, the collector looks every 30 seconds for players who just gave a code, and
 collects them alone, at once, in at most 10 such rounds an hour (Steam limits the bot's logons).
-When the Game Coordinator does not answer for that match, it is asked again 5 minutes later, 3
-times in all; then only the chain counts. In a round of everyone, these players go last.
+When the Game Coordinator does not answer for that match, or says nothing about it, it is asked
+again 5 minutes later, 3 times in all; then only the chain counts. In a round of everyone, these players go last.
+
+### A demo Valve does not give yet
+
+Valve sometimes answers without a link, or with a link that answers 404 or 410. The match then waits
+as `pending` and is asked for again: 10 minutes later, then after twice as long each time (12 hours
+at most), and a last time 48 hours after it was found. Then it is `unavailable`, for good. The
+schedule is `next_demo_ask()` in the database (migration 0034). Asks are made at the end of the
+rounds, so one that is due waits for the next round (`COLLECTOR_INTERVAL_SECONDS`, sooner while a
+player catches up): at most 20 a round, the last match played first, and after them those whose last
+ask had no answer.
+Matches already `unavailable` before that migration are not asked for again.
+
+- `demo_request` holds what it takes: the match's share code, encrypted like the authentication
+  codes, the number of asks and the next date. The row goes as soon as the match is settled
+  (downloaded, failed or given up), and with the player's source or account.
+- Before anything is written, the source must still be followed and the player's consent not
+  withdrawn. A withdrawal ends the requests at the next round; a pause suspends them, and they
+  end 72 hours after the match was found.
+- A request the Game Coordinator does not answer never gives a match up: it is tried again later,
+  after the others, for one more day after the 48 hours.
+- Every answer is logged by its shape, to learn when Valve has demos: `ask 2, link no, match age 1.5
+  h, 24 round(s), present: ..., absent: ...`. Never a share code, a Steam ID or a link.
+
+### Sparing Steam
+
+A pause follows every request to the Steam Web API and the Game Coordinator. A 429 of the Web API
+stops the round; the next one starts at the player it stopped at, 15 minutes later at least. After
+a failed logon, the bot leaves Steam alone for 5 minutes, then twice as long after each failure in
+a row (2 hours at most; a restart of the collector starts afresh). Asking again for a demo never
+logs the bot in between two rounds, nor after a 429.
+
+### Matches already known, failures
 
 A match another followed player already brought is not asked again. A failure on a match keeps
 the known code before it, so the next round retries it. A broken chain (412: code older than a
@@ -68,7 +101,7 @@ pnpm start consent --steam-id 7656119... --withdraw                  # then remo
 
 Each record is a new row of `consent`, never changed, so the history stays; a player's consent
 is their latest one (`consent_current`). `sources` shows it. The collector does not check it
-when it collects: `consent --withdraw` does not stop following the player, so run
+when it walks the chain (only before it asks again for a demo): `consent --withdraw` does not stop following the player, so run
 `remove-source` (or `pause-source`) after it. Withdrawing on the site pauses their source.
 
 ### Managing the followed players

@@ -5,7 +5,9 @@
 `download` (payload `{"match_id": "<uuid>", "url": "<demo URL>"}`): fetches the match's demo
 (Valve serves `.dem.bz2`), checks it is a CS2 demo, stores it as received under
 `demos/{sha256}{suffix}` (sha256 of the decompressed demo, ADR 0009), and queues its `parse`.
-A demo the server no longer has (404, 410) makes the match `unavailable`.
+A demo the server does not have (404, 410) goes back to the collector, which asks Valve for its
+link again (`demo_request`, migration 0034: the match is `pending` meanwhile); without such a
+request, or once its 48 hours are over, the match is `unavailable`.
 
 `parse` (payload `{"match_id": "<uuid>"}`): the match's raw demo is in the store (`demo_key`).
 The worker parses it, derives the round model, computes the metrics, writes the Parquet tables
@@ -312,6 +314,9 @@ class DownloadJob:
         except BlockedAddressError as blocked:
             raise JobError(f"{url}: {blocked}") from blocked
         except DemoGone as gone:
+            if ask_again(conn, match_id):
+                log.info("match %s: %s, Valve will be asked again", match_id, gone)
+                return
             conn.execute(
                 "UPDATE match SET status = 'unavailable', error = %s WHERE id = %s",
                 (f"demo gone from the server ({gone})", match_id),
@@ -331,14 +336,42 @@ class DownloadJob:
             "UPDATE match SET demo_key = %s, status = 'parsing', error = NULL WHERE id = %s",
             (key, match_id),
         )
+        drop_request(conn, match_id)
         queue.enqueue(conn, "parse", {"match_id": str(match_id)})
 
 
+def ask_again(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> bool:
+    """Hands a match whose link is dead back to the collector: `pending` until Valve is asked again
+    (`next_demo_ask`). False when nothing is left to ask with, or the time is over."""
+    # The match first, then its request, everywhere here: the order an erasure takes them in.
+    conn.execute("SELECT 1 FROM match WHERE id = %s FOR UPDATE", (match_id,))
+    asked = conn.execute(
+        "UPDATE demo_request SET next_ask_at = next_demo_ask(asks, found_at) "
+        "WHERE match_id = %s RETURNING next_ask_at",
+        (match_id,),
+    ).fetchone()
+    if asked is None or asked[0] is None:
+        drop_request(conn, match_id)
+        return False
+    conn.execute(
+        "UPDATE match SET status = 'pending', error = NULL WHERE id = %s",
+        (match_id,),
+    )
+    return True
+
+
+def drop_request(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> None:
+    """The match is settled: its share code is not kept any longer."""
+    conn.execute("DELETE FROM demo_request WHERE match_id = %s", (match_id,))
+
+
 def match_failed(conn: psycopg.Connection[Any], job: Job, error: str) -> None:
+    match_id = uuid.UUID(str(job.payload["match_id"]))
     conn.execute(
         "UPDATE match SET status = 'failed', error = %s WHERE id = %s",
-        (error[:4000], uuid.UUID(str(job.payload["match_id"]))),
+        (error[:4000], match_id),
     )
+    drop_request(conn, match_id)
 
 
 def handlers(

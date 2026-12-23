@@ -90,7 +90,7 @@ stack variables.
 | Variable | Required | Role |
 |---|---|---|
 | `UNTRADED_DB_PASSWORD` | yes | PostgreSQL password (letters and digits: it goes into a URL) |
-| `UNTRADED_SECRET_KEY` | yes | 32 random bytes, base64 (`openssl rand -base64 32`): encrypts the authentication codes in the database, those of `add-source` (collector) and those players give on the site (API), and the address of a team's Discord webhook (API, worker). Losing it means adding the sources, and linking the channels, again |
+| `UNTRADED_SECRET_KEY` | yes | 32 random bytes, base64 (`openssl rand -base64 32`): encrypts the authentication codes in the database, those of `add-source` (collector) and those players give on the site (API), the share codes of the matches whose demo is still asked for, and the address of a team's Discord webhook (API, worker). Losing it means adding the sources, and linking the channels, again |
 | `STEAM_WEB_API_KEY` | yes | Steam Web API key: the collector walks the share-code chains with it, and the API checks the codes players give |
 | `BOT_ACCOUNT_NAME` | yes | the bot's account name |
 | `BOT_REFRESH_TOKEN` | first start | the bot's refresh token, if you have one (see below) |
@@ -256,9 +256,12 @@ docker compose exec db psql -U untraded -c \
 ```
 
 A match goes `downloading`, then `parsing`, then `ready` (a demo a player sent starts
-`pending`). Other outcomes:
+`pending`). A Valve match is also `pending` while Valve has no demo for it: the collector asks
+again 10 minutes later, then less and less often, for 48 hours after it found the match. Each
+answer is logged by the collector (`ask 3, link no, match age 1.5 h, ... present: ..., absent:
+...`), without any share code or Steam ID. Other outcomes:
 
-- `unavailable`: Valve has no demo or no longer has it, or the match is not a Premier match. The
+- `unavailable`: Valve still has no demo after those 48 hours or no longer has it, or the match is not a Premier match. The
   share-code chain also holds Competitive and Wingman matches, and the worker sets them aside.
 - `failed`: the job used up its attempts (it is then `dead` in `job`), and `match.error` tells
   why. A job that fails waits and retries (`queued` again, with its `last_error`) until then.
@@ -575,8 +578,8 @@ A player erases their account from their settings (`POST /me/erase`), or an admi
 (`DELETE /admin/players/{steam_id}`). Their account closes at once: signed out, and no longer
 followed by the collector. The worker's `erase_player` job then deletes:
 
-- their account, with their sources and encrypted codes, consents, sign-in sessions, votes,
-  invitation and personal workspace;
+- their account, with their sources and encrypted codes (those of the matches whose demo is
+  still asked for included), consents, sign-in sessions, votes, invitation and personal workspace;
 - the extension's token, and which FACEIT matches they imported;
 - their habit settings;
 - their notifications: switches, app devices, Discord link, and the record of what was sent;

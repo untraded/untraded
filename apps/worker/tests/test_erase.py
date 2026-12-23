@@ -269,6 +269,28 @@ def test_their_matches_never_parsed_go_too(db: psycopg.Connection[Any], tmp_path
     assert store.exists("demos/g.dem")
 
 
+def test_the_demos_still_asked_for_go_too(db: psycopg.Connection[Any], tmp_path: Path) -> None:
+    user(db, GONE)
+    user(db, OTHER)
+    ids = {}
+    for steam_id in (GONE, OTHER):
+        row = db.execute(
+            "INSERT INTO match (mode, status) VALUES ('premier', 'pending') RETURNING id"
+        ).fetchone()
+        assert row is not None
+        ids[steam_id] = uuid.UUID(str(row[0]))
+        _brought(db, steam_id, ids[steam_id])
+        db.execute(
+            "INSERT INTO demo_request (match_id, source_id, sealed_code, next_ask_at) "
+            "SELECT match_id, source_id, 'x', now() FROM match_source WHERE match_id = %s",
+            (ids[steam_id],),
+        )
+    db.execute("SELECT request_erasure(%s)", (GONE,))
+    erase_player(db, LocalStore(tmp_path), GONE)
+    assert db.execute("SELECT id FROM match").fetchall() == [(ids[OTHER],)]
+    assert db.execute("SELECT match_id FROM demo_request").fetchall() == [(ids[OTHER],)]
+
+
 def test_their_review_comments_stay_anonymised(db: psycopg.Connection[Any], tmp_path: Path) -> None:
     store = LocalStore(tmp_path)
     gone = user(db, GONE)
