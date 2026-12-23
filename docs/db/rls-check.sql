@@ -641,6 +641,12 @@ SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000a';  -- Alice
 SELECT expect('and no longer Alice''s', (SELECT count(*) FROM push_subscription), 0);
 SELECT expect('Alice sees her switches', (SELECT count(*) FROM notification_setting), 1);
 RESET ROLE;
+
+-- The demos still asked for (migration 0034): they hold share codes, for the services only.
+SET LOCAL ROLE untraded_api;
+SELECT expect('the demo requests are not readable', denied('SELECT 1 FROM demo_request'), 1);
+SELECT expect('nor removable', denied('DELETE FROM demo_request'), 1);
+RESET ROLE;
 ROLLBACK;
 
 \echo 'RLS check passed'

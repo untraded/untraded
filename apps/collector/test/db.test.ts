@@ -7,7 +7,13 @@
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { connectionString, PgStore, SourceChangedError } from "../src/db.js";
+import {
+  connectionString,
+  type FoundMatch,
+  PgStore,
+  SourceChangedError,
+  type WaitingMatch,
+} from "../src/db.js";
 
 const url = process.env.UNTRADED_TEST_DATABASE_URL;
 const pool = url ? new pg.Pool({ connectionString: connectionString(url) }) : undefined;
@@ -80,7 +86,7 @@ describe.skipIf(!pool)("PgStore", () => {
     expect((await s.sources())[0]?.knownShareCode).toBe("CSGO-b");
   });
 
-  it("records a match without a demo as unavailable, with no job", async () => {
+  it("records a match without a demo as waiting, with no job", async () => {
     await s.addSource({ ...player, shareCode: "CSGO-a" });
     const [source] = await s.sources();
     if (!source) throw new Error("no source");
@@ -92,8 +98,221 @@ describe.skipIf(!pool)("PgStore", () => {
       endedAt: undefined,
     });
     const match = await db.query("SELECT status::text FROM match");
-    expect(match.rows[0].status).toBe("unavailable");
+    expect(match.rows[0].status).toBe("pending");
     expect((await db.query("SELECT 1 FROM job")).rowCount).toBe(0);
+    expect(await s.inFlight(source)).toBe(0); // it does not hold back the player's other matches
+  });
+
+  describe("a match whose demo Valve did not give", () => {
+    const found = (url?: string, playedAt?: Date): FoundMatch => ({
+      shareCode: "CSGO-b",
+      matchId: "3000000000000000001",
+      url,
+      playedAt,
+      endedAt: undefined,
+    });
+    const LINK = "http://replay/730/1.dem.bz2";
+    const state = async () => {
+      const { rows } = await db.query(
+        `SELECT m.status::text, r.asks,
+                round(extract(epoch FROM r.next_ask_at - now()) / 60)::int AS minutes,
+                (SELECT count(*)::int FROM job WHERE kind = 'download') AS jobs
+         FROM match m LEFT JOIN demo_request r ON r.match_id = m.id`,
+      );
+      return rows[0];
+    };
+    /** Records the match without a link, and makes it due. */
+    const waiting = async (match = found()): Promise<WaitingMatch> => {
+      await s.addSource({ ...player, shareCode: "CSGO-a" });
+      const [source] = await s.sources();
+      if (!source) throw new Error("no source");
+      await s.recordMatch(source, match);
+      // As recorded: a date to ask again without a link, none while the worker tries one.
+      expect(await state()).toEqual(
+        match.url
+          ? { status: "downloading", asks: 1, minutes: null, jobs: 1 }
+          : { status: "pending", asks: 1, minutes: 10, jobs: 0 },
+      );
+      expect(await s.demosToAsk(10)).toEqual([]);
+      if (match.url) return undefined as never;
+      return due();
+    };
+    const due = async (): Promise<WaitingMatch> => {
+      await db.query("UPDATE demo_request SET next_ask_at = now() - interval '1 minute'");
+      const [one] = await s.demosToAsk(10);
+      if (!one) throw new Error("nothing due");
+      return one;
+    };
+    const findLater = (hours: number) =>
+      db.query("UPDATE demo_request SET found_at = now() - $1 * interval '1 hour'", [hours]);
+
+    it("keeps its code sealed", async () => {
+      const one = await waiting();
+      expect(one).toEqual({
+        id: expect.any(String),
+        shareCode: "CSGO-b",
+        steamId: player.steamId,
+        checkPlayer: false,
+        asks: 1,
+        playedAt: undefined,
+      });
+      const { rows } = await db.query("SELECT sealed_code FROM demo_request");
+      expect(rows[0].sealed_code.toString("latin1")).not.toContain("CSGO-");
+    });
+
+    it("comes back with its code when the worker finds the link dead", async () => {
+      await waiting(found(LINK));
+      // What the worker writes (`jobs.ask_again`).
+      await db.query("UPDATE match SET status = 'pending'");
+      expect(await due()).toMatchObject({ shareCode: "CSGO-b", asks: 1 });
+    });
+
+    it("is asked for less and less often, then given up after 48 hours", async () => {
+      const first = await waiting();
+      expect(await s.demoAnswered(first, found())).toBe("waiting");
+      expect(await state()).toMatchObject({ status: "pending", asks: 2, minutes: 20 });
+      expect(await s.demoAnswered(await due(), found())).toBe("waiting");
+      expect(await state()).toMatchObject({ asks: 3, minutes: 40 });
+      await findLater(47.5);
+      expect(await s.demoAnswered(await due(), found())).toBe("waiting");
+      expect(await state()).toMatchObject({ asks: 4, minutes: 30 }); // the last time
+      await findLater(48);
+      expect(await s.demoAnswered(await due(), found())).toBe("over");
+      expect(await state()).toEqual({ status: "unavailable", asks: null, minutes: null, jobs: 0 });
+    });
+
+    it("gets one download job once Valve gives its link, ranked by the date it brings", async () => {
+      const one = await waiting();
+      const answers = await Promise.all([
+        s.demoAnswered(one, found(LINK, new Date())),
+        s.demoAnswered(one, found(LINK, new Date())),
+      ]);
+      expect(answers.sort()).toEqual(["changed", "queued"]);
+      expect(await s.demoAnswered(one, found(LINK))).toBe("changed");
+      expect(await state()).toEqual({ status: "downloading", asks: 2, minutes: null, jobs: 1 });
+      expect((await db.query("SELECT priority FROM job")).rows).toEqual([{ priority: 10 }]);
+      expect(await s.settleDemos()).toBe(0); // the request stays until the download is over
+      expect(await state()).toMatchObject({ status: "downloading", asks: 2 });
+    });
+
+    it("writes nothing for a player who paused, withdrew or left meanwhile", async () => {
+      const one = await waiting();
+      const before = await state();
+      const refused = async () => {
+        expect(await s.demosToAsk(10)).toEqual([]);
+        expect(await s.demoAnswered(one, found(LINK))).toBe("changed");
+        await s.demoNotAnswered(one);
+        await s.refuseDemo(one);
+        expect(await state()).toEqual(before);
+      };
+      await db.query("UPDATE ingest_source SET enabled = false");
+      await refused();
+      expect(await s.settleDemos()).toBe(0); // a pause may end
+      await db.query("UPDATE ingest_source SET enabled = true");
+      await db.query("UPDATE app_user SET deleted_at = now()");
+      await refused();
+      await db.query("UPDATE app_user SET deleted_at = NULL");
+      await s.recordConsent(player.steamId, {
+        textVersion: "1",
+        analysis: false,
+        researchCorpus: false,
+      });
+      await refused();
+      expect(await s.settleDemos()).toBe(1);
+      expect(await state()).toMatchObject({ status: "unavailable", asks: null });
+    });
+
+    it("is asked again later when the Game Coordinator did not answer, a day more at most", async () => {
+      const one = await waiting();
+      await s.demoNotAnswered(one);
+      expect(await state()).toMatchObject({ status: "pending", asks: 2, minutes: 20 });
+      await findLater(50);
+      await s.demoNotAnswered(await due());
+      expect(await state()).toMatchObject({ status: "pending", asks: 3, minutes: 60 });
+      expect(await s.settleDemos()).toBe(0);
+      await findLater(73);
+      expect(await s.settleDemos()).toBe(1);
+      expect(await state()).toMatchObject({ status: "unavailable", asks: null });
+    });
+
+    it("is forgotten when it is not the player's: another player's chain may bring it", async () => {
+      const one = await waiting({ ...found(), checkPlayer: true });
+      expect(one.checkPlayer).toBe(true);
+      await s.refuseDemo(one);
+      expect(await s.hasMatch(found().matchId)).toBe(false);
+      expect((await db.query("SELECT 1 FROM match")).rowCount).toBe(0);
+      expect((await s.sources())[0]?.refusedShareCode).toBe("CSGO-b"); // not asked for again
+    });
+
+    it("stays to be checked while Valve does not say who played", async () => {
+      const one = await waiting({ ...found(), checkPlayer: true });
+      expect(await s.demoAnswered(one, found(LINK))).toBe("queued");
+      await db.query("UPDATE match SET status = 'pending'"); // the link was dead
+      expect((await due()).checkPlayer).toBe(true);
+    });
+
+    it("is given up with the source that brought it", async () => {
+      await waiting();
+      const [source] = await s.sources();
+      await s.removeSource((source as { id: string }).id);
+      expect(await state()).toMatchObject({ status: "pending", asks: null });
+      expect(await s.settleDemos()).toBe(1);
+      expect(await state()).toMatchObject({ status: "unavailable" });
+    });
+
+    it("leaves alone the demos players send, and the matches given up before", async () => {
+      await db.query(
+        `WITH m AS (INSERT INTO match (mode, status) VALUES ('faceit', 'pending') RETURNING id)
+         INSERT INTO match_source (match_id, kind, external_id) SELECT id, 'upload', 'x' FROM m`,
+      );
+      await db.query(
+        `WITH m AS (INSERT INTO match (mode, status, error)
+                    VALUES ('premier', 'unavailable', 'before') RETURNING id)
+         INSERT INTO match_source (match_id, kind, external_id) SELECT id, 'valve_bot', 'y' FROM m`,
+      );
+      expect(await s.settleDemos()).toBe(0);
+      expect(await s.demosToAsk(10)).toEqual([]);
+      const { rows } = await db.query("SELECT status::text, error FROM match ORDER BY status");
+      expect(rows).toEqual([
+        { status: "pending", error: null },
+        { status: "unavailable", error: "before" },
+      ]);
+    });
+
+    it("forgets the code of a match another version of the worker settled", async () => {
+      await waiting(found(LINK));
+      await db.query("UPDATE match SET status = 'unavailable', error = 'demo gone'");
+      expect(await s.settleDemos()).toBe(0);
+      expect(await state()).toMatchObject({ status: "unavailable", asks: null });
+    });
+
+    it("asks for the matches just played first, those left unanswered last", async () => {
+      await s.addSource({ ...player, shareCode: "CSGO-a" });
+      const [source] = await s.sources();
+      if (!source) throw new Error("no source");
+      const days = (n: number) => new Date(Date.now() - n * 86_400_000);
+      for (const [n, playedAt] of [days(20), days(0.1), days(3)].entries()) {
+        await s.recordMatch(source, { ...found(undefined, playedAt), matchId: `${n}` });
+      }
+      await db.query("UPDATE demo_request SET next_ask_at = now()");
+      const asked = await s.demosToAsk(2);
+      expect(asked).toHaveLength(2);
+      expect((asked[0]?.playedAt as Date) > (asked[1]?.playedAt as Date)).toBe(true);
+      expect((asked[1]?.playedAt as Date) > days(4)).toBe(true);
+      await s.demoNotAnswered(asked[0] as WaitingMatch);
+      await db.query("UPDATE demo_request SET next_ask_at = now()");
+      const again = await s.demosToAsk(3);
+      expect(again.map((w) => w.id).at(-1)).toBe(asked[0]?.id);
+      // Among those left unanswered, the one due for the longest first, not the last played.
+      await s.demoNotAnswered(again[0] as WaitingMatch);
+      await db.query(
+        `UPDATE demo_request SET next_ask_at = now() - interval '1 minute'
+           * (CASE match_id WHEN $1 THEN 1 WHEN $2 THEN 2 ELSE 0 END)`,
+        [asked[0]?.id, again[0]?.id],
+      );
+      const turns = await s.demosToAsk(3);
+      expect(turns.slice(1).map((w) => w.id)).toEqual([again[0]?.id, asked[0]?.id]);
+    });
   });
 
   it("queues a match just played before the backfill, and counts the matches on their way", async () => {

@@ -36,6 +36,7 @@ Every table and column is shown. Solid lines are foreign keys; dotted lines are 
 | 0029 team stratbook | `team_lineup`, `team_strat`, `team_strat_step`, `team_exec`, `team_exec_task`; the stratbook functions (ADR 0012) |
 | 0032 FACEIT levels | `faceit_match_check` (a FACEIT match against FACEIT's statistics), `match_player.faceit_elo` and `faceit_elo_at` (hidden from the API), `faceit_elo` (the worker's cache of FACEIT's answers), `my_faceit_elo()`; `habits_setting.mode` and `faceit_band` (ADR 0014) |
 | 0030 team Discord | `team_discord`, `team_discord_message`, `team_discord_removal`, `team_discord_call`; the permission `discord.manage` (coaches); the functions of a team's Discord link; a deleted team's messages queued for deletion in Discord (ADR 0012) |
+| 0034 demo requests | `demo_request` (a Valve match whose demo is asked for again, with its sealed share code); `next_demo_ask()`, the schedule |
 
 ## Tenancy and players
 
@@ -173,6 +174,8 @@ erDiagram
     app_user ||--o{ ingest_source : owns
     match ||--o{ match_source : "arrived through"
     ingest_source |o--o{ match_source : brought
+    match ||--o| demo_request : "demo asked for again"
+    ingest_source ||--o{ demo_request : "with its code"
     match ||--o{ match_player : has
     player ||--o{ match_player : "played in"
     workspace ||--o{ workspace_match : sees
@@ -217,6 +220,16 @@ erDiagram
         text error
         timestamptz created_at
         timestamptz parsed_at
+    }
+    demo_request {
+        uuid match_id PK, FK
+        uuid source_id FK
+        bytea sealed_code "encrypted by the application"
+        boolean check_player "the player must be in it"
+        boolean unanswered "asked after the others"
+        smallint asks
+        timestamptz found_at "given up 48 h later"
+        timestamptz next_ask_at "null while a link is tried"
     }
     match_source {
         enum kind PK "ingest_kind"
@@ -838,7 +851,7 @@ The API runs each transaction as `untraded_api` (no `BYPASSRLS`) with `app.user_
 | a team the user reads the matches of (`matches.read`), for a match the team itself sees (`review_readable`) | `review_comment`, `review_tag`, `review_playlist_round`; `review_playlist` (the team only) |
 | the teams whose matches the user reads (`matches.read`) | `team_clip`, `team_lineup`, `team_strat`, `team_strat_step`, `team_exec`, `team_exec_task` |
 | the user's own rows | `ingest_source`, `advice_feedback`, `consent`; `app_user` (and the users they share a workspace with) |
-| none (functions only) | `auth_session`, `upload_sender`, `team_clip_sent`, `extension_token`, `upload_faceit`, `faceit_elo` |
+| none (functions only) | `auth_session`, `upload_sender`, `team_clip_sent`, `extension_token`, `upload_faceit`, `faceit_elo`, `demo_request` (the services only) |
 | no row-level security | `metric_definition`, `metric_current`, `level_reference`, `invitation`, `invitation_request`, `job` |
 
 - `untraded_api` reads every table and view of migrations 0001 and 0002 except `auth_session`, `ingest_source` and `job`, plus `level_reference`, `consent` and `consent_current`; it has no grant on `invitation`. It writes only `advice_feedback` (the user's own votes) and `consent` (insert), and otherwise goes through `SECURITY DEFINER` functions:

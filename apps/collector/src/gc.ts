@@ -128,11 +128,13 @@ export async function openBotSession(
     async requestMatch(shareCode: string): Promise<MatchInfo> {
       const wanted = decodeMatchShareCode(shareCode).matchId.toString();
       let listener: ((matches: MatchInfo[]) => void) | undefined;
-      const response = new Promise<MatchInfo>((resolve, reject) => {
+      const response = new Promise<MatchInfo>((resolve) => {
         listener = (matches) => {
           const match = matches[0];
           if (!match) {
-            reject(new Error("empty matchList (see node-globaloffensive issue #121)"));
+            // An answer that says nothing (node-globaloffensive issue #121): not a failure of the
+            // session. It has no link, so the match is asked for again later.
+            resolve({});
           } else if (answersMatch(match, wanted)) {
             resolve(match);
           }

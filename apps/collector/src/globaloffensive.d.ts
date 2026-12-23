@@ -19,6 +19,8 @@ declare module "globaloffensive" {
     /** A string (decoded with `longs: String`); null when the GC leaves it out. */
     matchid?: string | number | null;
     matchtime?: number;
+    watchablematchinfo?: object | null;
+    roundstats_legacy?: object | null;
     roundstatsall?: RoundStats[];
   }
 

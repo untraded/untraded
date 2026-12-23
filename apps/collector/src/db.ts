@@ -66,15 +66,51 @@ export interface FoundMatch {
   playedAt: Date | undefined;
   /** When the match ended: play sessions are cut on the time between two matches. */
   endedAt: Date | undefined;
+  /** Valve did not say who played, and the code came from the player: to check once it does. */
+  checkPlayer?: boolean;
 }
+
+/** A match whose demo Valve did not give yet, due to be asked for again (`demo_request`). */
+export interface WaitingMatch {
+  /** The match's row, not Valve's id. */
+  id: string;
+  shareCode: string;
+  steamId: string;
+  checkPlayer: boolean;
+  /** The requests already made: the next one is `asks + 1`. */
+  asks: number;
+  playedAt: Date | undefined;
+}
+
+/** What became of a match asked for again; `changed`: no longer ours to write, nothing was. */
+export type AskOutcome = "queued" | "waiting" | "over" | "changed";
 
 export interface Store {
   sources(): Promise<Source[]>;
   hasMatch(matchId: string): Promise<boolean>;
   /** The source's matches still on their way: recorded, not yet parsed (nor given up). */
   inFlight(source: Source): Promise<number>;
-  /** Records a new match, its source and its `download` job, and advances the chain. */
+  /**
+   * Records a new match and its source, and advances the chain: with its `download` job when Valve
+   * gave a link, else waiting to be asked for again.
+   */
   recordMatch(source: Source, match: FoundMatch): Promise<void>;
+  /**
+   * The matches due to be asked for again, at most `limit`: the last played first, after them those
+   * the Game Coordinator did not answer for the last time.
+   */
+  demosToAsk(limit: number): Promise<WaitingMatch[]>;
+  /** Valve's answer about one of them: its `download` job, or the next date, or given up. */
+  demoAnswered(waiting: WaitingMatch, match: FoundMatch): Promise<AskOutcome>;
+  /** The Game Coordinator did not answer: asked again later, never given up for that alone. */
+  demoNotAnswered(waiting: WaitingMatch): Promise<void>;
+  /**
+   * The match is not one of the player's, after all: forgotten, so that the chain of a player who
+   * was in it may still bring it. Its code, if it is still the player's, is then refused as usual.
+   */
+  refuseDemo(waiting: WaitingMatch): Promise<void>;
+  /** Drops the requests nothing is waiting for any more; the matches given up, how many. */
+  settleDemos(): Promise<number>;
   /** Remembers not to ask for the source's start code again. */
   refuseStart(source: Source, shareCode: string): Promise<void>;
   /** Counts a start code the Game Coordinator did not answer; true once it is given up. */
@@ -98,6 +134,15 @@ export class SourceChangedError extends Error {
     super("the source changed meanwhile");
   }
 }
+
+const NO_DEMO = "Valve has no demo for this match";
+
+/**
+ * SQL: the player `u` did not withdraw their consent. One added on the command line without any
+ * is followed: a self-hosted instance's owner, for one.
+ */
+const CONSENTS = `NOT EXISTS (SELECT 1 FROM consent_current c
+                              WHERE c.user_id = u.id AND NOT c.analysis)`;
 
 /** Where a source's chain stands, for `hasNewStart`. */
 export interface StartCode {
@@ -194,28 +239,157 @@ export class PgStore implements Store {
       // known from the demo, so the worker checks it when parsing. The job's priority comes
       // from the match (migration 0024): played less than 12 hours ago, it goes first.
       const { rows } = await client.query<{ id: string }>(
-        `INSERT INTO match (mode, played_at, ended_at, status, error)
-         VALUES ('premier', $1, $2, $3, $4) RETURNING id`,
-        [
-          match.playedAt ?? null,
-          match.endedAt ?? null,
-          match.url ? "downloading" : "unavailable",
-          match.url ? null : "Valve has no demo for this match",
-        ],
+        `INSERT INTO match (mode, played_at, ended_at, status)
+         VALUES ('premier', $1, $2, $3) RETURNING id`,
+        [match.playedAt ?? null, match.endedAt ?? null, match.url ? "downloading" : "pending"],
       );
-      const id = rows[0]?.id;
+      const id = rows[0]?.id as string;
       await client.query(
         `INSERT INTO match_source (match_id, kind, external_id, source_id)
          VALUES ($1, 'valve_bot', $2, $3)`,
         [id, match.matchId, source.id],
       );
-      if (match.url) {
-        await client.query("INSERT INTO job (kind, payload) VALUES ('download', $1)", [
-          { match_id: id, url: match.url },
-        ]);
-      }
+      // Kept with a link too: it may be dead, and the worker then sets the next date.
+      await client.query(
+        `INSERT INTO demo_request (match_id, source_id, sealed_code, check_player, next_ask_at)
+         VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN NULL ELSE next_demo_ask(1, now()) END)`,
+        [
+          id,
+          source.id,
+          encrypt(this.key, match.shareCode, id),
+          match.checkPlayer === true,
+          match.url !== undefined,
+        ],
+      );
+      if (match.url) await queueDownload(client, id, match.url);
     });
     source.knownShareCode = match.shareCode;
+  }
+
+  async demosToAsk(limit: number): Promise<WaitingMatch[]> {
+    const { rows } = await this.pool.query<{
+      match_id: string;
+      sealed_code: Buffer;
+      steam_id: string;
+      check_player: boolean;
+      asks: number;
+      played_at: Date | null;
+    }>(
+      `SELECT r.match_id, r.sealed_code, u.steam_id::text AS steam_id, r.check_player, r.asks,
+              m.played_at
+       FROM demo_request r
+       JOIN match m ON m.id = r.match_id
+       JOIN ingest_source s ON s.id = r.source_id
+       JOIN app_user u ON u.id = s.user_id
+       WHERE r.next_ask_at <= now() AND m.status = 'pending'
+         AND s.enabled AND u.deleted_at IS NULL AND ${CONSENTS}
+       -- Those left unanswered go last, each in turn: a round stops at the first failure.
+       ORDER BY r.unanswered, CASE WHEN r.unanswered THEN r.next_ask_at END,
+                coalesce(m.played_at, r.found_at) DESC
+       LIMIT $1`,
+      [limit],
+    );
+    return rows.map((row) => ({
+      id: row.match_id,
+      shareCode: decrypt(this.key, row.sealed_code, row.match_id),
+      steamId: row.steam_id,
+      checkPlayer: row.check_player,
+      asks: row.asks,
+      playedAt: row.played_at ?? undefined,
+    }));
+  }
+
+  async demoAnswered(waiting: WaitingMatch, match: FoundMatch): Promise<AskOutcome> {
+    return this.transaction(async (client) => {
+      if (!(await stillWaiting(client, waiting))) return "changed";
+      // Before the job: its priority comes from the match's date, unknown until now perhaps.
+      await client.query(
+        `UPDATE match SET played_at = coalesce(played_at, $2), ended_at = coalesce(ended_at, $3)
+         WHERE id = $1`,
+        [waiting.id, match.playedAt ?? null, match.endedAt ?? null],
+      );
+      if (match.url) {
+        await client.query(
+          `UPDATE demo_request SET asks = asks + 1, next_ask_at = NULL, unanswered = false
+           WHERE match_id = $1`,
+          [waiting.id],
+        );
+        await client.query("UPDATE match SET status = 'downloading' WHERE id = $1", [waiting.id]);
+        await queueDownload(client, waiting.id, match.url);
+        return "queued";
+      }
+      const { rows } = await client.query<{ next_ask_at: Date | null }>(
+        `UPDATE demo_request SET asks = asks + 1, unanswered = false,
+                next_ask_at = next_demo_ask(asks + 1, found_at)
+         WHERE match_id = $1 RETURNING next_ask_at`,
+        [waiting.id],
+      );
+      if (rows[0]?.next_ask_at) return "waiting";
+      await client.query("DELETE FROM demo_request WHERE match_id = $1", [waiting.id]);
+      await client.query("UPDATE match SET status = 'unavailable', error = $2 WHERE id = $1", [
+        waiting.id,
+        NO_DEMO,
+      ]);
+      return "over";
+    });
+  }
+
+  async demoNotAnswered(waiting: WaitingMatch): Promise<void> {
+    // Past its last date, once an hour, until `settleDemos` ends it.
+    await this.transaction(async (client) => {
+      if (!(await stillWaiting(client, waiting))) return;
+      await client.query(
+        `UPDATE demo_request
+         SET asks = asks + 1, unanswered = true,
+             next_ask_at = coalesce(next_demo_ask(asks + 1, found_at), now() + interval '1 hour')
+         WHERE match_id = $1`,
+        [waiting.id],
+      );
+    });
+  }
+
+  async refuseDemo(waiting: WaitingMatch): Promise<void> {
+    const refused = await this.transaction(async (client) => {
+      if (!(await stillWaiting(client, waiting))) return false;
+      await client.query("DELETE FROM match WHERE id = $1", [waiting.id]);
+      return true;
+    });
+    if (!refused) return;
+    // Still the player's last known code: refused like a start code, or the next round would ask
+    // for it again. Apart, since the transaction shares its lock on the source.
+    await this.pool.query(
+      `UPDATE ingest_source s
+       SET config = jsonb_set(s.config, '{refused_share_code}', to_jsonb($2::text))
+       FROM app_user u
+       WHERE u.id = s.user_id AND u.steam_id = $1 AND s.config ->> 'known_share_code' = $2`,
+      [waiting.steamId, waiting.shareCode],
+    );
+  }
+
+  async settleDemos(): Promise<number> {
+    // The request's last date is 48 hours after the match was found (`next_demo_ask`); a day more
+    // for a bot that could not log in, or a player on pause. The other cases: the player left or
+    // withdrew, or the match was settled by a version of the worker that knows no request.
+    await this.pool.query(
+      `DELETE FROM demo_request r USING match m, ingest_source s, app_user u
+       WHERE m.id = r.match_id AND s.id = r.source_id AND u.id = s.user_id
+         AND (m.status NOT IN ('pending', 'downloading')
+              OR u.deleted_at IS NOT NULL OR NOT (${CONSENTS})
+              OR (m.status = 'pending' AND r.found_at < now() - interval '72 hours'))`,
+    );
+    // Also a match whose request went with its source. A demo a player sent is `pending` too, on
+    // its way to the worker: not ours.
+    const { rowCount } = await this.pool.query(
+      `UPDATE match m SET status = 'unavailable', error = $1
+       WHERE m.status = 'pending'
+         AND EXISTS (SELECT 1 FROM match_source ms
+                     WHERE ms.match_id = m.id AND ms.kind = 'valve_bot')
+         AND NOT EXISTS (SELECT 1 FROM match_source ms
+                         WHERE ms.match_id = m.id AND ms.kind <> 'valve_bot')
+         AND NOT EXISTS (SELECT 1 FROM demo_request r WHERE r.match_id = m.id)`,
+      [NO_DEMO],
+    );
+    return rowCount ?? 0;
   }
 
   async refuseStart(source: Source, shareCode: string): Promise<void> {
@@ -509,6 +683,34 @@ export class PgStore implements Store {
       client.release();
     }
   }
+}
+
+async function queueDownload(client: pg.PoolClient, matchId: string, url: string): Promise<void> {
+  await client.query("INSERT INTO job (kind, payload) VALUES ('download', $1)", [
+    { match_id: matchId, url },
+  ]);
+}
+
+/**
+ * Locks a match asked for again, if it is still as it was read: nobody else asked meanwhile, and
+ * its player is still followed and consents. Their account is locked first, as an erasure does.
+ */
+async function stillWaiting(client: pg.PoolClient, waiting: WaitingMatch): Promise<boolean> {
+  const player = await client.query(
+    `SELECT 1 FROM ingest_source s JOIN app_user u ON u.id = s.user_id
+     WHERE s.id = (SELECT source_id FROM demo_request WHERE match_id = $1)
+       AND s.enabled AND u.deleted_at IS NULL AND ${CONSENTS}
+     FOR SHARE OF u, s`,
+    [waiting.id],
+  );
+  if (player.rowCount === 0) return false;
+  const request = await client.query(
+    `SELECT 1 FROM demo_request r JOIN match m ON m.id = r.match_id
+     WHERE r.match_id = $1 AND r.asks = $2 AND r.next_ask_at IS NOT NULL AND m.status = 'pending'
+     FOR UPDATE OF r`,
+    [waiting.id, waiting.asks],
+  );
+  return request.rowCount === 1;
 }
 
 async function insertConsent(

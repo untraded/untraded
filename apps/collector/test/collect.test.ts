@@ -3,8 +3,24 @@
 import { encodeMatch } from "csgo-sharecode";
 import type { MatchInfo } from "globaloffensive";
 import { describe, expect, it } from "vitest";
-import { collect, type Deps, foundMatch, NewStarts, playedBy } from "../src/collect.js";
-import { type FoundMatch, type Source, SourceChangedError, type Store } from "../src/db.js";
+import {
+  answerShape,
+  collect,
+  type Deps,
+  foundMatch,
+  NewStarts,
+  type Progress,
+  playedBy,
+  WEB_API_DELAY_MS,
+} from "../src/collect.js";
+import {
+  type AskOutcome,
+  type FoundMatch,
+  type Source,
+  SourceChangedError,
+  type Store,
+  type WaitingMatch,
+} from "../src/db.js";
 import type { NextCodeResult } from "../src/share-codes.js";
 
 const code = (n: number) =>
@@ -61,6 +77,29 @@ class FakeStore implements Store {
   async sourceDone(_: Source, error: string | undefined) {
     this.done.push(error);
   }
+  /** Matches due to be asked for again, and what was written about them. */
+  due: WaitingMatch[] = [];
+  answered: { id: string; url: string | undefined }[] = [];
+  notAnswered: string[] = [];
+  refused: string[] = [];
+  settled = 0;
+  async demosToAsk(limit: number) {
+    return this.due.slice(0, limit);
+  }
+  async demoAnswered(waiting: WaitingMatch, match: FoundMatch): Promise<AskOutcome> {
+    this.answered.push({ id: waiting.id, url: match.url });
+    return match.url ? "queued" : "waiting";
+  }
+  async demoNotAnswered(waiting: WaitingMatch) {
+    this.notAnswered.push(waiting.id);
+  }
+  async refuseDemo(waiting: WaitingMatch) {
+    this.refused.push(waiting.id);
+  }
+  async settleDemos() {
+    this.settled++;
+    return 0;
+  }
 }
 
 function setup(options: {
@@ -85,6 +124,8 @@ function setup(options: {
   if (!options.newPlayer) store.known.add(matchId(0));
   let gcOpened = 0;
   let walked = 0;
+  const slept: number[] = [];
+  const logs: string[] = [];
   const deps: Deps = {
     store,
     async nextShareCode({ knownCode }) {
@@ -99,7 +140,7 @@ function setup(options: {
       return {
         async requestMatch(shareCode: string): Promise<MatchInfo> {
           const n = options.chain.find((m) => code(m) === shareCode);
-          if (n === options.gcFails) throw new Error("GC timeout");
+          if (n !== undefined && n === options.gcFails) throw new Error("GC timeout");
           return {
             matchtime: 1_760_000_000,
             roundstatsall: [
@@ -113,10 +154,15 @@ function setup(options: {
         },
       };
     },
-    sleep: async () => undefined,
-    log: () => undefined,
+    gcOpen: () => gcOpened > 0,
+    sleep: async (ms) => {
+      slept.push(ms);
+    },
+    log: (message) => {
+      logs.push(message);
+    },
   };
-  return { source, store, deps, gcOpened: () => gcOpened, walked: () => walked };
+  return { source, store, deps, slept, logs, gcOpened: () => gcOpened, walked: () => walked };
 }
 
 describe("collect", () => {
@@ -185,10 +231,53 @@ describe("collect", () => {
     expect(store.done).toEqual([]);
   });
 
-  it("records a match without a demo", async () => {
-    const { store, deps } = setup({ chain: [0, 1], noDemo: 1 });
+  it("records a match without a demo, and goes on with the chain", async () => {
+    const { source, store, deps } = setup({ chain: [0, 1, 2], noDemo: 1 });
     await collect(deps, limits(20));
-    expect(store.recorded[0]?.url).toBeUndefined();
+    expect(store.recorded.map((m) => m.url)).toEqual([undefined, "http://replay/730/2.dem.bz2"]);
+    expect(source.knownShareCode).toBe(code(2));
+  });
+
+  it("pauses after every request to the Steam Web API, between two players too", async () => {
+    const { source, store, deps, slept } = setup({ chain: [0] });
+    store.list.push({ ...source, id: "s2" });
+    await collect(deps, limits(20));
+    expect(slept).toEqual([WEB_API_DELAY_MS, WEB_API_DELAY_MS]);
+  });
+
+  it("stops the round on a 429, and starts the next one there", async () => {
+    const { source, store, deps } = setup({ chain: [0] });
+    store.list.push({ ...source, id: "s2" }, { ...source, id: "s3" });
+    const progress: Progress = {};
+    const working = deps.nextShareCode;
+    let calls = 0;
+    let limitedAt = 2;
+    deps.nextShareCode = async (params) =>
+      ++calls === limitedAt ? { kind: "retry", status: 429 } : working(params);
+    const round = async () =>
+      (await collect(deps, limits(20), undefined, progress)).map((r) => r.source);
+    expect(await round()).toEqual(["s1", "s2"]);
+    expect(store.done).toEqual([undefined]); // not a success of the second, nor its fault
+    calls = 0;
+    limitedAt = 1;
+    expect(await round()).toEqual(["s2"]);
+    calls = 0;
+    expect(await round()).toEqual(["s3"]); // refused at once: the others get their turn
+    calls = 0;
+    limitedAt = 0;
+    expect(await round()).toEqual(["s1", "s2", "s3"]);
+    expect(await round()).toEqual(["s1", "s2", "s3"]);
+    // The player whose first match waits still goes last.
+    store.list.push({ ...source, id: "new", knownShareCode: code(9) });
+    expect(await collect(deps, limits(20), undefined, { resumeAt: "s3" })).toMatchObject(
+      ["s3", "s1", "s2", "new"].map((id) => ({ source: id })),
+    );
+  });
+
+  it("does not stop the round on another error of the Steam Web API", async () => {
+    const { source, store, deps } = setup({ chain: [0], end: { kind: "retry", status: 503 } });
+    store.list.push({ ...source, id: "s2" });
+    expect(await collect(deps, limits(20))).toHaveLength(2);
   });
 
   it("reports a broken chain (412) after recording what came before", async () => {
@@ -205,6 +294,167 @@ describe("collect", () => {
     source.knownShareCode = undefined;
     const [report] = await collect(deps, limits(20));
     expect(report?.error).toMatch(/no known share code/);
+  });
+});
+
+describe("a match whose demo Valve did not give", () => {
+  const waiting = (n: number, checkPlayer = false): WaitingMatch => ({
+    id: `row-${n}`,
+    shareCode: code(n),
+    steamId: "76561198000000001",
+    checkPlayer,
+    asks: 3,
+    playedAt: undefined,
+  });
+
+  it("is asked for again after the new matches", async () => {
+    const { store, deps } = setup({ chain: [0, 1], noDemo: 8 });
+    const order: string[] = [];
+    const open = deps.gc;
+    deps.gc = async () => {
+      const session = await open();
+      return {
+        requestMatch: async (shareCode) => {
+          order.push(shareCode);
+          if (shareCode === code(7)) {
+            return { roundstatsall: [{ map: "http://replay/730/7.dem.bz2" }] };
+          }
+          return shareCode === code(8) ? {} : session.requestMatch(shareCode);
+        },
+      };
+    };
+    store.due = [waiting(7), waiting(8)];
+    await collect(deps, limits(20));
+    expect(order).toEqual([code(1), code(7), code(8)]);
+    expect(store.answered).toEqual([
+      { id: "row-7", url: "http://replay/730/7.dem.bz2" },
+      { id: "row-8", url: undefined },
+    ]);
+  });
+
+  it("stops asking at the first request without an answer", async () => {
+    const { store, deps } = setup({ chain: [0] });
+    store.due = [waiting(7), waiting(8)];
+    deps.gc = async () => ({
+      requestMatch: async () => {
+        throw new Error("GC timeout");
+      },
+    });
+    await collect(deps, limits(20));
+    expect(store.notAnswered).toEqual(["row-7"]);
+    expect(store.answered).toEqual([]);
+  });
+
+  it("keeps its try when the bot cannot log in", async () => {
+    const { store, deps } = setup({ chain: [0] });
+    store.due = [waiting(7)];
+    deps.gc = async () => {
+      throw new Error("Steam logon");
+    };
+    await collect(deps, limits(20));
+    expect(store.notAnswered).toEqual([]);
+  });
+
+  it("does not open a session in a hurried round or after a 429, but uses an open one", async () => {
+    const hurried = setup({ chain: [0] });
+    hurried.store.due = [waiting(7)];
+    await collect(hurried.deps, limits(20), new Set(["s1"]));
+    expect(hurried.gcOpened()).toBe(0);
+    const limited = setup({ chain: [0], end: { kind: "retry", status: 429 } });
+    limited.store.due = [waiting(7)];
+    await collect(limited.deps, limits(20));
+    expect(limited.gcOpened()).toBe(0);
+    const open = setup({ chain: [0, 1] });
+    open.store.due = [waiting(7)];
+    await collect(open.deps, limits(20), new Set(["s1"]));
+    expect(open.store.answered).toHaveLength(1);
+  });
+
+  it("is given up when Valve says at last that the player was not in it", async () => {
+    const { store, deps } = setup({ chain: [0] });
+    store.due = [waiting(7, true), waiting(8, false)];
+    deps.gc = async () => ({
+      requestMatch: async () => ({
+        roundstatsall: [{ reservation: { account_ids: [1, 2] }, map: "u" }],
+      }),
+    });
+    await collect(deps, limits(20));
+    expect(store.refused).toEqual(["row-7"]);
+    expect(store.answered.map((a) => a.id)).toEqual(["row-8"]); // Steam's own chain: no doubt
+  });
+
+  it("is to be checked when it came from the player and Valve does not say who played", async () => {
+    const unnamed = setup({ chain: [0, 1], newPlayer: true });
+    await collect(unnamed.deps, limits(20));
+    expect(unnamed.store.recorded.map((m) => m.checkPlayer)).toEqual([true, undefined]);
+    const named = setup({ chain: [0], newPlayer: true, accounts: [39_734_273] });
+    await collect(named.deps, limits(20));
+    expect(named.store.recorded[0]?.checkPlayer).toBe(false);
+  });
+
+  it("is not made of a start code Valve knows nothing about", async () => {
+    const { store, deps } = setup({ chain: [0], newPlayer: true });
+    deps.gc = async () => ({ requestMatch: async () => ({}) });
+    await collect(deps, limits(20));
+    expect(store.recorded).toEqual([]);
+    expect(store.failures).toBe(1);
+  });
+
+  it("is settled before anything else, even when the players cannot be read", async () => {
+    const { store, deps } = setup({ chain: [0] });
+    store.sources = async () => {
+      throw new Error("unknown secret format");
+    };
+    await expect(collect(deps, limits(20))).rejects.toThrow(/secret format/);
+    expect(store.settled).toBe(1);
+  });
+
+  it("never holds back the players' round when the database refuses", async () => {
+    const { store, deps } = setup({ chain: [0, 1] });
+    store.settleDemos = async () => {
+      throw new Error("deadlock detected");
+    };
+    expect(await collect(deps, limits(20))).toEqual([{ source: "s1", recorded: 1 }]);
+  });
+
+  it("leaves neither a share code nor a player's account in the logs", async () => {
+    const account = 39_734_273;
+    const { store, deps, logs } = setup({
+      chain: [0, 1],
+      newPlayer: true,
+      accounts: [account],
+      noDemo: 99,
+    });
+    store.due = [waiting(7)];
+    await collect(deps, limits(20));
+    const all = logs.join("\n");
+    expect(all).toContain("asked again: queued (ask 4, link yes");
+    expect(all).not.toContain("CSGO-");
+    expect(all).not.toContain(String(account));
+    expect(all).not.toContain("76561198000000001");
+  });
+});
+
+describe("answerShape", () => {
+  it("tells which fields came, the match's age and the ask, never their content", () => {
+    const now = Date.parse("2026-12-23T12:00:00Z");
+    const early = answerShape(
+      {
+        matchid: "3000000000000000001",
+        matchtime: 1,
+        roundstats_legacy: null,
+        roundstatsall: [{}, { map: "", reservation: { account_ids: [5] } }],
+      },
+      2,
+      new Date("2026-12-23T10:30:00Z"),
+      now,
+    );
+    expect(early).toBe(
+      "ask 2, link no, match age 1.5 h, 2 round(s), " +
+        "present: matchid matchtime roundstatsall last.reservation, " +
+        "absent: watchablematchinfo roundstats_legacy last.map last.match_duration",
+    );
+    expect(answerShape({}, 1, undefined)).toContain("match age unknown, 0 round(s), present: none");
   });
 });
 

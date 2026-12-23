@@ -13,6 +13,11 @@
 // too, usually the last one: it is collected first, so that their first report does not wait for
 // their next match. It is recognised by its match, not recorded yet: once the chain has moved,
 // the known code is always a recorded match.
+//
+// Valve does not always have a match's demo when it is asked, soon after the match above all. A
+// match without a link is recorded all the same, so the chain goes on, and asked for again later,
+// at growing intervals, for 48 hours (`next_demo_ask`, migration 0034). A link the worker found dead
+// comes back here the same way.
 
 import { decodeMatchShareCode } from "csgo-sharecode";
 import type { MatchInfo } from "globaloffensive";
@@ -27,6 +32,8 @@ import type { NextCodeResult } from "./share-codes.js";
 
 export const WEB_API_DELAY_MS = 1_500;
 export const GC_DELAY_MS = 2_000;
+/** Matches asked for again in one round, all players together. */
+export const MAX_ASKS_PER_ROUND = 20;
 
 export interface GcSession {
   requestMatch(shareCode: string): Promise<MatchInfo>;
@@ -41,6 +48,8 @@ export interface Deps {
   }): Promise<NextCodeResult>;
   /** Opened on the first new match of the round, then reused. */
   gc(): Promise<GcSession>;
+  /** Whether it is open already: asking again then costs no logon. */
+  gcOpen(): boolean;
   sleep(ms: number): Promise<void>;
   log(message: string): void;
 }
@@ -59,7 +68,16 @@ export interface SourceReport {
   full?: true;
   /** The round stopped at a limit with more of the chain likely left: come back soon. */
   more?: true;
+  /** Steam limits our requests (429): the round stopped at this source. */
+  limited?: true;
   error?: string;
+}
+
+/** Where the rounds of everyone stand, from one to the next. */
+export interface Progress {
+  /** Where Steam's limit stopped the last round: the next one starts there, so that the same
+   * players are not left out each time. */
+  resumeAt?: string | undefined;
 }
 
 /**
@@ -92,14 +110,49 @@ export function foundMatch(shareCode: string, info: MatchInfo): FoundMatch {
   };
 }
 
+const MATCH_FIELDS = ["matchid", "matchtime", "watchablematchinfo", "roundstats_legacy"] as const;
+const ROUND_FIELDS = ["map", "match_duration", "reservation"] as const;
+
+/**
+ * The shape of the Game Coordinator's answer, for the logs: which fields came, never what is in
+ * them (they hold the players' accounts). `map` is the demo's link. It tells an answer that came
+ * too early (a match just played) from a match Valve has no demo for.
+ */
+export function answerShape(
+  info: MatchInfo,
+  ask: number,
+  playedAt: Date | undefined,
+  now: number = Date.now(),
+): string {
+  const rounds = info.roundstatsall ?? [];
+  const last = rounds.at(-1);
+  const has = (value: unknown) => value !== undefined && value !== null && value !== "";
+  const fields = [
+    ...MATCH_FIELDS.map((name) => [name, has(info[name])] as const),
+    ["roundstatsall", rounds.length > 0] as const,
+    ...ROUND_FIELDS.map((name) => [`last.${name}`, has(last?.[name])] as const),
+  ];
+  const names = (present: boolean) =>
+    fields.flatMap(([name, is]) => (is === present ? [name] : [])).join(" ") || "none";
+  const age = playedAt ? `${((now - playedAt.getTime()) / 3_600_000).toFixed(1)} h` : "unknown";
+  return (
+    `ask ${ask}, link ${last?.map ? "yes" : "no"}, match age ${age}, ${rounds.length} round(s), ` +
+    `present: ${names(true)}, absent: ${names(false)}`
+  );
+}
+
 const FIRST_STEAM_ID = 76_561_197_960_265_728n;
+
+function accountsOf(info: MatchInfo): number[] {
+  return (info.roundstatsall ?? []).flatMap((r) => r.reservation?.account_ids ?? []);
+}
 
 /**
  * Whether the player is in the match, by the Game Coordinator's list of its players. A match
  * without that list is taken: Steam accepted the code with the player's own authentication code.
  */
 export function playedBy(info: MatchInfo, steamId: string): boolean {
-  const accounts = (info.roundstatsall ?? []).flatMap((r) => r.reservation?.account_ids ?? []);
+  const accounts = accountsOf(info);
   return accounts.length === 0 || accounts.includes(Number(BigInt(steamId) - FIRST_STEAM_ID));
 }
 
@@ -139,8 +192,11 @@ async function collectStart(source: Source, deps: Deps, report: SourceReport): P
   let match: FoundMatch;
   try {
     info = await session.requestMatch(shareCode);
-    match = foundMatch(shareCode, info);
+    // From the player, not from their chain: an answer that says nothing may be a wrong code.
+    if (!info.matchtime && !info.roundstatsall?.length) throw new Error("an empty answer");
+    match = { ...foundMatch(shareCode, info), checkPlayer: accountsOf(info).length === 0 };
   } catch (failure) {
+    await deps.sleep(GC_DELAY_MS);
     const over = await deps.store.startFailed(source, shareCode);
     deps.log(`${source.id}: first match ${matchId}: ${String(failure)}${over ? ", given up" : ""}`);
     return over;
@@ -148,13 +204,26 @@ async function collectStart(source: Source, deps: Deps, report: SourceReport): P
   if (playedBy(info, source.steamId)) {
     await deps.store.recordMatch(source, match);
     report.recorded++;
-    deps.log(`${source.id}: first match ${matchId} ${match.url ? "queued" : "has no demo"}`);
+    logRecorded(deps, source, "first match", match, info);
   } else {
     await deps.store.refuseStart(source, shareCode);
     deps.log(`${source.id}: the start code is not a match of the player, only what follows it`);
   }
   await deps.sleep(GC_DELAY_MS);
   return true;
+}
+
+function logRecorded(
+  deps: Deps,
+  source: Source,
+  what: string,
+  match: FoundMatch,
+  info: MatchInfo,
+): void {
+  const outcome = match.url ? "queued" : "has no demo yet";
+  deps.log(
+    `${source.id}: ${what} ${match.matchId} ${outcome} (${answerShape(info, 1, match.playedAt)})`,
+  );
 }
 
 const HOUR_MS = 3_600_000;
@@ -203,30 +272,38 @@ export class NewStarts {
   }
 }
 
-/** New share codes after the source's known one, oldest first; at most `max`. */
+/**
+ * New share codes after the source's known one, oldest first; at most `max`. A pause follows every
+ * request, so there is one between two players too.
+ */
 async function newCodes(
   source: Source,
   deps: Deps,
   max: number,
-): Promise<{ codes: string[]; error?: string }> {
+): Promise<{ codes: string[]; error?: string; limited?: true }> {
   const codes: string[] = [];
   let known = source.knownShareCode;
   if (!known) return { codes, error: "no known share code: add one to the source" };
   while (codes.length < max) {
-    const result = await deps.nextShareCode({
-      steamId: source.steamId,
-      authCode: source.authCode,
-      knownCode: known,
-    });
+    let result: NextCodeResult;
+    try {
+      result = await deps.nextShareCode({
+        steamId: source.steamId,
+        authCode: source.authCode,
+        knownCode: known,
+      });
+    } finally {
+      await deps.sleep(WEB_API_DELAY_MS);
+    }
     if (result.kind === "none") break;
     if (result.kind === "fatal") return { codes, error: `${result.status}: ${result.reason}` };
     if (result.kind === "retry") {
       deps.log(`${source.id}: Steam Web API answered ${result.status}, next round`);
+      if (result.status === 429) return { codes, limited: true };
       break;
     }
     codes.push(result.code);
     known = result.code;
-    await deps.sleep(WEB_API_DELAY_MS);
   }
   return { codes };
 }
@@ -248,8 +325,9 @@ async function collectSource(source: Source, deps: Deps, limits: Limits): Promis
     return report;
   }
   const budget = Math.min(limits.maxMatches, room) - report.recorded;
-  const { codes, error } = await newCodes(source, deps, budget);
-  let unanswered = false;
+  const { codes, error, limited } = await newCodes(source, deps, budget);
+  if (limited) report.limited = true;
+  let unanswered = limited === true;
   for (const shareCode of codes) {
     const matchId = decodeMatchShareCode(shareCode).matchId.toString();
     if (await deps.store.hasMatch(matchId)) {
@@ -258,10 +336,11 @@ async function collectSource(source: Source, deps: Deps, limits: Limits): Promis
     }
     try {
       const session = await deps.gc();
-      const match = foundMatch(shareCode, await session.requestMatch(shareCode));
+      const info = await session.requestMatch(shareCode);
+      const match = foundMatch(shareCode, info);
       await deps.store.recordMatch(source, match);
       report.recorded++;
-      deps.log(`${source.id}: match ${matchId} ${match.url ? "queued" : "has no demo"}`);
+      logRecorded(deps, source, "match", match, info);
     } catch (failure) {
       if (failure instanceof SourceChangedError) throw failure;
       // The known code stays before this match, so the next round retries it.
@@ -281,29 +360,99 @@ async function collectSource(source: Source, deps: Deps, limits: Limits): Promis
 }
 
 /**
+ * Asks again for the matches whose demo Valve did not give, when they are due. With `openOnly`,
+ * only when the bot is logged in already. Stops at the first request without an answer: the
+ * session is then gone. The other matches stay due, and that one goes after them from now on.
+ */
+async function askAgain(deps: Deps, openOnly: boolean): Promise<void> {
+  const { store } = deps;
+  if (openOnly && !deps.gcOpen()) return;
+  for (const waiting of await store.demosToAsk(MAX_ASKS_PER_ROUND)) {
+    let session: GcSession;
+    try {
+      session = await deps.gc();
+    } catch (failure) {
+      deps.log(`no bot session to ask again for a demo: ${String(failure)}`);
+      return; // not the match's fault: it stays due
+    }
+    const matchId = matchIdOf(waiting.shareCode);
+    let info: MatchInfo;
+    let match: FoundMatch;
+    try {
+      info = await session.requestMatch(waiting.shareCode);
+      match = foundMatch(waiting.shareCode, info);
+    } catch (failure) {
+      await store.demoNotAnswered(waiting);
+      deps.log(`match ${matchId}: ask ${waiting.asks + 1}: ${String(failure)}`);
+      return;
+    }
+    let outcome: string;
+    if (waiting.checkPlayer && !playedBy(info, waiting.steamId)) {
+      await store.refuseDemo(waiting);
+      outcome = "not a match of the player";
+    } else {
+      outcome = await store.demoAnswered(waiting, match);
+    }
+    const shape = answerShape(info, waiting.asks + 1, match.playedAt ?? waiting.playedAt);
+    deps.log(`match ${matchId} asked again: ${outcome} (${shape})`);
+    await deps.sleep(GC_DELAY_MS);
+  }
+}
+
+/**
  * Every source, or only those of `only`. The players whose first match waits go last: a code the
- * Game Coordinator never answers costs the round its logons, never another player's matches.
+ * Game Coordinator never answers costs the round its logons, never another player's matches. Then
+ * the matches whose demo is still awaited, in the same bot session.
+ *
+ * A 429 of the Steam Web API stops the round: its limit is on our key, not on a player.
  */
 export async function collect(
   deps: Deps,
   limits: Limits,
   only?: ReadonlySet<string>,
+  progress: Progress = {},
 ): Promise<SourceReport[]> {
-  const followed: Source[] = [];
+  // First, and whatever happens next: no share code is kept for a player who withdrew.
+  try {
+    const over = await deps.store.settleDemos();
+    if (over > 0) deps.log(`${over} match(es) given up: no demo`);
+  } catch (failure) {
+    deps.log(`settling the demos asked for failed: ${String(failure)}`);
+  }
+  let followed: Source[] = [];
   const starting: Source[] = [];
   for (const source of await deps.store.sources()) {
     if (only && !only.has(source.id)) continue;
     ((await startWaits(source, deps.store)) ? starting : followed).push(source);
   }
+  if (!only) {
+    const from = followed.findIndex((source) => source.id === progress.resumeAt);
+    if (from > 0) followed = [...followed.slice(from), ...followed.slice(0, from)];
+    progress.resumeAt = undefined;
+  }
+  const queue = [...followed, ...starting];
   const reports: SourceReport[] = [];
-  for (const source of [...followed, ...starting]) {
+  let limited = false;
+  for (const [i, source] of queue.entries()) {
     try {
-      reports.push(await collectSource(source, deps, limits));
+      const report = await collectSource(source, deps, limits);
+      reports.push(report);
+      if (report.limited) {
+        limited = true;
+        // The next one if this one was the first: nobody holds the others back.
+        if (!only) progress.resumeAt = (i === 0 ? (queue[1] ?? source) : source).id;
+        break;
+      }
     } catch (failure) {
       // One source's trouble is not the others'.
       const error = failure instanceof Error ? failure.message : String(failure);
       reports.push({ source: source.id, recorded: 0, error: `${error}, next round` });
     }
+  }
+  try {
+    await askAgain(deps, only !== undefined || limited);
+  } catch (failure) {
+    deps.log(`asking again for the demos failed: ${String(failure)}`);
   }
   return reports;
 }

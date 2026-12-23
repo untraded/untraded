@@ -3,7 +3,7 @@
 import { encodeMatch } from "csgo-sharecode";
 import type { MatchInfo } from "globaloffensive";
 import { describe, expect, it } from "vitest";
-import { BotHolder, type HeldSession } from "../src/bot-holder.js";
+import { BotHolder, type HeldSession, logonDelayMs } from "../src/bot-holder.js";
 import { collect, type Deps } from "../src/collect.js";
 import type { FoundMatch, Source, Store } from "../src/db.js";
 
@@ -103,15 +103,54 @@ describe("BotHolder", () => {
     expect(session.closed).toBe(true);
   });
 
-  it("tries a failed logon once per round", async () => {
+  it("tries a failed logon once per round, and later each time it fails again", async () => {
+    let now = 0;
     const { open, logons } = opener([], new Error("Steam Guard code needed"));
-    const held = new BotHolder(open);
+    const held = new BotHolder(open, () => now);
     await expect(held.gc()).rejects.toThrow(/Steam Guard/);
     await expect(held.gc()).rejects.toThrow(/Steam Guard/);
     expect(logons()).toBe(1);
     held.endRound(true);
+    await expect(held.gc()).rejects.toThrow(/next try in 5 min/);
+    expect(logons()).toBe(1);
+    now = logonDelayMs(1);
+    held.endRound(true);
     await expect(held.gc()).rejects.toThrow(/Steam Guard/);
     expect(logons()).toBe(2);
+    held.endRound(true);
+    now += logonDelayMs(1);
+    await expect(held.gc()).rejects.toThrow(/next try in 5 min/); // 10 this time
+    expect([1, 2, 3, 6, 50].map((n) => logonDelayMs(n) / 60_000)).toEqual([5, 10, 20, 120, 120]);
+  });
+
+  it("forgets the failed logons after one that works", async () => {
+    let now = 0;
+    let failing = true;
+    const held = new BotHolder(
+      async () => {
+        if (failing) throw new Error("Steam is down");
+        return new FakeSession();
+      },
+      () => now,
+    );
+    const fails = async () => {
+      await expect(held.gc()).rejects.toThrow(/Steam is down/);
+      held.endRound(false);
+    };
+    await fails();
+    now += logonDelayMs(1);
+    await fails();
+    now += logonDelayMs(2);
+    failing = false;
+    expect(held.isOpen).toBe(false);
+    await held.gc();
+    expect(held.isOpen).toBe(true);
+    held.endRound(false);
+    expect(held.isOpen).toBe(false);
+    failing = true;
+    await fails();
+    now += logonDelayMs(1);
+    await fails(); // the first delay again
   });
 
   it("in a round, a source after a Game Coordinator failure gets a new session", async () => {
@@ -138,6 +177,11 @@ describe("BotHolder", () => {
       },
       advance: async () => undefined,
       sourceDone: async () => undefined,
+      demosToAsk: async () => [],
+      demoAnswered: async () => "changed",
+      demoNotAnswered: async () => undefined,
+      refuseDemo: async () => undefined,
+      settleDemos: async () => 0,
     };
     const broken = new FakeSession(true);
     const fresh = new FakeSession();
@@ -150,6 +194,7 @@ describe("BotHolder", () => {
         return following ? { kind: "next", code: following } : { kind: "none" };
       },
       gc: () => held.gc(),
+      gcOpen: () => held.isOpen,
       sleep: async () => undefined,
       log: () => undefined,
     };

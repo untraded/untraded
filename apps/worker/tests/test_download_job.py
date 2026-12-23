@@ -20,7 +20,7 @@ import pytest
 from untraded.demofile import DEMO_MAGIC, CorruptDemoError, NotADemoError
 from untraded_worker import faceit_links, queue, retention
 from untraded_worker.download import BlockedAddressError, DemoGone
-from untraded_worker.jobs import DownloadJob, JobError
+from untraded_worker.jobs import DownloadJob, JobError, match_failed
 from untraded_worker.store import LocalStore
 
 pytestmark = pytest.mark.db
@@ -112,6 +112,64 @@ def test_a_gone_demo_makes_the_match_unavailable(
     status, key, error = _row(db, match_id)
     assert (status, key) == ("unavailable", None)
     assert "404" in error
+
+
+def _request(db: psycopg.Connection[Any], match_id: uuid.UUID, hours_ago: float, asks: int) -> None:
+    """What the collector keeps of a match whose link the worker tries."""
+    db.execute("TRUNCATE app_user CASCADE")
+    db.execute(
+        """
+        WITH u AS (INSERT INTO app_user (steam_id, display_name) VALUES (1, 'p') RETURNING id),
+             s AS (INSERT INTO ingest_source (user_id, kind) SELECT id, 'valve_bot' FROM u
+                   RETURNING id)
+        INSERT INTO demo_request (match_id, source_id, sealed_code, asks, found_at)
+        SELECT %s, id, 'x', %s, now() - %s FROM s
+        """,
+        (match_id, asks, dt.timedelta(hours=hours_ago)),
+    )
+    db.execute("UPDATE match SET status = 'downloading' WHERE id = %s", (match_id,))
+
+
+def _next_ask(db: psycopg.Connection[Any], match_id: uuid.UUID) -> list[dt.timedelta]:
+    return [
+        row[0]
+        for row in db.execute(
+            "SELECT next_ask_at - now() FROM demo_request WHERE match_id = %s", (match_id,)
+        ).fetchall()
+    ]
+
+
+def test_a_dead_link_goes_back_to_the_collector(
+    db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    match_id = _match(db)
+    _request(db, match_id, hours_ago=1, asks=2)
+    DownloadJob(LocalStore(tmp_path), FakeFetch(content=None))(db, _job(match_id))
+    assert _row(db, match_id) == ("pending", None, None)
+    [wait] = _next_ask(db, match_id)
+    assert dt.timedelta(minutes=19) < wait <= dt.timedelta(minutes=20, seconds=5)
+    assert db.execute("SELECT count(*) FROM job").fetchone() == (0,)
+
+
+def test_a_dead_link_is_final_after_48_hours(db: psycopg.Connection[Any], tmp_path: Path) -> None:
+    match_id = _match(db)
+    _request(db, match_id, hours_ago=48, asks=9)
+    DownloadJob(LocalStore(tmp_path), FakeFetch(content=None))(db, _job(match_id))
+    assert _row(db, match_id)[0] == "unavailable"
+    assert _next_ask(db, match_id) == []
+
+
+def test_a_settled_match_keeps_no_share_code(db: psycopg.Connection[Any], tmp_path: Path) -> None:
+    match_id = _match(db)
+    _request(db, match_id, hours_ago=1, asks=1)
+    DownloadJob(LocalStore(tmp_path), FakeFetch())(db, _job(match_id))
+    assert _row(db, match_id)[0] == "parsing"
+    assert _next_ask(db, match_id) == []
+    failed = _match(db)
+    _request(db, failed, hours_ago=1, asks=1)
+    match_failed(db, _job(failed), "DownloadError: timed out")
+    assert _row(db, failed)[0] == "failed"
+    assert _next_ask(db, failed) == []
 
 
 def test_a_url_to_a_private_address_fails_the_job(
