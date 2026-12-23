@@ -1,31 +1,71 @@
 # Roadmap
 
-Untraded moves phase by phase; a phase opens only when the previous one meets its exit criterion.
+What Untraded does today, what is being worked on, and what may come next. Nothing here is a promise, and there are no dates.
 
-| Phase | Scope | Exit criterion |
-|---|---|---|
-| **0. De-risking** ✓ *done 2026-10-14* | Spikes: Valve pipeline (share codes → Game Coordinator → demo), demo parsing cost and content, FACEIT browser extension, pro demo sources, scrim uploads (MatchZy), storage and compute costs | 10 consecutive Premier matches fetched unattended; one FACEIT demo received through the extension prototype; costs measured |
-| **1. Metrics engine** ✓ *done 2026-10-20* | `untraded` Python library and CLI: canonical tables, duels and trades, positioning, utility, economy, HLTV 1.0 and 2.0 (approx.), personal 30-day baselines, generated metric docs | ≤ 1 % deviation from CS Demo Manager on shared stats over 20 matches (met on 30, every gap explained: [validation-csdm.md](validation-csdm.md)) |
-| **2. Solo beta** ← *now* | Collector (Valve, Renown), FACEIT extension, worker, API, web app (session report, match page, trends), open win-probability rating v1, rule-based advice with adjustable tone, Discord bot, PWA, exports | 98 % of matches processed without error; 5 weekly active high-level testers; ≥ 60 % of advice rated useful |
-| **3. Team beta** | Team workspaces, configurable permissions, roster and stand-ins, scrim webhook, tactical team stats, rich 2D round viewer, review playlists and comments, opt-in public profiles | 2–3 semi-pro teams use it for their weekly review for a month |
-| **4. Hosted version** | Bot pool, adaptive polling, rank-based benchmarks, backups, observability | — |
-| **5. Later** | Pattern detection, true line of sight, aim level 2, optional LLM summaries grounded in computed evidence, scouting, public API and plugins | — |
+Other documents name the project's phases: 0 (experiments), 1 (metrics engine), 2 (solo beta), 3 (team beta), 4 (hosted version), 5 (later). Phases 0 and 1 are done, phase 2 is under way, and much of phase 3 is already built.
 
-## Phase 2 so far
+## Done
 
-Delivered:
+**Metrics engine** ([`packages/untraded-py`](../packages/untraded-py/README.md))
 
-- **Valve collector** (`apps/collector`): follows players' Premier matches through their share-code chain and a Game Coordinator bot, and queues the demos.
-- **Demo uploads**: players send FACEIT, ESEA and scrim demos from the site; Valve demos are recognised as Premier. A demo the sender did not play in is refused.
-- **Worker** (`apps/worker`): download, upload checks, parsing, play sessions and their reports, advice, round replays, swings, references by level, raw demo retention, erasure on request.
-- **API** (`apps/api`, FastAPI): Steam sign-in by invitation, under row-level security; matches, sessions, replays, uploads, consent, erasure, admin.
-- **Web app** (`apps/web`, Next.js, English and French): home page, matches, match page, 2D round viewer (our own radars, the round's win-probability curve and swings), session reports with priorities and follow-up, progress page, formulas pages, demo upload, settings (language, coach or analyst tone, consent, erasure), onboarding and admin.
-- **Rule-based advice** (`untraded.advice`, [advice.md](advice.md)): 10 open rules, up to three priorities per session with evidence rounds, actions and feedback, followed from one session to the next.
-- **Open win-probability model** v1 (`untraded.winprob`, [winprob.md](winprob.md)), each action's swing and the `rating.swing` metric.
-- **Self-hosting** with Docker Compose ([self-hosting.md](self-hosting.md)), with a daily database dump.
+- Demo parsing into documented tables, a round model, and versioned metrics: duels and trades, positioning, utility, economy, team play ([formulas](metrics/README.md)).
+- Shared stats checked against CS Demo Manager on 30 matches, every gap explained ([validation-csdm.md](validation-csdm.md)).
+- An open win-probability model, the swing of each action, and the Untraded Rating built on that model ([winprob.md](winprob.md)).
 
-Still to come in phase 2: the open rating on its 1.00 scale, Renown, the FACEIT extension (the [S0.3](../spikes/S0.3-faceit-extension/) prototype is not part of the product yet), the Discord bot, the PWA and exports.
+**Getting matches**
 
-Phase 3 is in a closed beta: team workspaces ([ADR 0012](adr/0012-team-access-and-permissions.md)) created by an admin, invitation links, roles without escalation, the roster and each player's sharing choice; the team's matches from our side, its own uploads, tactical team stats, round review with comments, tags and playlists (in the 2D viewer too) and clip storage. Team mode is off by default on an instance (`UNTRADED_TEAMS`, see [self-hosting.md](self-hosting.md#teams)). Still to come: configurable roles, the stratbook, the Discord bot, the scrim webhook and public profiles.
+- Premier: matches are collected automatically, from a player's Steam codes. If Valve does not have a demo yet, Untraded keeps asking for 48 hours.
+- FACEIT: the browser extension for Firefox and Chrome ([`apps/extension`](../apps/extension/README.md)), or the demo file.
+- ESEA and scrims: the demo file, sent from the site.
 
-Metric definitions for phase 1: [metrics-v1.md](metrics-v1.md). Architecture decisions: [adr/](adr/).
+**For a player**
+
+- Session reports: up to three priorities with their rounds, the other points found, and the follow-up of the previous priorities ([advice.md](advice.md)). In a coach's or an analyst's tone, in English and French.
+- A session compared with the player's last 30 days, in its own mode when that is enough, else with players of the same level when the instance has enough of them (by Premier rating or FACEIT ELO).
+- Habits over 30 days against a level ([habits.md](habits.md)), and a progress page.
+- Match pages, match lists filtered by mode and map, and a 2D round viewer on our own radars, which takes the player from one example of a priority to the next.
+- A summary of the report, with a link, sent by app notification or Discord direct message, and a site that installs as an app.
+- Consent, opt-out of the level references, and erasure of the account from the site.
+
+**For a team** ([ADR 0012](adr/0012-team-access-and-permissions.md))
+
+- Teams created by an admin, invitation links, a roster with stand-ins, configurable roles, and each player's choice to share their solo matches or not.
+- The team's matches from its own side, and matches sent for the team alone.
+- Tactical stats: sites, post-plants and retakes, economy, trades.
+- Round review: comments, tags, playlists, and a search of rounds by situation.
+- A stratbook with lineups, strats, execs and short clips.
+- A report after a match or an evening, in the team's Discord channel.
+
+**Running an instance** ([self-hosting.md](self-hosting.md))
+
+- Docker Compose with published images, daily database dumps, an admin area, sign-up by invitation or open with a cap, and an optional public demo.
+
+## In progress
+
+- **The solo beta**: making the reports clearer and the advice more accurate. The rules' thresholds are still to be calibrated on more sessions.
+- **The Untraded Rating** is in beta: its scale rests on a small set of matches. A new model or a new scale changes the metric's version.
+- **Team mode** is in beta, and off by default (`UNTRADED_TEAMS`). The consent texts in this repository do not cover teams yet: an instance needs one that does before it turns team mode on ([self-hosting.md](self-hosting.md#teams)).
+
+## Planned
+
+**Matches and analysis**
+
+- Renown as a source of matches.
+- Exports from the site.
+- More habits, on utility, positions and economy.
+- Priorities ordered by what a mistake costs in the open rating.
+- A stronger win-probability model, kept only if it predicts better on matches it has not seen.
+- Distances along the map's paths, and zones named as players call them.
+- Pattern detection, true line of sight and deeper aim metrics.
+- Optional summaries written by a language model, based only on computed evidence.
+
+**Teams**
+
+- A webhook that receives scrims from a MatchZy server.
+- Public profiles, for players who choose to have one.
+- Opponent scouting.
+
+**Platform**
+
+- A full hosted version, beyond today's beta site, with a pool of bots, adaptive polling and better monitoring. The code stays open.
+- A public API and plugins.
