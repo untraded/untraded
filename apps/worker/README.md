@@ -17,6 +17,9 @@ uv run untraded-worker reanalyze   # metrics added since: analyse the matches pa
 uv run untraded-worker backfill-spread  # the spread of the references of older sessions (changes nothing else; can be run again)
 uv run untraded-worker backfill-team-stats  # the team metrics of older matches (changes nothing else; can be run again)
 uv run untraded-worker retry-failed  # after a fix: the failed matches back in the queue
+uv run untraded-worker refresh-access  # recompute which workspaces see every match (rosters, sharing)
+uv run untraded-worker faceit-check  # check the FACEIT matches against FACEIT's statistics now (FACEIT_API_KEY)
+uv run untraded-worker vapid-keys mailto:you@example.org  # a new pair of keys for the app notifications
 uv run untraded-worker import-demo demo/ --team demo-team/  # the demo account and its team (`untraded demo build`, `untraded demo team`)
 ```
 
@@ -36,6 +39,12 @@ after a new replay format or a new win-probability model. Both log and skip a ma
 | `UNTRADED_UPLOAD_MAX_DEMO_GB` | `1.5` | the largest decompressed demo a player may send |
 | `UNTRADED_PARSE_TIMEOUT_SECONDS` | `600` | a parse (in a child process) still running after this is stopped, and its job fails |
 | `UNTRADED_WORKER_MIN_FREE_GB` | `5` | `download` waits (postponed 5 minutes, no attempt used) while the store's disk has less free space, `parse` and `ingest_upload` below 2.5 GB; `0`: no guard |
+| `UNTRADED_SECRET_KEY` | unset | the API's key: opens the address of a team's Discord webhook. Unset, the teams' Discord jobs wait in the queue |
+| `UNTRADED_SITE_URL` | unset | the site's address, for the links of the messages sent |
+| `FACEIT_API_KEY` | unset | checks FACEIT matches against FACEIT's statistics, and reads the players' ELO; unset, no FACEIT level references |
+| `UNTRADED_VAPID_PUBLIC_KEY`, `UNTRADED_VAPID_PRIVATE_KEY`, `UNTRADED_VAPID_SUBJECT` | unset | the keys of the app notifications; unset, that channel is off |
+| `UNTRADED_DISCORD_BOT_TOKEN` | unset | the bot that writes to players; unset, that channel is off |
+| `UNTRADED_CLIPS_*`, `UNTRADED_CLIP_MAX_SECONDS` | see the guide | where a team's clips are kept, and the longest one ([Team clips](../../docs/self-hosting.md#team-clips)) |
 | `UNTRADED_ALLOW_PRIVATE_DEMO_URLS` | unset | `1` lets `download` reach private addresses (a server on your own network); otherwise a demo URL never reaches a private, loopback, link-local (cloud metadata) or reserved address, redirects included |
 
 - `queue.py`: claim with `FOR UPDATE SKIP LOCKED`, exponential backoff, `dead` after
@@ -95,9 +104,20 @@ after a new replay format or a new win-probability model. Both log and skip a ma
 - `advice.py`: the session's findings, right after its report: the rules of `untraded.advice`
   against the same reference, every finding kept (the three priorities, numbered 1 to 3, then the
   others from 4), each event with its `demo_gototick`.
-- `levels.py`: references by level (Premier rating bands of 2,500 points), pooled from every
-  player of the collected matches as anonymous aggregates (opt-out respected, at least 20
+- `levels.py`: references by level (Premier rating bands of 2,500 points, FACEIT bands of 250
+  ELO), pooled from every player of the collected Premier matches, and of the FACEIT matches
+  that FACEIT's statistics confirm, as anonymous aggregates (opt-out respected, at least 20
   players), recomputed hourly; sessions without enough history of their own use them.
+- `faceit_check.py`: when idle, compares each FACEIT match with FACEIT's own statistics and reads
+  the players' ELO (`docs/habits.md`, ADR 0014).
+- `notify.py`: the `notify_session` job, a summary of a player's report sent once their session is over, by app
+  notification and Discord direct message, on the channels they turned on.
+- `team_access.py`: the `refresh_team_access` job, which teams see a player's matches after a
+  change of roster, membership, sharing or consent.
+- `team_discord.py`: the `discord_post` and `discord_remove` jobs, a team's report in its Discord
+  channel.
+- `clips.py`: the `ingest_clip` and `delete_clip_files` jobs, a team's clips checked with ffprobe,
+  stripped of sound and metadata, and stored.
 - `retention.py`: deletes raw demos `UNTRADED_DEMO_RETENTION_DAYS` after the parse (unset: kept;
   0: at the next sweep), swept every 10 minutes when the worker is idle. A demo another match
   still needs stays.
@@ -107,7 +127,8 @@ after a new replay format or a new win-probability model. Both log and skip a ma
   empty what downloads and uploads fill. Every hour, the incoming files of
   downloads (`incoming/`, `.part` included) untouched for 24 hours, whose match has no `download`
   job queued or running, are deleted, and so are interrupted copies (`demos/*.part`).
-- `erase.py`: the `erase_player` job (`{"steam_id": ...}`), queued when a player asks for
+- `erase.py`: the `drop_team_matches` job, the matches a deleted team had sent; and the
+  `erase_player` job (`{"steam_id": ...}`), queued when a player asks for
   erasure or an admin erases them: their account with its sources, consents, sign-in sessions,
   votes, invitation and personal workspace; their play sessions, advice and aggregates; the
   matches no other user played in (rows, Parquet and raw demo); the jobs naming them or those

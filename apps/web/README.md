@@ -18,7 +18,7 @@ pnpm --filter @untraded/web dev    # http://localhost:3000, with the API on http
 | `UNTRADED_SITE_URL` | unset | the site's address as browsers see it: the share image and the icons are linked from it |
 | `UNTRADED_DISCORD_URL` | unset | an invitation link to the instance's Discord server (`https://discord.gg/...`), shown on the sign-in page; unset hides it |
 | `UNTRADED_DEMO_STEAM_ID` | unset | the API's demo account (same value): set, the signed-out landing page offers the read-only demo (`/api/auth/demo`); unset hides the button |
-| `UNTRADED_OPERATOR_NAME`, `UNTRADED_OPERATOR_EMAIL` | unset | the data controller and their contact, named in the consent text invited players agree to |
+| `UNTRADED_OPERATOR_NAME`, `UNTRADED_OPERATOR_EMAIL` | unset | the data controller and their contact, named in the consent text players agree to |
 | `UNTRADED_HOSTING` | unset | where the data lives, as the consent text states it |
 | `UNTRADED_DEMO_RETENTION_DAYS` | unset | the worker's raw demo retention, stated in the consent text (unset: kept; `0`: deleted once parsed) |
 | `UNTRADED_TIME_ZONE` | `Europe/Paris` | time zone of dates and times until the player's browser sends its own (cookie `untraded_tz`, set on the first visit); an unknown IANA name falls back to the default |
@@ -32,11 +32,14 @@ pnpm --filter @untraded/web dev    # http://localhost:3000, with the API on http
 | `/sessions`, `/sessions/{id}` | the play sessions, and a session's report (the product's central screen): reference, priorities with their evidence and rounds to review, follow-up, every metric against the reference |
 | `/matches`, `/matches/{id}` | the matches, and a match seen from the player: rounds, the rounds the priorities flag, their numbers on each side, both teams |
 | `/matches/{id}/rounds/{n}` | the 2D viewer: one round replayed from above on our own radars (`public/radars/`), with its win-probability curve and swings (`?t=` the tick it opens on, `?player=` the player followed); opened from a finding of a report (`?p=` its rule, `?s=` the session), it leads from one of its proofs to the next |
+| `/habits` | what the player always does over 30 days, against their level or the one above, in Premier or on FACEIT (`docs/habits.md`) |
 | `/progress` | the player's key figures session after session against their reference (last 10 sessions, 30 days, 3 months or all), and the previous priorities |
 | `/upload` | sending a demo (FACEIT, ESEA, a scrim, or a Premier match the bot missed), with what became of those of the last 30 days |
 | `/formulas`, `/formulas/{id}` | every metric's formula, from `docs/metrics/` (read at run time, shipped in the image), with the player's last value |
-| `/settings` | tone (coach or analyst), language, theme (system, light, dark), notifications (the app's on each device, the Discord bot's messages; `?discord=` how linking went), consent (read the text, change box 2, withdraw), codes (again when the collector fails), and erasure of the account |
-| `/admin`, `/admin/health` | admins only: every player, from invited to followed (invite, withdraw an invitation, pause, resume or remove a source, erase), and how the server is doing (database, jobs and the last failed ones, collection, backups, disk) |
+| `/settings` | tone (coach or analyst), language, theme (system, light, dark), notifications (the app's on each device, the Discord bot's messages; `?discord=` how linking went), consent (read the text, change box 2, withdraw), codes (again when the collector fails), the browser extension's link, the level references (opt out), the habits' level, and erasure of the account |
+| `/teams/{slug}` | a team's space: its home, `/matches` (read from the team's side), `/stats`, `/rounds` (filtered by situation), `/review` (comments, tags, playlists), `/stratbook`, `/members`, `/roles`, `/upload` |
+| `/join/{token}` | a team's invitation link |
+| `/admin`, `/admin/teams`, `/admin/health` | admins only: the teams (create, delete), every player, from invited to followed (invite, withdraw an invitation, pause, resume or remove a source, erase), and how the server is doing (database, jobs and the last failed ones, collection, backups, disk) |
 
 ## How it works
 

@@ -1,6 +1,6 @@
 # Contributing to Untraded
 
-Thanks for your interest! The project is in alpha (phase 2, solo beta: see `docs/roadmap.md`). The metrics engine and the advice rules (`packages/untraded-py`) are the easiest places to help.
+Thanks for your interest! The project is in beta (see `docs/roadmap.md`). The metrics engine and the advice rules (`packages/untraded-py`) are the easiest places to help.
 
 ## Before you start
 

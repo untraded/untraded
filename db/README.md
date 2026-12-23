@@ -34,6 +34,24 @@ The connection comes from `UNTRADED_DATABASE_URL`, for example `postgresql+psyco
 | 0013 | a flash that blinds a bot: `blind.victim` may be null, like `kill.victim` |
 | 0014 | every finding of a session is kept: `advice.priority` goes past 3 for the other findings |
 | 0015 | the spread of a reference: `reference_p10`, `reference_p90` (`play_session_metric`), `p10`, `p90` (`level_reference`) |
+| 0016 | teams: roles, roster, invitation links, permissions checked in the database (ADR 0012) |
+| 0017 | a new reason a workspace sees a match: `team`, a match the team sent itself |
+| 0018 | demos a team sends for itself, and the deletion of a team |
+| 0019 | a team's review: comments, tags and playlists of rounds |
+| 0020 | team metrics, per side of a match (`team_metric_value`) |
+| 0021 | a match is read only through a workspace whose role grants `matches.read` |
+| 0022 | a team's video clips, and the `stratbook.edit` permission |
+| 0023 | open sign-up, up to a number of accounts |
+| 0024 | the priorities of the job queue: a match just played before a new player's past month |
+| 0025 | a team's side in a match, kept; a team deleted by an admin |
+| 0026 | FACEIT links: the browser extension's token, and the FACEIT match of each upload |
+| 0028 | a team's own roles (`roles.manage`); there is no 0027 |
+| 0029 | the stratbook: lineups, strats and execs |
+| 0030 | a team's report in a Discord channel (`discord.manage`) |
+| 0031 | habits: the model of each level reference, and the player's settings |
+| 0032 | FACEIT levels: each match checked against FACEIT's statistics, and the players' ELO |
+| 0033 | notifications: the player's switches, their devices, and what was sent |
+| 0034 | the demos Valve does not give yet, asked for again (`demo_request`) |
 
 - **Migration 0001** is the reference schema validated in ADR 0011, frozen: `docs/db/schema.sql` must stay identical to it, which a test checks.
 - **Later changes** are new migrations, never edits of an applied one. They form one line from 0001, and each one goes down and up again (`db/tests`).
