@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 import psycopg
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 from untraded_api.deps import ConnDep
@@ -317,13 +317,7 @@ def team_rounds(
     )
 
 
-@router.get("/teams/{slug}/rounds")
-def get_team_rounds(
-    slug: Slug,
-    conn: ConnDep,
-    map_: Annotated[str | None, Query(alias="map", pattern=MAP)] = None,
-    days: Annotated[int, Query(ge=1, le=MAX_DAYS)] = DEFAULT_DAYS,
-    type_: Annotated[MatchType, Query(alias="type")] = "all",
+def round_filters(
     side: Literal["CT", "T"] | None = None,
     buy: Buy | None = None,
     enemy_buy: Buy | None = None,
@@ -332,12 +326,9 @@ def get_team_rounds(
     opening: Outcome | None = None,
     result: Outcome | None = None,
     tag: Annotated[str | None, Query(pattern=TAG)] = None,
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
-) -> TeamRoundList:
-    """The team's rounds the filters keep, most recent match first, then by round."""
-    team = readable_team(conn, slug)
-    filters = RoundFilters(
+) -> RoundFilters:
+    """The filters as query parameters, for every route that selects rounds."""
+    return RoundFilters(
         side=side,
         buy=buy,
         enemy_buy=enemy_buy,
@@ -347,6 +338,24 @@ def get_team_rounds(
         result=result,
         tag=tag,
     )
+
+
+FiltersDep = Annotated[RoundFilters, Depends(round_filters)]
+
+
+@router.get("/teams/{slug}/rounds")
+def get_team_rounds(
+    slug: Slug,
+    conn: ConnDep,
+    filters: FiltersDep,
+    map_: Annotated[str | None, Query(alias="map", pattern=MAP)] = None,
+    days: Annotated[int, Query(ge=1, le=MAX_DAYS)] = DEFAULT_DAYS,
+    type_: Annotated[MatchType, Query(alias="type")] = "all",
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
+) -> TeamRoundList:
+    """The team's rounds the filters keep, most recent match first, then by round."""
+    team = readable_team(conn, slug)
     return team_rounds(
         conn,
         team,

@@ -17,6 +17,12 @@ database id (`match.parquet_prefix`) (30 to 65 kB per round on a Premier match).
   The viewer asks for its format version (`?v=2`), so the browser keeps one copy per version: a
   replay written in another version is a 404 that is not cached (`no-store`), until
   `untraded-worker replays --force` rewrites it.
+- **A team's rounds laid over each other**: `GET /teams/{slug}/rounds/overlay` reads these files
+  too (`apps/api/src/untraded_api/team_overlay.py`), for a summary of each round in radar pixels
+  without any identity. It reads one format version, `REPLAY_VERSION`, which a test keeps equal to
+  the library's; it leaves out, and counts, a replay in another one. It cuts the states it does not
+  use out of the text before decoding it, so they stay flat arrays: `yaw`, `hp`, `armor`, `flash`,
+  `scoped`, `defusing`, `weapon`.
 - **Matches parsed before** replays existed, or after a format change: `untraded-worker replays`
   (add `--force` to rewrite the existing ones). The swings come from the match's stored `swing`
   table, else are computed with the published model; matches derived before that table existed
