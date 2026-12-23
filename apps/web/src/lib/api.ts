@@ -12,8 +12,10 @@ import { refusedAddress } from "@/lib/address";
 import {
   type DemoTexts,
   demoTexts,
+  shownText,
   translatePlaylist,
   translateReview,
+  translateRounds,
   translateSummary,
 } from "@/lib/demo-review";
 import { filterParams, type MatchFilters, type MatchMode } from "@/lib/match-filters";
@@ -504,6 +506,13 @@ export interface TakeMap extends RoundCount {
   sites: TakeSite[];
 }
 
+/** The team's rounds with one buy. */
+export interface BuyRow extends RoundCount {
+  buy: BuyType;
+  /** The same rounds by the enemy's buy, the five types in order; absent from an older API. */
+  against?: (RoundCount & { buy: BuyType })[];
+}
+
 /** A team's tactical numbers (`GET /teams/{slug}/stats`, E6 contract in the HQ). */
 export interface TeamStats {
   map: string | null;
@@ -521,13 +530,70 @@ export interface TeamStats {
   post_plant: TeamPlantBlock;
   retakes: TeamPlantBlock;
   /** The five buy types, in this order. */
-  economy: (RoundCount & { buy: BuyType })[];
+  economy: BuyRow[];
   /** The team's players only: anyone else on our side is neither named nor counted. */
   trades: { players: TeamTradePlayer[]; links: TeamTradeLink[] };
   /** One entry per map of the selection with zones; absent from an older API. */
   takes?: TakeMap[];
   /** Maps of the selection without zones, sorted; absent from an older API. */
   takes_unavailable?: string[];
+}
+
+/** What a team's round list keeps (`lib/team-rounds.ts` reads it from the address); `null` keeps
+ * everything. */
+export interface RoundFilters {
+  map: string | null;
+  days: number;
+  type: TeamMatchType;
+  side: "CT" | "T" | null;
+  buy: BuyType | null;
+  enemyBuy: BuyType | null;
+  plant: "any" | "A" | "B" | "unknown" | "none" | null;
+  /** Players alive at the plant, ours first: `3v2`. */
+  situation: string | null;
+  opening: "won" | "lost" | null;
+  result: "won" | "lost" | null;
+  tag: string | null;
+}
+
+/** One round of a team's match, from its side (`docs/contrat-api-rounds.md` in the HQ). */
+export interface TeamRound {
+  match_id: string;
+  round: number;
+  map: string | null;
+  played_at: string;
+  mode: string;
+  match_score_us: number | null;
+  match_score_them: number | null;
+  /** The score as the round starts. */
+  score_us: number;
+  score_them: number;
+  side: "CT" | "T";
+  won: boolean;
+  reason: string;
+  buy: BuyType;
+  enemy_buy: BuyType;
+  plant: "A" | "B" | "unknown" | "none";
+  /** Players alive at the plant; `null` without a plant. */
+  us: number | null;
+  them: number | null;
+  /** Whose first kill. */
+  opening: "won" | "lost" | null;
+  tags: string[];
+  comments: number;
+}
+
+export interface TeamRoundList {
+  items: TeamRound[];
+  limit: number;
+  offset: number;
+  /** The rounds the filters keep, on every page, those won and their matches. */
+  total: number;
+  won: number;
+  matches: number;
+  pending: number;
+  maps: string[];
+  permissions: ReviewPermissions;
 }
 
 /** One metric of one player in one match, on the whole match (`match`) or on one side. */
@@ -1317,6 +1383,43 @@ export const getTeamStats = (
   if (filters.map) query.set("map", filters.map);
   return apiGet<TeamStats>(`/teams/${encodeURIComponent(slug)}/stats?${query}`);
 };
+/** A team's rounds over its matches, read in pages of `TEAM_ROUND_PAGE`. */
+export const TEAM_ROUND_PAGE = 50;
+export async function getTeamRounds(
+  slug: string,
+  filters: RoundFilters,
+  offset = 0,
+): Promise<TeamRoundList | null> {
+  const query = new URLSearchParams({
+    days: String(filters.days),
+    type: filters.type,
+    limit: String(TEAM_ROUND_PAGE),
+    offset: String(offset),
+  });
+  const asked = {
+    map: filters.map,
+    side: filters.side,
+    buy: filters.buy,
+    enemy_buy: filters.enemyBuy,
+    plant: filters.plant,
+    situation: filters.situation,
+    opening: filters.opening,
+    result: filters.result,
+    tag: filters.tag,
+  };
+  for (const [name, value] of Object.entries(asked)) if (value) query.set(name, value);
+  const [list, texts] = await Promise.all([
+    apiGet<TeamRoundList>(`/teams/${encodeURIComponent(slug)}/rounds?${query}`),
+    reviewTexts(slug),
+  ]);
+  return list && translateRounds(list, texts);
+}
+/** A team's tags to filter rounds by: the label the API knows, and the one the page shows (the
+ * demo's review reads in the page's language). Empty when the API cannot give them. */
+export async function findTagChoices(slug: string): Promise<{ value: string; label: string }[]> {
+  const [tags, texts] = await Promise.all([findTeamTags(slug), reviewTexts(slug)]);
+  return (tags ?? []).map(({ label }) => ({ value: label, label: shownText(label, texts) }));
+}
 /** A team's home figures, which the page can do without: `null` on any failure (a role without
  * `matches.read` included). */
 export const findTeamOverview = (slug: string) =>

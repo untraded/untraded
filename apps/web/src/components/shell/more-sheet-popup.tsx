@@ -19,6 +19,7 @@ export function MoreSheetPopup({
   labels,
   uploadHref,
   statsHref,
+  roundsHref,
   reviewHref,
   stratbookHref,
   defaultOpen,
@@ -38,6 +39,7 @@ export function MoreSheetPopup({
   const Trend = SECTIONS.progress.icon;
   const Habits = SECTIONS.habits.icon;
   const Stats = SECTIONS.stats.icon;
+  const Rounds = SECTIONS.rounds.icon;
   const Review = SECTIONS.review.icon;
   const Stratbook = SECTIONS.stratbook.icon;
   const row =
@@ -70,6 +72,12 @@ export function MoreSheetPopup({
           <Link href={statsHref} className={row} onClick={() => setOpen(false)}>
             <Stats aria-hidden="true" />
             {labels.stats}
+          </Link>
+        )}
+        {labels.rounds && roundsHref && (
+          <Link href={roundsHref} className={row} onClick={() => setOpen(false)}>
+            <Rounds aria-hidden="true" />
+            {labels.rounds}
           </Link>
         )}
         {labels.review && reviewHref && (

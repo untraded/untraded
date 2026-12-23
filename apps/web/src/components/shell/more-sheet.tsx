@@ -18,6 +18,8 @@ export interface MoreSheetProps {
     habits: string | null;
     /** In a team's space: its stats (`statsHref`), for members who read its matches. */
     stats?: string | null;
+    /** In a team's space: its rounds (`roundsHref`), for members who read its matches. */
+    rounds?: string | null;
     /** In a team's space: its own upload page (`uploadHref`), for members who may send. */
     upload: string | null;
     /** In a team's space: its review page (`reviewHref`), for members who read its matches. */
@@ -34,6 +36,8 @@ export interface MoreSheetProps {
   uploadHref?: string;
   /** Where the stats entry goes (a team's). */
   statsHref?: string;
+  /** Where the rounds entry goes (a team's). */
+  roundsHref?: string;
   /** Where the review entry goes (a team's review page). */
   reviewHref?: string;
   /** Where the stratbook entry goes (a team's stratbook). */

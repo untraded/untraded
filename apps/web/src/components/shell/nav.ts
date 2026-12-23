@@ -11,6 +11,7 @@ import {
   ChartColumn,
   Crosshair,
   House,
+  ListFilter,
   type LucideIcon,
   MessagesSquare,
   Repeat,
@@ -32,6 +33,7 @@ export type Section =
   | "formulas"
   | "teams"
   | "stats"
+  | "rounds"
   | "review"
   | "stratbook"
   | "admin"
@@ -49,6 +51,8 @@ export const SECTIONS: Record<Section, { href: string; icon: LucideIcon }> = {
   teams: { href: "/teams", icon: UsersRound },
   /** A team's stats only: its link gives the team's address (`NavLink`'s `href`). */
   stats: { href: "/teams", icon: ChartColumn },
+  /** A team's rounds: only on a team's pages, whose links give their own address. */
+  rounds: { href: "/teams", icon: ListFilter },
   /** A team's review: only on a team's pages, whose links give their own address. */
   review: { href: "/teams", icon: MessagesSquare },
   /** A team's stratbook: only on a team's pages, whose links give their own address. */

@@ -7,7 +7,7 @@ import { MIN_ROUNDS } from "@/components/teams/team-stats-view";
 
 /** The filters, their names known before the page, and how many choices each draws. */
 const FILTERS = [
-  { key: "period", chips: 3 },
+  { key: "period", chips: 5 },
   { key: "type", chips: 3 },
   { key: "map", chips: 5 },
 ] as const;
