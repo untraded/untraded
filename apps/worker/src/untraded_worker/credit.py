@@ -57,17 +57,22 @@ CONSENTS_TO_LOBBY = _consents(
 )
 """A SQL condition: `CONSENTS`, by a text that covers the matches other players send."""
 
+
+def _sent_alone(match: str) -> str:
+    return f"""EXISTS (
+        SELECT 1 FROM match_source alone_ms
+        LEFT JOIN ingest_source alone_s ON alone_s.id = alone_ms.source_id
+        WHERE alone_ms.match_id = {match} AND alone_ms.kind = 'upload'
+          AND alone_ms.rejected IS NULL AND alone_s.workspace_id IS NULL)"""
+
+
 CONFIRMED = f"""EXISTS (
     SELECT 1 FROM faceit_match_check lobby_c
     JOIN match lobby_m ON lobby_m.id = lobby_c.match_id
     JOIN match_player lobby_mp ON lobby_mp.match_id = lobby_c.match_id
       AND lobby_mp.steam_id = {{steam_id}} AND lobby_mp.rounds_on_team > 0
     WHERE lobby_c.match_id = {{match}} AND lobby_c.verified
-      AND EXISTS (
-        SELECT 1 FROM match_source lobby_ms
-        LEFT JOIN ingest_source lobby_s ON lobby_s.id = lobby_ms.source_id
-        WHERE lobby_ms.match_id = lobby_c.match_id AND lobby_ms.kind = 'upload'
-          AND lobby_ms.rejected IS NULL AND lobby_s.workspace_id IS NULL)
+      AND {_sent_alone("lobby_c.match_id")}
       AND (lobby_c.faceit_id NOT IN (
         SELECT many_c.faceit_id FROM faceit_match_check many_c
         WHERE many_c.faceit_id IS NOT NULL GROUP BY many_c.faceit_id HAVING count(*) > 1)
@@ -76,7 +81,7 @@ CONFIRMED = f"""EXISTS (
         JOIN match copy_m ON copy_m.id = copy_c.match_id AND copy_m.status = 'ready'
         WHERE copy_c.faceit_id = lobby_c.faceit_id AND copy_c.match_id <> lobby_c.match_id
           AND copy_m.map = lobby_m.map
-          AND ((copy_c.verified
+          AND ((copy_c.verified AND {_sent_alone("copy_c.match_id")}
                 AND (copy_c.checked_at, copy_c.match_id)
                     < (lobby_c.checked_at, lobby_c.match_id))
                OR EXISTS (
@@ -92,11 +97,11 @@ of it without them sending it.
   the sender's: what the sender agreed to covers the match they sent.
 - They played at least a round: a name a demo adds without one is not checked against FACEIT.
 - A player's own upload brought it (one whose account was erased since included), not only a
-  team's: what a team sends stays the team's.
+  team's: what a team sends stays the team's, and takes no other copy's place.
 - One copy of a FACEIT match counts once. Two demos of it that differ (one was edited, or cut) are
   two matches here: the player's own copy counts, else the first FACEIT confirmed: one confirmed
   later never takes the place of the one the players have. A copy without its FACEIT id (a renamed
-  file) is not known as one. The map tells the demos of a best-of- three apart: FACEIT never plays
+  file) is not known as one. The map tells the demos of a best-of-three apart: FACEIT never plays
   one twice in a match. Most have a single demo: `NOT IN` settles those from one list, read once per
   query, instead of looking for a copy of each (no index holds the FACEIT id)."""
 

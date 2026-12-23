@@ -283,6 +283,24 @@ def test_a_copy_confirmed_later_does_not_take_the_place_of_the_first(
     assert played.seen_by(edited) == [SENDER]
 
 
+def test_a_teams_copy_does_not_take_the_place_of_a_players(
+    db: psycopg.Connection[Any], played: Lobby
+) -> None:
+    mate = user(db, MATE)
+    user(db, RIVAL)
+    team = db.execute(
+        "INSERT INTO workspace (kind, name, slug) VALUES ('team', 'T', 'team') RETURNING id"
+    ).fetchone()
+    assert team is not None
+    scrim = played.match(team[0], team=True)
+    played.check(scrim)
+    sent = played.match(mate)
+    played.check(sent)  # later, and another file
+    played.spread()
+    assert played.seen_by(sent) == [MATE, RIVAL]
+    assert played.seen_by(scrim) == []
+
+
 def test_the_same_file_sent_by_two_players_is_one_match(
     db: psycopg.Connection[Any], played: Lobby
 ) -> None:

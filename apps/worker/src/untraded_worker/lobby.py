@@ -34,7 +34,7 @@ from typing import Any
 
 import psycopg
 
-from untraded_worker import load, queue, sessions, team_discord
+from untraded_worker import load, queue, sessions
 from untraded_worker.credit import credited
 
 log = logging.getLogger("untraded.worker")
@@ -102,9 +102,6 @@ def settle(conn: psycopg.Connection[Any], match_ids: Sequence[uuid.UUID]) -> int
         for steam_id in sorted(now - before):
             gained.setdefault(steam_id, []).append(str(match_id))
         lost += [(steam_id, match_id) for steam_id in sorted(before - now)]
-        if now - before:
-            # A team whose roster played it sees it from now on too.
-            team_discord.queue_posts(conn, match_id)
         if before and not now:
             unheld.append(str(match_id))
     if lost:

@@ -122,11 +122,12 @@ def _agree(db: psycopg.Connection[Any], user: uuid.UUID, version: str) -> None:
     )
 
 
-def test_a_match_only_faceit_brings_opens_to_a_team_that_agreed_to_it(
+def test_a_match_only_faceit_brings_does_not_open_to_the_roster(
     db: psycopg.Connection[Any], analysis: Analysis
 ) -> None:
-    users = {steam_id: _user(db, steam_id) for steam_id in (1, 2, 3, 6, 7)}  # text 2
-    _agree(db, users[1], "3")
+    users = {steam_id: _user(db, steam_id) for steam_id in (1, 2, 3, 6, 7)}
+    for steam_id in (1, 2, 3):
+        _agree(db, users[steam_id], "3")  # no version of the text covers teams
     match_id = _match(db, analysis)
     team = _team(db, 1, [1, 2, 3])
     db.execute(
@@ -177,19 +178,27 @@ def test_a_match_only_faceit_brings_opens_to_a_team_that_agreed_to_it(
     db.execute("UPDATE workspace_player SET share_solo = false")
     refresh_access(db, match_id)
     assert seen() is None
-    _agree(db, users[2], "3")
-    refresh_access(db, match_id)
-    assert seen() is None
-    _agree(db, users[3], "3")
-    refresh_access(db, match_id)
-    assert seen() == ("roster", "A")
+    # It counts for the three of them all the same.
+    held = "SELECT count(*) FROM workspace_match WHERE match_id = %s AND reason = 'own'"
+    assert db.execute(held, (match_id,)).fetchone() == (4,)
     # One of them sent it: as before, whatever the text.
+    sent_by(2)
+    assert seen() == ("roster", "A")
     for steam_id in (1, 2, 3):
         _agree(db, users[steam_id], "2")
     refresh_access(db, match_id)
-    assert seen() is None
-    sent_by(2)
     assert seen() == ("roster", "A")
+    # Not when that one played no round: a name a demo adds brings nothing, for a side either.
+    db.execute(
+        "UPDATE match_player SET rounds_on_team = 0 WHERE match_id = %s AND steam_id = 3",
+        (match_id,),
+    )
+    db.execute(
+        "INSERT INTO workspace_player (workspace_id, steam_id, share_solo) VALUES (%s, 2, true)",
+        (team,),
+    )
+    refresh_access(db, match_id)
+    assert seen() == ("shared", None)
 
 
 def test_a_player_without_consent_counts_for_no_roster_and_shares_nothing(

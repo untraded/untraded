@@ -392,17 +392,18 @@ for the extensions already linked too.
 - **One import for the lobby** also needs `FACEIT_API_KEY`, in the worker. Once FACEIT's statistics
   confirm a match a player sent, it counts for every registered player of it who consents to the
   analysis by a text that covers it: any version but `1` and `2`, which do not say that a match
-  another player sent can count for the reader. It leaves their matches to import and joins their sessions. Nobody is told
-  who sent it, nor who else it counts for. A match sent for a team stays the team's, and one FACEIT
-  does not confirm stays its sender's. A player who signs up later gets the matches already
+  another player sent can count for the reader. It leaves their matches to import and joins their
+  sessions. Nobody is told who sent it, nor who else it counts for. A match sent for a team stays
+  the team's, and one FACEIT does not confirm stays its sender's. A player who signs up later gets the matches already
   confirmed 20 at a time, one batch a minute while the worker is idle (all at once if they join a
   team), with a report for those of the last 30 days, computed after every match just played.
   Withdrawing the consent takes them back at once. The first start after the upgrade does the same
   for the matches confirmed before it. When a sender's account is erased, a confirmed match stays
   for the others, without them. Such a match does not count for a player who agreed to
-  version `1` or `2`, until they agree to a later one: they keep the matches they sent. If your instance has a text of
-  its own under another `UNTRADED_CONSENT_VERSION`, it is taken as covering this: it must say that a
-  match another player sent can count for the reader, and that it stays when its sender leaves.
+  version `1` or `2`, until they agree to a later one: they keep the matches they sent. If your
+  instance has a text of its own under another `UNTRADED_CONSENT_VERSION`, it is taken as covering
+  this: it must say that a match another player sent can count for the reader, and that it stays
+  when its sender leaves. If it does not, see [Updating](#updating) **before** you update.
 - **The token** the extension keeps opens the three `/faceit` routes alone. Linking again replaces
   it, unlinking deletes it, and so does erasing the account.
 - **The disk**: a FACEIT demo weighs 200 to 300 MB, and 20 a day per player are allowed. On a small
@@ -496,9 +497,9 @@ With team mode on:
   in, past `UNTRADED_MAX_USERS` too: the newcomer signs in from the link, agrees to the consent
   text, then joins. A link stops working when revoked, used up, expired, or when its maker leaves.
 - **The roster rule**: a team sees a match when 3 players of its roster on the match's date
-  (registered, consenting to the analysis) played it on the same side, and it counts for one of
-  them (when that is only because FACEIT confirmed a match someone else sent, those 3 must have
-  agreed to a text that covers it); that side is the team's side ("our side") in its matches, statistics and record. A member
+  (registered, consenting to the analysis) played it on the same side, and one of them sent it or
+  Valve served it (a match someone else sent, which FACEIT confirmed, opens nothing to a team by
+  this rule); that side is the team's side ("our side") in its matches, statistics and record. A member
   may also share their solo matches with a team (off by default); the team then sees them without
   a side. A team never sees its members' sessions, advice or votes.
 - **Team uploads**: a member with `matches.upload` sends a scrim or an official match for the team
@@ -800,6 +801,17 @@ docker compose exec worker untraded-worker backfill-team-stats   # after migrati
 docker compose exec worker untraded-worker swings --force    # a new win-probability model
 docker compose exec worker untraded-worker replays --force   # a new round replay format (2D viewer)
 ```
+
+**Before updating to a version with migration 0035** ("One import for the lobby"), if you use
+`FACEIT_API_KEY` or may set it later, and your players agreed to a text of your own, under a version
+other than `1` and `2` (one that opens teams, say): the consents already given count at once, so
+confirmed matches that others sent reach those players. If that text does not say so, changing
+`UNTRADED_CONSENT_VERSION` is not enough: a player keeps the version they agreed to until they agree
+again. Build the worker with that version added to `TEXTS_WITHOUT_LOBBY`
+(`apps/worker/src/untraded_worker/credit.py`), and keep that change in every later build as long as
+a player's latest consent names that version: a published image does not have it. Then publish a
+text that says it under a new version: each player gets these matches once they agree to it. Players
+who agreed to `1` or `2` need nothing.
 
 The replays carry the swings, read from the `swing` table: after a new model, run `swings
 --force` first, then `replays --force`.

@@ -23,7 +23,7 @@ from psycopg.types.json import Jsonb
 from untraded.metrics import REGISTRY
 from untraded_worker import faceit_check
 from untraded_worker.analysis import Analysis
-from untraded_worker.credit import CONSENTS, CONSENTS_TO_LOBBY, credited, vouched
+from untraded_worker.credit import CONSENTS, credited, vouched
 
 DEFAULT_PARAMS = "default"
 """`params_hash` of the values computed with every parameter at its default."""
@@ -365,30 +365,26 @@ def _table_rows(match_id: uuid.UUID, analysis: Analysis) -> Iterable[tuple[Any, 
             )  # fmt: skip
 
 
-COVERED = f"""(count(DISTINCT rm.steam_id)
-        FILTER (WHERE {CONSENTS_TO_LOBBY.format(steam_id="rm.steam_id")}) >= 3
-    OR bool_or({vouched("mp.match_id", "mp.steam_id")}))"""
-"""A SQL condition on a group of a team's roster (`rm`, `mp`): one of them sent the match or Valve
-served it, or 3 of them agreed to a text that covers the matches others send. A match that reaches
-the team only because FACEIT confirmed it for one of them shows it the numbers of the others."""
-
 SIDES = f"""
 SELECT q.workspace_id, CASE WHEN count(*) = 1 THEN min(q.side) END AS side
 FROM (
-    SELECT r.workspace_id, mp.team AS side, ({COVERED}
-        OR EXISTS (
-            SELECT 1 FROM match_source ms JOIN ingest_source s ON s.id = ms.source_id
-            WHERE ms.match_id = %(match)s AND ms.rejected IS NULL
-              AND s.workspace_id = r.workspace_id)
-        OR EXISTS (
-            SELECT 1 FROM workspace_player wp
-            JOIN match_player shared ON shared.steam_id = wp.steam_id
-              AND shared.match_id = %(match)s
-            WHERE wp.workspace_id = r.workspace_id AND wp.share_solo
-              AND {CONSENTS.format(steam_id="wp.steam_id")}
-              AND {vouched("shared.match_id", "wp.steam_id")})) AS covered
+    SELECT r.workspace_id, mp.team AS side,
+           t.sent OR bool_or({vouched("mp.match_id", "mp.steam_id")})
+           OR EXISTS (
+               SELECT 1 FROM workspace_player wp
+               JOIN match_player shared ON shared.steam_id = wp.steam_id
+                 AND shared.match_id = %(match)s
+               WHERE wp.workspace_id = r.workspace_id AND wp.share_solo
+                 AND {CONSENTS.format(steam_id="wp.steam_id")}
+                 AND {vouched("shared.match_id", "wp.steam_id")}) AS brought
     FROM roster r
     JOIN workspace w ON w.id = r.workspace_id AND w.kind = 'team'
+    CROSS JOIN LATERAL (
+        SELECT EXISTS (
+            SELECT 1 FROM match_source ms JOIN ingest_source s ON s.id = ms.source_id
+            WHERE ms.match_id = %(match)s AND ms.rejected IS NULL
+              AND s.workspace_id = r.workspace_id) AS sent
+    ) t
     JOIN roster_member rm ON rm.roster_id = r.id
     JOIN match_player mp ON mp.steam_id = rm.steam_id AND mp.match_id = %(match)s
     JOIN match m ON m.id = %(match)s
@@ -396,17 +392,19 @@ FROM (
       AND rm.valid_from <= coalesce(m.played_at::date, current_date)
       AND (rm.valid_to IS NULL OR rm.valid_to >= coalesce(m.played_at::date, current_date))
       AND {CONSENTS.format(steam_id="rm.steam_id")}
-    GROUP BY r.workspace_id, mp.team
+      AND (t.sent OR mp.rounds_on_team > 0)
+    GROUP BY r.workspace_id, mp.team, t.sent
     HAVING count(DISTINCT rm.steam_id) >= 3
 ) q
 GROUP BY q.workspace_id
-HAVING bool_or(q.covered)
+HAVING bool_or(q.brought)
 """
 """Our side in the match for each team where the roster rule finds one: the side where 3 of its
-roster's players on the match's date (registered, consenting) played, the rule of `refresh_access`
-and of the team's uploads (`jobs.ROSTER_SHORT`), which also takes a name without a round (a coach).
-None for a match only FACEIT's check brings, unless 3 of them agreed to it (`COVERED`); one the
-team sent, or a member who sent it and shares it, has its side whatever they agreed to.
+roster's players on the match's date (registered, consenting) played, the rule of `refresh_access`.
+A match the team sent follows the rule of its uploads (`jobs.ROSTER_SHORT`), which also takes a
+name without a round (a coach). None for a match that only FACEIT's check brings to its players
+(`credit.CONFIRMED`): the team sent it, one of those players did (or Valve served it), or a member
+who sent it shares it.
 A team with a row whose `side` is null has 3 of them on both sides: no side. A team without a row
 has no side where the rule finds 3."""
 
@@ -437,13 +435,14 @@ def refresh_access(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
     itself (`team`: its own upload source, not refused), which count for nobody's account; the
     roster rule admitted them when they were parsed (`jobs.ParseJob`), and a later change of the
     roster does not take them back. A roster sees it when 3 of its members played it on the same
-    side, and it counts for at least one of them: a team's scrim sent by one of its players reaches
-    the team, a demo forged by an outsider naming three of them does not, and neither does a match
-    where they only met (2 on one side, 1 on the other), nor one where some of them played no round
-    (a name a demo adds: FACEIT confirms those who played), nor one only FACEIT's check brings,
-    unless 3 of them agreed to that (`COVERED`). Only players who consent to the analysis count for
-    a roster or share their matches: withdrawing the consent takes their matches out of their teams
-    (`refresh_team_access` follows it).
+    side, and one of them sent it or Valve served it: a team's scrim sent by one of its players
+    reaches the team, a demo forged by an outsider naming three of them does not, and neither does
+    a match where they only met (2 on one side, 1 on the other), nor one where some of them played
+    no round (a name a demo adds: FACEIT confirms those who played), nor one that counts for them
+    only because FACEIT confirmed what someone else sent (no version of the consent text covers
+    teams for those). Only players who consent to the analysis count for a roster or share their
+    matches: withdrawing the consent takes their matches out of their teams (`refresh_team_access`
+    follows it).
 
     Each team's row also gets our side (`our_team`, migration 0025), by the same roster rule
     (`OUR_SIDES`). When the rule no longer finds one (an erased player's rows of the roster are
@@ -500,7 +499,7 @@ def refresh_access(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
           AND {CONSENTS.format(steam_id="rm.steam_id")}
         GROUP BY r.id, r.workspace_id, mp.team
         HAVING count(DISTINCT rm.steam_id) >= 3
-           AND bool_or({credited("mp.match_id", "mp.steam_id")}) AND {COVERED}
+           AND bool_or({vouched("mp.match_id", "mp.steam_id")})
         ON CONFLICT DO NOTHING
         """,
         params,
