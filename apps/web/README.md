@@ -27,8 +27,8 @@ pnpm --filter @untraded/web dev    # http://localhost:3000, with the API on http
 
 | Page | |
 |---|---|
-| `/` | signed out: the landing page, with sign-in with Steam (and why it failed, `?signin=`) and the demo when the instance has one. Signed in: the home page (the latest session and its priorities, what to work on before playing again, the previous priorities' progress, the matches still being analysed), or `/welcome` while something is missing |
-| `/welcome` | an invited player's first steps: the consent text (box 1, box 2), then their two codes |
+| `/` | signed out: the landing page, with sign-in with Steam (and why it failed, `?signin=`) and the demo when the instance has one. Signed in: the home page (the latest session and its priorities, what to work on before playing again, the previous priorities' progress, the matches still being analysed), `/welcome` while the consent is missing, or once for a new player with nothing coming in yet. Before the first priorities, it says how many matches are missing and what brings the next ones |
+| `/welcome` | a new player's first steps: the consent text (box 1, box 2), "Where do you play?" (FACEIT, Premier, both, or later), then `?play=faceit` (install and link the extension, or send files) or `?play=premier` (their two Steam codes). Only the consent is required; the answer is kept in the `untraded_start` cookie |
 | `/sessions`, `/sessions/{id}` | the play sessions, and a session's report (the product's central screen): reference, priorities with their evidence and rounds to review, follow-up, every metric against the reference |
 | `/matches`, `/matches/{id}` | the matches, and a match seen from the player: rounds, the rounds the priorities flag, their numbers on each side, both teams |
 | `/matches/{id}/rounds/{n}` | the 2D viewer: one round replayed from above on our own radars (`public/radars/`), with its win-probability curve and swings (`?t=` the tick it opens on, `?player=` the player followed) |
@@ -68,7 +68,10 @@ uv run python apps/web/dev/mock_api.py                     # http://127.0.0.1:80
 UNTRADED_API_INTERNAL_URL=http://127.0.0.1:8077 MOCK_WEB_URL=http://localhost:3000   pnpm --filter @untraded/web dev
 ```
 
-The signed-in player starts followed and admin. To see each onboarding screen, open
+The signed-in player starts followed and admin. `/api/mock/library/<state>` changes what they have so
+far: `all`, `none`, `fetching`, `importing`, `failed`, `few`, `fewimporting` or `enough` (a new FACEIT
+player: `/api/mock/state/joined`, `/api/mock/teams/none`, `/api/mock/faceit/unlinked`, then
+`/api/mock/library/none`). To see each onboarding screen, open
 `/api/mock/state/<state>` on the site: `joined`, `consented`, `followed`, `error` (Valve refuses
 their code), `withdrawn`, `outdated` (a newer consent text), `nokey` (the server cannot keep codes)
 or `player` (not an admin). Codes that answer like Steam would: the auth code `XXXX-XXXXX-XXXX`

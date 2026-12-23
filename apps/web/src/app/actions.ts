@@ -10,6 +10,7 @@ import {
   LOCALE_COOKIE,
   LOCALES,
   type Locale,
+  START_COOKIE,
   THEME_COOKIE,
   THEMES,
   TONE_COOKIE,
@@ -25,6 +26,7 @@ import {
 } from "@/lib/api";
 import { type CodeField, type CodeIssue, codeIssue, placeCodes } from "@/lib/codes";
 import { HABIT_BAND, HABIT_ELO_BAND } from "@/lib/habits";
+import { readPlay, readStart } from "@/lib/onboarding";
 
 /** Ends the session in the database, then drops the cookie. `device` is this browser among
  * those that receive the player's notifications (`lib/push.ts`): it leaves the account first,
@@ -36,7 +38,10 @@ export async function signOut(device: string | null): Promise<void> {
     await apiSend(`/me/notifications/push/${device}`, "DELETE", undefined, 3_000);
   }
   await apiPost("/auth/logout");
-  (await cookies()).delete(SESSION_COOKIE);
+  const store = await cookies();
+  store.delete(SESSION_COOKIE);
+  // The next account in this browser has its own first steps.
+  store.delete(START_COOKIE);
   redirect("/");
 }
 
@@ -81,6 +86,21 @@ export async function setTheme(formData: FormData): Promise<void> {
   }
 }
 
+/**
+ * "Where do you play?", on `/welcome`: FACEIT, Premier or both, each leading to its step, or later,
+ * to the home page. The answer is kept in this browser only, so that the home page asks once and
+ * puts the chosen way first; skipping never replaces an answer.
+ */
+export async function choosePlay(formData: FormData): Promise<void> {
+  const play = readStart(formData.get("play"));
+  if (play === null) redirect("/welcome");
+  const store = await cookies();
+  if (play !== "later" || readStart(store.get(START_COOKIE)?.value) === null) {
+    store.set(START_COOKIE, play, { maxAge: 60 * 60 * 24 * 365, sameSite: "lax", path: "/" });
+  }
+  redirect(play === "later" ? "/" : `/welcome?play=${play}`);
+}
+
 /** Useful or not useful, on a priority; voting the same way again takes the vote back. */
 export async function vote(formData: FormData): Promise<void> {
   const advice = String(formData.get("advice"));
@@ -111,7 +131,13 @@ export async function giveConsent(formData: FormData): Promise<void> {
     research_corpus: formData.get("research_corpus") === "on",
   });
   if (!result.ok) {
-    redirect(`/welcome?error=${result.status === 409 ? "version" : "failed"}`);
+    // With where they were going: a team invitation, or the step they had chosen.
+    const query = new URLSearchParams({ error: result.status === 409 ? "version" : "failed" });
+    const target = next(formData, "/welcome");
+    const play = readPlay(new URLSearchParams(target.split("?")[1]).get("play"));
+    if (target.startsWith("/join/")) query.set("next", target);
+    else if (play) query.set("play", play);
+    redirect(`/welcome?${query}`);
   }
   revalidatePath("/", "layout");
   redirect(next(formData, "/welcome"));
@@ -128,7 +154,9 @@ export async function eraseMe(): Promise<void> {
     const owner = result.status === 409 && refusalCode(result) === "owner_must_hand_over";
     redirect(`/settings?erase=${owner ? "owner" : "failed"}#erase`);
   }
-  (await cookies()).delete(SESSION_COOKIE);
+  const store = await cookies();
+  store.delete(SESSION_COOKIE);
+  store.delete(START_COOKIE);
   revalidatePath("/", "layout");
   redirect("/?erased=1");
 }

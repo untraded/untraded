@@ -1,52 +1,68 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
+import { ChevronRight } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { giveConsent } from "@/app/actions";
+import { choosePlay, giveConsent } from "@/app/actions";
 import { CodesForm } from "@/components/codes-form";
 import { codesLabels } from "@/components/codes-labels";
 import { ConsentText, knowsConsentText } from "@/components/consent-text";
-import { Button } from "@/components/ui/button";
+import { FaceitStep } from "@/components/start/faceit-step";
+import { StartLater } from "@/components/start/start-later";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
-import { getMe } from "@/lib/api";
+import { findExtension, findUploads, getMe, type Me } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { onboardingStep } from "@/lib/onboarding";
+import { onboardingStep, readPlay } from "@/lib/onboarding";
 import { operator } from "@/lib/site";
+import { findArrivals } from "@/lib/start";
 import { teamHref, teamsOf } from "@/lib/teams";
+
+const LINK = "text-link underline underline-offset-3 hover:decoration-2";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("welcome"))("title") };
 }
 
 /**
- * Where an invited player lands until the collector can follow them: their consent to the current
- * text, then their two codes. The home page sends them here while something is missing. Each step
+ * A new player's first steps: their consent to the current text, then where they play, then what
+ * brings those matches in: the FACEIT extension, or the two Steam codes for Premier (`?play=`; with
+ * both, the codes then the extension). Only the consent is required: every later step can be
+ * skipped, and opened again from the home page. The home page sends a player here once. Each step
  * is a panel. No context bar: the three steps sit under the title, and the page is about no
  * session or match.
  */
 export default async function Welcome({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; next?: string }>;
+  searchParams: Promise<{ error?: string; next?: string; play?: string }>;
 }) {
   const me = await getMe();
   if (!me) redirect("/");
-  const { error, next: asked } = await searchParams;
+  const { error, next: asked, play: chosen } = await searchParams;
   // Where the consent leads back to: a team invitation link, and nothing else.
   const next = asked && /^\/join\/[A-Za-z0-9_%.~-]{1,300}$/.test(asked) ? asked : null;
-  const step = onboardingStep(me);
-  if (step === null) redirect(next ?? "/");
+  const play = readPlay(chosen);
+  const consenting = onboardingStep(me) === "consent";
+  if (!consenting) {
+    if (me.demo || next) redirect(next ?? "/");
+    // Nothing to ask a player whose matches already come in: they gave their consent again, or
+    // came back to this address.
+    if (play === null && (me.source || (await findArrivals()))) redirect("/");
+    // The codes are given: the settings ask for them again when they fail. Nor when the collection
+    // is paused, maybe by an admin: giving them again would lift the pause.
+    if (me.source && play === "premier") redirect("/");
+    if (me.source && play === "both") redirect("/welcome?play=faceit");
+  }
   const t = await getTranslations("welcome");
-  // Someone who came in by a team's link may skip the codes: the team needs only the consent.
-  const team = teamsOf(me)[0];
   const steps = [
     { key: "consent", label: t("stepConsent") },
-    { key: "codes", label: t("stepCodes") },
-    { key: "done", label: t("stepDone") },
+    { key: "play", label: t("stepPlay") },
+    { key: "matches", label: t("stepMatches") },
   ];
-  const current = step === "consent" ? 0 : 1;
+  const current = consenting ? 0 : play === null ? 1 : 2;
   return (
     <section className="flex max-w-3xl flex-col gap-5">
       <div className="flex flex-col gap-3">
@@ -76,30 +92,135 @@ export default async function Welcome({
           ))}
         </ol>
       </div>
-      {step === "consent" ? <ConsentStep me={me} error={error} next={next} /> : null}
-      {step === "codes" ? (
-        <Panel title={t("stepCodes")} bodyClassName="flex flex-col gap-4 sm:px-5 sm:py-4">
-          <p className="max-w-prose text-[0.9375rem]">{t("codesLead")}</p>
-          {team && (
-            <p className="max-w-prose text-sm text-muted-foreground">
-              {t("codesOptional")}{" "}
-              <Link
-                href={teamHref(team.slug)}
-                className="text-link underline underline-offset-3 hover:decoration-2"
-              >
-                {t("codesLater")}
-              </Link>
-            </p>
-          )}
-          <CodesForm labels={await codesLabels()} next="/" />
-        </Panel>
-      ) : null}
-      {step === "operator" ? (
-        <Panel title={t("stepCodes")}>
-          <p className="max-w-prose">{t("operator")}</p>
-        </Panel>
-      ) : null}
+      {consenting ? (
+        <ConsentStep
+          me={me}
+          error={error}
+          next={next ?? (play ? `/welcome?play=${play}` : "/welcome")}
+        />
+      ) : play === null ? (
+        <PlayStep me={me} />
+      ) : play === "faceit" ? (
+        <FaceitPlay me={me} />
+      ) : (
+        <PremierPlay me={me} both={play === "both"} />
+      )}
     </section>
+  );
+}
+
+/** "Where do you play?": each answer leads to its own step, and none is required. */
+async function PlayStep({ me }: { me: Me }) {
+  const [t, extension, uploads] = await Promise.all([
+    getTranslations("start"),
+    findExtension(),
+    findUploads(),
+  ]);
+  const byFile = uploads?.refusal === "off" ? "chooseFaceitNone" : "chooseFaceitFile";
+  const choices = [
+    {
+      play: "faceit",
+      name: "FACEIT",
+      text: t(extension?.enabled ? "chooseFaceit" : byFile),
+    },
+    {
+      play: "premier",
+      name: "Premier",
+      text: t(me.can_add_source ? "choosePremier" : "choosePremierOperator"),
+    },
+    { play: "both", name: t("both"), text: t("chooseBoth") },
+  ];
+  return (
+    <Panel title={t("where")} bodyClassName="flex flex-col gap-4 sm:px-5 sm:py-4">
+      <p className="max-w-prose text-[0.9375rem]">{t("whereLead")}</p>
+      <form action={choosePlay} className="grid gap-2.5 sm:grid-cols-3">
+        {choices.map((choice) => (
+          <button
+            key={choice.play}
+            type="submit"
+            name="play"
+            value={choice.play}
+            className="flex cursor-pointer flex-col gap-1 rounded-md border border-border bg-background p-3.5 text-left outline-none hover:border-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <span className="flex items-center justify-between gap-2 font-semibold">
+              {choice.name}
+              <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />
+            </span>
+            <span className="text-[0.8125rem] text-muted-foreground">{choice.text}</span>
+          </button>
+        ))}
+      </form>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
+        <StartLater>{t("later")}</StartLater>
+        <span>{t("laterHint")}</span>
+      </div>
+    </Panel>
+  );
+}
+
+/** The FACEIT step, then the way to Premier's and out. */
+async function FaceitPlay({ me }: { me: Me }) {
+  const [t, extension, uploads] = await Promise.all([
+    getTranslations("start"),
+    findExtension(),
+    findUploads(),
+  ]);
+  return (
+    <>
+      <FaceitStep extension={extension} uploadsOff={uploads?.refusal === "off"} />
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+        <StartLater>{t("home")}</StartLater>
+        {me.source === null && me.can_add_source && (
+          <Link href="/welcome?play=premier" className={LINK}>
+            {t("alsoPremier")}
+          </Link>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** The two Steam codes, for Premier; `both`: the FACEIT step comes next. */
+async function PremierPlay({ me, both }: { me: Me; both: boolean }) {
+  const [t, start] = await Promise.all([getTranslations("welcome"), getTranslations("start")]);
+  // Someone who came in by a team's link: the team needs only the consent.
+  const team = teamsOf(me)[0];
+  const faceit = "/welcome?play=faceit";
+  return (
+    <>
+      <Panel title={t("stepCodes")} bodyClassName="flex flex-col gap-4 sm:px-5 sm:py-4">
+        {me.can_add_source ? (
+          <>
+            <p className="max-w-prose text-[0.9375rem]">{t("codesLead")}</p>
+            {team && (
+              <p className="max-w-prose text-sm text-muted-foreground">
+                {t("codesOptional")}{" "}
+                <Link href={teamHref(team.slug)} className={LINK}>
+                  {t("codesLater")}
+                </Link>
+              </p>
+            )}
+            <CodesForm labels={await codesLabels()} next={both ? faceit : "/"} />
+          </>
+        ) : (
+          <p className="max-w-prose">{t("operator")}</p>
+        )}
+      </Panel>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+        {both ? (
+          <Link href={faceit} className={me.can_add_source ? LINK : buttonVariants()}>
+            {start(me.can_add_source ? "skipToFaceit" : "nextFaceit")}
+          </Link>
+        ) : (
+          <>
+            <StartLater>{start(me.can_add_source ? "later" : "home")}</StartLater>
+            <Link href={faceit} className={LINK}>
+              {start("alsoFaceit")}
+            </Link>
+          </>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -108,10 +229,10 @@ async function ConsentStep({
   error,
   next,
 }: {
-  me: NonNullable<Awaited<ReturnType<typeof getMe>>>;
+  me: Me;
   error: string | undefined;
-  /** Where to go once consented (a team invitation link), instead of the next step here. */
-  next: string | null;
+  /** Where to go once consented: a team invitation link, or the next step here. */
+  next: string;
 }) {
   const t = await getTranslations("welcome");
   const text = await getTranslations("consent");
@@ -156,7 +277,7 @@ async function ConsentStep({
       <Panel title={text(`v${version}.agree`)} bodyClassName="sm:px-5 sm:py-4">
         <form action={giveConsent} className="flex flex-col gap-3">
           <input type="hidden" name="text_version" value={version} />
-          <input type="hidden" name="next" value={next ?? "/welcome"} />
+          <input type="hidden" name="next" value={next} />
           {box("analysis", true, "box1", false)}
           {box("research_corpus", false, "box2", me.consent?.research_corpus ?? false)}
           {error && (

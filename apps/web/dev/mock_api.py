@@ -31,6 +31,9 @@ failed, disk nearly full: analyses wait too).
 with `?signin=full` and no session, to show the request for a place).
 `/api/mock/faceit/<state>` switches the FACEIT import: its extension, its matches, its refusals
 (see `FACEIT_STATES`).
+`/api/mock/library/<state>` switches what the signed-in player has so far (see `LIBRARIES`), for
+the first steps and the home page. A new FACEIT player: `/api/mock/state/joined`,
+`/api/mock/teams/none`, `/api/mock/faceit/unlinked`, then `/api/mock/library/none`.
 `/api/mock/team-mode/<mode>` switches team mode (`UNTRADED_TEAMS`): `on` (the default here, so
 that every team screen shows) or `off` (as a new instance: no team created or joined, existing
 teams readable).
@@ -1100,6 +1103,79 @@ def receive_link(handler: Handler, url: str, enabled: bool) -> None:
     }
     UPLOADS.insert(0, item)
     return handler.reply(202, {"upload_id": item["upload_id"]})
+
+
+# What the signed-in player has so far (`/mock/library/<state>`), for `/matches`, `/sessions` and
+# `/uploads`; the public demo always has everything. The FACEIT matches are the newest ready ones of
+# `MATCHES`, renamed: their pages open as usual.
+LIBRARIES: dict[str, dict[str, int]] = {
+    # ready FACEIT matches; matches being analysed; demos the server still downloads; failed ones
+    "none": {},
+    "fetching": {"fetching": 1},
+    "importing": {"parsing": 3, "fetching": 1},
+    "failed": {"failed": 2},
+    "few": {"ready": 3},  # a first session, with no reference yet
+    "fewimporting": {"ready": 3, "parsing": 1},
+    "enough": {"ready": 6},  # enough for the next session, not for the latest
+}
+LIBRARY: dict[str, Any] = {"state": "all"}
+FIRST_SESSION = mock_id(2, 900)
+
+
+def library_matches() -> list[dict[str, Any]]:
+    if LIBRARY["state"] == "all":
+        return MATCHES
+    has = LIBRARIES[LIBRARY["state"]]
+    ready = [m | {"mode": "faceit"} for m in MATCHES if m["status"] == "ready"]
+    # A demo being analysed is among the uploads only, as in the API: it joins the matches once read.
+    return ready[: has.get("ready", 0)]
+
+
+def library_uploads() -> list[dict[str, Any]]:
+    if LIBRARY["state"] == "all":
+        return UPLOADS
+    has = LIBRARIES[LIBRARY["state"]]
+    now = dt.datetime.now(dt.UTC)
+    later = now + dt.timedelta(hours=1)
+    fetching, parsing = has.get("fetching", 0), has.get("parsing", 0)
+    states = [{"_fetched_at": later, "_ready_at": later}] * fetching
+    states += [{"_ready_at": later}] * parsing
+    return [
+        upload(4 + n, "ready", "faceit", 0) | state | {"match_id": mock_id(1, 950 + n)}
+        for n, state in enumerate(states)
+    ] + [upload(7 + n, "parse_failed", "faceit", 1) for n in range(has.get("failed", 0))]
+
+
+def first_session() -> dict[str, Any] | None:
+    """The one session of a player who has just started: no reference, no priority."""
+    ready = [m for m in library_matches() if m["status"] == "ready"]
+    if not ready:
+        return None
+    latest, before = ready[0], ready[1:4]
+    base = next(n for n, kind in enumerate(KINDS) if kind == "none")
+    found = report(base)
+    return found | {
+        "id": FIRST_SESSION,
+        "started_at": latest["played_at"],
+        "ended_at": latest["ended_at"],
+        "matches": 1,
+        "rounds": latest["rounds_played"],
+        "wins": int(latest["my_result"] == "win"),
+        "losses": int(latest["my_result"] == "loss"),
+        "maps": [played(latest)],
+        "match_list": [latest],
+        "follow_up": [],
+        "top_habit": None,
+        "reference": found["reference"]
+        | {"matches": len(before), "rounds": sum(m["rounds_played"] for m in before)},
+    }
+
+
+def library_sessions() -> list[dict[str, Any]]:
+    if LIBRARY["state"] == "all":
+        return [summary(s) for s in SESSIONS]
+    first = first_session()
+    return [first] if first else []
 
 
 # Onboarding and admin, as in `apps/api` (`onboarding.py`, `admin.py`).
@@ -3766,6 +3842,11 @@ class Handler(BaseHTTPRequestHandler):
             if not set_faceit(found[1]):
                 return self.reply(404, {"detail": f"states: {', '.join(FACEIT_STATES)}"})
             return self.reply(303, headers={"location": f"{WEB}/upload"})
+        if found := re.fullmatch(r"/mock/library/(\w+)", path):
+            if found[1] != "all" and found[1] not in LIBRARIES:
+                return self.reply(404, {"detail": f"states: all, {', '.join(LIBRARIES)}"})
+            LIBRARY["state"] = found[1]
+            return self.reply(303, headers={"location": f"{WEB}/"})
         if found := re.fullmatch(r"/mock/team-mode/(\w+)", path):
             if found[1] not in ("on", "off"):
                 return self.reply(404, {"detail": "modes: on, off"})
@@ -3824,7 +3905,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(
                 200,
                 {
-                    "items": [upload_line(u) for u in UPLOADS],
+                    "items": [
+                        upload_line(u) for u in (UPLOADS if self.demo() else library_uploads())
+                    ],
                     "refusal": UPLOAD_STATE["refusal"],
                     "max_bytes": UPLOAD_MAX,
                 },
@@ -3859,9 +3942,10 @@ class Handler(BaseHTTPRequestHandler):
             # As the API: `limit` from 1 to 100, 20 by default.
             limit = min(100, max(1, int((re.search(r"limit=(\d+)", query) or [0, 20])[1])))
             if path == "/matches":
-                items = MATCHES[offset : offset + limit]
+                items = MATCHES if self.demo() else library_matches()
             else:
-                items = [summary(s) for s in SESSIONS[offset : offset + limit]]
+                items = [summary(s) for s in SESSIONS] if self.demo() else library_sessions()
+            items = items[offset : offset + limit]
             return self.reply(200, {"items": items, "limit": limit, "offset": offset})
         # As FastAPI: an id that is not a UUID is refused before any lookup.
         if found := re.fullmatch(r"/(sessions|matches)/([^/]+)(/.*)?", path):
@@ -3884,6 +3968,8 @@ class Handler(BaseHTTPRequestHandler):
                         ]
                     },
                 )
+        if path == f"/sessions/{FIRST_SESSION}" and (first := first_session()):
+            return self.reply(200, first)
         if found := re.fullmatch(r"/sessions/([0-9a-f-]+)", path):
             for n, session in enumerate(SESSIONS):
                 if session["id"] == found[1]:
