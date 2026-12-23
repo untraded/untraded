@@ -53,6 +53,7 @@ export function NotificationsOffer({
   publicKey,
   discordHref,
   locale,
+  leading,
   labels,
 }: {
   /** No channel is on or was ever set up (`offersNotifications`). */
@@ -62,6 +63,8 @@ export function NotificationsOffer({
   /** Null when the instance links no Discord account. */
   discordHref: string | null;
   locale: string;
+  /** Its button is the page's primary action: the report has no rounds to watch. */
+  leading: boolean;
   labels: OfferLabels;
 }) {
   const router = useRouter();
@@ -139,6 +142,7 @@ export function NotificationsOffer({
   const problem = outcome === "denied" ? labels.blocked : outcome ? labels[outcome] : null;
   // On an iPhone, linking Discord takes one step where the notifications take the app: it leads.
   const discordFirst = discordHref !== null && push !== "enable";
+  const primary = leading ? "default" : "outline";
   return (
     <section data-notify-offer aria-labelledby="notify-offer" className={box}>
       <Bell aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
@@ -166,6 +170,7 @@ export function NotificationsOffer({
           <div className="flex flex-wrap items-center gap-2">
             {push === "enable" && (
               <Button
+                variant={primary}
                 disabled={busy}
                 focusableWhenDisabled
                 onClick={enable}
@@ -177,13 +182,13 @@ export function NotificationsOffer({
             {discordHref && (
               <a
                 href={discordHref}
-                className={cn(buttonVariants({ variant: discordFirst ? "default" : "outline" }))}
+                className={cn(buttonVariants({ variant: discordFirst ? primary : "outline" }))}
               >
                 {labels.discord}
               </a>
             )}
             {push === "install" && (
-              <Button variant={discordFirst ? "outline" : "default"} onClick={() => void install()}>
+              <Button variant={discordFirst ? "outline" : primary} onClick={() => void install()}>
                 {labels.install}
               </Button>
             )}

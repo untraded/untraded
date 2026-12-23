@@ -9,7 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 
 export interface StripMark {
-  /** Accessible name of the round's button. */
+  /** Accessible name of the round's button, also written under the strip once it is chosen. */
   label: string;
   /** The sentence before the commands: which round, which side, what to do in CS2. */
   command: string;
@@ -26,30 +26,174 @@ export interface StripCell {
   mark?: StripMark;
 }
 
-/**
- * A match's rounds, the ones to review framed: filled = won, the bottom line = the side played,
- * also written above each half. Choosing a framed round shows the `demo_gototick` command of each
- * of its moments, ready to copy.
- */
-export function RoundStrip({
-  title,
-  legend,
-  cells,
-  labels,
-  match = true,
-}: {
+/** One match's rounds. */
+export interface Strip {
+  id: string;
   title: string;
-  legend: string;
-  cells: StripCell[];
   /** `false` when the match could not be loaded: only its rounds to review, not consecutive. */
-  match?: boolean;
+  match: boolean;
+  cells: StripCell[];
+}
+
+interface Chosen {
+  strip: string;
+  round: number;
+}
+
+/**
+ * The rounds to review of a finding, on the strip of each of its matches. One round is chosen at a
+ * time across the strips (the first one to begin with): the 2D viewer's link to each of its moments
+ * shows under its strip, and their `demo_gototick` commands, ready to copy, close the block. A
+ * phone does not run CS2: it gets no command.
+ */
+export function RoundStrips({
+  strips,
+  labels,
+}: {
+  strips: Strip[];
   labels: { copied: string; view: string };
 }) {
-  const marked = cells.filter((cell) => cell.mark);
-  const [selected, setSelected] = useState(marked[0]?.round ?? 0);
+  const [chosen, setChosen] = useState<Chosen | null>(() => {
+    for (const { id, cells } of strips) {
+      const first = cells.find((cell) => cell.mark);
+      if (first) return { strip: id, round: first.round };
+    }
+    return null;
+  });
   const [copied, setCopied] = useState<number | null>(null);
-  const current = marked.find((cell) => cell.round === selected) ?? marked[0];
-  if (!current?.mark) return null;
+  const mark = strips
+    .find((strip) => strip.id === chosen?.strip)
+    ?.cells.find((cell) => cell.round === chosen?.round)?.mark;
+  if (!mark) return null;
+
+  return (
+    <div className="flex flex-col gap-3">
+      {strips.map((strip) => {
+        const here = strip.id === chosen?.strip;
+        return (
+          // Named by its match: the same round numbers come back in each one.
+          <fieldset key={strip.id} className="flex min-w-0 flex-col gap-2">
+            <legend className="mb-2 text-[0.8125rem] text-muted-foreground">{strip.title}</legend>
+            <Cells
+              strip={strip}
+              chosen={here ? chosen.round : null}
+              choose={(round) => {
+                setChosen({ strip: strip.id, round });
+                setCopied(null);
+              }}
+            />
+            {here && <Moments mark={mark} view={labels.view} />}
+          </fieldset>
+        );
+      })}
+      <div className="flex flex-col gap-1.5 text-[0.8125rem] text-muted-foreground max-sm:hidden">
+        <span>{mark.command}</span>
+        <ul className="flex flex-wrap gap-x-4 gap-y-1.5">
+          {mark.moments.map((moment) => {
+            const command = `demo_gototick ${moment.tick}`;
+            return (
+              <li key={moment.tick} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                {mark.moments.length > 1 && <span>{moment.label}</span>}
+                <span className="inline-flex h-8 max-w-full items-center gap-1 rounded-md border border-border bg-background pr-1 pl-2.5 text-foreground">
+                  <code translate="no" className="truncate font-mono text-[0.8125rem]">
+                    {command}
+                  </code>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={moment.copy}
+                    title={moment.copy}
+                    onClick={() => {
+                      navigator.clipboard.writeText(command).then(
+                        () => setCopied(moment.tick),
+                        () => setCopied(null),
+                      );
+                    }}
+                  >
+                    {copied === moment.tick ? (
+                      <Check aria-hidden="true" />
+                    ) : (
+                      <Copy aria-hidden="true" />
+                    )}
+                  </Button>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+        <span aria-live="polite" className="sr-only">
+          {copied === null ? "" : labels.copied}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** The chosen round, under its strip: which one it is, and the 2D viewer on each of its moments. */
+function Moments({ mark, view }: { mark: StripMark; view: string }) {
+  return (
+    <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+      <span>{mark.label}</span>
+      {mark.moments.map(
+        (moment) =>
+          moment.view && (
+            <Link
+              key={moment.tick}
+              href={moment.view}
+              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1.5")}
+            >
+              <MapIcon aria-hidden="true" />
+              {view}
+              {mark.moments.length > 1 && (
+                <span className="font-normal text-muted-foreground">{moment.label}</span>
+              )}
+              <span className="sr-only">{`, ${mark.label}`}</span>
+            </Link>
+          ),
+      )}
+    </div>
+  );
+}
+
+/**
+ * A match's rounds, the ones to review framed: filled = won, the bottom line = the side played,
+ * also written above each half.
+ */
+function Cells({
+  strip: { cells, match },
+  chosen,
+  choose,
+}: {
+  strip: Strip;
+  /** The chosen round, when it is one of this strip's. */
+  chosen: number | null;
+  choose: (round: number) => void;
+}) {
+  if (!match) {
+    // Rounds that do not follow each other: fixed cells, the side written in each one.
+    return (
+      <div className="flex flex-wrap gap-1">
+        {cells.map((c) => (
+          <button
+            key={c.round}
+            type="button"
+            aria-pressed={c.round === chosen}
+            aria-label={c.mark?.label}
+            onClick={() => choose(c.round)}
+            className={cn(
+              "flex h-10 w-11 cursor-pointer flex-col items-center justify-center rounded-[2px] border border-border text-xs leading-tight font-semibold shadow-[inset_0_0_0_2px_var(--foreground)]",
+              c.side === "CT" && "border-b-[3px] border-b-side-ct",
+              c.side === "T" && "border-b-[3px] border-b-side-t",
+              c.round === chosen && "bg-foreground text-background",
+            )}
+          >
+            {c.round}
+            <span className="text-[0.625rem] font-normal">{c.side}</span>
+          </button>
+        ))}
+      </div>
+    );
+  }
 
   // Consecutive rounds played on the same side: the halves (and overtime halves).
   const halves: StripCell[][] = [];
@@ -76,17 +220,14 @@ export function RoundStrip({
         </span>
       );
     }
-    const on = c.round === current.round;
+    const on = c.round === chosen;
     return (
       <button
         key={c.round}
         type="button"
         aria-pressed={on}
         aria-label={c.mark.label}
-        onClick={() => {
-          setSelected(c.round);
-          setCopied(null);
-        }}
+        onClick={() => choose(c.round)}
         className={cn(
           look,
           "cursor-pointer font-semibold text-foreground shadow-[inset_0_0_0_2px_var(--foreground)]",
@@ -98,103 +239,8 @@ export function RoundStrip({
     );
   };
 
-  function commands() {
-    if (!current?.mark) return null;
-    const mark = current.mark;
-    return (
-      <div className="flex flex-col gap-1.5 text-sm">
-        <span>{mark.command}</span>
-        <ul className="flex flex-col gap-1.5">
-          {mark.moments.map((moment) => {
-            const command = `demo_gototick ${moment.tick}`;
-            return (
-              <li key={moment.tick} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                {mark.moments.length > 1 && (
-                  <span className="text-[0.8125rem] text-muted-foreground">{moment.label}</span>
-                )}
-                <span className="inline-flex h-8 max-w-full items-center gap-1 rounded-md border border-border bg-background pr-1 pl-2.5">
-                  <code translate="no" className="truncate font-mono text-[0.8125rem]">
-                    {command}
-                  </code>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={moment.copy}
-                    title={moment.copy}
-                    onClick={() => {
-                      navigator.clipboard.writeText(command).then(
-                        () => setCopied(moment.tick),
-                        () => setCopied(null),
-                      );
-                    }}
-                  >
-                    {copied === moment.tick ? (
-                      <Check aria-hidden="true" />
-                    ) : (
-                      <Copy aria-hidden="true" />
-                    )}
-                  </Button>
-                </span>
-                {moment.view && (
-                  <Link
-                    href={moment.view}
-                    className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1.5")}
-                  >
-                    <MapIcon aria-hidden="true" />
-                    {labels.view}
-                  </Link>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-        <span aria-live="polite" className="sr-only">
-          {copied === null ? "" : labels.copied}
-        </span>
-      </div>
-    );
-  }
-
-  const panel = commands();
-  if (!match) {
-    // Rounds that do not follow each other: fixed cells, the side written in each one.
-    return (
-      <div className="flex flex-col gap-2">
-        <span className="text-[0.8125rem] text-muted-foreground">{title}</span>
-        <div className="flex flex-wrap gap-1">
-          {cells.map((c) => (
-            <button
-              key={c.round}
-              type="button"
-              aria-pressed={c.round === current.round}
-              aria-label={c.mark?.label}
-              onClick={() => {
-                setSelected(c.round);
-                setCopied(null);
-              }}
-              className={cn(
-                "flex h-10 w-11 cursor-pointer flex-col items-center justify-center rounded-[2px] border border-border text-xs leading-tight font-semibold shadow-[inset_0_0_0_2px_var(--foreground)]",
-                c.side === "CT" && "border-b-[3px] border-b-side-ct",
-                c.side === "T" && "border-b-[3px] border-b-side-t",
-                c.round === current.round && "bg-foreground text-background",
-              )}
-            >
-              {c.round}
-              <span className="text-[0.625rem] font-normal">{c.side}</span>
-            </button>
-          ))}
-        </div>
-        {panel}
-      </div>
-    );
-  }
-
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-[0.8125rem] text-muted-foreground">
-        <span>{title}</span>
-        <span>{legend}</span>
-      </div>
+    <>
       {/* Phone: one row per half, the side written above it, so the rounds stay readable even
           with 24 rounds and overtime. */}
       <div className="flex flex-col gap-1.5 sm:hidden">
@@ -246,7 +292,6 @@ export function RoundStrip({
           {cells.map((c) => cell(c, false))}
         </div>
       </div>
-      {panel}
-    </div>
+    </>
   );
 }

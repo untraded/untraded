@@ -15,11 +15,13 @@ import { cn } from "@/lib/cn";
 export function ContextBar({
   label,
   wrap = false,
+  className,
   children,
 }: {
   label: string;
   /** Lets the bar take a second line at every width, for a context too long for one. */
   wrap?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   return (
@@ -29,6 +31,7 @@ export function ContextBar({
       className={cn(
         "mx-[calc(50%-50cqw)] mb-6 flex flex-wrap items-center gap-x-6 gap-y-2.5 border-b border-border bg-card px-[calc(50cqw-50%)] py-2.5 first:-mt-6 md:first:-mt-8 xl:sticky xl:top-0 xl:z-10",
         !wrap && "xl:flex-nowrap",
+        className,
       )}
     >
       {children}

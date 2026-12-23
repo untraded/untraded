@@ -1,46 +1,57 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-import { ChevronDown, Compass, Dumbbell, ThumbsDown, ThumbsUp } from "lucide-react";
+import { ChevronDown, Compass, Dumbbell, Play, ThumbsDown, ThumbsUp } from "lucide-react";
+import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { setTone, vote } from "@/app/actions";
 import { Choice } from "@/components/choice";
-import { RoundStrip, type StripCell } from "@/components/round-strip";
-import { Button } from "@/components/ui/button";
+import { followTrend } from "@/components/follow-up";
+import { RoundStrips, type Strip, type StripCell } from "@/components/round-strip";
+import { SESSION_MATCHES_ID } from "@/components/session-context";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { type Locale, TONES, type Tone } from "@/i18n/locale";
-import type { Advice, AdviceEvent, MatchDetail } from "@/lib/api";
+import type { Advice, AdviceEvent, MatchDetail, SessionReport } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { mapName, metric, placeName, score } from "@/lib/format";
 import { momentHref } from "@/lib/match";
+import {
+  evidenceByMatch,
+  evidenceRounds,
+  type MatchEvidence,
+  priorityToKeep,
+  roundsToWatch,
+} from "@/lib/report";
+
+/** The `id`s of the report's blocks a session without a priority points to. */
+export const FOLLOW_UP_ID = "follow-up";
+export const METRICS_ID = "metrics";
 
 /**
- * The session's priorities, the first one open: the finding in the chosen tone and its cost, then
- * the rounds to review on their match's strip, what to do, and the vote. The session's other
- * findings come under them, folded.
+ * The session's priorities, the first one open: the finding in the chosen tone with its cost at the
+ * right, then the way to its first proof, what to do, the rounds on their matches' strips, and the
+ * vote. The session's other findings come under them, folded. Without a priority, why, and where to
+ * go next.
  */
 export async function Priorities({
-  advice,
-  others,
-  sessionId,
+  report,
   locale,
   tone,
-  hasReference,
   matches,
   readOnly = false,
 }: {
-  advice: Advice[];
-  /** The other rules that fired, beyond the priorities. */
-  others: Advice[];
-  sessionId: string;
+  report: SessionReport;
   locale: Locale;
   tone: Tone;
-  hasReference: boolean;
   /** The matches the evidence comes from, to draw their rounds. */
   matches: Map<string, MatchDetail>;
   /** The read-only demo: no vote. */
   readOnly?: boolean;
 }) {
   const t = await getTranslations("advice");
+  const { advice } = report;
+  const others = report.other_findings ?? [];
+  const shared = { report, locale, tone, matches, readOnly };
   return (
     <Panel
       title={t("title")}
@@ -56,20 +67,11 @@ export async function Priorities({
       }
     >
       {advice.length === 0 ? (
-        <p className="p-4 text-muted-foreground">{hasReference ? t("none") : t("noReference")}</p>
+        <NoPriority report={report} />
       ) : (
         <ol className="divide-y divide-line-soft">
           {advice.map((item, index) => (
-            <Priority
-              key={item.id}
-              item={item}
-              open={index === 0}
-              sessionId={sessionId}
-              locale={locale}
-              tone={tone}
-              matches={matches}
-              readOnly={readOnly}
-            />
+            <Priority key={item.id} item={item} first={index === 0} {...shared} />
           ))}
         </ol>
       )}
@@ -86,17 +88,7 @@ export async function Priorities({
           </summary>
           <ul className="divide-y divide-line-soft border-t border-line-soft">
             {others.map((item) => (
-              <Priority
-                key={item.id}
-                item={item}
-                open={false}
-                numbered={false}
-                sessionId={sessionId}
-                locale={locale}
-                tone={tone}
-                matches={matches}
-                readOnly={readOnly}
-              />
+              <Priority key={item.id} item={item} numbered={false} {...shared} />
             ))}
           </ul>
         </details>
@@ -105,25 +97,78 @@ export async function Priorities({
   );
 }
 
+/**
+ * The panel of a session without a priority, which has two very different reasons: no rule fired
+ * (then the last priority still worth keeping in mind), or no reference to compare with yet (then
+ * what is missing). Both end on the session itself. Chance is only named against the player's own
+ * matches: against a level, the worker does not test it.
+ */
+async function NoPriority({ report }: { report: SessionReport }) {
+  const t = await getTranslations("advice");
+  const { reference } = report;
+  const kept = reference.enough
+    ? priorityToKeep(report.follow_up, (item) => followTrend(item) === "better")
+    : null;
+  const label = kept && `rules.${kept.rule_id}.label`;
+  const keep = label && t.has(label) ? t(label) : null;
+  const link = "text-link underline decoration-1 underline-offset-3 hover:decoration-2";
+  return (
+    <div className="flex flex-col gap-2 p-4 sm:px-5">
+      <p className="text-base leading-snug font-semibold text-pretty sm:text-[1.0625rem]">
+        {!reference.enough
+          ? t("waiting")
+          : t(reference.kind === "self" ? "noneChance" : "noneLevel")}
+      </p>
+      <p className="max-w-prose text-sm text-muted-foreground">
+        {reference.enough
+          ? t("noneLead")
+          : t("waitingLead", {
+              matches: reference.matches,
+              minMatches: reference.min_matches,
+              rounds: reference.rounds,
+              minRounds: reference.min_rounds,
+            })}
+      </p>
+      {keep && (
+        <p className="text-sm">
+          {t("noneFollow", { label: keep })}{" "}
+          <a href={`#${FOLLOW_UP_ID}`} className={link}>
+            {t("noneFollowLink")}
+          </a>
+        </p>
+      )}
+      <p className="flex flex-wrap gap-x-5 gap-y-1.5 pt-1 text-sm">
+        <a href={`#${SESSION_MATCHES_ID}`} className={link}>
+          {t("matchesLink")}
+        </a>
+        <a href={`#${METRICS_ID}`} className={link}>
+          {t("metricsLink")}
+        </a>
+      </p>
+    </div>
+  );
+}
+
 async function Priority({
   item,
-  open,
+  first = false,
   numbered = true,
-  sessionId,
+  report,
   locale,
   tone,
   matches,
   readOnly,
 }: {
-  readOnly: boolean;
   item: Advice;
-  open: boolean;
+  /** The first priority: open, and its rounds are the page's one primary action. */
+  first?: boolean;
   /** Shows its rank: the priorities have one, the other findings do not. */
   numbered?: boolean;
-  sessionId: string;
+  report: SessionReport;
   locale: Locale;
   tone: Tone;
   matches: Map<string, MatchDetail>;
+  readOnly: boolean;
 }) {
   const t = await getTranslations("advice");
   const { args } = item;
@@ -137,102 +182,113 @@ async function Priority({
     side: args.side ?? "",
     history: args.history_events ?? 0,
   });
-  const byMatch = new Map<string, AdviceEvent[]>();
-  for (const event of item.evidence) {
-    const group = byMatch.get(event.match_id);
-    if (group) group.push(event);
-    else byMatch.set(event.match_id, [event]);
-  }
+  const watch = roundsToWatch(item.evidence, report.match_list, matches);
   return (
     <li>
-      <details open={open} className="group">
+      <details open={first} className="group">
+        {/* A phone gives the finding the whole width, under its rank and its cost. */}
         <summary
           className={cn(
-            "grid cursor-pointer list-none hover:bg-muted/40 gap-x-3 gap-y-0.5 p-4 sm:px-5 [&::-webkit-details-marker]:hidden",
+            "grid cursor-pointer list-none items-start gap-x-3 gap-y-1.5 p-4 max-[22rem]:gap-x-1.5 hover:bg-muted/40 sm:gap-y-1 sm:px-5 [&::-webkit-details-marker]:hidden",
             numbered
-              ? "grid-cols-[1.25rem_minmax(0,1fr)_1.25rem]"
-              : "grid-cols-[minmax(0,1fr)_1.25rem]",
+              ? "grid-cols-[auto_minmax(0,1fr)_auto_1rem] [grid-template-areas:'rank_badge_cost_fold'_'text_text_text_text'] sm:grid-cols-[1.25rem_minmax(0,1fr)_auto_1rem] sm:[grid-template-areas:'rank_text_cost_fold'_'._badge_cost_fold']"
+              : "grid-cols-[minmax(0,1fr)_auto_1rem] [grid-template-areas:'badge_cost_fold'_'text_text_text'] sm:[grid-template-areas:'text_cost_fold'_'badge_cost_fold']",
           )}
         >
           {numbered && (
-            <span className="text-[1.0625rem] font-semibold text-muted-foreground">
+            <span className="text-[1.0625rem] leading-snug font-semibold text-muted-foreground [grid-area:rank]">
               {item.priority}
             </span>
           )}
-          <span className="text-base leading-snug font-semibold text-pretty sm:text-[1.0625rem]">
+          <span className="text-base leading-snug font-semibold text-pretty [grid-area:text] sm:text-[1.0625rem]">
             {text}
+          </span>
+          {args.strong && (
+            <span className="justify-self-start whitespace-nowrap rounded border border-border px-1.5 py-px text-xs font-medium [grid-area:badge]">
+              {t("strong")}
+            </span>
+          )}
+          <span className="flex gap-x-1 text-[0.8125rem] whitespace-nowrap text-muted-foreground tabular-nums [grid-area:cost] max-sm:self-center sm:flex-col sm:items-end sm:pl-3 sm:leading-snug">
+            <span className="font-semibold text-foreground sm:text-[1.0625rem]">
+              {t("costLost", { lost: args.rounds_lost })}
+            </span>{" "}
+            <span>{t("costOf", { touched: args.rounds_touched })}</span>
           </span>
           <ChevronDown
             aria-hidden="true"
-            className="mt-1 size-4 text-muted-foreground transition-transform group-open:rotate-180"
+            className="mt-1 size-4 text-muted-foreground transition-transform [grid-area:fold] group-open:rotate-180"
           />
-          <span
-            className={cn(
-              "flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.8125rem] text-muted-foreground",
-              numbered && "col-start-2",
-            )}
-          >
-            {args.strong && (
-              <span className="rounded border border-border px-1.5 py-px text-xs font-medium text-foreground">
-                {t("strong")}
-              </span>
-            )}
-            {t("costLong", { touched: args.rounds_touched, lost: args.rounds_lost })}
-          </span>
         </summary>
         <div
-          className={cn("flex flex-col gap-5 px-4 pb-4 sm:pr-5", numbered ? "sm:pl-12" : "sm:pl-5")}
+          className={cn("flex flex-col gap-5 px-4 pb-4 sm:pr-5", numbered ? "sm:pl-13" : "sm:pl-5")}
         >
-          {args.strong && <p className="text-sm text-muted-foreground">{t("strongHint")}</p>}
-          <div className="flex flex-col gap-3">
-            <p className="text-[0.8125rem] font-medium text-muted-foreground">
-              {t("evidence", { count: item.evidence.length })}
-            </p>
-            {[...byMatch].map(([matchId, events]) => (
-              <Evidence
-                key={matchId}
-                events={events}
-                match={matches.get(matchId)}
-                rule={item.rule_id}
-                sessionId={sessionId}
-              />
-            ))}
-          </div>
+          {watch && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <Link
+                href={momentHref(watch.first.matchId, watch.first.round, {
+                  tick: watch.first.tick,
+                  event: watch.first.event,
+                  rule: item.rule_id,
+                  session: report.id,
+                })}
+                className={cn(
+                  buttonVariants({ variant: first ? "default" : "outline" }),
+                  "max-sm:w-full",
+                )}
+              >
+                <Play aria-hidden="true" />
+                {watch.rounds === 1
+                  ? t("reviewOne", { round: watch.first.round })
+                  : t("review", { count: watch.rounds })}
+                <span className="sr-only">{`, ${t(`rules.${item.rule_id}.label`)}`}</span>
+              </Link>
+              {watch.proofs > 1 && (
+                <span className="text-[0.8125rem] text-muted-foreground max-sm:hidden">
+                  {t("reviewHint")}
+                </span>
+              )}
+            </div>
+          )}
           <Actions ids={args.actions} title={t("actionsTitle")} />
-          {!readOnly && (
-            <form
-              action={vote}
-              className="flex items-center justify-end gap-1 border-t border-line-soft pt-2.5 text-[0.8125rem] text-muted-foreground"
-            >
-              <input type="hidden" name="advice" value={item.id} />
-              <input type="hidden" name="session" value={sessionId} />
-              <input type="hidden" name="current" value={item.my_vote ?? 0} />
-              <span className="mr-1">{t(numbered ? "helpful" : "helpfulFinding")}</span>
-              <Button
-                type="submit"
-                name="vote"
-                value={1}
-                variant="ghost"
-                size="icon-sm"
-                aria-pressed={item.my_vote === 1}
-                aria-label={t("useful")}
-                title={t("useful")}
-              >
-                <ThumbsUp aria-hidden="true" />
-              </Button>
-              <Button
-                type="submit"
-                name="vote"
-                value={-1}
-                variant="ghost"
-                size="icon-sm"
-                aria-pressed={item.my_vote === -1}
-                aria-label={t("notUseful")}
-                title={t("notUseful")}
-              >
-                <ThumbsDown aria-hidden="true" />
-              </Button>
-            </form>
+          <Evidence item={item} report={report} matches={matches} />
+          {(args.strong || !readOnly) && (
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 border-t border-line-soft pt-2.5 text-[0.8125rem] text-muted-foreground">
+              {args.strong && (
+                <p className="max-w-prose min-w-0 flex-1 basis-60">{t("strongHint")}</p>
+              )}
+              {!readOnly && (
+                <form action={vote} className="ml-auto flex items-center gap-1">
+                  <input type="hidden" name="advice" value={item.id} />
+                  <input type="hidden" name="session" value={report.id} />
+                  <input type="hidden" name="current" value={item.my_vote ?? 0} />
+                  <span className="mr-1">{t(numbered ? "helpful" : "helpfulFinding")}</span>
+                  <Button
+                    type="submit"
+                    name="vote"
+                    value={1}
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-pressed={item.my_vote === 1}
+                    aria-label={t("useful")}
+                    title={t("useful")}
+                  >
+                    <ThumbsUp aria-hidden="true" />
+                  </Button>
+                  <Button
+                    type="submit"
+                    name="vote"
+                    value={-1}
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-pressed={item.my_vote === -1}
+                    aria-label={t("notUseful")}
+                    title={t("notUseful")}
+                  >
+                    <ThumbsDown aria-hidden="true" />
+                  </Button>
+                </form>
+              )}
+            </div>
           )}
         </div>
       </details>
@@ -240,29 +296,49 @@ async function Priority({
   );
 }
 
-/** The rounds to review in one match: on its strip of rounds when the match is known. */
+/** A finding's rounds to review, each match on its strip, in the order played. */
 async function Evidence({
-  events,
-  match,
-  rule,
-  sessionId,
+  item,
+  report,
+  matches,
 }: {
-  events: AdviceEvent[];
-  match: MatchDetail | undefined;
-  /** The priority's rule: the viewer says what the moment is evidence for. */
-  rule: string;
-  /** The report's session: the viewer leads from one of its proofs to the next. */
-  sessionId: string;
+  item: Advice;
+  report: SessionReport;
+  matches: Map<string, MatchDetail>;
 }) {
   const t = await getTranslations("advice");
-  // A rule can flag several moments in one round (two teammates untraded, two team flashes):
-  // every one of them stays reachable from its round.
-  const byRound = new Map<number, AdviceEvent[]>();
-  for (const event of events) {
-    const group = byRound.get(event.round);
-    if (group) group.push(event);
-    else byRound.set(event.round, [event]);
-  }
+  const strips = await Promise.all(
+    evidenceByMatch(item.evidence, report.match_list).map((evidence) =>
+      strip(evidence, matches.get(evidence.matchId), item.rule_id, report.id),
+    ),
+  );
+  if (strips.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-[0.8125rem] text-muted-foreground">
+        <span className="font-medium">
+          {t("evidence", { count: evidenceRounds(item.evidence) })}
+        </span>
+        {strips.some((found) => found.match) && <span>{t("stripLegend")}</span>}
+      </p>
+      <RoundStrips strips={strips} labels={{ copied: t("copied"), view: t("view2d") }} />
+    </div>
+  );
+}
+
+/** The rounds to review in one match: on its strip of rounds when the match is known. */
+async function strip(
+  { matchId, rounds: byRound }: MatchEvidence,
+  match: MatchDetail | undefined,
+  /** The finding's rule: the viewer says what the moment is evidence for. */
+  rule: string,
+  /** The report's session: the viewer leads from one of its proofs to the next. */
+  sessionId: string,
+): Promise<Strip> {
+  const t = await getTranslations("advice");
+  const map = mapName(match?.map ?? [...byRound.values()][0]?.[0]?.map ?? null);
+  // The demo to open: its score tells two matches on one map apart.
+  const demo = match ? `${map} ${score(match.score_a, match.score_b, match.my_team)}` : map;
   // The 2D viewer opens on the moment (5 s before the event), when the match can be loaded.
   const viewer = (event: AdviceEvent, round: number) =>
     match
@@ -280,8 +356,8 @@ async function Evidence({
         : t("roundLabel", { round, side, result: t(won ? "won" : "lost") }),
     command:
       moments.length > 1
-        ? t("roundCommandMany", { round, side, count: moments.length })
-        : t("roundCommand", { round, side }),
+        ? t("roundCommandMany", { map: demo, round, side, count: moments.length })
+        : t("roundCommand", { map: demo, round, side }),
     moments: moments.map((event, i) => {
       const command = `demo_gototick ${event.goto_tick}`;
       return {
@@ -292,11 +368,9 @@ async function Evidence({
       };
     }),
   });
-  let cells: StripCell[];
-  let title: string;
   if (match && match.rounds.length > 0 && match.my_team) {
     const me = match.my_team;
-    cells = match.rounds.map((round, i) => {
+    const cells = match.rounds.map((round, i): StripCell => {
       const side = round.ct_team === me ? "CT" : "T";
       const won = round.winner_team === null ? null : round.winner_team === me;
       const moments = byRound.get(round.round);
@@ -309,36 +383,27 @@ async function Evidence({
         mark: moments ? mark(moments, round.round, side, won) : undefined,
       };
     });
-    title = t("stripTitle", {
-      map: mapName(match.map),
+    const title = t("stripTitle", {
+      map,
       score: score(match.score_a, match.score_b, me),
       rounds: match.rounds.length,
     });
-  } else {
-    // The match could not be loaded: its rounds to review alone, one cell each, still with their
-    // commands.
-    cells = [...byRound].map(([round, moments]) => {
-      const side = moments[0]?.side;
-      const known = side === "CT" || side === "T" ? side : null;
-      return {
-        round,
-        won: null,
-        side: known,
-        half: false,
-        mark: mark(moments, round, side ?? "", null),
-      };
-    });
-    title = t("stripUnavailable", { map: mapName(events[0]?.map ?? null) });
+    return { id: matchId, title, match: true, cells };
   }
-  return (
-    <RoundStrip
-      title={title}
-      match={Boolean(match && match.rounds.length > 0 && match.my_team)}
-      legend={t("stripLegend")}
-      cells={cells}
-      labels={{ copied: t("copied"), view: t("view2d") }}
-    />
-  );
+  // The match could not be loaded: its rounds to review alone, one cell each, still with their
+  // commands.
+  const cells = [...byRound].map(([round, moments]): StripCell => {
+    const side = moments[0]?.side;
+    const known = side === "CT" || side === "T" ? side : null;
+    return {
+      round,
+      won: null,
+      side: known,
+      half: false,
+      mark: mark(moments, round, side ?? "", null),
+    };
+  });
+  return { id: matchId, title: t("stripUnavailable", { map }), match: false, cells };
 }
 
 /** The actions of a priority, from the catalog (`messages/*.json`, `actions`): in-game
