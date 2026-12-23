@@ -49,6 +49,13 @@ export function readToken(body: unknown): string | null {
   return typeof token === "string" && token.startsWith("utx_") ? token : null;
 }
 
+/** How many matches a `GET /api/faceit/matches` answer leaves to import; `null` when FACEIT did not
+ * say (no key, no answer, or nothing readable). */
+export function importable(body: unknown): number | null {
+  const { faceit, items } = (body ?? {}) as { faceit?: unknown; items?: unknown };
+  return faceit === "ok" && Array.isArray(items) ? items.length : null;
+}
+
 /** An address as a link may open it: `https` only, on `host` when one is given. */
 export function safeLink(address: string | null, host?: string): string | null {
   if (!address || !URL.canParse(address)) return null;

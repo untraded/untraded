@@ -171,7 +171,7 @@ export async function Landing({
           {t("how.title")}
         </h2>
         <ol className="grid gap-4 md:grid-cols-3">
-          {(["premier", "upload", "session"] as const).map((step, i) => (
+          {(["upload", "premier", "session"] as const).map((step, i) => (
             <li
               key={step}
               className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4"

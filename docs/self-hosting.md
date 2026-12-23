@@ -103,7 +103,7 @@ stack variables.
 | `UNTRADED_DEMO_STEAM_ID` | no | the demo account's SteamID64 (`76561190000100001`), once loaded (`untraded-worker import-demo`, below): `/api/auth/demo` opens it to anyone, read-only, and the landing page offers it (give the web service the same value; `compose.yaml` does). Only a fake id (below `76561197960265728`) is accepted |
 | `FACEIT_API_KEY` | no | a FACEIT Data API key (server side, from FACEIT's developer portal), for the API and the worker (`compose.yaml` gives both the same): FACEIT demos sent from the site take the date of their match instead of the file's (the download's), the browser extension lists the matches to import, and the worker checks the FACEIT matches against FACEIT's statistics so that they count in the FACEIT level references ("Habits") |
 | `UNTRADED_FACEIT_LINKS` | no | `on` lets players import FACEIT matches with the browser extension ("FACEIT matches", below); `off`, the default, refuses every link and new token at once |
-| `UNTRADED_EXTENSION_FIREFOX_URL`, `UNTRADED_EXTENSION_CHROME_URL` | no | where players install the extension from (https), shown in their settings |
+| `UNTRADED_EXTENSION_FIREFOX_URL`, `UNTRADED_EXTENSION_CHROME_URL` | no | where players install the extension from (https), shown in their first steps and settings |
 | `UNTRADED_CONSENT_VERSION` | no | the version of the consent text invited players agree to on the site (`2`, which covers the demos players send). Change it when the text changes: players then agree again |
 | `UNTRADED_ALLOW_PRIVATE_DEMO_URLS` | no | `1` lets the worker download demos from private addresses (a server on your own network). Off by default: a demo URL never reaches a private, loopback or cloud metadata address |
 | `UNTRADED_BACKUP_HOUR`, `UNTRADED_BACKUP_KEEP_DAYS`, `UNTRADED_BACKUP_KEEP_WEEKS` | no | when the daily database dump runs (3, UTC) and how many are kept: 7 daily, plus 4 weekly (Sunday's) |
@@ -372,9 +372,9 @@ FACEIT needs `FACEIT_API_KEY` in the worker too (`compose.yaml` gives the `api` 
 ## FACEIT matches
 
 Players send FACEIT demos as files from the upload page. With `UNTRADED_FACEIT_LINKS=on`, the
-browser extension spares them the file: the player links it to their account once (Settings),
-opens a demo on FACEIT themselves ("Watch demo"), and the extension sends the demo's link, which
-the API downloads. Check that FACEIT's terms suit you before turning it on; `off` stops it at once,
+browser extension spares them the file: the player links it to their account once (in their first
+steps, or in Settings), opens a demo on FACEIT themselves ("Watch demo"), and the extension sends
+the demo's link, which the API downloads. Check that FACEIT's terms suit you before turning it on; `off` stops it at once,
 for the extensions already linked too.
 
 - **The link** is signed by FACEIT and lives 5 minutes, so the download starts at once, in the API,

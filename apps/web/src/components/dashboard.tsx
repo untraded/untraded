@@ -13,26 +13,38 @@ import {
   SessionRowsHeader,
 } from "@/components/session-row";
 import { Loading, Skeleton, SkeletonLine, slots } from "@/components/skeleton";
+import { FaceitReminder } from "@/components/start/faceit-reminder";
+import { FirstPriorities } from "@/components/start/first-priorities";
+import { Ways } from "@/components/start/ways";
 import { buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { RefreshWhile } from "@/components/upload/refresh-while";
 import type { Locale, Tone } from "@/i18n/locale";
 import {
   type Advice,
+  type ExtensionState,
   findExtension,
   findMatches,
   findSession,
   findSessions,
-  type MatchStatus,
+  findUploads,
   type Me,
   type SessionReport,
   type SessionSummary,
 } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { dateRange, mapName, metric, placeName, shortDay, time } from "@/lib/format";
-import { onboardingStep } from "@/lib/onboarding";
+import { countdown, justAnalysed, onTheWay, pendingOf } from "@/lib/first-report";
+import {
+  dateRange,
+  mapName,
+  metric,
+  type PluralLabel,
+  placeName,
+  shortDay,
+  time,
+} from "@/lib/format";
+import type { Start } from "@/lib/onboarding";
 
-const IN_PROGRESS: MatchStatus[] = ["pending", "downloading", "parsing"];
 /** The sessions listed under the latest one. */
 const RECENT = 5;
 /** The body of the head panels (the latest session, the wait for a first one): roomier. */
@@ -51,17 +63,31 @@ const HEAD_BODY = "px-3.5 py-3 md:px-5 md:py-4";
  * The title is sent at once; the session's report and the matches being analysed each stream in
  * when the API gives them, so neither waits on the other.
  */
-export async function Dashboard({ me, tone }: { me: Me; tone: Tone }) {
+export async function Dashboard({
+  me,
+  tone,
+  start,
+}: {
+  me: Me;
+  tone: Tone;
+  /** Where the player said they play, if they did: that way in comes first. */
+  start: Start | null;
+}) {
   const t = await getTranslations("dashboard");
   return (
-    <div className="flex flex-col gap-3 md:gap-4">
+    <div className="relative flex flex-col gap-3 md:gap-4">
       <h1 className="sr-only text-2xl font-semibold md:not-sr-only md:text-[1.75rem]">
         {t("title")}
       </h1>
+      {!me.demo && (
+        <Suspense fallback={null}>
+          <Reminder />
+        </Suspense>
+      )}
       {/* Nothing while loading: there is rarely a match being analysed, and a placeholder would
           then leave an empty line above the report. */}
       <Suspense fallback={null}>
-        <PendingShort />
+        <PendingShort me={me} />
       </Suspense>
       {me.source?.last_error && (
         <p
@@ -82,11 +108,7 @@ export async function Dashboard({ me, tone }: { me: Me; tone: Tone }) {
           </Loading>
         }
       >
-        <Sessions
-          tone={tone}
-          followed={onboardingStep(me) !== "codes"}
-          collected={me.source?.enabled === true}
-        />
+        <Sessions me={me} tone={tone} start={start} />
       </Suspense>
     </div>
   );
@@ -95,40 +117,73 @@ export async function Dashboard({ me, tone }: { me: Me; tone: Tone }) {
 /** The matches still being analysed, newest first (fetched once per request). Streamed after the
  * page started, so an API failure shows nothing rather than an error screen. */
 async function pendingMatches() {
-  return ((await findMatches(0))?.items ?? []).filter((m) => IN_PROGRESS.includes(m.status));
+  return pendingOf((await findMatches(0))?.items ?? []);
 }
 
-/** The match being analysed, in one line on a phone. */
-async function PendingShort() {
-  const [pending, t, locale, timeZone] = await Promise.all([
+/** How many matches are on their way, the demos just sent included: those join the match list once
+ * analysed only. The public demo sends none. */
+async function comingMatches(me: Me) {
+  const [matches, uploads] = await Promise.all([findMatches(0), me.demo ? null : findUploads()]);
+  return onTheWay(matches?.items ?? [], uploads?.items ?? []);
+}
+
+/** The FACEIT matches left to import, for a player who linked the extension: counted by the
+ * browser, so that the page never waits for FACEIT. */
+async function Reminder() {
+  const extension = await findExtension();
+  if (!extension?.enabled || !extension.linked_at) return null;
+  const [t, uploads, locale] = await Promise.all([
+    getTranslations("start"),
+    findUploads(),
+    getLocale() as Promise<Locale>,
+  ]);
+  return (
+    <FaceitReminder
+      arrived={(uploads?.items ?? []).map((u) => `${u.upload_id}:${u.state}`).join()}
+      locale={locale}
+      labels={{ count: t.raw("toImport") as PluralLabel, onComputer: t("toImportComputer") }}
+    />
+  );
+}
+
+/** The match being analysed, in one line on a phone. Not before the first session, whose panel
+ * says it. */
+async function PendingShort({ me }: { me: Me }) {
+  const [pending, coming, sessions, t, locale, timeZone] = await Promise.all([
     pendingMatches(),
+    comingMatches(me),
+    findSessions(0),
     getTranslations("dashboard"),
     getLocale() as Promise<Locale>,
     getTimeZone(),
   ]);
   const first = pending[0];
-  if (!first) return null;
+  if (coming === 0 || sessions?.items.length === 0) return null;
   return (
     <p className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-2 text-[0.8125rem] text-muted-foreground md:hidden">
       <LoaderCircle aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
-      {t("pendingShort", {
-        map: mapName(first.map),
-        time: time(first.played_at, locale, timeZone),
-      })}
+      {first && coming === 1
+        ? t("pendingShort", {
+            map: mapName(first.map),
+            time: time(first.played_at, locale, timeZone),
+          })
+        : t("pendingTitle", { count: coming })}
     </p>
   );
 }
 
 /** The matches being analysed, in a panel at the end of the page on a computer. */
-async function PendingPanel() {
-  const [pending, t, locale, timeZone] = await Promise.all([
+async function PendingPanel({ me }: { me: Me }) {
+  const [pending, coming, t, s, locale, timeZone] = await Promise.all([
     pendingMatches(),
+    comingMatches(me),
     getTranslations("dashboard"),
+    getTranslations("start"),
     getLocale() as Promise<Locale>,
     getTimeZone(),
   ]);
   const first = pending[0];
-  if (!first) return null;
+  if (coming === 0) return null;
   return (
     <Panel
       className="hidden md:block"
@@ -138,35 +193,30 @@ async function PendingPanel() {
             aria-hidden="true"
             className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
           />
-          {t("pendingTitle", { count: pending.length })}
+          {t("pendingTitle", { count: coming })}
         </span>
       }
     >
       <p className="text-[0.8125rem] text-muted-foreground">
-        {t("pendingBody", {
-          map: mapName(first.map),
-          time: time(first.played_at, locale, timeZone),
-        })}
+        {first
+          ? t("pendingBody", {
+              map: mapName(first.map),
+              time: time(first.played_at, locale, timeZone),
+            })
+          : s("joinSoon")}
       </p>
     </Panel>
   );
 }
 
-/** The latest session's report and what follows it, or the wait for a first session. A team
- * member may not have given their codes (`followed` false): then nothing is collected, and the
- * wait says so. `collected`: the collector has their codes; else the operator follows them. */
-async function Sessions({
-  tone,
-  followed,
-  collected,
-}: {
-  tone: Tone;
-  followed: boolean;
-  collected: boolean;
-}) {
-  const [sessions, t, actions] = await Promise.all([
+/** The latest session's report and what follows it, or the way to a first one. While matches are on
+ * their way, or could be (codes given, extension linked) before the first priorities, the page
+ * refreshes itself. */
+async function Sessions({ me, tone, start }: { me: Me; tone: Tone; start: Start | null }) {
+  const [sessions, matches, uploads, actions] = await Promise.all([
     findSessions(0),
-    getTranslations("dashboard"),
+    findMatches(0),
+    me.demo ? null : findUploads(),
     getTranslations("actions"),
   ]);
   // Streamed after the page started: when the API fails, show nothing rather than an error
@@ -176,38 +226,42 @@ async function Sessions({
   const report = latest ? await findSession(latest.id) : null;
   if (latest && !report) return null;
 
+  const coming = onTheWay(matches?.items ?? [], uploads?.items ?? []);
+  const starting = !me.demo && (!report || report.reference.kind === "none");
+  const extension = starting ? await findExtension() : null;
+  const expecting =
+    starting && (me.source?.enabled === true || (extension?.enabled && extension.linked_at));
+  // Analysed, and not in a session yet: the first report is being put together.
+  const analysed = !report && justAnalysed(uploads?.items ?? [], new Date());
+  const refresh = (
+    <RefreshWhile
+      active={coming > 0 || analysed || Boolean(expecting)}
+      seconds={20}
+      // An import of a month of matches is long; a wait for a match may last days.
+      minutes={coming > 0 ? 120 : 30}
+    />
+  );
+
   if (!report) {
-    // Where the instance takes FACEIT links, its players start there, not with a file.
-    const faceit = (await findExtension())?.enabled === true;
     return (
       <>
-        {/* Their first match is on its way: the report shows by itself. */}
-        <RefreshWhile active={collected} seconds={20} minutes={30} />
-        <Panel title={t(followed ? "waiting" : "notFollowed")} bodyClassName={HEAD_BODY}>
-          <p className="max-w-prose text-muted-foreground">
-            {t(collected ? "waitingLead" : followed ? "waitingOperator" : "notFollowedLead")}
-          </p>
-          {!followed && (
-            <Link href="/welcome" className={cn(buttonVariants({ size: "sm" }), "mt-3 w-fit")}>
-              {t("giveCodes")}
-            </Link>
-          )}
-          <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-            {t(faceit ? "waitingFaceit" : "waitingUpload")}
-            <Link
-              href={faceit ? "/upload#faceit" : "/upload"}
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-            >
-              {t(faceit ? "waitingFaceitLink" : "waitingUploadLink")}
-            </Link>
-          </p>
-        </Panel>
-        <Suspense fallback={null}>
-          <PendingPanel />
-        </Suspense>
+        {refresh}
+        <FirstReport
+          me={me}
+          start={start}
+          coming={coming}
+          analysed={analysed}
+          extension={extension}
+          uploadsOff={uploads?.refusal === "off"}
+          failed={["failed", "refused"].includes(uploads?.items[0]?.state ?? "")}
+        />
       </>
     );
   }
+  const { min_matches, min_rounds } = report.reference;
+  const left = starting
+    ? countdown(matches?.items ?? [], new Date(), { matches: min_matches, rounds: min_rounds })
+    : null;
   // What to work on: the first priority's drills and adjustments this site can describe.
   const first = report.advice[0];
   const known = first
@@ -218,7 +272,15 @@ async function Sessions({
   const recent = sessions.items.slice(1, 1 + RECENT);
   return (
     <>
+      {refresh}
       <Latest report={report} tone={tone} />
+      {left && (
+        <FirstPriorities
+          countdown={left}
+          established={report.advice.length > 0 || sessions.items.some((s) => s.enough)}
+          action={await moreMatches(left.mode, extension)}
+        />
+      )}
       {(work || follow) && (
         // Side by side only when both are there: one alone takes the width.
         <div className={cn("grid items-start gap-3 md:gap-4", work && follow && "lg:grid-cols-2")}>
@@ -230,9 +292,95 @@ async function Sessions({
       {/* Nothing while loading: usually nothing to show, and it ends the page, so it moves
           nothing when it comes. */}
       <Suspense fallback={null}>
-        <PendingPanel />
+        <PendingPanel me={me} />
       </Suspense>
     </>
+  );
+}
+
+/** What brings the next matches of `mode`, before the first priorities: for FACEIT, the import (or
+ * linking the extension first); nothing for a mode whose matches come by themselves or as files. */
+async function moreMatches(mode: string, extension: ExtensionState | null) {
+  if (mode !== "faceit" || !extension?.enabled) return null;
+  const t = await getTranslations("start");
+  return extension.linked_at
+    ? { href: "/upload#faceit", label: t("seeMatches") }
+    : { href: "/welcome?play=faceit", label: t("setUpExtension") };
+}
+
+/**
+ * Before the first session: where the player stands (matches on their way, followed, or nothing
+ * yet), then each way to bring matches in, with its next action. The public demo is only told that
+ * nothing is there.
+ */
+async function FirstReport({
+  me,
+  start,
+  coming,
+  analysed,
+  extension,
+  uploadsOff,
+  failed,
+}: {
+  me: Me;
+  start: Start | null;
+  /** How many matches are on their way. */
+  coming: number;
+  analysed: boolean;
+  extension: ExtensionState | null;
+  uploadsOff: boolean;
+  /** The last demo sent was refused or could not be analysed: its reason is on the upload page. */
+  failed: boolean;
+}) {
+  const [t, d] = await Promise.all([getTranslations("start"), getTranslations("dashboard")]);
+  const arriving = coming > 0 || analysed;
+  const collected = me.source?.enabled === true;
+  const [title, lead] = arriving
+    ? [t("arriving"), coming > 0 ? t("arrivingLead", { count: coming }) : t("arrivingReady")]
+    : collected
+      ? [d("waiting"), d("waitingLead")]
+      : me.demo
+        ? [d("waiting"), d("waitingOperator")]
+        : [t("bring"), t("bringLead")];
+  return (
+    <Panel
+      title={
+        <span className="flex items-center gap-2">
+          {arriving && (
+            <LoaderCircle
+              aria-hidden="true"
+              className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+            />
+          )}
+          {title}
+        </span>
+      }
+      bodyClassName={cn(HEAD_BODY, "flex flex-col gap-3")}
+    >
+      <p className="max-w-prose text-muted-foreground">{lead}</p>
+      {failed && !arriving && (
+        <p role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-destructive" />
+          {t("lastFailed")}{" "}
+          <Link href="/upload" className="text-link underline underline-offset-3">
+            {t("lastFailedLink")}
+          </Link>
+        </p>
+      )}
+      {!me.demo && (
+        <>
+          <Ways me={me} extension={extension} uploadsOff={uploadsOff} start={start} />
+          {!uploadsOff && (
+            <p className="text-[0.8125rem] text-muted-foreground">
+              {t("otherModes")}{" "}
+              <Link href="/upload" className="text-link underline underline-offset-3">
+                {t("sendDemo")}
+              </Link>
+            </p>
+          )}
+        </>
+      )}
+    </Panel>
   );
 }
 

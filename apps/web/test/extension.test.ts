@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from "vitest";
-import { extensionMessage, linkError, readToken, safeLink } from "../src/lib/extension";
+import { extensionMessage, importable, linkError, readToken, safeLink } from "../src/lib/extension";
 
 describe("extensionMessage", () => {
   const here = {};
@@ -72,5 +72,19 @@ describe("safeLink", () => {
     expect(safeLink("http://addons.mozilla.org/")).toBeNull();
     expect(safeLink("nope")).toBeNull();
     expect(safeLink(null)).toBeNull();
+  });
+});
+
+describe("importable", () => {
+  it("counts the matches FACEIT lists", () => {
+    expect(importable({ faceit: "ok", items: [{}, {}] })).toBe(2);
+    expect(importable({ faceit: "ok", items: [] })).toBe(0);
+  });
+
+  it("does not know when FACEIT did not answer, or the body is not the API's", () => {
+    expect(importable({ faceit: "unavailable", items: [] })).toBeNull();
+    for (const body of [null, undefined, "", [], { faceit: "ok" }, { faceit: "ok", items: 3 }]) {
+      expect(importable(body)).toBeNull();
+    }
   });
 });

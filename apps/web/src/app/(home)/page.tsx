@@ -7,11 +7,12 @@ import { getTranslations } from "next-intl/server";
 import { Dashboard } from "@/components/dashboard";
 import { Landing } from "@/components/landing";
 import { buttonVariants } from "@/components/ui/button";
-import { pickTone, SPACE_COOKIE, TONE_COOKIE } from "@/i18n/locale";
+import { pickTone, SPACE_COOKIE, START_COOKIE, TONE_COOKIE } from "@/i18n/locale";
 import { getMe, getSignup, PUBLIC_API_PATH } from "@/lib/api";
-import { onboardingStep } from "@/lib/onboarding";
+import { onboardingStep, readStart, sendsToWelcome } from "@/lib/onboarding";
 import { demoEnabled, discordUrl } from "@/lib/site";
 import { rememberedTeam } from "@/lib/space";
+import { findArrivals } from "@/lib/start";
 import { teamHref, teamsOf } from "@/lib/teams";
 
 export default async function Home({
@@ -22,18 +23,25 @@ export default async function Home({
   const me = await getMe();
   if (me) {
     const [{ space }, store] = await Promise.all([searchParams, cookies()]);
-    // An invited player gives their consent and their codes first; a team member, who came in by
-    // a team's link, needs the consent only (the codes stay offered, optional).
-    const step = onboardingStep(me);
-    if (step === "consent") redirect("/welcome");
+    // The consent first: nothing works without it.
+    if (onboardingStep(me) === "consent") redirect("/welcome");
     // Back to the team last opened (after signing in, or from the logo), unless the player chose
     // their own space in the switch (`?space=personal`).
     const teams = teamsOf(me).map((w) => w.slug);
     const team =
       space === "personal" ? null : rememberedTeam(store.get(SPACE_COOKIE)?.value, teams);
     if (team && !me.demo) redirect(teamHref(team));
-    if (step !== null && teams.length === 0) redirect("/welcome");
-    return <Dashboard me={me} tone={pickTone(store.get(TONE_COOKIE)?.value)} />;
+    // A new player says where they play, once. What they already have is asked only when it would
+    // decide: for anyone else, the page does not wait for it.
+    const start = readStart(store.get(START_COOKIE)?.value);
+    const known = { start, teams: teams.length };
+    if (
+      sendsToWelcome(me, { ...known, arrivals: false }) &&
+      sendsToWelcome(me, { ...known, arrivals: await findArrivals() })
+    ) {
+      redirect("/welcome");
+    }
+    return <Dashboard me={me} tone={pickTone(store.get(TONE_COOKIE)?.value)} start={start} />;
   }
   const [t, { signin, erased }, signup] = await Promise.all([
     getTranslations("home"),

@@ -1043,6 +1043,8 @@ export const findSessions = (offset = 0) =>
 export const findMatches = (offset = 0) =>
   apiGetOptional<MatchList>(`/matches?limit=30&offset=${offset}`);
 export const getUploads = () => apiGet<UploadList>("/uploads");
+/** The player's uploads, for a page that can do without: `null` when the API fails. */
+export const findUploads = () => apiGetOptional<UploadList>("/uploads");
 /** The FACEIT extension, `null` when the API predates it: the pages then do without. */
 export const findExtension = () => apiGetOptional<ExtensionState>("/extension");
 /** A team's uploads, for a member who reads its matches: the 404 page for anyone else. */

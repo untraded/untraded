@@ -49,3 +49,7 @@ export const SIDEBAR_COOKIE = "untraded_sidebar";
 
 /** The workspace last opened: `personal`, or a team's slug (remembered per browser). */
 export const SPACE_COOKIE = "untraded_space";
+
+/** What the player answered to "Where do you play?" (`lib/onboarding.ts`): the home page no longer
+ * asks (remembered per browser, dropped on signing out). */
+export const START_COOKIE = "untraded_start";

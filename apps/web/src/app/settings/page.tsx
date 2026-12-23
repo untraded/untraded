@@ -511,7 +511,10 @@ async function FollowPanel({ me }: { me: Me }) {
       <p className="px-3.5 py-3 text-sm text-muted-foreground">{status}</p>
       {onboardingStep(me) === "codes" && (
         <div className="border-t border-line-soft px-3.5 py-3">
-          <Link href="/welcome" className={cn(buttonVariants({ variant: "outline" }), "w-fit")}>
+          <Link
+            href="/welcome?play=premier"
+            className={cn(buttonVariants({ variant: "outline" }), "w-fit")}
+          >
             {t("giveCodes")}
           </Link>
         </div>
