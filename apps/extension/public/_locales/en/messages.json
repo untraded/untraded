@@ -81,7 +81,7 @@
     "message": "This instance does not take FACEIT demos for now."
   },
   "reason_consent": {
-    "message": "Untraded needs your consent first: open the site."
+    "message": "Untraded needs your consent first: give it on the site."
   },
   "reason_quota": {
     "message": "You reached today's limit. Come back tomorrow."
@@ -154,9 +154,6 @@
   },
   "link_text": {
     "message": "In Untraded's settings, under “FACEIT extension”, press “Link”."
-  },
-  "link_button": {
-    "message": "Open the settings"
   },
   "manual_title": {
     "message": "Link by hand, or another site"
@@ -290,13 +287,58 @@
   "access_stop": {
     "message": "Stop the import"
   },
-  "import_oldest": {
-    "message": "Import the $1 oldest"
+  "import_recent": {
+    "message": "Import the $1 most recent"
   },
-  "oldest_first": {
-    "message": "The oldest come first, before they are no longer available."
+  "recent_first": {
+    "message": "The $1 most recent come first, then the others from the oldest."
   },
   "gone_text": {
     "message": "Demo no longer on FACEIT? Choose “Skip”."
+  },
+  "button_consent": {
+    "message": "Give my consent"
+  },
+  "button_settings": {
+    "message": "Open the settings"
+  },
+  "offer_title": {
+    "message": "You can click “Watch demo”"
+  },
+  "offer_text": {
+    "message": "This match is not on Untraded yet: Untraded does the rest."
+  },
+  "private_title": {
+    "message": "Nothing is sent from a private window"
+  },
+  "private_text": {
+    "message": "The extension leaves private downloads alone. To send this match to Untraded, open it in a normal window."
+  },
+  "always_title": {
+    "message": "Send your next matches in one click?"
+  },
+  "always_text": {
+    "message": "With “Always send”, clicking “Watch demo” on FACEIT is all it takes, at any time. Every FACEIT demo you download then goes to Untraded instead of your disk, even of a match you did not play."
+  },
+  "always_off": {
+    "message": "Without it, outside an import, your browser downloads the demo as usual. You can change this in the settings."
+  },
+  "always_yes": {
+    "message": "Always send"
+  },
+  "always_no": {
+    "message": "Download as usual"
+  },
+  "always_help": {
+    "message": "They go to Untraded instead of your disk. From a private window, nothing is ever sent."
+  },
+  "left_title": {
+    "message": "One step left on the site"
+  },
+  "left_text": {
+    "message": "This browser is no longer linked to $1, but the site still shows the extension as linked. To end the link there, press “Unlink” in its settings, under “FACEIT extension”: your other browsers are unlinked too."
+  },
+  "button_upload": {
+    "message": "Open the upload page"
   }
 }

@@ -5,9 +5,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { instanceOrigin, instancePattern, isPlainHttp, isToken } from "../src/api";
 import { cellsOf } from "../src/cells";
-import { demoMatch, roomUrl } from "../src/faceit";
+import { demoMatch, roomMatch, roomUrl } from "../src/faceit";
 import { badge, leftText, readyView } from "../src/view";
-import { demo, fakeBrowser, id, room } from "./fake";
+import { demo, fakeBrowser, id, room, TOKEN } from "./fake";
 
 describe("a FACEIT demo", () => {
   test.each([
@@ -48,6 +48,35 @@ test("an instance can only open the match's FACEIT page", () => {
   ]) {
     expect(roomUrl(id(1), given)).toBe(ours);
   }
+});
+
+test("the match a page is about comes from its address alone", () => {
+  expect(roomMatch(room(1))).toBe(id(1));
+  expect(roomMatch(`${room(1)}/scoreboard?from=x`)).toBe(id(1));
+  for (const url of [
+    "https://www.faceit.com/fr/home",
+    `https://www.faceit.com/fr/home?next=/fr/cs2/room/${id(1)}`,
+    `${room(1)}0`,
+    `https://evil.example/fr/cs2/room/${id(1)}`,
+    "",
+  ]) {
+    expect(roomMatch(url)).toBeNull();
+  }
+});
+
+test("no permission more: a new one turns the extension off until the player accepts it", () => {
+  const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
+  expect(build.match(/\w*permissions\w*: .*/g)).toEqual([
+    'permissions: ["alarms", "downloads", "scripting", "storage"],',
+    "host_permissions: [INSTANCE],",
+    'optional_host_permissions: ["https://*/*", "http://*/*"],',
+    'data_collection_permissions: { required: ["authenticationInfo", "websiteContent"] },',
+  ]);
+  expect(build).toContain('const INSTANCE = "https://app.untraded.gg/*";');
+  expect(build.match(/matches: .*?\]/g)).toEqual([
+    'matches: ["https://www.faceit.com/*"]',
+    "matches: [INSTANCE]",
+  ]);
 });
 
 test("an instance's address", () => {
@@ -129,11 +158,13 @@ describe("what is ready", () => {
     return readyView(matches as never);
   };
 
-  test("the five oldest or all, and a single choice up to five", () => {
-    expect(list(6)).toMatchObject({ count: 6, actions: ["oldest", "all"] });
-    expect(list(5)).toMatchObject({ count: 5, actions: ["all"] });
+  test("the ten most recent or all, and a single choice up to ten", () => {
+    expect(list(11)).toMatchObject({ count: 11, actions: ["recent", "all"] });
+    expect(list(11).text).toContain("10 most recent come first");
+    expect(list(10)).toMatchObject({ count: 10, actions: ["all"] });
+    expect(list(10).text).not.toContain("most recent");
     expect(list(1)).toMatchObject({ title: "FACEIT match to import", actions: ["all"] });
-    expect(list(6, { refusal: "busy" })).toMatchObject({ actions: ["oldest", "all"] });
+    expect(list(11, { refusal: "busy" })).toMatchObject({ actions: ["recent", "all"] });
   });
 
   test("what is left after an import, and why it has to wait", () => {
@@ -141,7 +172,10 @@ describe("what is ready", () => {
       list(0);
       const items = Array(23).fill({ id: id(1), url: room(1), map: null, finished: null });
       const matches = { faceit: "ok", refusal: null, items, ...more };
-      return leftText({ title: "", count: 5, label: "", text, note: "" }, matches as never);
+      return leftText(
+        { title: "", count: 5, label: "", text, note: "", page: "open" } as const,
+        matches as never,
+      );
     };
     expect(left("", {})).toBe("23 matches left to import.");
     // The limit came with the last demo of a batch: the import itself ended well.
@@ -159,7 +193,7 @@ describe("what is ready", () => {
       text: expect.stringContaining("today's limit"),
       actions: [],
     });
-    expect(list(6, { refusal: "consent" })).toMatchObject({ actions: ["open"] });
+    expect(list(6, { refusal: "consent" })).toMatchObject({ actions: ["consent"] });
     expect(list(0, { faceit: "unavailable" })).toMatchObject({ actions: ["retry"] });
     expect(list(0, { faceit: "not_found" })).toMatchObject({ actions: [] });
     expect(readyView("unreachable")).toMatchObject({ actions: ["retry"] });
@@ -177,9 +211,29 @@ test("the cells: one per match, or a bar when they are many", () => {
 });
 
 test("the badge fits", () => {
-  const at = (todo: number, total: number) => badge({ todo: Array(todo), total } as never);
+  const at = (todo: number, total: number) =>
+    badge({ run: { todo: Array(todo), total }, waiting: listed(7) } as never);
   expect([at(5, 5), at(4, 5), at(20, 20), at(11, 20)]).toEqual(["1/5", "2/5", "1/20", "10"]);
-  expect(badge(null)).toBe("");
+  expect(at(0, 5)).toBe(""); // about to end: the import has the badge to itself
+});
+
+const link = { instance: "https://app.untraded.gg", token: TOKEN };
+function listed(count: number, refusal: string | null = null) {
+  return { ids: Array.from({ length: count }, (_, i) => id(i)), refusal, at: 0, changed: 0 };
+}
+
+test("the badge without an import: the matches that wait, if they can be imported", () => {
+  const at = (state: object) => badge({ run: null, link, waiting: null, ...state } as never);
+  expect(at({ waiting: listed(7) })).toBe("7");
+  expect(at({ waiting: listed(300) })).toBe("300");
+  expect(at({ waiting: listed(0) })).toBe("");
+  expect(at({})).toBe("");
+  expect(at({ link: null, waiting: listed(7) })).toBe("");
+  for (const refusal of ["busy", "unreachable"])
+    expect(at({ waiting: listed(7, refusal) })).toBe("7");
+  for (const refusal of ["quota", "off", "consent", "unauthorized"]) {
+    expect(at({ waiting: listed(7, refusal) })).toBe("");
+  }
 });
 
 describe("the colours", () => {

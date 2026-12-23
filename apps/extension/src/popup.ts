@@ -7,10 +7,12 @@ import { instanceOrigin, instancePattern, isPlainHttp, isToken, type Matches } f
 import { drawCells } from "./cells";
 import { logo } from "./logo";
 import { ask, type Failure, type PopupRequest } from "./messages";
+import { BATCH } from "./state";
 import {
-  BATCH,
   isPrimary,
   leftText,
+  PAGES,
+  type Page,
   type PopupState,
   plural,
   type ReadyAction,
@@ -19,7 +21,7 @@ import {
   t,
 } from "./view";
 
-const SCREENS = ["access", "unlinked", "ready", "run", "end", "settings"] as const;
+const SCREENS = ["access", "left", "unlinked", "offer", "ready", "run", "end", "settings"] as const;
 type Screen = (typeof SCREENS)[number];
 
 function get<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -53,7 +55,8 @@ async function send(request: PopupRequest): Promise<boolean> {
   return !isFailure(result);
 }
 
-const openSite = (path: string) => chrome.tabs.create({ url: `${state?.instance}${path}` });
+const openSite = (page: Page, instance = state?.instance) =>
+  chrome.tabs.create({ url: `${instance}${PAGES[page]}` });
 const toImport = (): number =>
   matches === null || typeof matches === "string" ? 0 : matches.items.length;
 
@@ -67,18 +70,20 @@ async function start(count: number): Promise<void> {
 }
 
 const ACTIONS: Record<ReadyAction, () => unknown> = {
-  oldest: () => start(BATCH),
+  recent: () => start(BATCH),
   all: () => start(toImport()),
   retry: () => loadMatches(),
-  open: () => openSite("/matches"),
-  settings: () => openSite("/settings"),
+  open: () => openSite("open"),
+  consent: () => openSite("consent"),
+  settings: () => openSite("settings"),
+  upload: () => openSite("upload"),
 };
 
 function actionLabel(action: ReadyAction, alone: boolean, count: number): string {
-  if (action === "oldest") return t("import_oldest", BATCH);
+  if (action === "recent") return t("import_recent", BATCH);
   if (action === "all") return alone ? plural("import_all", count) : t("all_button");
   if (action === "retry") return t("retry_button");
-  return t(action === "open" ? "button_open" : "link_button");
+  return t(`button_${action}`);
 }
 
 function drawReady(): void {
@@ -137,6 +142,7 @@ function drawEnd(): void {
   setText("end-label", end.label);
   setText("end-text", end.text);
   setText("end-note", end.note);
+  setText("end-open", t(`button_${end.page}`));
   const ready = matches === null ? null : readyView(matches);
   setText("end-left", leftText(end, matches));
   // Not when the instance would refuse them. Without the list, the next screen says why.
@@ -146,6 +152,7 @@ function drawEnd(): void {
 function drawSettings({ linked, instance, always: on }: PopupState): void {
   setText("linked", linked ? t("linked_to", new URL(instance).host) : t("not_linked"));
   get("always-row").hidden = !linked;
+  get("always-help").hidden = !linked;
   get("unlink").hidden = !linked;
   always.checked = on;
   // What the player types stays, unless the instance changed under it.
@@ -167,14 +174,19 @@ function words(): string {
   }
   if (screen === "settings" || screen === null) return "";
   const title = get(screen).querySelector("h2")?.textContent?.trim() ?? "";
-  return screen === "ready" ? `${title}. ${get("ready-text").textContent}` : title;
+  if (screen === "ready") return `${title}. ${get("ready-text").textContent}`;
+  if (screen !== "left" && screen !== "offer") return title;
+  const lines = [...get(screen).querySelectorAll("p")].map((line) => line.textContent);
+  return `${title} ${lines.join(" ")}`;
 }
 
-function wanted({ missing, run, end, linked }: PopupState): Screen {
+function wanted({ missing, run, end, linked, offer, left }: PopupState): Screen {
   if (settings) return "settings";
   if (missing.length > 0) return "access";
   if (run) return "run";
+  if (left !== null) return "left";
   if (!linked) return "unlinked";
+  if (offer) return "offer";
   return end ? "end" : "ready";
 }
 
@@ -187,6 +199,7 @@ function draw(): void {
   drawRun();
   drawEnd();
   drawSettings(state);
+  setText("left-text", state.left ? t("left_text", new URL(state.left).host) : "");
   get("access-stop").hidden = state.run === null;
   get("missing").replaceChildren(
     ...state.missing.map((origin) => {
@@ -256,14 +269,25 @@ on("gear", () => showSettings(!settings));
 on("back", () => showSettings(false));
 on("allow", () => requestAccess(state?.missing ?? []));
 on("access-stop", () => send({ type: "stop" }));
-on("site-settings", () => openSite("/settings"));
+on("site-settings", () => openSite("settings"));
+on("left-settings", async () => {
+  const from = state?.left ?? undefined;
+  await send({ type: "read" }); // opening a tab closes the popup
+  await openSite("settings", from);
+});
+on("left-close", () => send({ type: "read" }));
+on("offer-yes", () => send({ type: "always", on: true }));
+on("offer-no", () => send({ type: "always", on: false }));
 on("resume", () => send({ type: "resume" }));
 on("skip", () => send({ type: "skip" }));
 on("stop", () => send({ type: "stop" }));
-on("end-open", () => openSite("/matches"));
+on("end-open", () => openSite(state?.end?.page ?? "open"));
 on("end-more", () => send({ type: "dismiss" }));
 on("unlink", async () => {
-  if (await send({ type: "unlink" })) showSettings(false);
+  if (!(await send({ type: "unlink" }))) return;
+  await loadState();
+  showSettings(false);
+  if (screen) get(screen).querySelector("h2")?.focus(); // what to do next, not the gear
 });
 always.addEventListener("change", () => send({ type: "always", on: always.checked }));
 

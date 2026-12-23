@@ -4,11 +4,25 @@
 // The background script: it may be stopped and started again at any time. Listeners are set
 // synchronously, and nothing lives in its memory but the queue below.
 
-import { DEFAULT_INSTANCE, getMatches, instancePattern, isToken, Refused } from "./api";
+import { DEFAULT_INSTANCE, instancePattern, isToken, Refused } from "./api";
+import { roomMatch } from "./faceit";
 import type { BoxAnswer, FaceitRequest, Failure, InstanceRequest, PopupRequest } from "./messages";
 import * as run from "./run";
-import { asTheme, load, runTab, runTabMatch, save, setRunTab, update } from "./state";
-import { badge, popupState, runView, singleView, t, type View } from "./view";
+import { asTheme, type Local, load, runTab, runTabMatch, save, setRunTab, update } from "./state";
+import {
+  badge,
+  offerView,
+  PAGES,
+  type Page,
+  plural,
+  popupState,
+  privateView,
+  runView,
+  singleView,
+  t,
+  type View,
+} from "./view";
+import { EVERY, isOffered, list, look, RECENT, WAITING_ALARM, waitingCount } from "./waiting";
 
 /** True in the Firefox build: there, the player may refuse FACEIT's pages too. */
 declare const FIREFOX: boolean;
@@ -70,25 +84,37 @@ async function link(instance: string, token: string | null): Promise<void> {
   const before = instancePattern((await load()).instance);
   await run.setLink(instance, token);
   later(syncLinkScript);
+  look(0).catch(console.error);
   // An address no longer used is no longer allowed.
   const used = [instancePattern(instance), instancePattern(DEFAULT_INSTANCE)];
   if (!used.includes(before)) await chrome.permissions.remove({ origins: [before] });
 }
 
-/** Badge, alarm and boxes follow the state. */
+/** What the icon says when the mouse is over it. */
+function iconTitle(state: Local, view: View | null): string {
+  if (state.run && view) {
+    return ["Untraded", view.progress, view.title, view.note].filter(Boolean).join("\n");
+  }
+  const count = waitingCount(state);
+  return count > 0 ? `Untraded\n${count} ${plural("to_import", count)}` : t("name");
+}
+
+/** Badge, alarms and boxes follow the state. */
 async function refresh(): Promise<void> {
   const state = await load();
   const view = runView(state, "popup");
   const error = state.run !== null && view?.tone === "error";
-  await chrome.action.setBadgeText({ text: badge(state.run) });
+  await chrome.action.setBadgeText({ text: badge(state) });
   await chrome.action.setBadgeBackgroundColor({ color: error ? "#ff7b6b" : "#d9b44a" });
   await chrome.action.setBadgeTextColor({ color: "#1b1d1e" });
-  const told = view && [view.progress, view.title, view.note].filter(Boolean).join("\n");
-  const title = state.run && told ? `Untraded\n${told}` : t("name");
-  await chrome.action.setTitle({ title });
+  await chrome.action.setTitle({ title: iconTitle(state, view) });
   if (!(await run.active())) await chrome.alarms.clear(run.ALARM);
   else if (!(await chrome.alarms.get(run.ALARM))) {
     await chrome.alarms.create(run.ALARM, { periodInMinutes: 0.5 });
+  }
+  if (!state.link) await chrome.alarms.clear(WAITING_ALARM);
+  else if (!(await chrome.alarms.get(WAITING_ALARM))) {
+    await chrome.alarms.create(WAITING_ALARM, { periodInMinutes: EVERY });
   }
   // Only our own script hears it, on the FACEIT pages.
   for (const tab of await chrome.tabs.query({})) {
@@ -96,9 +122,20 @@ async function refresh(): Promise<void> {
   }
 }
 
-/** The box of one FACEIT page: the match being imported, or a word about a demo just sent. */
-async function box(tab: number, url: string): Promise<View | null> {
+/** The box of one FACEIT page: the match being imported, a word about a demo just sent, or a match
+ * that waits. `secret`: in a private window, whose downloads are left alone. Nothing of it is
+ * kept. */
+async function box(
+  tab: number,
+  { url, opened }: { url: string; opened: boolean },
+  secret: boolean,
+): Promise<View | null> {
   const state = await load();
+  const room = roomMatch(url);
+  if (secret) {
+    const expected = state.run !== null || state.always;
+    return room !== null && state.link && expected ? privateView() : null;
+  }
   const match = state.run?.todo[0];
   const ours = tab === (await runTab());
   const onMatch = match !== undefined && url.includes(match.id);
@@ -110,12 +147,16 @@ async function box(tab: number, url: string): Promise<View | null> {
     const before = await runTabMatch(); // this tab closes by itself if it still shows that match
     return runView(state, before !== "" && url.includes(before) ? "before" : "away");
   }
+  // A match just played: the box hears of it if it is there.
+  if (opened && room !== null && state.always) look(RECENT).catch(console.error);
   // Without a run: the last thing that happened, for a while.
   const { ended, single } = state;
   const now = Date.now();
   const told = single !== null && now - single.at < SINGLE_SHOWN && single.at >= (ended?.at ?? 0);
   if (told) return singleView(single, state.sent);
-  return ours && ended && now - ended.at < ENDED_SHOWN ? runView(state, "match") : null;
+  if (ours && ended && now - ended.at < ENDED_SHOWN) return runView(state, "match");
+  if (room === null || !state.always) return null; // a click only downloads: nothing to say
+  return isOffered(state, room) ? offerView(room) : null;
 }
 
 /** The buttons of a run. Stopping never waits for a call in progress. */
@@ -135,14 +176,16 @@ async function fromPopup(request: PopupRequest): Promise<unknown> {
     }
     case "matches": {
       const state = await load();
-      return state.link && getMatches(state.link);
+      return state.link && list(state.link);
     }
     case "start":
       return inTurn(() => run.start(request.count));
     case "dismiss":
       return save({ ended: null });
+    case "read":
+      return save({ left: null });
     case "always":
-      return save({ always: request.on });
+      return save({ always: request.on, asked: true });
     case "link":
       return link(request.instance, request.token);
     case "unlink":
@@ -152,14 +195,20 @@ async function fromPopup(request: PopupRequest): Promise<unknown> {
   }
 }
 
-async function fromFaceit(request: FaceitRequest, tab: number): Promise<unknown> {
+const isPage = (type: string): type is Page => Object.hasOwn(PAGES, type);
+
+async function fromFaceit(request: FaceitRequest, tab: chrome.tabs.Tab): Promise<unknown> {
   if (request.type === "box") {
-    const view = await box(tab, String(request.url));
+    const view = await box(
+      tab.id ?? -1,
+      { url: String(request.url), opened: request.opened === true },
+      tab.incognito,
+    );
     const answer: BoxAnswer = { view, theme: asTheme((await load()).theme) };
     return answer;
   }
-  if (request.type === "open") {
-    await chrome.tabs.create({ url: `${(await load()).instance}/matches` });
+  if (isPage(request.type)) {
+    await chrome.tabs.create({ url: `${(await load()).instance}${PAGES[request.type]}` });
     return null;
   }
   return move(request.type);
@@ -186,8 +235,8 @@ async function answer(request: unknown, sender: chrome.runtime.MessageSender): P
   const url = sender.url ?? "";
   if (sender.id !== chrome.runtime.id || !URL.canParse(url)) return null;
   if (url.startsWith(chrome.runtime.getURL(""))) return fromPopup(request as PopupRequest);
-  const tab = sender.tab?.id;
-  if (tab === undefined || sender.frameId !== 0) return null;
+  const { tab } = sender;
+  if (tab?.id === undefined || sender.frameId !== 0) return null;
   const { origin } = new URL(url);
   if (origin === FACEIT) return fromFaceit(request as FaceitRequest, tab);
   const { instance, token } = await load();
@@ -212,6 +261,10 @@ chrome.downloads.onCreated.addListener((item) => {
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === WAITING_ALARM) {
+    look(RECENT).catch(console.error);
+    run.follow().catch(console.error); // forgets the failures that are old news
+  }
   if (alarm.name !== run.ALARM) return;
   later(run.tick);
   later(refresh);
@@ -231,10 +284,16 @@ chrome.storage.onChanged.addListener((_changes, area) => {
 function onStart(): void {
   later(syncLinkScript);
   run.follow().catch(console.error);
-  later(run.tick);
+  // Once an import left too long has ended. Out of the queue too.
+  inTurn(run.tick)
+    .then(() => look(RECENT))
+    .catch(console.error);
   later(refresh);
 }
 chrome.runtime.onStartup.addListener(onStart);
 chrome.runtime.onInstalled.addListener(onStart);
-chrome.permissions.onAdded.addListener(() => later(syncLinkScript));
+chrome.permissions.onAdded.addListener(() => {
+  later(syncLinkScript);
+  look(0).catch(console.error); // it may have been the instance's
+});
 chrome.permissions.onRemoved.addListener(() => later(syncLinkScript));

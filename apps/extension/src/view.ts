@@ -4,13 +4,24 @@
 // Where an import stands, in words: the same for the box on FACEIT's page and the popup.
 
 import type { Matches } from "./api";
-import type { Ended, Local, Run, Sent, Single } from "./state";
+import { BATCH, type Ended, type Local, type Run, type Sent, type Single } from "./state";
+import { waitingCount } from "./waiting";
 
-export type Button = "resume" | "stop" | "skip" | "open" | "close";
+/** The instance's pages a button opens: the reports, where the player gives their consent, where
+ * they link the extension, and where a demo that failed says why. */
+export const PAGES = {
+  open: "/sessions",
+  consent: "/welcome",
+  settings: "/settings#extension",
+  upload: "/upload",
+} as const;
+export type Page = keyof typeof PAGES;
+
+export type Button = "resume" | "stop" | "skip" | "close" | Page;
 
 export interface View {
   /** Changes with what is told, even in the same words. */
-  id: number;
+  id: number | string;
   tone: "ask" | "wait" | "ok" | "error";
   title: string;
   text: string;
@@ -52,14 +63,24 @@ function failuresText(sent: Sent[]): string {
 
 /** The button that stands out: the one thing to do, if it is a button. */
 export const isPrimary = (view: View, button: Button): boolean =>
-  button === "open" || (button === "resume" && view.tone !== "wait");
+  button in PAGES || (button === "resume" && view.tone !== "wait");
+
+/** The page that helps with a refusal, or the reports. */
+const pageFor = (why: string): Page => {
+  if (why === "consent") return "consent";
+  if (why === "failed") return "upload";
+  return why === "unauthorized" ? "settings" : "open";
+};
 
 /** The match on screen: 2 of 5. */
 const current = (run: Run): number => run.total - run.todo.length + 1;
 
-/** The icon's badge. A browser shows four characters at most. */
-export function badge(run: Run | null): string {
-  if (!run || run.todo.length === 0) return "";
+/** The icon's badge: where the import stands or, without one, how many matches wait. A browser
+ * shows four characters at most. */
+export function badge(state: Local): string {
+  const { run } = state;
+  if (!run) return String(waitingCount(state) || "");
+  if (run.todo.length === 0) return "";
   const text = `${current(run)}/${run.total}`;
   return text.length > 4 ? String(current(run)) : text;
 }
@@ -138,9 +159,31 @@ export function runView(state: Local, place: Place): View | null {
     progress: "",
     done: 0,
     total: 0,
-    buttons: ["open", "close"],
+    buttons: [pageFor(ended.why), "close"],
   };
 }
+
+const alone = { note: "", progress: "", done: 0, total: 0 };
+
+/** On the page of a match that waits, when the player chose to always send. */
+export const offerView = (match: string): View => ({
+  ...alone,
+  id: match,
+  tone: "ask",
+  title: t("offer_title"),
+  text: join(t("offer_text"), t("click_text"), t("keep_tab")),
+  buttons: ["close"],
+});
+
+/** On a match's page in a private window, where a click sends nothing. */
+export const privateView = (): View => ({
+  ...alone,
+  id: "private",
+  tone: "wait",
+  title: t("private_title"),
+  text: t("private_text"),
+  buttons: ["close"],
+});
 
 /** A demo sent outside a run, or one that failed afterwards. */
 export function singleView({ what, at }: Single, sent: Sent[]): View {
@@ -156,7 +199,7 @@ export function singleView({ what, at }: Single, sent: Sent[]): View {
     progress: "",
     done: 0,
     total: 0,
-    buttons: ["open", "close"],
+    buttons: [pageFor(what), "close"],
   };
 }
 
@@ -167,6 +210,8 @@ export interface End {
   label: string;
   text: string;
   note: string;
+  /** What its button opens. */
+  page: Page;
 }
 
 const END_SHOWN = 60 * 60_000;
@@ -183,6 +228,7 @@ function endView({ ended, sent, run }: Local): End | null {
     label: plural("sent_count", ended.sent),
     text: join(whyText(ended), passed > 0 ? plural("passed", passed) : ""),
     note: failuresText(sent),
+    page: pageFor(ended.why),
   };
 }
 
@@ -191,6 +237,10 @@ export interface PopupState {
   instance: string;
   linked: boolean;
   always: boolean;
+  /** The player has not been offered to always send yet. */
+  offer: boolean;
+  /** The instance just left, which still shows the extension as linked. */
+  left: string | null;
   /** Addresses the browser has not allowed. */
   missing: string[];
   run: View | null;
@@ -203,6 +253,8 @@ export const popupState = (state: Local, missing: string[]): PopupState => ({
   instance: state.instance,
   linked: state.link !== null,
   always: state.always,
+  left: state.left,
+  offer: state.link !== null && !state.always && !state.asked,
   missing,
   run: state.run && runView(state, "popup"),
   end: endView(state),
@@ -218,7 +270,7 @@ export function leftText(end: End, matches: Matches | string | null): string {
   return join(plural("left", ready.count), held ? ready.text : "");
 }
 
-export type ReadyAction = "oldest" | "all" | "retry" | "open" | "settings";
+export type ReadyAction = "recent" | "all" | "retry" | Page;
 
 /** The popup's list of matches: how many there are, and what to do about it. */
 export interface Ready {
@@ -229,12 +281,9 @@ export interface Ready {
   actions: ReadyAction[];
 }
 
-/** How many matches the main button imports. */
-export const BATCH = 5;
-
 /** What the player can do about a refusal. */
 const REMEDY: Record<string, ReadyAction> = {
-  consent: "open",
+  consent: "consent",
   unauthorized: "settings",
   unreachable: "retry",
   unknown: "retry",
@@ -253,12 +302,12 @@ export function readyView(matches: Matches | string): Ready {
     return { count: null, title: why, text: "", actions };
   }
   if (count > 0) {
-    const first = count > 1 ? t("oldest_first") : "";
+    const order = count > BATCH ? t("recent_first", BATCH) : "";
     return {
       count,
       title: plural("to_import", count),
-      text: refusal === "busy" ? t("reason_busy") : join(t("ready_text"), first),
-      actions: count > BATCH ? ["oldest", "all"] : ["all"],
+      text: refusal === "busy" ? t("reason_busy") : join(t("ready_text"), order),
+      actions: count > BATCH ? ["recent", "all"] : ["all"],
     };
   }
   const faceit = list?.faceit ?? "unavailable";

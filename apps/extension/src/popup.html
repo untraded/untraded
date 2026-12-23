@@ -48,7 +48,34 @@ SPDX-License-Identifier: AGPL-3.0-only
             <p data-t="link_text">In Untraded's settings, under “FACEIT extension”, press “Link”.</p>
           </div>
           <div class="actions">
-            <button type="button" class="primary" id="site-settings" data-t="link_button">Open the settings</button>
+            <button type="button" class="primary" id="site-settings" data-t="button_settings">Open the settings</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="left" hidden>
+        <div class="panel body">
+          <div class="words">
+            <h2 tabindex="-1" aria-describedby="left-text" data-t="left_title">One step left on the site</h2>
+            <p id="left-text"></p>
+          </div>
+          <div class="actions">
+            <button type="button" class="primary" id="left-settings" data-t="button_settings">Open the settings</button>
+            <button type="button" id="left-close" data-t="button_close">Close</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="offer" hidden>
+        <div class="panel body">
+          <div class="words">
+            <h2 tabindex="-1" data-t="always_title">Send your next matches in one click?</h2>
+            <p data-t="always_text">With “Always send”, clicking “Watch demo” on FACEIT is all it takes, at any time. Every FACEIT demo you download then goes to Untraded instead of your disk, even of a match you did not play.</p>
+            <p class="muted" data-t="always_off">Without it, outside an import, your browser downloads the demo as usual. You can change this in the settings.</p>
+          </div>
+          <div class="actions">
+            <button type="button" id="offer-yes" data-t="always_yes">Always send</button>
+            <button type="button" id="offer-no" data-t="always_no">Download as usual</button>
           </div>
         </div>
       </section>
@@ -113,7 +140,8 @@ SPDX-License-Identifier: AGPL-3.0-only
           <h3 class="head" data-t="account">Your account</h3>
           <div class="body">
             <p id="linked"></p>
-            <label class="check" id="always-row"><input type="checkbox" id="always"><span data-t="always">Always send the FACEIT demos I download, even outside an import</span></label>
+            <label class="check" id="always-row"><input type="checkbox" id="always" aria-describedby="always-help"><span data-t="always">Always send the FACEIT demos I download, even outside an import</span></label>
+            <p class="muted small" id="always-help" data-t="always_help">They go to Untraded instead of your disk. From a private window, nothing is ever sent.</p>
             <button type="button" class="start" id="unlink" data-t="unlink">Unlink this account</button>
           </div>
         </div>

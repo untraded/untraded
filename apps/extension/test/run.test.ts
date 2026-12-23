@@ -41,15 +41,15 @@ function ask(message: unknown, sender: object = POPUP): Promise<unknown> {
   });
 }
 
-const faceit = (tab: number, url: string) => ({
+const faceit = (tab: number, url: string, incognito = false) => ({
   id: "extension",
   url,
   frameId: 0,
-  tab: { id: tab },
+  tab: { id: tab, incognito },
 });
 
 const answerTo = async (sender: { url: string }) =>
-  (await ask({ type: "box", url: sender.url }, sender)) as BoxAnswer;
+  (await ask({ type: "box", url: sender.url, opened: true }, sender)) as BoxAnswer;
 const boxOf = async (sender: { url: string }) => (await answerTo(sender)).view;
 
 async function download(url: string, more: object = {}): Promise<number> {
@@ -235,43 +235,59 @@ describe("an import", () => {
 
 const ids = (...numbers: number[]) => numbers.map(id);
 
-describe("the oldest first", () => {
+describe("the most recent first", () => {
   const badge = () => browser.chrome.action.setBadgeText.mock.lastCall as unknown;
   const upTo = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
   const todo = () => run()?.todo.map((match) => match.id);
 
-  test("the five oldest, and no other", async () => {
-    instance.items = upTo(8);
-    await startRun(5);
-    expect(todo()).toEqual(ids(1, 2, 3, 4, 5));
-    for (const n of upTo(5)) await download(demo(n));
-    expect(ended()).toMatchObject({ why: "done", sent: 5 });
-    expect(kept(await download(demo(6)))).toBe(true);
+  const between = (first: number, last: number) =>
+    Array.from({ length: last - first + 1 }, (_, i) => first + i);
+
+  test("the ten most recent, in the order they were played, and no other", async () => {
+    instance.items = upTo(14);
+    await startRun(10);
+    expect(todo()).toEqual(between(5, 14).map(id));
+    for (const n of between(5, 14)) await download(demo(n));
+    expect(ended()).toMatchObject({ why: "done", sent: 10 });
+    expect(kept(await download(demo(4)))).toBe(true);
+  });
+
+  test("fewer than ten: the oldest of them first", async () => {
+    instance.items = upTo(4);
+    await startRun(4);
+    expect(todo()).toEqual(ids(1, 2, 3, 4));
+  });
+
+  test("then the others, from the oldest", async () => {
+    instance.items = upTo(14);
+    await startRun(14);
+    expect(todo()).toEqual([...between(5, 14), ...upTo(4)].map(id));
   });
 
   test("all of them, however many: none is taken for imported", async () => {
     instance.items = upTo(64);
     await startRun(64);
-    for (const n of upTo(64)) {
-      expect(todo()).toHaveLength(65 - n);
+    const order = [...between(55, 64), ...upTo(54)];
+    for (const [behind, n] of order.entries()) {
+      expect(todo()).toHaveLength(64 - behind);
       await download(demo(n));
       instance.items = instance.items.filter((other) => other !== n);
     }
-    expect(instance.links).toEqual(upTo(64).map(demo));
+    expect(instance.links).toEqual(order.map(demo));
     expect(ended()).toMatchObject({ why: "done", sent: 64 });
   });
 
   test("stops at the day's limit, and says how many are left", async () => {
     instance.items = upTo(30);
     await startRun(30);
-    for (const n of upTo(7)) {
+    for (const n of between(21, 27)) {
       instance.items = instance.items.filter((other) => other !== n);
-      if (n === 7) instance.refusal = "quota";
+      if (n === 27) instance.refusal = "quota";
       await download(demo(n));
     }
     expect(ended()).toMatchObject({ why: "quota", sent: 7, left: 23 });
     expect(browser.tabs.size).toBe(1); // no match opened for nothing
-    const view = (await boxOf(faceit(107, room(7)))) ?? (await boxOf(faceit(7, room(7))));
+    const view = await boxOf(faceit(7, room(27)));
     expect(view?.text).toContain("today's limit");
     expect(view?.text).toContain("7 demos sent");
     expect(view?.text).toContain("23 matches left");
@@ -290,6 +306,10 @@ describe("the oldest first", () => {
     await ask({ type: "stop" });
     await startRun(8);
     expect(todo()).toEqual(ids(3, 4, 5, 6, 7, 8, 1, 2));
+    await ask({ type: "stop" });
+    instance.items = upTo(14); // twelve not skipped: the ten most recent of those first
+    await startRun(14);
+    expect(todo()).toEqual([...between(5, 14), 3, 4, 1, 2].map(id));
     await ask({ type: "stop" });
     // Gone from the list: forgotten. And all of it with the link.
     instance.items = [2, 3];
@@ -314,7 +334,7 @@ describe("the oldest first", () => {
     expect(todo()).toEqual(ids(2, 3, 1));
   });
 
-  test("the badge: where the import stands, then nothing", async () => {
+  test("the badge: where the import stands, then how many wait", async () => {
     await startRun(2);
     expect(badge()).toEqual([{ text: "1/2" }]);
     await download(demo(1));
@@ -323,15 +343,16 @@ describe("the oldest first", () => {
     expect(badge()).toEqual([{ text: "2/2" }]); // the import goes on
     await ask({ type: "stop" });
     await settle();
-    expect(badge()).toEqual([{ text: "" }]);
+    expect(badge()).toEqual([{ text: "2" }]);
   });
 
-  test("no badge after a restart when the import is over", async () => {
+  test("after a restart, an import left too long is over: the badge counts what waits", async () => {
     await startRun();
     vi.setSystemTime(Date.now() + 61 * 60_000);
     await setRestart();
-    expect(badge()).toEqual([{ text: "" }]);
-    expect(instance.calls).toHaveLength(1); // and no call for it
+    expect(ended()?.why).toBe("timeout");
+    expect(badge()).toEqual([{ text: "3" }]);
+    expect(instance.calls).toHaveLength(2); // the list, once more
   });
 
   test("a demo of the import before is still followed", async () => {
@@ -500,7 +521,351 @@ describe("outside an import", () => {
     await ask({ type: "unlink" });
     expect(kept(await download(demo(1)))).toBe(true);
     expect(instance.calls).toEqual([]);
-    expect(browser.local).toMatchObject({ token: null, always: false });
+    expect(browser.local).toMatchObject({ token: null, always: false, asked: false });
+  });
+});
+
+/** Time for another look at the list. */
+async function look(): Promise<void> {
+  browser.chrome.alarms.onAlarm.emit({ name: "untraded-waiting" });
+  await settle();
+}
+const waiting = () => browser.local.waiting as { ids: string[]; refusal: string | null } | null;
+
+describe("the matches that wait", () => {
+  const badge = () => (browser.chrome.action.setBadgeText.mock.lastCall as unknown[])[0];
+  const lists = () => instance.calls.filter(({ url }) => url.endsWith("/matches")).length;
+
+  test("are counted on the icon, and again from time to time", async () => {
+    await look();
+    expect(badge()).toEqual({ text: "3" });
+    instance.items = [1, 2, 3, 4];
+    await look();
+    expect(lists()).toBe(1); // asked a moment ago
+    vi.setSystemTime(Date.now() + 30 * 60_000);
+    await look();
+    expect(badge()).toEqual({ text: "4" });
+    // Set once: again at each change, it would never go off.
+    expect(browser.chrome.alarms.create.mock.calls).toEqual([
+      ["untraded-waiting", { periodInMinutes: 30 }],
+    ]);
+  });
+
+  test("are not asked for during an import, nor unlinked, nor with a dead token", async () => {
+    await startRun();
+    const before = lists();
+    vi.setSystemTime(Date.now() + 31 * 60_000);
+    await look();
+    expect(lists()).toBe(before);
+    expect(badge()).toEqual({ text: "1/3" });
+    await ask({ type: "stop" });
+    await settle();
+    expect(badge()).toEqual({ text: "3" });
+    vi.stubGlobal("fetch", async () => Response.json({ detail: "no" }, { status: 401 }));
+    await look();
+    expect(waiting()?.refusal).toBe("unauthorized");
+    expect(badge()).toEqual({ text: "" });
+    const dead = vi.fn();
+    vi.stubGlobal("fetch", dead);
+    vi.setSystemTime(Date.now() + 31 * 60_000);
+    await look();
+    await ask({ type: "unlink" });
+    await look();
+    expect(dead).not.toHaveBeenCalled();
+    expect(waiting()).toBeNull();
+    expect(browser.chrome.alarms.clear).toHaveBeenCalledWith("untraded-waiting");
+  });
+
+  test("stay counted when the instance or FACEIT does not answer", async () => {
+    await look();
+    instance.down = true;
+    vi.setSystemTime(Date.now() + 31 * 60_000);
+    await look();
+    expect(waiting()).toMatchObject({ ids: ids(3, 2, 1), refusal: "unreachable" });
+    expect(badge()).toEqual({ text: "3" });
+    Object.assign(instance, { down: false, faceit: "unavailable", items: [] });
+    vi.setSystemTime(Date.now() + 31 * 60_000);
+    await look();
+    expect(waiting()).toMatchObject({ ids: ids(3, 2, 1), refusal: null });
+    instance.faceit = "ok";
+    vi.setSystemTime(Date.now() + 31 * 60_000);
+    await look();
+    expect(badge()).toEqual({ text: "" });
+  });
+
+  test("an answer asked for before the last change is out of date", async () => {
+    await ask({ type: "always", on: true });
+    await look();
+    vi.setSystemTime(Date.now() + 31 * 60_000);
+    instance.duringList = async () => {
+      later();
+      instance.refuse = [429, "quota"];
+      await download(demo(1));
+    };
+    await look();
+    await settle();
+    expect(waiting()?.refusal).toBe("quota");
+  });
+
+  test("a call that never got its answer does not undo a later one that did", async () => {
+    await ask({ type: "always", on: true });
+    const { duringList } = instance;
+    instance.duringList = async () => {
+      instance.duringList = duringList;
+      later();
+      await ask({ type: "matches" });
+      later();
+      throw new TypeError("network");
+    };
+    await look();
+    await settle();
+    expect(waiting()).toMatchObject({ ids: ids(3, 2, 1), refusal: null });
+  });
+
+  test("a demo sent does not make an old list a new one", async () => {
+    await ask({ type: "always", on: true });
+    await look();
+    vi.setSystemTime(Date.now() + 28 * 60_000);
+    await download(demo(1));
+    vi.setSystemTime(Date.now() + 2 * 60_000);
+    await look();
+    expect(lists()).toBe(2);
+  });
+
+  test("a failure is forgotten after a day, the browser left open", async () => {
+    await ask({ type: "always", on: true });
+    await download(demo(1));
+    instance.upload = { state: "failed", reason: "expired" };
+    await tick();
+    expect(browser.local.sent).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 25 * 60 * 60_000);
+    await look();
+    expect(browser.local.sent).toEqual([]);
+  });
+
+  test("an address allowed after the link: the list comes at once", async () => {
+    browser.denied.add(`${INSTANCE}/*`);
+    await look();
+    expect(waiting()).toMatchObject({ ids: [], refusal: "no_access" });
+    browser.denied.clear();
+    browser.chrome.permissions.onAdded.emit();
+    await settle();
+    expect(badge()).toEqual({ text: "3" });
+  });
+
+  test("a demo sent while the list was on its way is not counted again", async () => {
+    await ask({ type: "always", on: true });
+    instance.duringList = async () => {
+      instance.duringList = async () => {};
+      await download(demo(3));
+    };
+    await look();
+    await settle(); // the download took its own time
+    expect(instance.links).toEqual([demo(3)]);
+    expect(waiting()?.ids).toEqual(ids(2, 1));
+  });
+
+  test("on the page of one, a click is enough, when the player chose so", async () => {
+    await look();
+    const page = faceit(5, room(2));
+    expect(await boxOf(page)).toBeNull(); // off: it would only download
+    await ask({ type: "always", on: true });
+    const view = (await boxOf(page)) as View;
+    expect(view).toMatchObject({ id: id(2), tone: "ask", buttons: ["close"] });
+    expect(view.title).toMatch(/You can click “Watch\sdemo”/);
+    // Another match, or no match.
+    expect(await boxOf(faceit(5, room(9)))).toBeNull();
+    expect(await boxOf(faceit(5, "https://www.faceit.com/fr/home"))).toBeNull();
+    // Sent: told, then not offered again.
+    await download(demo(2));
+    expect(await boxOf(page)).toMatchObject({ title: "Demo sent" });
+    vi.setSystemTime(Date.now() + 61_000);
+    expect(await boxOf(page)).toBeNull();
+    expect(badge()).toEqual({ text: "2" });
+  });
+
+  test("a match just played, opened while the last demo is still told", async () => {
+    await ask({ type: "always", on: true });
+    await look();
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    await download(demo(2));
+    instance.items = [1, 3, 4];
+    expect(await boxOf(faceit(6, room(4)))).toMatchObject({ title: "Demo sent" });
+    await settle();
+    expect(waiting()?.ids).toEqual(ids(4, 3, 1));
+  });
+
+  test("no page promises what the instance would refuse", async () => {
+    await ask({ type: "always", on: true });
+    await look();
+    instance.refuse = [429, "quota"];
+    expect(kept(await download(demo(1)))).toBe(true);
+    vi.setSystemTime(Date.now() + 61_000);
+    expect(await boxOf(faceit(5, room(1)))).toBeNull();
+    instance.refuse = null;
+    for (const refusal of ["busy", "consent"]) {
+      instance.refusal = refusal;
+      vi.setSystemTime(Date.now() + 31 * 60_000);
+      await look();
+      expect(await boxOf(faceit(5, room(1)))).toBeNull();
+    }
+  });
+
+  test("are never asked for in the background without encryption, only from the popup", async () => {
+    browser.local.instance = "http://192.168.1.10:3000";
+    await ask({ type: "always", on: true });
+    await look();
+    browser.chrome.runtime.onStartup.emit();
+    await boxOf(faceit(5, room(1)));
+    await settle();
+    expect(instance.calls).toEqual([]);
+    await ask({ type: "matches" });
+    expect(waiting()?.ids).toHaveLength(3);
+  });
+
+  test("a refusal is kept as a code, not as whatever text comes", async () => {
+    instance.refusal = "x".repeat(100_000);
+    await look();
+    expect(waiting()?.refusal).toBe("unknown");
+  });
+
+  test("a match already there leaves the list", async () => {
+    await ask({ type: "always", on: true });
+    await look();
+    instance.refuse = [409, "already"];
+    expect(kept(await download(demo(1)))).toBe(true);
+    expect(waiting()?.ids).toEqual(ids(3, 2));
+  });
+
+  test("a match just played: its page asks for the list, but not at each look", async () => {
+    await ask({ type: "always", on: true });
+    await look();
+    instance.items = [1, 2, 3, 4];
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    expect(await boxOf(faceit(5, room(4)))).toBeNull();
+    await settle();
+    expect(await boxOf(faceit(5, room(4)))).toMatchObject({ id: id(4) });
+    for (let i = 0; i < 5; i++) await boxOf(faceit(5, room(9)));
+    await settle();
+    expect(lists()).toBe(2);
+    // A page left open asks for nothing.
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    await ask({ type: "box", url: room(4), opened: false }, faceit(5, room(4)));
+    await settle();
+    expect(lists()).toBe(2);
+  });
+});
+
+describe("a private window", () => {
+  const secret = faceit(5, room(1), true);
+
+  test("says why nothing happens, and keeps nothing of it", async () => {
+    await look();
+    expect(await boxOf(secret)).toBeNull(); // nothing was promised
+    await ask({ type: "always", on: true });
+    const before = JSON.stringify([browser.local, browser.session]);
+    expect(await boxOf(secret)).toMatchObject({ id: "private", buttons: ["close"] });
+    expect(await boxOf(faceit(5, "https://www.faceit.com/fr/home", true))).toBeNull();
+    expect(kept(await download(demo(1), { incognito: true }))).toBe(true);
+    expect(JSON.stringify([browser.local, browser.session])).toBe(before);
+    expect(instance.links).toEqual([]);
+  });
+
+  test("during an import too: it never asks for a click that leads nowhere", async () => {
+    await startRun();
+    await setRestart();
+    expect((await boxOf(secret))?.title).toContain("private window");
+    expect(browser.session.tab).toBeNull(); // nor does it become the import's tab
+  });
+});
+
+describe("linking", () => {
+  const popup = async () => (await ask({ type: "state" })) as PopupState;
+  const site = faceit(7, `${INSTANCE}/settings`);
+
+  test("offers to always send, once, and decides nothing for the player", async () => {
+    await ask({ type: "unlink" });
+    expect(await popup()).toMatchObject({ linked: false, offer: false });
+    await ask({ type: "link", token: TOKEN }, site);
+    await settle();
+    expect(await popup()).toMatchObject({ offer: true, always: false });
+    expect(waiting()?.ids).toHaveLength(3); // counted at once
+    await ask({ type: "always", on: false });
+    expect(await popup()).toMatchObject({ offer: false, always: false });
+    // A new link may be another account's: its player decides.
+    await ask({ type: "always", on: true });
+    await ask({ type: "link", token: `${TOKEN}x` }, site);
+    expect(await popup()).toMatchObject({ offer: true, always: false });
+  });
+
+  test("a player who already always sends is not asked", async () => {
+    browser.local.always = true; // version 0.2.2's data
+    expect(await popup()).toMatchObject({ offer: false, always: true });
+  });
+});
+
+describe("unlinking", () => {
+  const left = async () => ((await ask({ type: "state" })) as PopupState).left;
+  const home = "https://home.example";
+
+  test("the instance left is named, until the player has read it", async () => {
+    expect(await left()).toBeNull();
+    await ask({ type: "unlink" });
+    expect(await left()).toBe(INSTANCE);
+    await ask({ type: "read" });
+    expect(await left()).toBeNull();
+  });
+
+  test("for another instance too; linking again there settles it", async () => {
+    await ask({ type: "link", instance: home, token: TOKEN });
+    expect(await left()).toBe(INSTANCE);
+    await ask({ type: "link", instance: INSTANCE, token: TOKEN });
+    expect(await left()).toBe(home);
+    await ask({ type: "link", instance: INSTANCE, token: `${TOKEN}x` });
+    expect(await left()).toBe(home);
+    await ask({ type: "link", instance: home, token: TOKEN });
+    expect(await left()).toBe(INSTANCE);
+  });
+
+  test("nothing to do on an instance that ended the link itself", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({ detail: "no" }, { status: 401 }));
+    await look();
+    await ask({ type: "unlink" });
+    expect(await left()).toBeNull();
+  });
+});
+
+describe("the site's pages", () => {
+  const opened = () => [...browser.tabs.values()].at(-1);
+
+  test("the reports, the consent, the extension's settings: on the linked instance", async () => {
+    Object.assign(browser.local, { instance: "https://home.example" });
+    for (const [type, path] of [
+      ["open", "/sessions"],
+      ["consent", "/welcome"],
+      ["settings", "/settings#extension"],
+      ["upload", "/upload"],
+    ]) {
+      await ask({ type }, faceit(1, room(1)));
+      expect(opened()).toBe(`https://home.example${path}`);
+    }
+    const before = browser.tabs.size;
+    for (const type of ["toString", "/admin", "https://evil.example"]) {
+      await ask({ type }, faceit(1, room(1)));
+    }
+    expect(browser.tabs.size).toBe(before);
+  });
+
+  test.each([
+    ["consent", 409, "consent"],
+    ["unauthorized", 401, "settings"],
+    ["quota", 429, "open"],
+  ])("after %s, the button that helps", async (reason, status, button) => {
+    await startRun();
+    instance.refuse = [status, reason];
+    await download(demo(1));
+    expect((await boxOf(faceit(1, room(1))))?.buttons).toEqual([button, "close"]);
+    expect(((await ask({ type: "state" })) as PopupState).end?.page).toBe(button);
   });
 });
 

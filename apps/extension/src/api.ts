@@ -77,6 +77,10 @@ export function isPlainHttp(instance: string): boolean {
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 
+/** A code of the API, and no more: an instance cannot have the extension keep a long text. */
+const codeOf = (value: unknown): string | null =>
+  typeof value === "string" ? (/^\w{1,40}$/.exec(value)?.[0] ?? "unknown") : null;
+
 async function call(link: Link, path: string, body?: unknown): Promise<Record<string, unknown>> {
   if (!(await chrome.permissions.contains({ origins: [instancePattern(link.instance)] }))) {
     throw new Refused("no_access");
@@ -102,8 +106,7 @@ async function call(link: Link, path: string, body?: unknown): Promise<Record<st
   }
   if (response.ok) return answer;
   if (response.status === 401) throw new Refused("unauthorized");
-  const reason = record(answer.detail).reason;
-  throw new Refused(typeof reason === "string" ? reason : "unreachable");
+  throw new Refused(codeOf(record(answer.detail).reason) ?? "unreachable");
 }
 
 export async function getMatches(link: Link): Promise<Matches> {
@@ -112,7 +115,7 @@ export async function getMatches(link: Link): Promise<Matches> {
   const faceit = (["ok", "off", "not_found"] as const).find((known) => known === answer.faceit);
   return {
     faceit: faceit ?? "unavailable",
-    refusal: typeof answer.refusal === "string" ? answer.refusal : null,
+    refusal: codeOf(answer.refusal),
     items: answer.items
       .slice(0, MOST)
       .map(record)
@@ -144,6 +147,6 @@ export async function getUpload(link: Link, id: string): Promise<Upload> {
   const answer = await call(link, `/faceit/links/${encodeURIComponent(id)}`);
   return {
     state: answer.state as UploadState,
-    reason: typeof answer.reason === "string" ? answer.reason : null,
+    reason: codeOf(answer.reason),
   };
 }

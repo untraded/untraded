@@ -5,10 +5,12 @@
 // this only sees the download that starts, hands its link to the linked instance, and cancels the
 // download once the instance took it. It never acts on FACEIT's page.
 
-import { getMatches, getUpload, type Link, type Match, Refused, sendLink } from "./api";
+import { getUpload, type Link, type Match, Refused, sendLink } from "./api";
 import { demoFile, demoMatch, fileMatch, mayComeFromFaceit } from "./faceit";
 import {
+  BATCH,
   type Ended,
+  FINAL,
   load,
   type Run,
   runTab,
@@ -18,6 +20,7 @@ import {
   setRunTab,
   update,
 } from "./state";
+import { held, list, without } from "./waiting";
 
 export const ALARM = "untraded";
 export const RUN_LIMIT = 60 * 60_000; // a run nobody moves
@@ -28,8 +31,6 @@ const NEW = 60_000; // a download just started
 const DOUBLE_CLICK = 1000;
 const AGAIN = 15_000; // the same demo, downloaded twice in a row
 const SENDING_LIMIT = 60_000; // longer than a call: the background script was stopped meanwhile
-/** Nothing more can be sent for now: the run ends. Any other refusal lets the player try again. */
-const FINAL = new Set(["off", "consent", "quota", "disk_full", "unauthorized", "no_access"]);
 
 /** A demo that will not do better another time. */
 const HOPELESS = new Set(["corrupt", "not_a_demo"]);
@@ -38,14 +39,17 @@ const LAST = 300; // matches remembered at most
 const addLast = (last: string[], ids: string[]): string[] =>
   [...last.filter((id) => !ids.includes(id)), ...ids].slice(-LAST);
 
-/** The oldest first, before they are gone: an instance lists the newest first. Those to leave for
- * last would otherwise come first again at each import, and hold the others back. */
+/** The most recent ones first, in the order they were played: a report compares a match with those
+ * before it, so the first import must bring some that follow one another. Then the others, the
+ * oldest first, before they are gone. An instance lists the newest first. Those to leave for last
+ * would otherwise come first again at each import, and hold the others back. */
 function inOrder(items: Match[], last: string[]): Match[] {
-  const oldest = items.toReversed();
   const put = new Set(last);
+  const newest = items.filter((match) => !put.has(match.id));
   return [
-    ...oldest.filter((match) => !put.has(match.id)),
-    ...oldest.filter((match) => put.has(match.id)),
+    ...newest.slice(0, BATCH).toReversed(),
+    ...newest.slice(BATCH).toReversed(),
+    ...items.filter((match) => put.has(match.id)).toReversed(),
   ];
 }
 
@@ -96,7 +100,7 @@ async function check(
   run: Run,
 ): Promise<{ run: Run; final: string | null; left?: number | null }> {
   try {
-    const now = await getMatches(link);
+    const now = await list(link);
     if (now.refusal !== null && FINAL.has(now.refusal)) {
       return { run, final: now.refusal, left: now.faceit === "ok" ? now.items.length : null };
     }
@@ -133,7 +137,7 @@ async function next(link: Link, run: Run): Promise<void> {
 export async function start(count: number): Promise<void> {
   const { link, run, last } = await load();
   if (!link || run) return;
-  const { items: all, refusal } = await getMatches(link);
+  const { items: all, refusal } = await list(link);
   const items = inOrder(all, last).slice(0, count);
   if (refusal !== null && FINAL.has(refusal)) throw new Refused(refusal);
   if (items.length === 0) return;
@@ -233,8 +237,10 @@ export async function onDownload(item: chrome.downloads.DownloadItem): Promise<v
     return refused(link, faceitId, reasonOf(error), expected);
   }
   const taken: Sent = { upload, file, at: Date.now(), failed: null };
-  await update(({ sent, token }) =>
-    token === link.token ? { sent: [...sent, taken].slice(-KEPT) } : null,
+  await update((now) =>
+    now.token === link.token
+      ? { sent: [...now.sent, taken].slice(-KEPT), waiting: without(now, faceitId) }
+      : null,
   );
   await dropDownload(item.id);
 
@@ -258,6 +264,11 @@ async function refused(
   reason: string,
   expected: boolean,
 ): Promise<void> {
+  await update((now) => {
+    if (now.token !== link.token) return null;
+    if (reason === "already") return { waiting: without(now, faceitId) };
+    return FINAL.has(reason) || reason === "busy" ? { waiting: held(now, reason) } : null;
+  });
   const { run } = await load();
   if (!run || !expected || run.todo[0]?.id !== faceitId) {
     if (run) await patchRun({ notice: reason });
@@ -352,9 +363,17 @@ export async function setLink(instance: string, token: string | null): Promise<v
   await end("stopped");
   await setRunTab(null);
   await update((now) => {
-    // "Always send" and the theme were chosen for one account's instance, not for the next.
+    // The theme is the instance's. "Always send" was chosen for one account, and a new token may
+    // be another's: the player is asked again.
     const same = token !== null && now.instance === instance;
-    const choices = same ? {} : { always: false, theme: null };
-    return { instance, token, sent: [], single: null, ended: null, last: [], ...choices };
+    const choices = { always: false, asked: false, theme: same ? now.theme : null };
+    const none = { sent: [], single: null, ended: null, last: [], waiting: null };
+    // No route lets a token revoke itself: the instance goes on showing the link, unless it has
+    // ended it already.
+    const linked = now.token !== null && now.waiting?.refusal !== "unauthorized";
+    const leaving = linked && (token === null || now.instance !== instance);
+    const former = leaving ? now.instance : now.left;
+    const left = token !== null && former === instance ? null : former;
+    return { instance, token, left, ...none, ...choices };
   });
 }
