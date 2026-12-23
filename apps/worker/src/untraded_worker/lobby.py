@@ -90,7 +90,7 @@ def settle(conn: psycopg.Connection[Any], match_ids: Sequence[uuid.UUID]) -> int
         ).fetchall()
     }
     gained: dict[int, list[str]] = {}
-    lost: list[uuid.UUID] = []
+    lost: list[tuple[int, uuid.UUID]] = []
     unheld: list[str] = []
     for (match_id,) in locked:
         before = _holders(conn, match_id) if match_id in confirmed else set()
@@ -100,15 +100,14 @@ def settle(conn: psycopg.Connection[Any], match_ids: Sequence[uuid.UUID]) -> int
         now = _holders(conn, match_id)
         for steam_id in sorted(now - before):
             gained.setdefault(steam_id, []).append(str(match_id))
-        if before - now:
-            lost.append(match_id)
+        lost += [(steam_id, match_id) for steam_id in sorted(before - now)]
         if now - before:
             # A team whose roster played it sees it from now on too.
             team_discord.queue_posts(conn, match_id)
         if before and not now:
             unheld.append(str(match_id))
     if lost:
-        sessions.withdraw_sessions(conn, *lost)
+        sessions.withdraw_sessions(conn, *{match_id for _, match_id in lost}, lost=lost)
     if unheld:
         # Nobody has it any more: it goes, unless a live source keeps it (`erase.ORPHANS`). Its
         # sender's account may be gone, and it was kept for the player who just lost it.

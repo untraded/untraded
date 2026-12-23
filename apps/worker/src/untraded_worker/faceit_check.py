@@ -478,6 +478,8 @@ class Checker:
                 -- which of two copies counts (`credit.CONFIRMED`).
                 checked_at = CASE WHEN faceit_match_check.verified AND excluded.verified
                                   THEN faceit_match_check.checked_at ELSE now() END
+            -- Nor does a failure, FACEIT's or a list read before, undo it: others have the match.
+            WHERE excluded.verified OR NOT faceit_match_check.verified
             """,
             (match_id, faceit_id, reason is None, reason),
         )

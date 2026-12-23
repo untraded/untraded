@@ -340,6 +340,25 @@ def test_a_withdrawn_consent_takes_the_match_back(
     assert played.sessions(MATE) == [shared, sent]
 
 
+def test_a_match_without_a_report_leaves_the_references_too(
+    db: psycopg.Connection[Any], played: Lobby
+) -> None:
+    sender = user(db, SENDER)
+    mate = user(db, MATE)
+    old = played.match(sender, days=40)
+    sent = played.match(mate, days=20)
+    played.check(old)
+    played.spread()
+    played.work()
+    held = "SELECT reference_matches FROM play_session WHERE steam_id = %s"
+    assert played.sessions(MATE) == [sent]  # none for a match that old
+    assert db.execute(held, (MATE,)).fetchall() == [(1,)]
+    consent(db, MATE, analysis=False)
+    played.spread()
+    played.work()
+    assert db.execute(held, (MATE,)).fetchall() == [(0,)]
+
+
 def test_a_merge_after_a_withdrawn_consent_leaves_no_session(
     db: psycopg.Connection[Any], played: Lobby, store: LocalStore
 ) -> None:

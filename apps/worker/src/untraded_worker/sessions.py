@@ -189,11 +189,16 @@ def queue_sessions(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
     return len(players)
 
 
-def withdraw_sessions(conn: psycopg.Connection[Any], *match_ids: uuid.UUID) -> int:
+def withdraw_sessions(
+    conn: psycopg.Connection[Any],
+    *match_ids: uuid.UUID,
+    lost: Sequence[tuple[int, uuid.UUID]] = (),
+) -> int:
     """Deletes the sessions holding one of the matches of players it does not count for; returns
     how many went. Queues, once each, the sessions of their other matches, and the later ones
     whose reference held the match. A session job alone would not do it: it never sees a match that
-    no longer counts."""
+    no longer counts. `lost` (player, match): who just lost which. A match older than `REPORTED`
+    may be in their references without a session of its own."""
     stale = conn.execute(
         f"""
         SELECT s.id, s.steam_id, s.started_at, array(
@@ -209,7 +214,13 @@ def withdraw_sessions(conn: psycopg.Connection[Any], *match_ids: uuid.UUID) -> i
         (list(match_ids),),
     ).fetchall()
     conn.execute("DELETE FROM play_session WHERE id = ANY(%s)", ([row[0] for row in stale],))
-    _queue_without(conn, [row[1:] for row in stale])
+    unreported = conn.execute(
+        "SELECT l.steam_id, m.played_at, '{}'::uuid[] "
+        "FROM unnest(%s::bigint[], %s::uuid[]) l (steam_id, match_id) "
+        "JOIN match m ON m.id = l.match_id WHERE m.played_at IS NOT NULL",
+        ([steam_id for steam_id, _ in lost], [match_id for _, match_id in lost]),
+    ).fetchall()
+    _queue_without(conn, [*(row[1:] for row in stale), *unreported])
     return len(stale)
 
 

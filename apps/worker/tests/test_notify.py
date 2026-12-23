@@ -22,7 +22,7 @@ from untraded_store import webpush
 from untraded_store.discord import Reply as DiscordReply
 from untraded_store.webpush import Reply as PushReply
 from untraded_store.webpush import Vapid, b64url
-from untraded_worker import notify
+from untraded_worker import notify, sessions
 from untraded_worker.erase import erase_player
 from untraded_worker.notify import CLOSE_AFTER, NotifyJob, summary
 from untraded_worker.queue import Job
@@ -286,6 +286,20 @@ def test_a_match_still_on_its_way_makes_it_wait(db: Any) -> None:
 
 
 @pytest.mark.db
+def test_older_reports_a_shared_match_changes_do_not_make_it_wait(db: Any) -> None:
+    user = add_player(db)
+    add_device(db, user)
+    add_session(db, CLOSE_AFTER + dt.timedelta(minutes=1))
+    db.execute(
+        "INSERT INTO job (kind, payload, priority) VALUES ('session', %s, %s)",
+        (json.dumps({"steam_id": str(ME)}), sessions.BACKFILL),
+    )
+    push = FakePush()
+    run(db, job_of(push))
+    assert push.calls != []
+
+
+@pytest.mark.db
 def test_an_old_session_is_never_reported(db: Any) -> None:
     user = add_player(db)
     add_device(db, user)
@@ -382,6 +396,22 @@ def test_the_session_job_schedules_the_report_when_a_channel_is_on(db: Any) -> N
     db.execute("UPDATE notification_setting SET push = false")
     assert not notify.schedule(db, ME, end)
     assert queued(db) == []
+
+
+@pytest.mark.db
+def test_nobody_writes_to_a_player_who_withdrew_their_consent(db: Any) -> None:
+    user = add_player(db)
+    add_device(db, user)
+    add_session(db, CLOSE_AFTER + dt.timedelta(minutes=1))
+    db.execute(
+        "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
+        "VALUES (%s, '2', false, false, 'test')",
+        (user,),
+    )
+    assert not notify.schedule(db, ME, db.execute("SELECT now()").fetchone()[0])
+    push, chat = FakePush(), FakeDiscord()
+    run(db, job_of(push, chat))  # queued before they did
+    assert (push.calls, chat.calls) == ([], [])
 
 
 @pytest.mark.db

@@ -6,6 +6,7 @@ import { Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { refreshWhenUp } from "@/components/upload/refresh-while";
 import { type FileLabels, UploadFile } from "@/components/upload/upload-file";
 import type { Locale } from "@/i18n/locale";
 import type { UploadList, UploadRefusal } from "@/lib/api";
@@ -304,7 +305,7 @@ export function UploadForm({
       if (result === null) {
         change(entry.id, { state: "received", sent: entry.file.size });
         remember(entry.mode);
-        router.refresh();
+        void refreshWhenUp(router);
         continue;
       }
       if (result === "aborted") break;
@@ -327,7 +328,7 @@ export function UploadForm({
     );
     setRunning(false);
     setEnded(true);
-    router.refresh();
+    void refreshWhenUp(router);
   }
 
   function remember(mode: Mode) {

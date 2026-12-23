@@ -280,6 +280,10 @@ def test_a_verified_match_takes_faceits_date(db: psycopg.Connection[Any]) -> Non
     first = db.execute(checked, (match_id,)).fetchone()
     faceit_check.Checker(db, fake)._record(match_id, FACEIT_ID, None)  # type: ignore[arg-type]
     assert db.execute(checked, (match_id,)).fetchone() == first
+    # So it does when FACEIT fails the second time.
+    faceit_check.Checker(db, fake)._record(match_id, FACEIT_ID, "not_found")  # type: ignore[arg-type]
+    kept = "SELECT checked_at FROM faceit_match_check WHERE match_id = %s AND verified"
+    assert db.execute(kept, (match_id,)).fetchone() == first
     # FACEIT dates a best-of by its first map: a later one keeps a date that can be its own.
     checker = faceit_check.Checker(db, fake)  # type: ignore[arg-type]
     hour = dt.timedelta(hours=1)
