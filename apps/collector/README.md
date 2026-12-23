@@ -67,13 +67,15 @@ logs the bot in between two rounds, nor after a 429.
 
 A match another followed player already brought is not asked again. A failure on a match keeps
 the known code before it, so the next round retries it. A broken chain (412: code older than a
-month, 403: wrong authentication code) is recorded in `ingest_source.last_error`.
+month, 403: wrong authentication code) is recorded in `ingest_source.last_error`, with its reason
+(`403: invalid auth code (steamidkey)`): the API gives the site the code alone.
 
 A player whose stored code `UNTRADED_SECRET_KEY` does not open (the key changed, or the row is
 damaged) is skipped, and the others go on. `last_error` is then `unreadable`, and the site asks them
 for their codes again. When the key opens no code at all, the round logs that it is probably the
 wrong key. The codes are left as they are: with the former key back, the error goes at the next
-round, and the players have nothing to do. A match waiting for its demo whose share code cannot be
+round, and the players have nothing to do. `untraded-worker change-secret-key` moves them to a new
+key. A match waiting for its demo whose share code cannot be
 read is left out the same way. See "Changing the secret key" in
 [`docs/self-hosting.md`](../../docs/self-hosting.md#changing-the-secret-key).
 

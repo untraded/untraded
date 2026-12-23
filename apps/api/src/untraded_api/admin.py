@@ -21,6 +21,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 
+from untraded_api.auth import LastError
 from untraded_api.deps import AdminDep, SettingsDep, UserDep, refusals
 from untraded_api.settings import FIRST_REAL_STEAM_ID
 
@@ -40,9 +41,7 @@ class AdminSource(BaseModel):
     id: uuid.UUID
     enabled: bool
     last_success_at: dt.datetime | None
-    last_error: str | None
-    """`403`: the player changed their authentication code; `412`: the known share code is
-    more than a month old. The player fixes both by giving their codes again."""
+    last_error: LastError
 
 
 class Player(BaseModel):

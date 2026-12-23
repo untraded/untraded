@@ -20,6 +20,7 @@ uv run untraded-worker retry-failed  # after a fix: the failed matches back in t
 uv run untraded-worker refresh-access  # recompute which workspaces see every match (rosters, sharing)
 uv run untraded-worker faceit-check  # check the FACEIT matches against FACEIT's statistics now (FACEIT_API_KEY)
 uv run untraded-worker vapid-keys mailto:you@example.org  # a new pair of keys for the app notifications
+uv run untraded-worker change-secret-key --dry-run  # move the secrets to a new UNTRADED_SECRET_KEY (docs/self-hosting.md)
 uv run untraded-worker import-demo demo/ --team demo-team/  # the demo account and its team (`untraded demo build`, `untraded demo team`)
 ```
 
@@ -85,6 +86,10 @@ after a new replay format or a new win-probability model. Both log and skip a ma
   and swings. Written by the parse (a failure there leaves the analysis standing), and by
   `untraded-worker replays`.
 - `retry.py`: `untraded-worker retry-failed`, the failed matches put back in the queue from their last dead download or parse, attempts reset. A parse needs its raw demo: once the retention deleted it, the match stays failed (logged).
+- `secret_key.py`: `untraded-worker change-secret-key`, re-encrypts what the former
+  `UNTRADED_SECRET_KEY` protects (`SEALED` lists it) with the new one, in one transaction read back
+  before it is committed; can be run again. See "Changing the secret key" in
+  [`docs/self-hosting.md`](../../docs/self-hosting.md#changing-the-secret-key).
 - `spread.py`: `untraded-worker backfill-spread`, fills `play_session_metric.reference_p10` and `reference_p90` of the sessions written before migration 0015, from their stored reference window (the player's own matches, read from the Parquet tables) or their level band. It recomputes no session; it never overwrites a spread, marks each session it has visited (`params.min_spread_matches`) so that it ends by visiting nothing, and can be run again. It recomputes `level_reference` first; that recomputation holds an advisory lock, so it waits for the worker's own hourly one instead of failing on the primary key.
 - `team_stats.py`: `untraded-worker backfill-team-stats`, writes `team_metric_value` (migration 0020) for the ready matches without the current version of `team.buy` (or, on a map with a zone table, of `team.take_t`), from their canonical Parquet tables derived again. Nothing else is recomputed (no session changes its id); a visited match's team rows are replaced whole, and it can be run again.
 - `reanalyze.py`: `untraded-worker reanalyze [--force]`, the matches parsed before analysed again from their Parquet tables (derived tables, metrics, replays, SQL rows), and their players' sessions queued again: after an update that adds metrics or versions. Without `--force`, only the matches missing the current `rating.untraded`. Also how `credit.py` reaches the matches of an older version: run `--force` once after updating, and it withdraws the access and sessions they should no longer give.

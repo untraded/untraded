@@ -90,7 +90,7 @@ stack variables.
 | Variable | Required | Role |
 |---|---|---|
 | `UNTRADED_DB_PASSWORD` | yes | PostgreSQL password (letters and digits: it goes into a URL) |
-| `UNTRADED_SECRET_KEY` | yes | 32 random bytes, base64 (`openssl rand -base64 32`): encrypts the authentication codes in the database, those of `add-source` (collector) and those players give on the site (API), the share codes of the matches whose demo is still asked for, and the address of a team's Discord webhook (API, worker). Losing or changing it means players giving their codes, and teams linking their channels, again: see [Changing the secret key](#changing-the-secret-key) |
+| `UNTRADED_SECRET_KEY` | yes | 32 random bytes, base64 (`openssl rand -base64 32`): encrypts the authentication codes in the database, those of `add-source` (collector) and those players give on the site (API), the share codes of the matches whose demo is still asked for, and the address of a team's Discord webhook (API, worker). Losing it means players giving their codes, and teams linking their channels, again. To change it, one command re-encrypts them: see [Changing the secret key](#changing-the-secret-key) |
 | `STEAM_WEB_API_KEY` | yes | Steam Web API key: the collector walks the share-code chains with it, and the API checks the codes players give |
 | `BOT_ACCOUNT_NAME` | yes | the bot's account name |
 | `BOT_REFRESH_TOKEN` | first start | the bot's refresh token, if you have one (see below) |
@@ -508,8 +508,8 @@ With team mode on:
   - The webhook's address lets anyone write in the channel: it is stored sealed with
     `UNTRADED_SECRET_KEY`, never shown again, and never logged. Without that key (the API
     started outside Compose, for one), the panel says the feature is off and nothing is sent.
-    After a change of key, the teams give their address again
-    ([Changing the secret key](#changing-the-secret-key)).
+    To change the key without the teams giving their address again:
+    [Changing the secret key](#changing-the-secret-key).
   - Removing the link, or deleting the team, makes the worker delete the messages it
     published (while the webhook still exists). So does giving another webhook's address,
     for the former channel's messages.
@@ -636,11 +636,100 @@ Keep `UNTRADED_SECRET_KEY` as long as your backups, but apart from them (a passw
 one): whoever has both can read the codes. Without it, the authentication codes in the dump
 cannot be decrypted, and every player has to give their codes again (next section).
 
+A dump made before a change of key needs the key of that time. Keep the current one in `.env`, and
+before the last command above (`docker compose up -d`), bring the database up to date with
+`docker compose run --rm migrate`, then re-encrypt it as in step 4 of the next section, with the
+dump's key as the former one.
+
 ## Changing the secret key
 
 There is one key at a time: what the former `UNTRADED_SECRET_KEY` encrypted cannot be read with the
-new one. Accounts, matches, reports, sign-ins and notification settings do not depend on it. These
-do:
+new one. `untraded-worker change-secret-key` re-encrypts it, so that players and teams have nothing
+to do:
+
+- the players' authentication codes;
+- the addresses of the teams' Discord webhooks, and those kept while a former channel's messages are
+  being deleted;
+- the share codes of the matches whose demo Valve did not give yet.
+
+Nothing else depends on the key, except a Discord account being linked at that very moment (the
+player starts again). **If the key leaked, re-encrypting is not enough**: see
+[below](#if-the-key-leaked).
+
+1. Keep the former key where you keep your secrets, apart from the backups: the dumps made until
+   now need it. The new one of step 3 goes there too.
+2. Stop the three services that use the key: `docker compose stop api collector worker`. One left
+   running with the former key could store codes with it, or take a team's webhook for a dead one.
+   If something updates or restarts the stack by itself, pause it too.
+3. Generate a key (`openssl rand -base64 32`) and put it in `.env` as `UNTRADED_SECRET_KEY`, or in
+   your orchestrator's stack variables. The three services must stay stopped until step 4 is done:
+   an orchestrator may start them when the variables are saved. With the new key too early, the
+   worker takes the teams' webhooks for dead ones, and forgets the messages it had left to delete
+   ([what does not come back by itself](#the-wrong-key-by-mistake)).
+4. Re-encrypt. The command reads the new key from `UNTRADED_SECRET_KEY`, as the services will, and
+   the former one from `UNTRADED_SECRET_KEY_FORMER`, typed here so that neither the screen nor the
+   shell's history keeps it:
+
+   ```bash
+   read -rs UNTRADED_SECRET_KEY_FORMER && export UNTRADED_SECRET_KEY_FORMER   # paste it, then Enter
+   docker compose run --rm --no-deps -e UNTRADED_SECRET_KEY_FORMER worker untraded-worker change-secret-key --dry-run
+   docker compose run --rm --no-deps -e UNTRADED_SECRET_KEY_FORMER worker untraded-worker change-secret-key
+   ```
+
+   `--dry-run` writes nothing. Both only show how many values of each kind are re-encrypted, are
+   already with the new key, or are unreadable: opened by neither key, and left as they are. The
+   first dry run should show values to re-encrypt; if everything is already with the new key, the key
+   in `UNTRADED_SECRET_KEY` has not changed (step 3).
+5. `docker compose up -d` recreates the three services with the new key (`restart` would keep the
+   former one). Their order does not matter.
+6. Run the command of step 4 once more, without `--dry-run`: it finds nothing to re-encrypt, unless
+   a service was still running with the former key. Then `unset UNTRADED_SECRET_KEY_FORMER`.
+
+The command writes everything or nothing: it reads each value back with the new key before it
+commits, and an error leaves the database as it was. It can be run again at any time, as it skips
+what the new key already opens. To go back to the former key (never one
+that leaked), do the same with the two keys swapped.
+
+When it says that:
+
+- *neither key opens anything*: `UNTRADED_SECRET_KEY_FORMER` is not the key the values were stored
+  with;
+- *they are the same key*: step 3 is missing, or the orchestrator still gives the former key;
+- *a service is writing in the database*: at step 4, one of step 2 is still running; at step 6, the
+  services are up, so run the command again;
+- *missing UNTRADED_SECRET_KEY_FORMER*: `sudo` drops the variable; use
+  `sudo --preserve-env=UNTRADED_SECRET_KEY_FORMER docker compose run ...`.
+
+### If the key leaked
+
+Whoever has the former key and a dump, or another copy of the database, made before the change can
+read what is in the list above, whatever you do to the database. Change the key as above, so that
+the next dumps are safe, then have what it protected replaced. The site does not ask for it, as
+nothing looks wrong to it: tell your players and teams yourself.
+
+- Each player creates a new authentication code at Steam, which replaces the former one, those you
+  no longer follow included. The collector is then refused at its next round (within the hour by
+  default), and the player's settings ask for the new code and a share code. For a player you added
+  yourself: `update-source --steam-id ... --auth-code`.
+- Each team deletes its webhook in Discord, and the former ones it no longer uses, then pastes a new
+  one's address in its space: a new webhook alone leaves the former address working.
+- Share codes cannot be replaced: they only name matches.
+
+If the key leaked with the whole `.env`, replace its other secrets too: the Steam Web API key, the
+FACEIT, Discord and VAPID keys, and these two, for which editing `.env` is not enough:
+
+- the database's password: change it in PostgreSQL first (`ALTER ROLE untraded PASSWORD ...`), as
+  `UNTRADED_DB_PASSWORD` only sets it on an empty volume;
+- the bot's session: sign the account out of its devices at Steam, empty `BOT_REFRESH_TOKEN`, and
+  delete the token the collector keeps (`docker compose run --rm collector rm -f /data/.state.json`);
+  then log the bot in again ([First start](#first-start)).
+
+Delete the dumps you no longer need, their copies included.
+
+### If the former key is lost
+
+What it encrypted is lost with it. Put a new key in `.env`, then `docker compose up -d`. Accounts,
+matches, reports, sign-ins and notification settings stay. These do not:
 
 | Encrypted with the key | After the change | What to do |
 |---|---|---|
@@ -649,31 +738,20 @@ do:
 | The share codes of the matches whose demo Valve did not give yet | they are not asked for again, and become `unavailable` 72 hours after they were found | nothing, or send the demo from the upload page |
 | The address of a channel removed or replaced, while its messages are being deleted | the messages left stay in the channel | delete them in Discord. To replace a channel after the change, paste its former address first, then the new one: its messages can then be deleted |
 
-To change it:
+`docker compose logs collector` says that the key opens none of the codes: expected here. Each
+player is followed again within minutes of giving their codes, or at the next round at the latest,
+whatever the others do.
 
-1. Keep the former key where you keep your secrets, apart from the backups: the dumps made until
-   now need it.
-2. Stop the three services that use the key, so that none of them works with the former one while
-   another has the new one: `docker compose stop api collector worker`.
-3. Generate a key (`openssl rand -base64 32`) and put it in `.env` as `UNTRADED_SECRET_KEY`, or in
-   your orchestrator's stack variables.
-4. `docker compose up -d` recreates the three with the new key (`restart` would keep the former
-   one). Their order does not matter.
-5. `docker compose logs collector` says that the key opens none of the codes: expected here. Tell
-   your players and teams to give their codes and addresses again. Each player is followed again
-   within minutes, or at the next round at the latest, whatever the others do.
+### The wrong key by mistake
 
-If you change the key because it leaked, whoever has it and a dump can read what is in the table
-above. Ask players to create a new authentication code at Steam before they give their codes. Ask
-teams to delete the former webhook in Discord and to paste a new one's address: a new webhook alone
-leaves the former address working.
+The collector logs `NO PLAYER IS FOLLOWED: UNTRADED_SECRET_KEY opens none of the ... authentication
+code(s)` at each round. The stored codes are left as they are. Either put the former key back (never one that
+leaked) and run `docker compose up -d`, or keep the new one and re-encrypt (steps 2, 4, 5 and 6
+above). The players are followed again at the first round, and the message asking for their codes goes by itself. What
+does not come back by itself:
 
-**The wrong key by mistake**: the collector logs `NO PLAYER IS FOLLOWED: UNTRADED_SECRET_KEY opens
-none of the ... authentication code(s)` at each round. The stored codes are left as they are. Put the
-former key back and run `docker compose up -d`: the players are followed again at the first round,
-and the message asking for their codes goes by itself. What does not come back by itself:
-
-- codes and addresses given in between: they have to be given again;
+- with the former key back, codes and addresses given in between: they have to be given again, or
+  moved back by the command (the key in between as the former one);
 - a team's channel marked as broken: a member sends a test message from its page to resume;
 - the messages of a channel removed in between: they stay in Discord;
 - matches still waiting for their demo 72 hours after they were found: they are given up.
