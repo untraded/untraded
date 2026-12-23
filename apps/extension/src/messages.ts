@@ -4,12 +4,12 @@
 // The messages between the extension's own parts.
 
 import type { Theme } from "./state";
-import type { View } from "./view";
+import type { Page, View } from "./view";
 
 /** From the popup. The token goes in, and never comes back out. */
 export type PopupRequest =
-  | { type: "state" | "matches" | "stop" | "skip" | "resume" | "dismiss" | "unlink" }
-  /** The first `count` matches, the oldest first. */
+  | { type: "state" | "matches" | "stop" | "skip" | "resume" | "dismiss" | "unlink" | "read" }
+  /** The first `count` matches, in the order of an import. */
   | { type: "start"; count: number }
   | { type: "always"; on: boolean }
   | { type: "link"; instance: string; token: string | null };
@@ -20,10 +20,11 @@ export type InstanceRequest =
   /** The theme it shows. */
   | { type: "theme"; theme: Theme };
 
-/** From a FACEIT page. `url`: its address, which changes without a new page. */
+/** From a FACEIT page. `url`: its address, which changes without a new page. `opened`: the player
+ * just came to it. */
 export type FaceitRequest =
-  | { type: "box"; url: string }
-  | { type: "stop" | "skip" | "resume" | "open" };
+  | { type: "box"; url: string; opened: boolean }
+  | { type: "stop" | "skip" | "resume" | Page };
 
 export interface BoxAnswer {
   view: View | null;

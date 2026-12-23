@@ -14,6 +14,8 @@ import { CDN, id, startWorld } from "./world.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const START = { firefox, chrome: chromium };
+/** The oldest first. The most recent ten are the last ten. */
+const TWELVE = [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
 const wanted = process.argv.slice(2).filter((name) => name in START);
 
 async function bench(target) {
@@ -82,6 +84,8 @@ async function bench(target) {
     const fresh = async (items) => {
       await inPopup("chrome.runtime.sendMessage({ type: 'stop' })");
       await inPopup("chrome.runtime.sendMessage({ type: 'dismiss' })");
+      await inPopup("chrome.runtime.sendMessage({ type: 'always', on: false })");
+      await inPopup("chrome.storage.local.set({ single: null })"); // told on every FACEIT page
       await cancelAll();
       world.reset(items);
       for (const { id: tab } of await openTabs()) await browser.closeTab(tab);
@@ -117,7 +121,15 @@ async function bench(target) {
       assert.ok(!(await stored()).theme);
       await browser.click(site, "#link");
       await seen("untraded:linked");
+      // Offered once, and decided by the player.
+      await screen("offer");
+      assert.equal((await stored()).always ?? false, false);
+      await inPopup("chrome.storage.local.set({ theme: null })");
+      await shot(popup, "popup-1-offer");
+      await browser.click(popup, "#offer-no");
       await screen("ready");
+      assert.deepEqual([(await stored()).always, (await stored()).asked], [false, true]);
+      await until("the badge", async () => (await badge()) === "3");
       await until("three matches", () =>
         inPopup("document.getElementById('ready-count').textContent === '3'"),
       );
@@ -205,8 +217,8 @@ async function bench(target) {
     });
 
     await scenario("says what is ready, or why nothing is", async () => {
-      await fresh([7, 6, 5, 4, 3, 2, 1]);
-      await until("two choices", () => inPopup("!!document.querySelector('#do-oldest')"));
+      await fresh(TWELVE);
+      await until("two choices", () => inPopup("!!document.querySelector('#do-recent')"));
       await shot(popup, "popup-2-ready");
       await browser.click(popup, "#gear");
       await shot(popup, "popup-5-settings");
@@ -237,17 +249,17 @@ async function bench(target) {
       await until("the list again", () => inPopup("!!document.querySelector('#do-all')"));
     });
 
-    await scenario("imports the five oldest, a tab closed at each step", async () => {
-      await fresh([7, 6, 5, 4, 3, 2, 1]);
-      await until("two choices", () => inPopup("!!document.querySelector('#do-oldest')"));
-      await browser.click(popup, "#do-oldest");
-      const first = await matchTab(7);
+    await scenario("imports the ten most recent, a tab closed at each step", async () => {
+      await fresh(TWELVE);
+      await until("two choices", () => inPopup("!!document.querySelector('#do-recent')"));
+      await browser.click(popup, "#do-recent");
+      const first = await matchTab(10);
       await boxSays(first, "keep_tab");
       assert.deepEqual(
         (await stored()).run.todo.map((match) => match.id),
-        [7, 6, 5, 4, 3].map(id),
+        TWELVE.slice(2).map(id),
       );
-      await until("the badge", async () => (await badge()) === "1/5");
+      await until("the badge", async () => (await badge()) === "1/10");
       await shot(popup, "popup-3-run-click");
       // Closed while a click is awaited: the import waits, and opens it again.
       await browser.closeTab(first);
@@ -255,16 +267,16 @@ async function bench(target) {
       assert.equal((await stored()).run.phase, "click");
       await browser.click(popup, "#resume");
       // Closed while the link is on its way: the demo is sent all the same.
-      await boxSays(await matchTab(7), "click_title");
+      await boxSays(await matchTab(10), "click_title");
       world.slow = 1500; // less than Firefox waits here before it stops the background script
-      await browser.click(await matchTab(7), "#watch");
-      await boxSays(await matchTab(7), "sending_title");
-      await shot(await matchTab(7), "box-2-sending");
+      await browser.click(await matchTab(10), "#watch");
+      await boxSays(await matchTab(10), "sending_title");
+      await shot(await matchTab(10), "box-2-sending");
       await shot(popup, "popup-3-run-sending");
-      await browser.closeTab(await matchTab(7));
-      const second = await matchTab(6);
+      await browser.closeTab(await matchTab(10));
+      const second = await matchTab(9);
       assert.equal(world.links.length, 1);
-      await until("the badge", async () => (await badge()) === "2/5");
+      await until("the badge", async () => (await badge()) === "2/10");
       await boxSays(second, "notice_sent");
       await shot(second, "box-1-click-after");
       await shot(popup, "popup-3-run-after");
@@ -273,7 +285,7 @@ async function bench(target) {
       await boxSays(second, "opening_closes");
       await shot(second, "box-3-sent");
       await shot(popup, "popup-3-run-sent");
-      const third = await matchTab(5);
+      const third = await matchTab(8);
       await until("one tab", async () => (await openTabs()).length === 1);
       world.slow = 0;
       await boxSays(third, "click_title");
@@ -285,11 +297,11 @@ async function bench(target) {
       await screen("end");
       await until("the rest", () => inPopup("!document.getElementById('end-more').hidden"));
       await shot(popup, "popup-4-end-stopped");
-      await until("no badge", async () => (await badge()) === "");
+      await until("the badge: those that wait", async () => (await badge()) === "10");
       await browser.click(popup, "#end-more");
       await screen("ready");
-      await until("five left", () =>
-        inPopup("document.getElementById('ready-count').textContent === '5'"),
+      await until("ten left", () =>
+        inPopup("document.getElementById('ready-count').textContent === '10'"),
       );
     });
 
@@ -300,18 +312,19 @@ async function bench(target) {
       );
       await shot(popup, "popup-2-many");
       await importAll();
-      await watch(11);
-      await watch(12);
-      await boxSays(await matchTab(13), "click_title");
+      // The ten most recent first: 65 to 74.
+      await watch(65);
+      await watch(66);
+      await boxSays(await matchTab(67), "click_title");
       assert.equal((await stored()).run.todo.length, 62);
-      await shot(await matchTab(13), "box-1-many");
+      await shot(await matchTab(67), "box-1-many");
       await shot(popup, "popup-3-run-many");
       // A demo FACEIT no longer has.
       await sleep(1500); // sooner, it would pass for a double click
       await browser.click(popup, "#skip");
-      await boxSays(await matchTab(14), "click_title");
+      await boxSays(await matchTab(68), "click_title");
       world.refusal = "quota";
-      const tab = await watch(14);
+      const tab = await watch(68);
       await boxSays(tab, "reason_quota");
       const { ended } = await stored();
       assert.deepEqual([ended.why, ended.sent, ended.left], ["quota", 3, 61]);
@@ -321,10 +334,9 @@ async function bench(target) {
       assert.ok(await hidden("end-more"));
       await shot(popup, "popup-4-end-limit");
       // Tomorrow: the match skipped comes last.
-      await fresh([13, 15, 16, 17, 18, 19]);
-      await until("two choices", () => inPopup("!!document.querySelector('#do-oldest')"));
-      await browser.click(popup, "#do-oldest");
-      await matchTab(15);
+      await fresh([67, 69, 70]);
+      await importAll();
+      await matchTab(69);
     });
 
     await scenario(
@@ -417,7 +429,8 @@ async function bench(target) {
 
     await scenario("outside an import: left alone, or always sent", async () => {
       await fresh([]);
-      const tab = await browser.open(`https://www.faceit.com/fr/cs2/room/${id(1)}`);
+      // Not a match just sent: that would pass for a double click.
+      const tab = await browser.open(`https://www.faceit.com/fr/cs2/room/${id(5)}`);
       await browser.click(tab, "#watch");
       await until("a download", async () => (await downloading()).length === 1);
       await sleep(2000);
@@ -436,6 +449,26 @@ async function bench(target) {
       assert.deepEqual(await downloading(), []);
     });
 
+    await scenario("a match that waits: its page says a click is enough, if it is", async () => {
+      await fresh([1, 3]);
+      await until("the badge", async () => (await badge()) === "2");
+      const room = `https://www.faceit.com/fr/cs2/room/${id(3)}`;
+      const tab = await browser.open(room);
+      await sleep(1500);
+      assert.equal(await browser.box(tab), null); // a click would only download
+      await browser.click(popup, "#gear");
+      await browser.click(popup, "#always");
+      await boxSays(tab, "offer_title");
+      await shot(tab, "box-0-offer");
+      await browser.click(tab, "#watch");
+      await boxSays(tab, "sent_title");
+      await shot(tab, "box-0-offer-sent");
+      assert.equal(world.links.length, 1);
+      assert.deepEqual(await downloading(), []);
+      await until("the badge", async () => (await badge()) === "1");
+      assert.equal((await stored()).run, null);
+    });
+
     if (target === "firefox") {
       await scenario("Firefox: an access taken back is asked again", async () => {
         await fresh([1]);
@@ -448,12 +481,24 @@ async function bench(target) {
         await until("granted", () => inPopup(`chrome.permissions.contains(${origins})`));
         await screen("ready");
       });
+    }
 
+    await scenario("unlinks, and says that the site does not know", async () => {
+      await fresh([1]);
+      await until("the badge", async () => (await badge()) === "1");
+      await browser.click(popup, "#gear");
+      await browser.click(popup, "#unlink");
+      await screen("left");
+      await inPopup("chrome.storage.local.set({ theme: null })");
+      await shot(popup, "popup-7-left");
+      await until("no badge", async () => (await badge()) === "");
+      await browser.click(popup, "#left-close");
+      await screen("unlinked");
+    });
+
+    if (target === "firefox") {
       await scenario("a self-hosted instance", async () => {
         const home = `http://127.0.0.1:${world.homePort}`;
-        await browser.click(popup, "#gear");
-        await browser.click(popup, "#unlink");
-        await screen("unlinked");
         const site = await browser.open(`${home}/settings`);
         await browser.click(popup, "#gear");
         await inPopup(`void (manual.open = true, address.value = "${home}")`);
@@ -471,6 +516,9 @@ async function bench(target) {
         await browser.click(site, "#link");
         await until("linked", () => browser.evaluate(site, "seen.includes('untraded:linked')"));
         assert.equal((await stored()).instance, home);
+        await screen("offer");
+        await browser.click(popup, "#offer-no");
+        await screen("ready");
         await importAll();
         await watch(1);
         await until("sent", () => world.links.length === 1);

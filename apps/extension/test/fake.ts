@@ -46,14 +46,15 @@ export function fakeBrowser() {
   const downloads = new Map<number, { id: number; url: string; state: string }>();
   const denied = new Set<string>();
   const erased: number[] = [];
+  const alarms = new Set<string>();
   let lastTab = 0;
   const chrome = {
     storage: { local, session, onChanged },
     alarms: {
       onAlarm: event(),
-      get: async () => undefined,
-      create: vi.fn(async () => {}),
-      clear: vi.fn(async () => true),
+      get: async (name: string) => (alarms.has(name) ? { name } : undefined),
+      create: vi.fn(async (name: string, _info: object) => void alarms.add(name)),
+      clear: vi.fn(async (name: string) => alarms.delete(name)),
     },
     action: {
       setBadgeText: vi.fn(async () => {}),
@@ -139,6 +140,7 @@ export function fakeInstance(count: number) {
     refusal: null as string | null,
     refuse: null as [number, string] | null,
     down: false,
+    faceit: "ok",
     upload: { state: "fetching", reason: null as string | null },
     /** Run while a link is on its way, and while the list is. */
     during: async () => {},
@@ -150,7 +152,7 @@ export function fakeInstance(count: number) {
       if (pathname === "/api/faceit/matches") {
         await instance.duringList();
         return Response.json({
-          faceit: "ok",
+          faceit: instance.faceit,
           refusal: instance.refusal,
           items: instance.items.toReversed().map((n) => ({
             faceit_id: id(n),

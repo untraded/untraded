@@ -54,11 +54,37 @@ export interface Single {
   at: number;
 }
 
+/** The matches still to import, by id, as the instance last listed them, and why it would refuse
+ * one. */
+export interface Waiting {
+  ids: string[];
+  refusal: string | null;
+  /** When the list was asked for. */
+  at: number;
+  /** When a demo sent or refused last changed it: a list asked for before is out of date. */
+  changed: number;
+}
+
+/** Nothing more can be sent for now: a run ends. Any other refusal lets the player try again. */
+export const FINAL: ReadonlySet<string> = new Set([
+  "off",
+  "consent",
+  "quota",
+  "disk_full",
+  "unauthorized",
+  "no_access",
+]);
+
+/** How many matches the popup's main button imports: the most recent ones. */
+export const BATCH = 10;
+
 interface Stored {
   /** The address of the instance, an origin. Its token, once linked. */
   instance: string;
   token: string | null;
   always: boolean;
+  /** Whether the player was offered `always`, and answered. */
+  asked: boolean;
   run: Run | null;
   ended: Ended | null;
   sent: Sent[];
@@ -66,6 +92,10 @@ interface Stored {
   theme: Theme | null;
   /** Matches to leave for last, by id: the player skipped them, or their demo is no good. */
   last: string[];
+  waiting: Waiting | null;
+  /** The instance last unlinked here, which still shows the extension as linked: until the player
+   * has read so. */
+  left: string | null;
 }
 
 export interface Local extends Stored {
@@ -76,12 +106,15 @@ const EMPTY: Stored = {
   instance: DEFAULT_INSTANCE,
   token: null,
   always: false,
+  asked: false,
   run: null,
   ended: null,
   sent: [],
   single: null,
   theme: null,
   last: [],
+  waiting: null,
+  left: null,
 };
 
 export async function load(): Promise<Local> {

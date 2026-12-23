@@ -81,7 +81,7 @@
     "message": "Cette instance ne prend pas les démos FACEIT pour l'instant."
   },
   "reason_consent": {
-    "message": "Untraded a d'abord besoin de ton accord : ouvre le site."
+    "message": "Untraded a d'abord besoin de ton accord : donne-le sur le site."
   },
   "reason_quota": {
     "message": "Tu as atteint la limite du jour. Reviens demain."
@@ -154,9 +154,6 @@
   },
   "link_text": {
     "message": "Dans les réglages d'Untraded, sous « Extension FACEIT », appuie sur « Relier »."
-  },
-  "link_button": {
-    "message": "Ouvrir les réglages"
   },
   "manual_title": {
     "message": "Relier à la main, ou un autre site"
@@ -290,13 +287,58 @@
   "access_stop": {
     "message": "Arrêter l'import"
   },
-  "import_oldest": {
-    "message": "Importer les $1 plus anciens"
+  "import_recent": {
+    "message": "Importer les $1 plus récents"
   },
-  "oldest_first": {
-    "message": "Les plus anciens d'abord, avant qu'ils ne soient plus disponibles."
+  "recent_first": {
+    "message": "Les $1 plus récents d'abord, puis les autres à partir du plus ancien."
   },
   "gone_text": {
     "message": "La démo n'est plus sur FACEIT ? Choisis « Passer »."
+  },
+  "button_consent": {
+    "message": "Donner mon accord"
+  },
+  "button_settings": {
+    "message": "Ouvrir les réglages"
+  },
+  "offer_title": {
+    "message": "Tu peux cliquer sur « Watch demo »"
+  },
+  "offer_text": {
+    "message": "Ce match n'est pas encore sur Untraded : Untraded fait le reste."
+  },
+  "private_title": {
+    "message": "Rien n'est envoyé depuis une fenêtre privée"
+  },
+  "private_text": {
+    "message": "L'extension laisse les téléchargements privés tranquilles. Pour envoyer ce match à Untraded, ouvre-le dans une fenêtre normale."
+  },
+  "always_title": {
+    "message": "Envoyer tes prochains matchs en un clic ?"
+  },
+  "always_text": {
+    "message": "Avec « Toujours envoyer », il suffit de cliquer sur « Watch demo » sur FACEIT, à tout moment. Chaque démo FACEIT que tu télécharges va alors à Untraded au lieu de ton disque, même celle d'un match que tu n'as pas joué."
+  },
+  "always_off": {
+    "message": "Sinon, hors d'un import, ton navigateur télécharge la démo comme d'habitude. Tu peux changer d'avis dans les réglages."
+  },
+  "always_yes": {
+    "message": "Toujours envoyer"
+  },
+  "always_no": {
+    "message": "Télécharger comme d'habitude"
+  },
+  "always_help": {
+    "message": "Elles vont à Untraded au lieu de ton disque. Depuis une fenêtre privée, rien n'est jamais envoyé."
+  },
+  "left_title": {
+    "message": "Il reste une étape sur le site"
+  },
+  "left_text": {
+    "message": "Ce navigateur n'est plus relié à $1, mais le site affiche encore l'extension comme reliée. Pour y mettre fin, appuie sur « Délier » dans ses réglages, sous « Extension FACEIT » : tes autres navigateurs seront déliés aussi."
+  },
+  "button_upload": {
+    "message": "Ouvrir la page d'envoi"
   }
 }

@@ -121,7 +121,12 @@ export async function firefox(extension, folder, proxyPort) {
     ["-headless", "-no-remote", "-profile", profile, `--remote-debugging-port=${port}`],
     { stdio: "ignore", env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" } },
   );
-  const call = await until("Firefox", () => connect(`ws://127.0.0.1:${port}/session`));
+  // Its first start on a new profile may take more than a minute on a busy machine.
+  const opening = until("Firefox", () => connect(`ws://127.0.0.1:${port}/session`), 180_000);
+  const call = await opening.catch((error) => {
+    child.kill();
+    throw error;
+  });
   const session = await call("session.new", {
     capabilities: { alwaysMatch: { acceptInsecureCerts: true } },
   });

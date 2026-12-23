@@ -71,8 +71,8 @@ function makeButton(name: Button, view: View): HTMLButtonElement {
   return button;
 }
 
-async function update(): Promise<void> {
-  const answer = await ask<BoxAnswer>({ type: "box", url: location.href });
+async function update(opened = false): Promise<void> {
+  const answer = await ask<BoxAnswer>({ type: "box", url: location.href, opened });
   if (answer?.theme) section.dataset.theme = answer.theme;
   else delete section.dataset.theme;
   const view = answer?.view ?? null;
@@ -119,9 +119,9 @@ setInterval(() => {
   if (!moved && (section.hidden || Date.now() - asked < 20_000)) return;
   address = location.href;
   asked = Date.now();
-  void update();
+  void update(moved);
 }, 1000);
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") void update();
+  if (document.visibilityState === "visible") void update(true);
 });
-void update();
+void update(true);
