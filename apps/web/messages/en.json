@@ -349,6 +349,8 @@
     "consentWithdrawn": "Withdrawn: we no longer follow your matches.",
     "consentOutdated": "The text has changed since: read the new version.",
     "readText": "Read the text",
+    "readNew": "Read the new version",
+    "readAccepted": "Read the text you agreed to (version {version})",
     "corpus": "Give my demos to the research corpus (box 2)",
     "corpusHint": "Optional. You can change your mind at any time.",
     "references": "Count my statistics in the references by level",
@@ -379,7 +381,7 @@
       "i2": "your sessions, your priorities and your statistics;",
       "i3": "the matches no other registered player played in, with their demos and files."
     },
-    "eraseShared": "Matches played with other registered players stay theirs: you appear there only as an unregistered player, and you leave the level references. If no match remains, we keep only your Steam ID, with no name or statistics, so that you do not return to those references. A match played later with a registered player will name you like any unregistered player. The server's backups expire on their own, within 4 weeks.",
+    "eraseShared": "Matches played with other registered players stay theirs: you appear there only as an unregistered player, and you leave the level references. If no match remains, we keep only your Steam ID, with no name or statistics, so that you do not return to those references. A match played later with a registered player will name you like any unregistered player. The database's backups expire on their own, in about 4 weeks.",
     "eraseFinal": "This is final: it cannot be undone, and your data cannot be recovered.",
     "erase": "Delete my account and my data",
     "eraseConfirm": "Delete your account and your data for good?",
@@ -1120,7 +1122,7 @@
         "i2": "<b>Other testers</b>: nothing of yours. They only see the matches they played, with the players of those matches, as in a demo.",
         "i3": "<b>The Untraded team</b> ({operator}): all the data, to run and fix the tool.",
         "i4": "<b>Hosting</b>: {hosting}.",
-        "hostingUnknown": "<b>Hosting</b>: ask {email}."
+        "i4Unknown": "<b>Hosting</b>: ask {email}."
       },
       "s4": {
         "title": "4. How long",
@@ -1179,7 +1181,7 @@
         "i2": "<b>Other testers</b>: nothing of yours. They only see the matches they played, with the players of those matches, as in a demo.",
         "i3": "<b>The Untraded team</b> ({operator}): all the data, to run and fix the tool.",
         "i4": "<b>Hosting</b>: {hosting}.",
-        "hostingUnknown": "<b>Hosting</b>: ask {email}."
+        "i4Unknown": "<b>Hosting</b>: ask {email}."
       },
       "s4": {
         "title": "4. How long",
@@ -1209,6 +1211,85 @@
       "box1": "<b>1. (required to take part)</b> I agree that my matches, fetched by the bot or sent by me, are analysed as described above, and that my statistics count in the anonymous references by level.",
       "box2": "<b>2. (optional)</b> I agree that the demos of my matches, including those I send, are kept in Untraded's private research corpus beyond the time above, to calibrate the tool and build the rating model, until I withdraw my consent.",
       "version": "Text version 2, 26/10/2026: adds the demos you send from the site."
+    },
+    "v3": {
+      "title": "Joining the Untraded beta",
+      "lead": "Untraded analyses your Counter-Strike 2 matches: it collects the demos, computes your statistics, and after each session gives you your priorities, with the rounds that prove them. This text says what we do with your data, so that you agree knowing what you agree to. Untraded sites do not all have the same features: what concerns a feature this one lacks does not apply.",
+      "controller": "<b>Data controller</b>, “we” in this text: {operator}, {email}.",
+      "s1": {
+        "title": "1. What we collect",
+        "i1": "<b>Your Steam ID</b> (SteamID64) and <b>Steam display name</b>, to sign you in and recognise your matches.",
+        "i2": "<b>Your Steam codes, if you give them</b>: the match history authentication code and a share code. With them, our bot account fetches your Premier matches from Valve. The authentication code is <b>encrypted</b> in our database.",
+        "i3": "<b>The demos of your matches</b>: those Valve provides, and those <b>you send yourself</b>, as a file or with the FACEIT extension. A demo holds everything that happened in the match, including the actions and names of the <b>other players</b>. If you send a demo you did not play in, it is refused and deleted.",
+        "i4": "<b>The statistics computed</b> from those demos: metrics, session reports, priorities, and your habits over the last 30 days.",
+        "i5": "<b>If you play on FACEIT</b>: your matches' statistics and your ELO, which we ask FACEIT for (§ 2).",
+        "i6": "<b>Your feedback</b> (useful or not useful) on the advice, and your settings: language, tone, theme, time zone, comparisons, notifications.",
+        "i7": "<b>Cookies</b>: one to keep you signed in, others for your preferences or for the time it takes to connect to Steam or Discord. No advertising or analytics cookies.",
+        "i8": "<b>Technical records</b>: the date of your last visit and, if you turn on the app's notifications, the address your browser gives to receive them, with the name of the browser and the system. The server's logs may contain your IP address.",
+        "i9": "<b>Daily totals</b>: this site may count how many visits reach each sign-up step. This count keeps numbers only: no cookie, no IP address, no identifier.",
+        "after": "We do not ask for your Steam or FACEIT password, your e-mail address or any payment details."
+      },
+      "s2": {
+        "title": "2. Your FACEIT matches",
+        "i1": "<b>The check.</b> For a FACEIT match, we may ask FACEIT for its statistics: the date, the map, the score, the players, their kills and deaths. If they agree with the demo, the match is confirmed.",
+        "i2": "<b>The ELO.</b> For a confirmed match, we also ask for the ELO of the ten players and keep it with the match. It is used for the anonymous averages by level, and to choose the band of players you are compared with. If you played on FACEIT in the last 30 days, we ask for yours again about once a day. The site shows your ELO to no other player.",
+        "i3": "<b>Matches another player sent.</b> A confirmed FACEIT match you played can also count for you when another player of the match sent it, even before you agreed. It then joins your matches, your reports and the averages you are compared with. The site does not tell you who sent it.",
+        "i4": "<b>Matches you send.</b> The other way round, a confirmed FACEIT match you send can count for the other registered players who played it. The site does not tell them it came from you. This also holds for those you already sent, and goes on if you withdraw your consent.",
+        "i5": "<b>The browser extension, if you install it.</b> It never clicks for you. When <b>you click</b> “Watch demo” yourself during an import, or at any time if you turned on “Always send”, it sends us the download link, and our server downloads the demo. To do so, it looks at the address of the FACEIT pages you open and at your browser's downloads; downloads that are not FACEIT demos are ignored. It reads neither the content of FACEIT pages, nor your cookies, nor your FACEIT account. To know which matches to offer you, we ask FACEIT for the list of your matches of the last month."
+      },
+      "s3": {
+        "title": "3. Why",
+        "i1": "<b>To analyse your play</b>: your reports, your priorities, and how your indicators move.",
+        "i2": "<b>To improve the tool</b>: calibrate the rules' thresholds, fix errors, and measure whether the advice helps.",
+        "i3": "<b>References by level</b>: your sessions and habits may be compared with players of your level, or of the level above. These references are <b>anonymous overall figures</b>, computed over the players, registered or not, of the Premier matches Valve provided and of confirmed FACEIT matches. They are published only from 20 players up. You can <b>take your statistics out</b> at any time in the Settings: you keep your own comparison.",
+        "i4": "<b>To tell you, if you turn it on</b>: a message when your report is ready, in the app or on Discord.",
+        "i5": "<b>Research, with your separate consent (box 2)</b>: keep the demos of the matches that count for you in a private <b>research corpus</b>, to calibrate the tool and build an open rating model (win probability per round). A demo may also be kept there without your consent, if another player the match counts for agreed.",
+        "after": "We do not sell your data, we do not advertise, and we publish nothing that identifies you. Untraded's <b>code</b> is open source; <b>your data is not</b>."
+      },
+      "s4": {
+        "title": "4. Who sees what, who receives what",
+        "i1": "<b>You</b>: your matches, sessions, priorities and habits.",
+        "i2": "<b>Other registered players</b>: only the matches that count for them too, with your display name and your statistics in those matches, as in a demo. They see neither your sessions, nor your priorities, nor your habits. This text does not cover teams.",
+        "i3": "<b>This site's operator</b> ({operator}): all the data, to run and fix the tool.",
+        "i4": "<b>Valve (Steam)</b>: your Steam ID and your codes, to sign you in and find your Premier matches.",
+        "i5": "<b>FACEIT</b>: the IDs of the matches and the Steam IDs of their players, for the requests of § 2.",
+        "i6": "<b>Notification services, if you turn them on</b>. The message says how many matches and priorities your report holds, the title of the first priority, and a link. In the app, it goes through your browser's service (Google, Mozilla, Apple or Microsoft), encrypted: that service cannot read it. As a Discord private message, <b>Discord can read it</b>; we only keep your Discord ID. These services may be outside the European Union.",
+        "i7": "<b>The host</b>, where the data is stored: {hosting}.",
+        "i7Unknown": "<b>The host</b>, where the data is stored: ask {email} which one."
+      },
+      "s5": {
+        "title": "5. How long",
+        "i1": "<b>Raw demos</b>, fetched or sent: deleted from the server about <b>{days, plural, one {# day} other {# days}}</b> after the analysis, sometimes sooner. The only exception: those of the research corpus (box 2).",
+        "i1Parsed": "<b>Raw demos</b>, fetched or sent: deleted from the server once analysed. The only exception: those of the research corpus (box 2).",
+        "i1Kept": "<b>Raw demos</b>, fetched or sent: kept on the server, with no set limit, for as long as their match; those you send may be deleted sooner.",
+        "i2": "<b>Matches, statistics, sessions, priorities, feedback, ELO</b>: kept for as long as your account exists. § 6 says what remains after that.",
+        "i3": "<b>Notifications sent</b>: their record is deleted after 30 days.",
+        "i4": "<b>Backups</b>: what you delete stays there for a while. Those of the database expire on their own, in about 4 weeks with the original settings. For any other copy we may keep, write to {email}."
+      },
+      "s6": {
+        "title": "6. Stopping, deleting, your rights",
+        "lead": "At any time, without giving a reason, you can:",
+        "i1": "<b>Withdraw your consent</b> (in the Settings). We stop fetching your matches, you can no longer send any, and the FACEIT matches other players sent leave your account, with the reports that hold them. <b>The rest of your data is kept</b>, and your statistics still count in the references until you take them out. A Premier match fetched for another registered player can still be added to yours.",
+        "i2": "<b>Delete your account</b> (in the Settings). It is closed at once, then the server deletes your codes, sessions, priorities, feedback, settings, ELO, and the matches that count for no other registered player. This is <b>final</b>.",
+        "i3": "<b>What remains after deletion</b>: the matches that also count for another registered player. You appear in them as an unregistered player, under your name in the demo, and you leave the references. If no match remains, we keep only your Steam ID, so that you do not come back into those references.",
+        "i4": "<b>Cut the access to your Steam history</b>: generate a new authentication code in Steam, the old one stops working. That code only gives the list of your matches; it cannot sign in to your account.",
+        "i5": "<b>Ask for</b> access to your data, a copy in a reusable format, its correction or its deletion: write to {email}. We answer within one month at most.",
+        "after": "If you feel your rights are not respected, you can lodge a complaint with your country's data protection authority (in France, the CNIL, www.cnil.fr)."
+      },
+      "s7": {
+        "title": "7. This is a beta",
+        "body": "You join freely or by invitation, depending on the site. The tool is being tested: it may contain errors, in the statistics as in the advice, and data may be lost. The advice is a training lead, not the truth. The beta is free and may stop at any time. If this text changes, the site asks for your consent again."
+      },
+      "agree": "8. Your consent",
+      "box1": "<b>1. (required to take part)</b> I agree that my matches are analysed as described above: those Valve provides, those I send, and the confirmed FACEIT matches another player sends. I agree that the confirmed FACEIT matches I send also count for the other registered players who played them, and that my statistics count in the anonymous references by level, from which I can take them out in the Settings.",
+      "box2": "<b>2. (optional)</b> I agree that the demos of the matches that count for me, including those I send, are kept in the private research corpus beyond the time above, to calibrate the tool and build the rating model. I can change my mind in the Settings; a demo stays there if another player the match counts for also agreed.",
+      "version": "Text version 3, 23/12/2026: adds FACEIT and notifications, and says exactly what remains when you stop.",
+      "news": {
+        "i1": "<b>FACEIT</b>: a match FACEIT confirms can count for every registered player who played it and agrees to this text, whoever sends it (§ 2).",
+        "i2": "<b>The ELO</b>: we ask FACEIT for the statistics of those matches and the ELO of their ten players (§ 2).",
+        "i3": "<b>Notifications</b>: if you turn them on, they go through your browser or through Discord (§ 4).",
+        "i4": "<b>When you stop</b>: withdrawing your consent deletes neither your account nor your own matches; deleting your account deletes your data, except the matches shared with other registered players (§ 6)."
+      }
     }
   },
   "welcome": {
@@ -1220,6 +1301,9 @@
     "stepCodes": "Your codes",
     "consentLead": "Read this text before you start: it says what we do with your data.",
     "outdated": "The text changed since you agreed: read the new version and agree again.",
+    "changes": "What changes",
+    "changesRefuse": "If you do not agree, you can <link>withdraw your consent in the Settings</link>. To erase your data, delete your account, at the bottom of the same page. If you do nothing, your earlier consent goes on, and the home page brings you back here.",
+    "box2Again": "You had ticked this box for the earlier text. Tick it again if you still agree; otherwise, your consent for the corpus ends.",
     "withdrawn": "You withdrew your consent: we no longer follow your matches. You can give it again here.",
     "unknownText": "This site does not know the consent text “{version}”. Tell the operator at {email}.",
     "agreeButton": "I agree, continue",

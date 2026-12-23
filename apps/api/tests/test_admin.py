@@ -55,7 +55,7 @@ def app(tmp_path: Path, steam_status: int = 200, **overrides: Any) -> TestClient
         web_url="http://web",
         cookie_secure=False,
         admins=frozenset({ADMIN}),
-        consent_version="2",
+        consent_version="3",
         secret_key=KEY,
         steam_api_key="key",
         backups_dir=str(tmp_path),
@@ -97,7 +97,7 @@ def test_an_invited_player_joins_consents_and_gives_their_codes(
             None,
             None,
         )
-        assert me["consent_version"] == "2"
+        assert me["consent_version"] == "3"
         workspace = db.execute(
             "SELECT count(*) FROM workspace w JOIN membership m ON m.workspace_id = w.id "
             "JOIN app_user u ON u.id = m.user_id WHERE u.steam_id = %s AND w.kind = 'personal'",
@@ -108,9 +108,9 @@ def test_an_invited_player_joins_consents_and_gives_their_codes(
         # Codes before consent are refused; an old text is refused.
         codes = {"auth_code": AUTH_CODE.lower(), "share_code": SHARE_CODE}
         assert client.put("/me/source", json=codes).status_code == 409
-        old = {"text_version": "1", "analysis": True, "research_corpus": True}
+        old = {"text_version": "2", "analysis": True, "research_corpus": True}
         assert client.post("/me/consent", json=old).status_code == 409
-        consent = {"text_version": "2", "analysis": True, "research_corpus": True}
+        consent = {"text_version": "3", "analysis": True, "research_corpus": True}
         assert client.post("/me/consent", json=consent).status_code == 204
 
         bad = {"auth_code": "nope", "share_code": SHARE_CODE}
@@ -136,7 +136,7 @@ def test_steam_refusing_the_codes_names_the_field(
     for status, field in ((403, "auth_code"), (412, "share_code")):
         with app(tmp_path, steam_status=status) as client:
             client.cookies.set(COOKIE, add_user(db, PLAYER + status))
-            consent = {"text_version": "2", "analysis": True, "research_corpus": False}
+            consent = {"text_version": "3", "analysis": True, "research_corpus": False}
             client.post("/me/consent", json=consent)
             answer = client.put(
                 "/me/source", json={"auth_code": AUTH_CODE, "share_code": SHARE_CODE}
@@ -151,7 +151,7 @@ def test_codes_given_again_replace_a_code_the_key_no_longer_opens(
     with app(tmp_path) as client:
         client.cookies.set(COOKIE, add_user(db, PLAYER))
         client.post(
-            "/me/consent", json={"text_version": "2", "analysis": True, "research_corpus": False}
+            "/me/consent", json={"text_version": "3", "analysis": True, "research_corpus": False}
         )
         client.put("/me/source", json=codes)
         # Stored with a former key, and marked by the collector (`PgStore.sources`).
@@ -205,15 +205,37 @@ def test_a_withdrawal_stops_the_source(db: psycopg.Connection[Any], tmp_path: Pa
     with app(tmp_path) as client:
         client.cookies.set(COOKIE, add_user(db, PLAYER))
         client.post(
-            "/me/consent", json={"text_version": "2", "analysis": True, "research_corpus": True}
+            "/me/consent", json={"text_version": "3", "analysis": True, "research_corpus": True}
         )
         client.put("/me/source", json={"auth_code": AUTH_CODE, "share_code": SHARE_CODE})
-        withdraw = {"text_version": "2", "analysis": False, "research_corpus": True}
+        withdraw = {"text_version": "3", "analysis": False, "research_corpus": True}
         assert client.post("/me/consent", json=withdraw).status_code == 204
         me = client.get("/me").json()
         assert me["consent"]["analysis"] is False
         assert me["consent"]["research_corpus"] is False
         assert me["source"]["enabled"] is False
+
+
+def test_an_earlier_text_can_be_withdrawn_without_agreeing_to_the_new_one(
+    db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    with app(tmp_path) as client:
+        client.cookies.set(COOKIE, add_user(db, PLAYER))
+        db.execute(
+            "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
+            "SELECT id, '2', true, true, 'site' FROM app_user WHERE steam_id = %s",
+            (PLAYER,),
+        )
+        me = client.get("/me").json()
+        assert (me["consent"]["text_version"], me["consent_version"]) == ("2", "3")
+        # Box 2 alone cannot be given under the earlier text.
+        again = {"text_version": "2", "analysis": True, "research_corpus": True}
+        assert client.post("/me/consent", json=again).status_code == 409
+        withdraw = {"text_version": "2", "analysis": False, "research_corpus": False}
+        assert client.post("/me/consent", json=withdraw).status_code == 204
+        consent = client.get("/me").json()["consent"]
+        assert (consent["text_version"], consent["analysis"]) == ("2", False)
+        assert consent["research_corpus"] is False
 
 
 def test_the_admin_lists_and_manages_players(db: psycopg.Connection[Any], tmp_path: Path) -> None:
@@ -224,7 +246,7 @@ def test_the_admin_lists_and_manages_players(db: psycopg.Connection[Any], tmp_pa
         player = add_user(db, PLAYER)
         client.cookies.set(COOKIE, player)
         client.post(
-            "/me/consent", json={"text_version": "2", "analysis": True, "research_corpus": False}
+            "/me/consent", json={"text_version": "3", "analysis": True, "research_corpus": False}
         )
         client.put("/me/source", json={"auth_code": AUTH_CODE, "share_code": SHARE_CODE})
         assert client.get("/admin/players").status_code == 403  # not an admin

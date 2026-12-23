@@ -28,7 +28,7 @@ class Settings:
     admins: frozenset[int] = frozenset()
     """SteamID64s of the admins (`UNTRADED_ADMIN_STEAM_IDS`, comma-separated): they manage
     invitations and sources (`/admin`)."""
-    consent_version: str = "2"
+    consent_version: str = "3"
     """The version of the consent text the site shows (`UNTRADED_CONSENT_VERSION`): a player
     agrees to this one."""
     secret_key: bytes | None = None
@@ -83,7 +83,7 @@ class Settings:
     """`UNTRADED_TEAMS=on`: team mode is open here. `off`, the default: an admin creates no team,
     nobody joins one (by an invitation link, or by signing in through one) and no link is made;
     the teams that exist (the demo's included) stay readable. Turned on once the consent text
-    covers teams (version 3)."""
+    covers teams (version 3 does not)."""
     max_users: int | None = None
     """`UNTRADED_MAX_USERS`, in open sign-up: past this many accounts (`signup_accounts()`), a
     new account asks for an invitation instead. Unset or 0: no cap. Invitations ignore it."""
@@ -125,7 +125,7 @@ class Settings:
                 for part in os.environ.get("UNTRADED_ADMIN_STEAM_IDS", "").split(",")
                 if part.strip()
             ),
-            consent_version=os.environ.get("UNTRADED_CONSENT_VERSION", "2"),
+            consent_version=os.environ.get("UNTRADED_CONSENT_VERSION", "3"),
             secret_key=secret_key(key) if (key := os.environ.get("UNTRADED_SECRET_KEY")) else None,
             steam_api_key=os.environ.get("STEAM_WEB_API_KEY") or None,
             faceit_api_key=os.environ.get("FACEIT_API_KEY") or None,

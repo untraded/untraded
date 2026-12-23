@@ -59,7 +59,7 @@ def app_client(tmp_path: Path, key: bytes | None) -> Iterator[TestClient]:
         web_url="http://web",
         cookie_secure=False,
         admins=frozenset({ADMIN}),
-        consent_version="2",
+        consent_version="3",
         backups_dir=str(tmp_path),
         teams=True,
         secret_key=key,

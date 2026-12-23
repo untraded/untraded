@@ -58,7 +58,7 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
         web_url="http://web",
         cookie_secure=False,
         admins=frozenset({ADMIN}),
-        consent_version="2",
+        consent_version="3",
         backups_dir=str(tmp_path),
         teams=True,
         store_dir=str(tmp_path / "store"),

@@ -51,7 +51,7 @@ def test_the_demo_is_loaded_once(db: psycopg.Connection[Any], tmp_path: Path) ->
             tmp_path / "demo",
             steam_id=demo.PROTAGONIST,
             name="Demo",
-            consent_version="2",
+            consent_version="3",
         )
         == 2
     )
@@ -90,7 +90,7 @@ def test_the_demo_is_loaded_once(db: psycopg.Connection[Any], tmp_path: Path) ->
             tmp_path / "demo",
             steam_id=demo.PROTAGONIST,
             name="Demo",
-            consent_version="2",
+            consent_version="3",
         )
         == 0
     )
@@ -118,13 +118,13 @@ def test_the_demo_team_is_loaded_once(
     demo_team.write(team, tmp_path / "team")
     store = LocalStore(tmp_path / "store")
     import_demo(
-        db, store, tmp_path / "demo", steam_id=demo.PROTAGONIST, name="Demo", consent_version="2"
+        db, store, tmp_path / "demo", steam_id=demo.PROTAGONIST, name="Demo", consent_version="3"
     )
     sessions_before = db.execute("SELECT count(*) FROM job WHERE kind = 'session'").fetchone()
 
     def load() -> int:
         return import_demo_team(
-            db, store, tmp_path / "team", owner_steam_id=demo.PROTAGONIST, consent_version="2"
+            db, store, tmp_path / "team", owner_steam_id=demo.PROTAGONIST, consent_version="3"
         )
 
     assert load() == 2
@@ -285,11 +285,11 @@ def test_the_demo_team_never_takes_over_another_team(
     demo_team.write(demo_team.build(demo.read(tmp_path / "demo")), tmp_path / "team")
     store = LocalStore(tmp_path / "store")
     import_demo(
-        db, store, tmp_path / "demo", steam_id=demo.PROTAGONIST, name="Demo", consent_version="2"
+        db, store, tmp_path / "demo", steam_id=demo.PROTAGONIST, name="Demo", consent_version="3"
     )
     with pytest.raises(RuntimeError, match="does not own it"):
         import_demo_team(
-            db, store, tmp_path / "team", owner_steam_id=demo.PROTAGONIST, consent_version="2"
+            db, store, tmp_path / "team", owner_steam_id=demo.PROTAGONIST, consent_version="3"
         )
 
 

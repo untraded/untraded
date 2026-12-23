@@ -48,10 +48,10 @@ def _load(
     demo_team.write(demo_team.build(demo.read(tmp_path / "demo")), tmp_path / "team")
     store = LocalStore(tmp_path / "store")
     import_demo(
-        db, store, tmp_path / "demo", steam_id=demo.PROTAGONIST, name="Demo", consent_version="2"
+        db, store, tmp_path / "demo", steam_id=demo.PROTAGONIST, name="Demo", consent_version="3"
     )
     import_demo_team(
-        db, store, tmp_path / "team", owner_steam_id=demo.PROTAGONIST, consent_version="2"
+        db, store, tmp_path / "team", owner_steam_id=demo.PROTAGONIST, consent_version="3"
     )
     return store
 
@@ -177,7 +177,7 @@ def test_a_match_brought_back_joins_the_moved_demo(
     gone = next(iter(demo.read(tmp_path / "demo"))).match_id
     db.execute("DELETE FROM match WHERE sha256 = %s", (gone,))
     import_demo(
-        db, store, tmp_path / "demo", steam_id=demo.PROTAGONIST, name="Demo", consent_version="2"
+        db, store, tmp_path / "demo", steam_id=demo.PROTAGONIST, name="Demo", consent_version="3"
     )
     assert _demo_dates(db)[gone] == before[gone] + dt.timedelta(days=days)
 
