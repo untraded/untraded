@@ -1641,7 +1641,7 @@
   },
   "landing": {
     "title": "Le coach CS2 qui prouve ce qu'il dit.",
-    "lead": "Après chaque session, Untraded te donne 1 à 3 choses à travailler, chacune prouvée par les rounds où elle t'a coûté, puis mesure si ça s'améliore. Chaque chiffre a une formule publique.",
+    "lead": "Après chaque session, 1 à 3 choses à travailler, chacune prouvée par les rounds où elle t'a coûté. Ensuite, Untraded mesure si ça s'améliore.",
     "demo": "Voir la démo",
     "betaNote": "La démo est en lecture seule, sur des matchs anonymisés. La bêta est sur invitation.",
     "betaOnly": "La bêta est sur invitation.",
@@ -1650,35 +1650,42 @@
     "betaFull": "La bêta est complète pour le moment : connecte-toi avec Steam pour demander une place.",
     "betaFullNote": "La démo est en lecture seule, sur des matchs anonymisés. La bêta est complète pour le moment : connecte-toi avec Steam pour demander une place.",
     "shots": {
-      "viewer": "Le viewer 2D d'un round, avec la courbe de probabilité de victoire et les actions qui ont le plus pesé",
-      "priorities": "Les priorités d'une session, chacune avec les rounds où elle a coûté",
+      "viewer": "Le viewer 2D d'un round : les joueurs en vie et les morts sur la carte, la frise des kills et la courbe de probabilité de victoire",
       "rating": "Un Untraded Rating décomposé par action : tir, utilitaires, trades, objectif"
     },
     "what": {
-      "title": "Ce que fait Untraded",
-      "priorities": "Des priorités prouvées par des rounds",
-      "prioritiesText": "Pas une liste de 80 chiffres : les 1 à 3 points qui te coûtent le plus de rounds, avec les rounds en question, la commande pour les revoir dans CS2 et des exercices.",
-      "rating": "Un rating que tu peux décomposer",
+      "title": "Vérifie chaque conseil",
+      "viewer": "Revois le round en 2D",
+      "viewerText": "Une priorité ouvre ses rounds juste avant le moment à revoir, sur nos propres radars. Sous la frise, la probabilité de victoire montre ce qui a fait basculer le round. Tu préfères CS2 ? Copie la commande de la démo.",
+      "rating": "Décompose ta note",
       "ratingText": "L'Untraded Rating (bêta) mesure ce que chaque action a changé à la probabilité de gagner le round, avec sa marge. Tu vois d'où vient ta note.",
-      "viewer": "Chaque round rejoué en 2D",
-      "viewerText": "Sur nos propres radars, avec la courbe de probabilité de victoire sous la frise et les actions qui ont fait basculer le round.",
-      "formulas": "Des formules ouvertes",
-      "formulasText": "Chaque métrique a sa définition, ses paramètres, un exemple sur un vrai match, ses limites et son code. Rien de caché.",
+      "formulas": "Lis les formules",
+      "formulasText": "Chaque métrique a sa définition, ses paramètres, un exemple sur un vrai match, ses limites et son code.",
       "formulasLink": "Voir les formules"
     },
-    "how": {
-      "title": "Comment ça marche",
-      "premier": "Premier, tout seul",
-      "premierText": "Tu donnes une fois tes deux codes Steam, celui d'authentification et celui de partage : tes matchs Premier arrivent seuls après chaque match.",
-      "upload": "FACEIT, ESEA et scrims",
-      "uploadText": "Pour FACEIT, une extension de navigateur importe tes matchs : tu cliques sur « Watch demo », elle s'occupe du reste. Pour ESEA, les scrims, ou un serveur qui ne prend pas l'extension, tu envoies le fichier de la démo.",
-      "session": "Après chaque session",
-      "sessionText": "Un rapport : tes priorités, les rounds à revoir, ton Untraded Rating et ta progression face à ta propre référence."
+    "ways": {
+      "title": "D'où viennent tes matchs",
+      "premier": "Premier",
+      "premierHow": "Automatique",
+      "premierText": "Tu donnes une fois tes deux codes Steam, puis tes matchs arrivent seuls.",
+      "faceit": "FACEIT",
+      "faceitHow": "Avec l'extension",
+      "faceitText": "Sur ordinateur, tu cliques sur « Watch demo » et le site récupère la démo. Sans l'extension, ou si ce serveur ne la prend pas, tu envoies le fichier.",
+      "files": "ESEA et scrims",
+      "filesHow": "Envoie la démo",
+      "filesText": "Tu envoies le fichier depuis le site. Le rapport est le même."
+    },
+    "sample": {
+      "title": "Ta priorité n° 1",
+      "note": "Exemple, données inventées",
+      "reference": "Soit {session} par round, contre {reference} dans tes matchs d'avant.",
+      "rounds": "{count} rounds à revoir sur {map}, {score}",
+      "strip": "Rounds à revoir : {rounds}."
     },
     "data": {
       "title": "Tes données",
       "private": "Privées",
-      "privateText": "Tes matchs et tes rapports ne sont visibles que par toi.",
+      "privateText": "Tes rapports ne sont visibles que par toi. Un match l'est aussi par les autres inscrits qui l'ont joué, et par ton équipe si tu le partages.",
       "erase": "Effaçables",
       "eraseText": "Depuis les Réglages, tu supprimes ton compte et tes données, quand tu veux.",
       "open": "Ouvertes",
@@ -2337,6 +2344,16 @@
     "heading": "Pas de réseau",
     "body": "Untraded a besoin d'une connexion pour afficher tes matchs : rien n'est gardé sur cet appareil. Vérifie ta connexion, puis réessaie.",
     "retry": "Réessayer"
+  },
+  "siteDown": {
+    "tag": "erreur · cible perdue",
+    "title": "Le site ne répond pas",
+    "pageTitle": "Cette page ne répond pas",
+    "lead": "Souvent, c'est une mise à jour : réessaie dans une minute.",
+    "next": "Et maintenant",
+    "more": "Si ça dure, préviens la personne qui administre ce site.",
+    "retry": "Réessayer",
+    "home": "Retour à l'accueil"
   },
   "stratbook": {
     "nav": "Stratbook",

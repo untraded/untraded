@@ -27,7 +27,7 @@ pnpm --filter @untraded/web dev    # http://localhost:3000, with the API on http
 
 | Page | |
 |---|---|
-| `/` | signed out: the landing page, with sign-in with Steam (and why it failed, `?signin=`) and the demo when the instance has one. Signed in: the home page (the latest session and its priorities, what to work on before playing again, the previous priorities' progress, the matches still being analysed), `/welcome` while the consent is missing, or once for a new player with nothing coming in yet. Before the first priorities, it says how many matches are missing and what brings the next ones |
+| `/` | signed out: the landing page (an example priority with its rounds, where matches come from), with sign-in with Steam (and why it failed, `?signin=`) and the demo when the instance has one. Signed in: the home page (the latest session and its priorities, what to work on before playing again, the previous priorities' progress, the matches still being analysed), `/welcome` while the consent is missing, or once for a new player with nothing coming in yet. Before the first priorities, it says how many matches are missing and what brings the next ones |
 | `/welcome` | a new player's first steps: the consent text (box 1, box 2), "Where do you play?" (FACEIT, Premier, both, or later), then `?play=faceit` (install and link the extension, or send files) or `?play=premier` (their two Steam codes). Only the consent is required; the answer is kept in the `untraded_start` cookie |
 | `/sessions`, `/sessions/{id}` | the play sessions, and a session's report (the product's central screen): reference, priorities with their evidence and rounds to review, follow-up, every metric against the reference |
 | `/matches`, `/matches/{id}` | the matches, and a match seen from the player: rounds, the rounds the priorities flag, their numbers on each side, both teams |
@@ -55,6 +55,12 @@ pnpm --filter @untraded/web dev    # http://localhost:3000, with the API on http
   the browser's languages (`next-intl`, `messages/{en,fr}.json`). Every string goes through
   the messages. The other choices are cookies too: `untraded_tone`, `untraded_theme`,
   `untraded_sidebar`.
+- **When a page fails.** `app/error.tsx` (a page, inside the site's frame) and
+  `app/global-error.tsx` (the frame itself: the API is down or restarting) say so in the player's
+  language and theme, with a button that loads the page again. They call nothing, and show nothing
+  of the error, which stays in the server's log (or the browser's console).
+- **The landing page's screenshots** (`public/showcase/`) are taken on the mock API, one file per
+  language and theme (`lib/landing.ts` holds their size). Never take them on a real account.
 
 ## Working without the API
 

@@ -1,49 +1,53 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 import { ChevronDown, ExternalLink, LogIn, Play } from "lucide-react";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { setLocale } from "@/app/actions";
 import { LogoHorizontal } from "@/components/brand/logo";
 import { Choice } from "@/components/choice";
+import { LandingSample } from "@/components/landing-sample";
 import { buttonVariants } from "@/components/ui/button";
-import { LOCALES } from "@/i18n/locale";
+import { LOCALES, type Locale, pickTheme, THEME_COOKIE, type Theme } from "@/i18n/locale";
 import type { Signup } from "@/lib/api";
 import { PUBLIC_API_PATH } from "@/lib/api-path";
 import { cn } from "@/lib/cn";
+import { betaNote, SHOTS, type ShotName, shotSources } from "@/lib/landing";
 
 const GITHUB = "https://github.com/untraded/untraded";
 const FAQ = ["free", "modes", "faceit", "cheat", "rating", "selfhost"] as const;
 
-/** Screenshots of the site, rendered on invented data (no Valve image): captured at twice a
- * 600 px wide column (with a little of the page around), sharp on high-density screens. Their size keeps the layout still. */
-const SHOTS = {
-  viewer: { width: 1232, height: 1722 },
-  priorities: { width: 1232, height: 732 },
-  rating: { width: 1232, height: 578 },
-} as const;
+/** The ways matches come in, one per mode the visitor plays. */
+const WAYS = ["premier", "faceit", "files"] as const;
 
+/** A screenshot in the visitor's language and theme: the browser downloads that one alone. */
 function Shot({
   name,
   alt,
-  first = false,
+  locale,
+  theme,
 }: {
-  name: keyof typeof SHOTS;
+  name: ShotName;
   alt: string;
-  first?: boolean;
+  locale: Locale;
+  theme: Theme;
 }) {
+  const { src, dark } = shotSources(name, locale, theme);
   return (
-    // biome-ignore lint/performance/noImgElement: a static screenshot, already the right size
-    <img
-      src={`/showcase/${name}.webp`}
-      alt={alt}
-      width={SHOTS[name].width}
-      height={SHOTS[name].height}
-      loading={first ? "eager" : "lazy"}
-      fetchPriority={first ? "high" : "auto"}
-      className="h-auto w-full rounded-md border border-border bg-card"
-    />
+    <picture>
+      {dark && <source srcSet={dark} media="(prefers-color-scheme: dark)" />}
+      <img
+        src={src}
+        alt={alt}
+        width={SHOTS[name].width}
+        height={SHOTS[name].height[locale]}
+        loading="lazy"
+        decoding="async"
+        className="h-auto w-full rounded-md border border-border bg-card"
+      />
+    </picture>
   );
 }
 
@@ -57,19 +61,11 @@ function Feature({ title, text, children }: { title: string; text: string; child
   );
 }
 
-/** The note under the ways in: the demo (when there is one), then how the beta lets people in. */
-function betaNote(signup: Signup, demo: boolean) {
-  if (signup.mode === "open") {
-    if (signup.full) return demo ? "betaFullNote" : "betaFull";
-    return demo ? "betaOpenNote" : "betaOpen";
-  }
-  return demo ? "betaNote" : "betaOnly";
-}
-
 /**
- * The home page of a visitor who is not signed in: what Untraded does, shown on the site itself
- * (screenshots of invented data), how it works, what happens to the data, a short FAQ, and the
- * ways in: the read-only demo, signing in with Steam, Discord.
+ * The home page of a visitor who is not signed in: what they get (an example priority with its
+ * rounds), where their matches come from, how to check the advice (screenshots of the mock API),
+ * what happens to the data, a short FAQ, and the ways in: the read-only demo, signing in with
+ * Steam, Discord.
  */
 export async function Landing({
   status,
@@ -90,6 +86,8 @@ export async function Landing({
   const t = await getTranslations("landing");
   const home = await getTranslations("home");
   const settings = await getTranslations("settings");
+  const locale = (await getLocale()) as Locale;
+  const theme = pickTheme((await cookies()).get(THEME_COOKIE)?.value);
   const actions = (
     <div className="flex flex-wrap items-center gap-2.5">
       {demo && (
@@ -103,7 +101,15 @@ export async function Landing({
         className={cn(buttonVariants({ variant: demo ? "outline" : "default" }), "gap-1.5")}
       >
         <LogIn aria-hidden="true" />
-        {home(joins ? "signInJoin" : "signIn")}
+        {/* The longer words do not fit a phone; the note under the buttons says it there. */}
+        {joins ? (
+          <>
+            <span className="sm:hidden">{home("signIn")}</span>
+            <span className="max-sm:hidden">{home("signInJoin")}</span>
+          </>
+        ) : (
+          home("signIn")
+        )}
       </a>
       {discord && (
         <a
@@ -119,7 +125,7 @@ export async function Landing({
     </div>
   );
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-16 pb-10">
+    <div className="mx-auto flex max-w-5xl flex-col gap-12 pb-10 sm:gap-16">
       <header className="flex items-center justify-between gap-4">
         <LogoHorizontal className="h-6 w-auto" />
         <span className="sr-only">Untraded</span>
@@ -127,63 +133,62 @@ export async function Landing({
           action={setLocale}
           name="locale"
           label={settings("language")}
-          value={await getLocale()}
+          value={locale}
           options={LOCALES.map((code) => ({ value: code, label: settings(`languages.${code}`) }))}
         />
       </header>
 
-      <section className="grid items-center gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
-        <div className="flex flex-col gap-5">
-          <p className="text-sm font-medium text-muted-foreground italic">Never die untraded.</p>
-          <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
+      <section className="grid grid-cols-[minmax(0,1fr)] items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] lg:gap-10">
+        <div className="flex flex-col gap-4 sm:gap-5">
+          <h1 className="text-[1.75rem] leading-tight font-semibold tracking-tight text-balance sm:text-4xl">
             {t("title")}
           </h1>
           <p className="max-w-prose text-muted-foreground">{t("lead")}</p>
           {status}
           {actions}
-          <p className="text-xs text-muted-foreground">{t(betaNote(signup, demo))}</p>
+          <p className="max-w-prose text-xs text-muted-foreground">{t(betaNote(signup, demo))}</p>
         </div>
-        <Shot name="viewer" alt={t("shots.viewer")} first />
+        <LandingSample locale={locale} />
       </section>
 
-      <section aria-labelledby="what" className="flex flex-col gap-5">
+      <section aria-labelledby="ways" className="flex flex-col gap-4">
+        <h2 id="ways" className="text-xl font-semibold">
+          {t("ways.title")}
+        </h2>
+        <ul className="grid divide-y divide-border rounded-lg border border-border bg-card md:grid-cols-3 md:divide-x md:divide-y-0">
+          {WAYS.map((way) => (
+            <li key={way} className="flex flex-col gap-1 p-4">
+              <h3 className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm font-medium text-muted-foreground">
+                {t(`ways.${way}`)}{" "}
+                <span className="text-base font-semibold text-foreground">
+                  {t(`ways.${way}How`)}
+                </span>
+              </h3>
+              <p className="text-sm text-muted-foreground">{t(`ways.${way}Text`)}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section aria-labelledby="what" className="flex flex-col gap-4">
         <h2 id="what" className="text-xl font-semibold">
           {t("what.title")}
         </h2>
-        <div className="grid gap-4 md:grid-cols-2">
-          <Feature title={t("what.priorities")} text={t("what.prioritiesText")}>
-            <Shot name="priorities" alt={t("shots.priorities")} />
+        <div className="grid items-start gap-4 md:grid-cols-2">
+          <Feature title={t("what.viewer")} text={t("what.viewerText")}>
+            <Shot name="viewer" alt={t("shots.viewer")} locale={locale} theme={theme} />
           </Feature>
-          <Feature title={t("what.rating")} text={t("what.ratingText")}>
-            <Shot name="rating" alt={t("shots.rating")} />
-          </Feature>
-          <Feature title={t("what.viewer")} text={t("what.viewerText")} />
-          <Feature title={t("what.formulas")} text={t("what.formulasText")}>
-            <Link href="/formulas" className="text-sm text-link underline underline-offset-3">
-              {t("what.formulasLink")}
-            </Link>
-          </Feature>
+          <div className="grid gap-4">
+            <Feature title={t("what.rating")} text={t("what.ratingText")}>
+              <Shot name="rating" alt={t("shots.rating")} locale={locale} theme={theme} />
+            </Feature>
+            <Feature title={t("what.formulas")} text={t("what.formulasText")}>
+              <Link href="/formulas" className="text-sm text-link underline underline-offset-3">
+                {t("what.formulasLink")}
+              </Link>
+            </Feature>
+          </div>
         </div>
-      </section>
-
-      <section aria-labelledby="how" className="flex flex-col gap-5">
-        <h2 id="how" className="text-xl font-semibold">
-          {t("how.title")}
-        </h2>
-        <ol className="grid gap-4 md:grid-cols-3">
-          {(["upload", "premier", "session"] as const).map((step, i) => (
-            <li
-              key={step}
-              className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4"
-            >
-              <span className="grid size-6 place-items-center rounded-[3px] bg-foreground text-xs font-semibold text-background">
-                {i + 1}
-              </span>
-              <h3 className="font-semibold">{t(`how.${step}`)}</h3>
-              <p className="text-sm text-muted-foreground">{t(`how.${step}Text`)}</p>
-            </li>
-          ))}
-        </ol>
       </section>
 
       <section aria-labelledby="data" className="flex flex-col gap-4">
@@ -230,6 +235,9 @@ export async function Landing({
 
       <footer className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span>{t("footer")}</span>
+        <span lang="en" className="italic">
+          Never die untraded.
+        </span>
         <a
           href={GITHUB}
           rel="noopener noreferrer"
