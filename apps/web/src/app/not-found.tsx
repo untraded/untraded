@@ -6,6 +6,7 @@ import { SearchingCrosshair } from "@/components/searching-crosshair";
 import { buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { getMe } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { discordUrl } from "@/lib/site";
 
 /**
@@ -36,10 +37,10 @@ export default async function NotFound() {
           </Link>
           {me && (
             <>
-              <Link href="/matches" className={buttonVariants({ variant: "outline" })}>
+              <Link href="/matches" className={cn(buttonVariants({ variant: "outline" }))}>
                 {t("matches")}
               </Link>
-              <Link href="/sessions" className={buttonVariants({ variant: "outline" })}>
+              <Link href="/sessions" className={cn(buttonVariants({ variant: "outline" }))}>
                 {t("sessions")}
               </Link>
             </>

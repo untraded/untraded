@@ -5,8 +5,9 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { FilterLinks } from "@/components/filter-links";
+import { StatsFindings } from "@/components/teams/findings";
 import { MIN_ROUNDS, TeamStatsView } from "@/components/teams/team-stats-view";
-import { getMe, getTeam, getTeamStats } from "@/lib/api";
+import { findTeamFindings, getMe, getTeam, getTeamStats } from "@/lib/api";
 import { mapName } from "@/lib/format";
 import { roundsHref } from "@/lib/team-rounds";
 import { filtersOf, PERIODS, type StatsQuery, statsHref, TYPES } from "@/lib/team-stats";
@@ -22,7 +23,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 /**
- * A team's tactical numbers over its matches: where it wins on T, its post-plants and retakes,
+ * A team's tactical numbers over its matches: what stands out, then where it wins on T, its post-plants and retakes,
  * its economy, and who trades whom. Filters by map, period and type are links, so the page works
  * without script and an address can be shared. A role that does not read the team's matches gets
  * the 404 page, as the API would refuse it.
@@ -34,7 +35,10 @@ export default async function TeamStatsPage({ params, searchParams }: Params) {
   const [me, team] = await Promise.all([getMe(), getTeam(slug)]);
   if (!me || !team) redirect("/");
   if (!readsMatches(team.my_role.permissions)) notFound();
-  const stats = await getTeamStats(team.slug, filters);
+  const [stats, findings] = await Promise.all([
+    getTeamStats(team.slug, filters),
+    findTeamFindings(team.slug, filters),
+  ]);
   if (!stats) redirect("/");
   const [t, teamsT] = await Promise.all([getTranslations("teamStats"), getTranslations("teams")]);
   // The map chosen stays a choice even when the period has none of its matches.
@@ -114,7 +118,10 @@ export default async function TeamStatsPage({ params, searchParams }: Params) {
             {t("empty")}
           </p>
         ) : (
-          <TeamStatsView slug={team.slug} stats={stats} />
+          <>
+            {findings && <StatsFindings slug={team.slug} findings={findings} />}
+            <TeamStatsView slug={team.slug} stats={stats} />
+          </>
         )}
       </section>
     </>

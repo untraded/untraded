@@ -1042,7 +1042,7 @@
     "drill": {
       "trade_timing": {
         "title": "Entraîne la sortie pour trader",
-        "how": "Sur des serveurs retake ou 5v5, sors juste après le contact de ton coéquipier, en une à deux secondes. Revois les rounds ci-dessus et note quand tu aurais pu sortir."
+        "how": "Sur des serveurs retake ou 5v5, sors juste après le contact de ton coéquipier, en une à deux secondes. Revois les rounds de cette priorité et note quand tu aurais pu sortir."
       },
       "prefire": {
         "title": "Prefire tes chemins",
@@ -2205,7 +2205,8 @@
     "few": "peu de rounds",
     "how": "Comment c'est calculé",
     "sites": "Réussite par site, côté T",
-    "sitesHint": "Rounds T selon le site de la pose, et la part gagnée.",
+    "sitesHint": "Rounds T gagnés selon le site de la pose. Sous {min} rounds, un taux est grisé.",
+    "sitesCaption": "Rounds T gagnés par carte (lignes) et par site de la pose (colonnes)",
     "site": {
       "A": "Site A",
       "B": "Site B",
@@ -2265,6 +2266,47 @@
       "force": "Force",
       "full": "Complet"
     }
+  },
+  "teamFindings": {
+    "work": "À travailler en équipe",
+    "strengths": "Ce qui marche",
+    "standout": "Ce qui ressort",
+    "workShort": "À travailler",
+    "over": "{days} derniers jours",
+    "matches": "{count, plural, one {# match} other {# matchs}}",
+    "situation": {
+      "side": "Côté {side} sur {map}",
+      "post_plant": "Post-plants en {site} sur {map}",
+      "retake": "Retakes en {site} sur {map}",
+      "pistol": "Rounds pistol",
+      "full_buys": "Achat complet contre achat complet"
+    },
+    "share": "<b>{rate} %</b> des rounds gagnés",
+    "against": {
+      "side": "contre {rate} % côté {side} sur les autres cartes",
+      "post_plant": "contre {rate} % après les autres poses",
+      "retake": "contre {rate} % sur les autres retakes",
+      "even": "contre 50 % entre équipes égales"
+    },
+    "gap": "Écart entre {low} et {high} points",
+    "see": "Voir les {count} rounds",
+    "more": "{count, plural, one {# autre point} other {# autres points}} dans les stats",
+    "allStats": "Toutes les stats",
+    "noWork": "Rien à travailler ne sort du hasard sur cette période.",
+    "noStrengths": "Aucun point fort ne sort du hasard sur cette période.",
+    "none": "Rien ne sort du hasard sur cette période : aucun écart n'est assez net pour en faire un sujet de travail.",
+    "compared": "{count, plural, one {# situation comparée} other {# situations comparées}}",
+    "empty": "Aucun match analysé où trois joueurs du roster ont joué ensemble, sur les {days} derniers jours.",
+    "few": "Pas encore assez de rounds pour dire ce qui ressort.",
+    "needs": "Il faut au moins {rounds} rounds d'une même situation, sur {matches} matchs.",
+    "closest": "Au plus près : {situation}, {rounds, plural, one {# round} other {# rounds}} et {matches, plural, one {# match} other {# matchs}}.",
+    "closestOthers": "Au plus près : {situation}. Il manque de quoi comparer : {others, plural, one {# autre round du même genre} other {# autres rounds du même genre}}, il en faut {min}.",
+    "send": "Envoyer un match",
+    "method": "Comment c'est choisi",
+    "methodAgainst": "Une carte, un post-plant ou un retake se compare aux autres rounds du même genre de l'équipe. Les rounds pistol et les achats complets face à face se comparent à 50 %, ce que gagnent deux équipes égales.",
+    "methodChance": "Un point n'apparaît que si l'écart dépasse ce que le hasard peut donner, compte tenu du nombre de situations comparées et des matchs qui se passent bien ou mal en entier. Entre cartes ou sites, il doit aussi dépasser {margin} points : certaines cartes avantagent un côté pour tout le monde. Un point qui n'est que le reflet d'un autre n'est pas montré.",
+    "methodOrder": "En premier, ce qui pèse le plus de rounds.",
+    "methodLink": "La méthode complète (en anglais)"
   },
   "teamRounds": {
     "title": "Rounds",

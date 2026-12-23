@@ -1571,6 +1571,8 @@ def build_teams(state: str) -> dict[str, dict[str, Any]]:
         member(3, 1, "Kestrel", "owner", "starter", 20) | {"steam_id": "76561190000000101"},
         member(3, 2, "Lark", "player", "starter", 18),
     ]
+    if state == "new":  # a team just made: nobody else yet, no match
+        harbor = [member(3, 0, "you", "owner", "starter", 0)]
     teams = {
         "northwind": (1, "Northwind", northwind, 41),
         "ashgrove": (2, "Ashgrove Academy", ashgrove, 61),
@@ -1590,7 +1592,7 @@ def build_teams(state: str) -> dict[str, dict[str, Any]]:
     }
 
 
-TEAM_STATES = ("owner", "coach", "viewer", "none", "coowner", "roles")
+TEAM_STATES = ("owner", "coach", "viewer", "none", "coowner", "roles", "new")
 TEAM_MODE = {"open": True}
 """`UNTRADED_TEAMS`, switched by `/mock/team-mode/<mode>`."""
 TEAMS: dict[str, dict[str, Any]] = build_teams("owner")
@@ -1903,14 +1905,16 @@ def team_overview(team: dict[str, Any]) -> dict[str, Any]:
 def team_matches_get(
     handler: Handler, team: dict[str, Any], page: str, rest: str | None, query: str
 ) -> None:
-    """`GET /teams/{slug}/matches[/{id}]`, `/overview`, `/stats` and `/rounds`, as in `apps/api`
-    (`team_matches.py`, `team_stats.py`, `team_rounds.py`)."""
+    """`GET /teams/{slug}/matches[/{id}]`, `/overview`, `/stats`, `/findings` and `/rounds`, as
+    in `apps/api` (`team_matches.py`, `team_stats.py`, `team_findings.py`, `team_rounds.py`)."""
     if not can(team, "matches.read"):
         return refused(handler, 403, "forbidden")
     if page == "overview" and rest is None:
         return handler.reply(200, team_overview(team))
     if page == "stats" and rest is None:
         return handler.reply(*team_stats(team, query))
+    if page == "findings" and rest is None:
+        return handler.reply(*team_findings(team, query))
     if page == "rounds" and rest is None:
         return handler.reply(*team_rounds(team, query))
     if page != "matches":
@@ -2071,6 +2075,17 @@ def stats_matches(
     )
 
 
+def tilt(map_: str, side: str, buy: str, enemy: str, plant: str) -> float:
+    """How much likelier a round of this kind is won, so that something stands out."""
+    if buy == "pistol":
+        return 0.08
+    odds = {("de_inferno", "T"): 0.1, ("de_dust2", "CT"): 0.35, ("de_train", "T"): 6.0}
+    odd = odds.get((map_, side), 1.0)
+    if side == "CT" and plant != "none":
+        odd *= 0.4
+    return odd * (6.0 if buy == enemy == "full" else 1.0)
+
+
 def drawn_rounds(m: dict[str, Any]) -> list[dict[str, Any]]:
     """A match's rounds from our side, always the same ones: the stats count them and the round
     list shows them, so that a number and its list agree here as in the API."""
@@ -2080,8 +2095,6 @@ def drawn_rounds(m: dict[str, Any]) -> list[dict[str, Any]]:
     us_score = them_score = 0
     found = []
     for n in range(1, (m["rounds_played"] or 0) + 1):
-        left = final[0] - us_score, final[1] - them_score
-        won = rng.random() < left[0] / (left[0] + left[1])
         side = "CT" if (ours == "A") == (n <= 12) else "T"
         if n in (1, 13):
             buy = enemy = "pistol"
@@ -2090,6 +2103,9 @@ def drawn_rounds(m: dict[str, Any]) -> list[dict[str, Any]]:
             enemy = rng.choices(BUYS[1:], [2, 1, 2, 8])[0]
         plant = rng.choices(["A", "B", "none", "unknown"], [30, 26, 43, 1])[0]
         alive = plant != "none"
+        odd = tilt(m["map"], side, buy, enemy, plant)
+        left = (final[0] - us_score) * odd, final[1] - them_score
+        won = rng.random() < left[0] / (left[0] + left[1])
         found.append(
             {
                 "match_id": m["id"],
@@ -2184,6 +2200,48 @@ def team_rounds(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]:
         "maps": maps,
         "permissions": review_permissions(team),
     }
+
+
+def team_findings(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]:
+    """`GET /teams/{slug}/findings`: the API's own statistics over the drawn rounds. Without the
+    API installed (`uv run`), an older API's answer: the site then shows no findings."""
+    try:
+        from untraded_api import team_findings as api
+    except ImportError:
+        return 404, {"detail": "Not Found"}
+    args = urllib.parse.parse_qs(query)
+    chosen = stats_matches(team, args)
+    if isinstance(chosen, str):
+        return 422, {"detail": chosen}
+    _, counted, pending = chosen
+    rows = []
+    rounds = [r for m in counted for r in drawn_rounds(m)]
+    for r in rounds:
+        of = [("team.buy", r["buy"], r["enemy_buy"])]
+        if r["side"] == "T":
+            of.append(("team.site_t", r["plant"], ""))
+        if r["plant"] != "none":
+            metric = "team.post_plant" if r["side"] == "T" else "team.retake"
+            of.append((metric, r["plant"], f"{r['us']}v{r['them']}"))
+        match = uuid.UUID(r["match_id"])
+        rows += [(match, r["map"], metric, key, sub, 1, int(r["won"])) for metric, key, sub in of]
+    said = api.read(api.pools_of(rows))
+    answer = api.TeamFindings(
+        map=args.get("map", [None])[0],
+        days=int(args.get("days", ["30"])[0]),
+        type=args.get("type", ["all"])[0],
+        matches=len(counted),
+        rounds=len(rounds),
+        pending=len(pending),
+        compared=said.compared,
+        work=said.work,
+        strengths=said.strengths,
+        closest=said.closest,
+        min_rounds=api.MIN_ROUNDS,
+        min_matches=api.MIN_MATCHES,
+        margin=api.MARGIN,
+    )
+    return 200, answer.model_dump(mode="json")
 
 
 def team_stats(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]:
@@ -2325,7 +2383,9 @@ def team_get(handler: Handler, path: str, query: str = "") -> bool:
             else:
                 refused(handler, 403, "forbidden")
             return True
-    if found := re.fullmatch(r"/teams/([^/]+)/(matches|overview|stats|rounds)(?:/([^/]+))?", path):
+    if found := re.fullmatch(
+        r"/teams/([^/]+)/(matches|overview|stats|findings|rounds)(?:/([^/]+))?", path
+    ):
         team = TEAMS.get(urllib.parse.unquote(found[1]).lower())
         if team is None or mine(team) is None:
             refused(handler, 404, "team_not_found")

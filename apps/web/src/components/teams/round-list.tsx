@@ -13,7 +13,7 @@ import { roundKey } from "@/lib/team-rounds";
 /** The columns of a wide list (56rem and more, a container query): result, match, round and score,
  * side, buys, first kill, plant, how it ended, tags and comments, chevron. */
 const COLUMNS =
-  "@4xl:grid-cols-[1.25rem_minmax(9.5rem,1.2fr)_5.5rem_2rem_minmax(8.5rem,1fr)_4.5rem_6.5rem_minmax(6rem,0.9fr)_minmax(4rem,1fr)_1rem] @4xl:items-center @4xl:gap-x-3";
+  "@4xl:grid-cols-[1.25rem_minmax(8.5rem,1.2fr)_5.5rem_2rem_minmax(9.25rem,0.9fr)_4.5rem_6.5rem_minmax(6rem,0.9fr)_minmax(2.25rem,1.1fr)_1rem] @4xl:items-center @4xl:gap-x-3";
 const TICK = "w-10 shrink-0";
 
 /** The column names of a wide list (hidden from screen readers: each row names its parts). */
@@ -73,6 +73,12 @@ export async function RoundRow({
   const date = shortDay(r.played_at, locale, timeZone);
   const result = r.won ? "win" : "loss";
   const reason = `reasons.${r.reason}`;
+  const buys = (names: "buys" | "buysShort") =>
+    t.rich("buyPair", {
+      ours: stats(`${names}.${r.buy}`),
+      theirs: stats(`${names}.${r.enemy_buy}`),
+      dim: (chunks) => <span className="text-muted-foreground">{chunks}</span>,
+    });
   const extra = r.tags.length > 0 || r.comments > 0;
   return (
     <li className="flex border-t border-line-soft first:border-t-0 has-[input:checked]:bg-highlight-soft">
@@ -132,13 +138,14 @@ export async function RoundRow({
             <span className="sr-only">, {t("side")} </span>
             {r.side}
           </span>
-          <span className="@4xl:truncate @4xl:text-[0.8125rem]">
+          <span className="@4xl:text-[0.8125rem]">
             <span className="sr-only">, {t("buys")} </span>
-            {t.rich("buyPair", {
-              ours: stats(`buys.${r.buy}`),
-              theirs: stats(`buys.${r.enemy_buy}`),
-              dim: (chunks) => <span className="text-muted-foreground">{chunks}</span>,
-            })}
+            {/* In full on a phone and for screen readers; the column takes the short names, which
+                fit it whole. */}
+            <span className="@4xl:sr-only">{buys("buys")}</span>
+            <span aria-hidden="true" className="whitespace-nowrap @max-4xl:hidden">
+              {buys("buysShort")}
+            </span>
           </span>
           <span className={cn("@4xl:text-[0.8125rem]", !r.opening && "@max-4xl:hidden")}>
             <span className={cn(r.opening && "@4xl:sr-only")}>

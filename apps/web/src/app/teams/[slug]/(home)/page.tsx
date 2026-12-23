@@ -4,11 +4,20 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { RosterLists } from "@/components/teams/roster-lists";
+import { HomeFindings } from "@/components/teams/findings";
+import { RosterNames } from "@/components/teams/roster-names";
 import { TeamMatchRow } from "@/components/teams/team-match-row";
 import { Panel } from "@/components/ui/panel";
-import { findTeamOverview, getMe, getTeam, type Team, type TeamOverview } from "@/lib/api";
-import { readsMatches, teamHref, validTeamParam } from "@/lib/teams";
+import {
+  findTeamFindings,
+  findTeamOverview,
+  getMe,
+  getTeam,
+  type Team,
+  type TeamOverview,
+} from "@/lib/api";
+import { HOME_DAYS } from "@/lib/team-findings";
+import { allows, readsMatches, teamHref, validTeamParam } from "@/lib/teams";
 
 type Params = { params: Promise<{ slug: string }> };
 
@@ -20,9 +29,10 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 /**
- * A team's home: its roster, and beside it its latest matches with its record over the last 30
- * days, from our side. Members, roles and invitations are on the members page; every match is on
- * the matches page.
+ * A team's home: what to work on before the next match and what works (`docs/team-findings.md`),
+ * each point opening on its rounds; then its latest matches with its record over the last 30 days,
+ * from our side, beside the roster in short. Members, roles and invitations are on the members
+ * page; every match is on the matches page.
  */
 export default async function TeamHome({ params }: Params) {
   const { slug } = await params;
@@ -31,13 +41,25 @@ export default async function TeamHome({ params }: Params) {
   if (!me) redirect("/");
   const team = await getTeam(slug);
   if (!team) redirect("/");
-  // The matches' panel, for a role that reads them; the page stands without it.
-  const overview = readsMatches(team.my_role.permissions)
-    ? await findTeamOverview(team.slug)
-    : null;
+  // For a role that reads the matches; the page stands without either.
+  const [overview, findings] = readsMatches(team.my_role.permissions)
+    ? await Promise.all([
+        findTeamOverview(team.slug),
+        findTeamFindings(team.slug, { map: null, days: HOME_DAYS, type: "all" }),
+      ])
+    : [null, null];
   return (
     <>
       <h1 className="mb-5 text-2xl font-semibold break-words md:text-[1.75rem]">{team.name}</h1>
+      {findings && (
+        <div className="mb-4 grid gap-4 lg:items-start lg:has-[>:nth-child(2)]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+          <HomeFindings
+            slug={team.slug}
+            findings={findings}
+            sends={allows(team.my_role.permissions, "matches.upload")}
+          />
+        </div>
+      )}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start">
         {overview && <Recent team={team} overview={overview} />}
         <Panel
@@ -50,9 +72,8 @@ export default async function TeamHome({ params }: Params) {
               {t("members")}
             </Link>
           }
-          flush
         >
-          <RosterLists team={team} meSteamId={me.steam_id} />
+          <RosterNames team={team} meSteamId={me.steam_id} />
         </Panel>
       </div>
     </>
@@ -84,7 +105,7 @@ async function Recent({ team, overview }: { team: Team; overview: TeamOverview }
       flush
     >
       {overview.recent.length === 0 ? (
-        <p className="max-w-prose px-4 py-3 text-sm text-muted-foreground">{t("noMatches")}</p>
+        <p className="max-w-prose px-3.5 py-3 text-sm text-muted-foreground">{t("noMatches")}</p>
       ) : (
         <>
           <ul className="@container">
@@ -92,7 +113,7 @@ async function Recent({ team, overview }: { team: Team; overview: TeamOverview }
               <TeamMatchRow key={match.id} slug={team.slug} match={match} recent={false} />
             ))}
           </ul>
-          <p className="border-t border-line-soft px-4 py-2.5 text-[0.8125rem]">
+          <p className="border-t border-line-soft px-3.5 py-2.5 text-[0.8125rem]">
             <Link
               href={teamHref(team.slug, "matches")}
               className="underline decoration-muted-foreground underline-offset-3 hover:decoration-foreground"
@@ -101,7 +122,7 @@ async function Recent({ team, overview }: { team: Team; overview: TeamOverview }
             </Link>
           </p>
           {counted === 0 && (
-            <p className="px-4 pb-3 text-xs text-muted-foreground">
+            <p className="px-3.5 pb-3 text-xs text-muted-foreground">
               {t("recordNone", { days: record.days })}
             </p>
           )}

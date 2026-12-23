@@ -127,19 +127,35 @@ async function comingMatches(me: Me) {
   return onTheWay(matches?.items ?? [], uploads?.items ?? []);
 }
 
+/** Whether the page has its own way to the FACEIT matches to import, for a player who linked the
+ * extension: the ways in before the first session, then the next step of the first priorities. */
+async function importOffered(): Promise<boolean> {
+  const [sessions, matches] = await Promise.all([findSessions(0), findMatches(0)]);
+  if (sessions === null) return false;
+  const latest = sessions.items[0];
+  if (!latest) return true;
+  const report = await findSession(latest.id);
+  if (report?.reference.kind !== "none") return false;
+  const { reference } = report;
+  const need = { matches: reference.min_matches, rounds: reference.min_rounds };
+  return countdown(matches?.items ?? [], new Date(), need)?.mode === "faceit";
+}
+
 /** The FACEIT matches left to import, for a player who linked the extension: counted by the
  * browser, so that the page never waits for FACEIT. */
 async function Reminder() {
   const extension = await findExtension();
   if (!extension?.enabled || !extension.linked_at) return null;
-  const [t, uploads, locale] = await Promise.all([
+  const [t, uploads, offered, locale] = await Promise.all([
     getTranslations("start"),
     findUploads(),
+    importOffered(),
     getLocale() as Promise<Locale>,
   ]);
   return (
     <FaceitReminder
       arrived={(uploads?.items ?? []).map((u) => `${u.upload_id}:${u.state}`).join()}
+      offered={offered}
       locale={locale}
       labels={{ count: t.raw("toImport") as PluralLabel, onComputer: t("toImportComputer") }}
     />

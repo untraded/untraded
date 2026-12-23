@@ -22,13 +22,17 @@ METRICS = ("team.buy", "team.post_plant", "team.retake", "team.site_t")
 ROUND_TICKS = 6000
 
 
-def _round(rng: random.Random, n: int, score: dict[str, int]) -> dict[str, Any]:
+def _round(
+    rng: random.Random, n: int, score: dict[str, int], ct_wins: float | None
+) -> dict[str, Any]:
     start = n * 10_000
     end = start + rng.randint(2000, ROUND_TICKS)
     winner = rng.choice(["A", "B"]) if rng.random() > 0.05 else None
+    ct = "A" if n <= 12 else "B"
+    if winner and ct_wins is not None:
+        winner = ct if rng.random() < ct_wins else "B" if ct == "A" else "A"
     if winner:
         score[winner] += 1
-    ct = "A" if n <= 12 else "B"
     planted = rng.random() < 0.6
     late = planted and rng.random() < 0.15
     plant = None
@@ -59,12 +63,18 @@ def _round(rng: random.Random, n: int, score: dict[str, int]) -> dict[str, Any]:
 
 
 def add_rounds(
-    db: psycopg.Connection[Any], match_id: str, sides: dict[str, list[int]], seed: int, rounds: int
+    db: psycopg.Connection[Any],
+    match_id: str,
+    sides: dict[str, list[int]],
+    seed: int,
+    rounds: int,
+    ct_wins: float | None = None,
 ) -> None:
-    """Draws the match's rounds and writes them with their team metrics."""
+    """Draws the match's rounds and writes them with their team metrics. `ct_wins`: how often the
+    CTs win a round (either team alike when not given)."""
     rng = random.Random(seed)
     score = {"A": 0, "B": 0}
-    drawn = [_round(rng, n, score) for n in range(1, rounds + 1)]
+    drawn = [_round(rng, n, score, ct_wins) for n in range(1, rounds + 1)]
     teams = pl.DataFrame(
         [{"steamid": s, "team": t} for t, steam_ids in sides.items() for s in steam_ids]
     )

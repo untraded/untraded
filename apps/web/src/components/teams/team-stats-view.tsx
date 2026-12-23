@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Fragment, type ReactNode } from "react";
@@ -12,6 +13,7 @@ import type {
   TakeCount,
   TakeMap,
   TeamPlantBlock,
+  TeamSiteRow,
   TeamStats,
 } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -194,13 +196,84 @@ async function PlantPanel({
   );
 }
 
-/** Our buys (rows) against theirs (columns): the rate and "won of rounds", which opens the list of
- * those rounds. A rate on fewer than `MIN_ROUNDS` rounds stays pale, as in the lines above. */
-async function AgainstBuys({ economy, rounds }: { economy: BuyRow[]; rounds: RoundsOf }) {
+/** One cell of a table of rates: the rate over "won/rounds", which opens the list of those rounds. A
+ * rate on fewer than `MIN_ROUNDS` rounds stays pale, as in the lines of the other panels. */
+async function RateCell({ count, href }: { count: RoundCount | undefined; href: string | null }) {
   const [t, locale] = await Promise.all([
     getTranslations("teamStats"),
     getLocale() as Promise<Locale>,
   ]);
+  if (!count || count.rounds === 0) {
+    return <td className="px-1 py-1 text-right text-muted-foreground">–</td>;
+  }
+  const enough = count.rounds >= MIN_ROUNDS;
+  return (
+    <td className="px-1 py-1 text-right">
+      <span className={cn("block", enough ? "font-semibold" : "text-muted-foreground")}>
+        {percentOf(rate(count), locale)}
+      </span>
+      <span className="block text-xs text-muted-foreground">
+        <CountLink href={href} rounds={count.rounds} title={t("seeRounds")}>
+          <span aria-hidden="true">
+            {count.won}/{count.rounds}
+          </span>
+          <span className="sr-only">{t("won", { won: count.won, rounds: count.rounds })}</span>
+        </CountLink>
+        {!enough && <span className="sr-only">{`, ${t("few")}`}</span>}
+      </span>
+    </td>
+  );
+}
+
+/** The team's T rounds by map (rows) and site of the plant (columns). The rounds planted on no
+ * named site only have a column when there are some. */
+async function SitesTable({ sites, rounds }: { sites: TeamSiteRow[]; rounds: RoundsOf }) {
+  const t = await getTranslations("teamStats");
+  const maps = [...new Set(sites.map((s) => s.map))];
+  const columns = (["A", "B", "none", "unknown"] as const).filter(
+    (site) => site !== "unknown" || sites.some((s) => s.site === site && s.rounds > 0),
+  );
+  return (
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a region that may scroll sideways must be reachable by keyboard
+    <section aria-label={t("sites")} tabIndex={0} className="overflow-x-auto">
+      <table className="w-full table-fixed text-sm tabular-nums">
+        <caption className="sr-only">{t("sitesCaption")}</caption>
+        <thead>
+          <tr className="text-xs text-muted-foreground">
+            <th scope="col" className="w-[4.75rem] py-1 text-left font-medium sm:w-[6.5rem]">
+              {t("map")}
+            </th>
+            {columns.map((site) => (
+              <th key={site} scope="col" className="px-1 py-1 text-right align-bottom font-medium">
+                {t(`site.${site}`)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {maps.map((map) => (
+            <tr key={map} className="border-t border-line-soft">
+              <th scope="row" className="py-1 text-left font-medium break-words">
+                {mapName(map)}
+              </th>
+              {columns.map((site) => (
+                <RateCell
+                  key={site}
+                  count={sites.find((s) => s.map === map && s.site === site)}
+                  href={rounds({ map, side: "T", plant: site })}
+                />
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/** Our buys (rows) against theirs (columns). */
+async function AgainstBuys({ economy, rounds }: { economy: BuyRow[]; rounds: RoundsOf }) {
+  const t = await getTranslations("teamStats");
   const buys = crossedBuys(economy);
   if (buys.length === 0) return null;
   return (
@@ -231,43 +304,13 @@ async function AgainstBuys({ economy, rounds }: { economy: BuyRow[]; rounds: Rou
                   <th scope="row" className="py-1 text-left font-medium">
                     {t(`buysShort.${buy}`)}
                   </th>
-                  {buys.map((enemy) => {
-                    const count = row?.against?.find((a) => a.buy === enemy);
-                    if (!count || count.rounds === 0) {
-                      return (
-                        <td key={enemy} className="px-1 py-1 text-right text-muted-foreground">
-                          –
-                        </td>
-                      );
-                    }
-                    const enough = count.rounds >= MIN_ROUNDS;
-                    return (
-                      <td key={enemy} className="px-1 py-1 text-right">
-                        <span
-                          className={cn(
-                            "block",
-                            enough ? "font-semibold" : "text-muted-foreground",
-                          )}
-                        >
-                          {percentOf(rate(count), locale)}
-                        </span>
-                        <span className="block text-xs text-muted-foreground">
-                          <CountLink
-                            href={rounds({ buy, enemyBuy: enemy })}
-                            rounds={count.rounds}
-                            title={t("seeRounds")}
-                          >
-                            <span aria-hidden="true">
-                              {count.won}/{count.rounds}
-                            </span>
-                            <span className="sr-only">
-                              {t("won", { won: count.won, rounds: count.rounds })}
-                            </span>
-                          </CountLink>
-                        </span>
-                      </td>
-                    );
-                  })}
+                  {buys.map((enemy) => (
+                    <RateCell
+                      key={enemy}
+                      count={row?.against?.find((a) => a.buy === enemy)}
+                      href={rounds({ buy, enemyBuy: enemy })}
+                    />
+                  ))}
                 </tr>
               );
             })}
@@ -484,31 +527,27 @@ async function TakeTiming({
   );
 }
 
-async function TakeMapBlock({ take }: { take: TakeMap }) {
+/** One map of the takes, folded: its name with its T rounds, then its sites. The browser keeps one
+ * open at a time (the same `name`). A map whose every match still waits for its metrics says so. */
+async function TakeMapBlock({ take, open }: { take: TakeMap; open: boolean }) {
   const [t, locale] = await Promise.all([
     getTranslations("teamStats"),
     getLocale() as Promise<Locale>,
   ]);
-  // Every match of the map still waits for its metrics: the page counts them as pending.
-  if (take.rounds === 0) {
-    return (
-      <div>
-        <Sub>
-          <span className="text-foreground">{mapName(take.map)}</span>
-        </Sub>
-        <p className="text-sm text-muted-foreground">{t("takesPending")}</p>
-      </div>
-    );
-  }
+  if (take.rounds === 0) return <TakeMapNote map={take.map}>{t("takesPending")}</TakeMapNote>;
   return (
-    <div>
-      <Sub>
-        <span className="text-foreground">{mapName(take.map)}</span>
-        <span className="tabular-nums">
-          {` · ${t("takesMap", { rounds: take.rounds, rate: percentOf(rate(take), locale) })}`}
+    <details name="takes" open={open} className="group border-t border-line-soft first:border-t-0">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2.5 px-3.5 py-1.5 text-sm select-none hover:bg-muted [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden="true"
+          className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
+        />
+        <h3 className="font-semibold">{mapName(take.map)}</h3>
+        <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+          {t("takesMap", { rounds: take.rounds, rate: percentOf(rate(take), locale) })}
         </span>
-      </Sub>
-      <ul>
+      </summary>
+      <ul className="max-w-3xl px-3.5 pb-3 sm:pl-10">
         {take.sites.map((s) => {
           const site = t(`take.${s.site}`);
           return (
@@ -520,33 +559,44 @@ async function TakeMapBlock({ take }: { take: TakeMap }) {
           );
         })}
       </ul>
+    </details>
+  );
+}
+
+/** A map without takes to show, and why. */
+function TakeMapNote({ map, children }: { map: string; children: ReactNode }) {
+  return (
+    <div className="flex min-h-10 flex-wrap items-center gap-x-2.5 border-t border-line-soft px-3.5 py-1.5 text-sm first:border-t-0 sm:pl-10">
+      <h3 className="font-semibold">{mapName(map)}</h3>
+      <p className="ml-auto text-xs text-muted-foreground">{children}</p>
     </div>
   );
 }
 
-/** T takes per map (E10a): the site taken, before or after 0:40, with smokes. A map without
- * zones gets a line saying so, not a block. */
+/** T takes per map (E10a): the site taken, before or after 0:40, with smokes. One map is open at a
+ * time, first the one with the most T rounds. A map without zones gets a line saying so. */
 async function TakesPanel({ takes, unavailable }: { takes: TakeMap[]; unavailable: string[] }) {
   const t = await getTranslations("teamStats");
+  const most = takes.reduce<TakeMap | null>(
+    (best, take) => (take.rounds > (best?.rounds ?? 0) ? take : best),
+    null,
+  );
   return (
-    <Panel title={t("takes")} aside={<How metric="team.take_t" of={t("takes")} />}>
-      <p className="mb-2 max-w-prose text-xs text-muted-foreground">
+    <Panel title={t("takes")} aside={<How metric="team.take_t" of={t("takes")} />} flush>
+      <p className="max-w-prose px-3.5 pt-3 pb-2 text-xs text-muted-foreground">
         {t("takesHint", { min: TAKE_MIN_ROUNDS })}
       </p>
       {takes.length === 0 && unavailable.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("noRounds")}</p>
+        <p className="px-3.5 pb-3 text-sm text-muted-foreground">{t("noRounds")}</p>
       ) : (
-        <div className="grid gap-x-8 lg:grid-cols-2">
+        <div className="border-t border-line-soft">
           {takes.map((take) => (
-            <TakeMapBlock key={take.map} take={take} />
+            <TakeMapBlock key={take.map} take={take} open={take === most} />
           ))}
           {unavailable.map((map) => (
-            <div key={map}>
-              <Sub>
-                <span className="text-foreground">{mapName(map)}</span>
-              </Sub>
-              <p className="text-sm text-muted-foreground">{t("takesUnavailable")}</p>
-            </div>
+            <TakeMapNote key={map} map={map}>
+              {t("takesUnavailable")}
+            </TakeMapNote>
           ))}
         </div>
       )}
@@ -559,33 +609,18 @@ async function TakesPanel({ takes, unavailable }: { takes: TakeMap[]; unavailabl
  * not kept, only how many per match; and the trades count deaths. */
 export async function TeamStatsView({ slug, stats }: { slug: string; stats: TeamStats }) {
   const t = await getTranslations("teamStats");
-  const maps = [...new Set(stats.sites.map((s) => s.map))];
   const rounds = countedIn(slug, stats);
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title={t("sites")} aside={<How metric="team.site_t" of={t("sites")} />}>
-          <p className="mb-2 text-xs text-muted-foreground">{t("sitesHint")}</p>
-          {maps.length === 0 ? (
+          <p className="mb-2 text-xs text-muted-foreground">
+            {t("sitesHint", { min: MIN_ROUNDS })}
+          </p>
+          {stats.sites.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("noRounds")}</p>
           ) : (
-            maps.map((map) => (
-              <div key={map}>
-                <Sub>{mapName(map)}</Sub>
-                <ul>
-                  {stats.sites
-                    .filter((s) => s.map === map)
-                    .map((s) => (
-                      <RateRow
-                        key={s.site}
-                        name={t(`site.${s.site}`)}
-                        count={s}
-                        href={rounds({ map, side: "T", plant: s.site })}
-                      />
-                    ))}
-                </ul>
-              </div>
-            ))
+            <SitesTable sites={stats.sites} rounds={rounds} />
           )}
         </Panel>
         <Panel title={t("economy")} aside={<How metric="team.buy" of={t("economy")} />}>

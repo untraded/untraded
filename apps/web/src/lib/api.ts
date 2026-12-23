@@ -539,6 +539,49 @@ export interface TeamStats {
   takes_unavailable?: string[];
 }
 
+/** A kind of round of a team, which its round list can show by itself. */
+export interface TeamSituation extends RoundCount {
+  kind: "side" | "post_plant" | "retake" | "pistol" | "full_buys";
+  /** Null for pistols and full buys, which are of every map of the selection. */
+  map: string | null;
+  side: "CT" | "T" | null;
+  site: "A" | "B" | null;
+  matches: number;
+}
+
+/** A situation whose share of rounds won stands clear of what it is compared with: the team's
+ * other rounds of the same kind, or 50 % (`even`). */
+export interface TeamFinding extends TeamSituation {
+  against: "same_kind" | "even";
+  /** 0 for `even`. */
+  others_rounds: number;
+  others_won: number;
+  /** The interval of the gap, -1 to 1, widened for the number of situations compared. */
+  gap: [number, number];
+}
+
+/** What stands out in a team's rounds (`GET /teams/{slug}/findings`, `docs/team-findings.md`). */
+export interface TeamFindings {
+  map: string | null;
+  days: number;
+  type: TeamMatchType;
+  matches: number;
+  rounds: number;
+  /** Matches that would count but whose team metrics are not written yet. */
+  pending: number;
+  /** The situations with enough rounds to be compared. */
+  compared: number;
+  /** What weighs most first. */
+  work: TeamFinding[];
+  strengths: TeamFinding[];
+  /** The situation nearest to being compared, when none can be. */
+  closest: (TeamSituation & { others_rounds: number | null }) | null;
+  min_rounds: number;
+  min_matches: number;
+  /** What a gap between maps or sites must exceed, 0 to 1. */
+  margin: number;
+}
+
 /** What a team's round list keeps (`lib/team-rounds.ts` reads it from the address); `null` keeps
  * everything. */
 export interface RoundFilters {
@@ -1382,6 +1425,16 @@ export const getTeamStats = (
   const query = new URLSearchParams({ days: String(filters.days), type: filters.type });
   if (filters.map) query.set("map", filters.map);
   return apiGet<TeamStats>(`/teams/${encodeURIComponent(slug)}/stats?${query}`);
+};
+/** What stands out in a team's rounds, which its pages stand without: `null` on any failure, an API
+ * that predates it included. */
+export const findTeamFindings = (
+  slug: string,
+  filters: { map: string | null; days: number; type: TeamMatchType },
+) => {
+  const query = new URLSearchParams({ days: String(filters.days), type: filters.type });
+  if (filters.map) query.set("map", filters.map);
+  return apiGetOptional<TeamFindings>(`/teams/${encodeURIComponent(slug)}/findings?${query}`);
 };
 /** A team's rounds over its matches, read in pages of `TEAM_ROUND_PAGE`. */
 export const TEAM_ROUND_PAGE = 50;
