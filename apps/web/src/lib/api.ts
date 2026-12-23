@@ -745,6 +745,9 @@ export interface SessionSummary {
   headlines: Comparison[];
   /** Its matches, in the order played. */
   maps: PlayedMap[];
+  /** The modes of its matches (`premier`, `faceit`...), the most played first. Absent from an API
+   * that predates them. */
+  modes?: string[];
   /** Its first priority; `null` when no rule fired. */
   top_priority: TopPriority | null;
 }
@@ -838,8 +841,12 @@ export interface SessionReport extends SessionSummary {
   other_findings: Advice[];
   follow_up: FollowUp[];
   reference: {
-    /** `self`, `level` (players of the same rating band) or `none`. */
+    /** `self`, `level` (players of the same level in the session's mode) or `none`. */
     kind: "self" | "level" | "none";
+    /** The modes of the reference's matches: the session's own when they are enough, several when
+     * it mixes them. Empty when not known (a report computed before they were noted); absent from
+     * an API that predates them. */
+    modes?: string[];
     level_low: number | null;
     level_high: number | null;
     since: string;

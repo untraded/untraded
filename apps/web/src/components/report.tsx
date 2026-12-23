@@ -10,7 +10,7 @@ import { type GapRow, MetricGaps } from "@/components/metric-gaps";
 import { NotificationsOffer } from "@/components/notifications/notifications-offer";
 import { PositionRuler, RulerLegend } from "@/components/position-ruler";
 import { Priorities } from "@/components/priorities";
-import { describeReference } from "@/components/reference";
+import { describeReference, sessionModes } from "@/components/reference";
 import { ResultBadge } from "@/components/result-badge";
 import { SESSION_MATCHES_ID } from "@/components/session-context";
 import { Panel } from "@/components/ui/panel";
@@ -68,11 +68,14 @@ export async function Report({
   const formulas = await getTranslations("formulas");
   const advice = await getTranslations("advice");
   const columns = await getTranslations("matches");
+  const matchText = await getTranslations("match");
   const locale = (await getLocale()) as Locale;
   const timeZone = await getTimeZone();
   const tone = pickTone((await cookies()).get(TONE_COOKIE)?.value);
   const { reference } = report;
-  const named = await describeReference(reference, locale);
+  const named = await describeReference(reference, locale, report.modes);
+  const modes = await sessionModes(report.modes, locale);
+  const mixed = (report.modes?.length ?? 0) > 1;
 
   // The matches the evidence comes from, to draw their rounds. One that fails to load leaves its
   // evidence as a plain list of rounds rather than breaking the report.
@@ -198,6 +201,7 @@ export async function Report({
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-[0.9375rem] text-muted-foreground">
           <span>{dateRange(report.started_at, report.ended_at, locale, timeZone)}</span>
           <span>{t("count", { matches: report.matches, rounds: report.rounds })}</span>
+          {modes && <span>{modes}</span>}
           <span className="font-semibold text-foreground">
             {t("recordLong", { wins: report.wins, losses: report.losses, ties: report.ties })}
           </span>
@@ -300,6 +304,10 @@ export async function Report({
                       </span>
                       <ResultBadge result={match.my_result} status={match.status} />
                       <span className="col-span-2 text-xs text-muted-foreground">
+                        {/* The header names the mode of a session that has only one. */}
+                        {mixed &&
+                          matchText.has(`modes.${match.mode}`) &&
+                          `${matchText(`modes.${match.mode}`)}, `}
                         {columns("kd")} {killDiff(match.my_line, locale)},{" "}
                         {columns(match.my_line?.untraded == null ? "level" : "urating")}{" "}
                         {number(match.my_line?.untraded ?? match.my_line?.level, locale, 2)}

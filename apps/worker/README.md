@@ -76,7 +76,7 @@ after a new replay format or a new win-probability model. Both log and skip a ma
   and swings. Written by the parse (a failure there leaves the analysis standing), and by
   `untraded-worker replays`.
 - `retry.py`: `untraded-worker retry-failed`, the failed matches put back in the queue from their last dead download or parse, attempts reset. A parse needs its raw demo: once the retention deleted it, the match stays failed (logged).
-- `spread.py`: `untraded-worker backfill-spread`, fills `play_session_metric.reference_p10` and `reference_p90` of the sessions written before migration 0015, from their stored reference window (the player's own matches, read from the Parquet tables) or their level band. It recomputes no session, so none changes its id; it never overwrites a spread, marks each session it has visited (`params.min_spread_matches`) so that it ends by visiting nothing, and can be run again. It recomputes `level_reference` first; that recomputation holds an advisory lock, so it waits for the worker's own hourly one instead of failing on the primary key.
+- `spread.py`: `untraded-worker backfill-spread`, fills `play_session_metric.reference_p10` and `reference_p90` of the sessions written before migration 0015, from their stored reference window (the player's own matches, read from the Parquet tables) or their level band. It recomputes no session; it never overwrites a spread, marks each session it has visited (`params.min_spread_matches`) so that it ends by visiting nothing, and can be run again. It recomputes `level_reference` first; that recomputation holds an advisory lock, so it waits for the worker's own hourly one instead of failing on the primary key.
 - `team_stats.py`: `untraded-worker backfill-team-stats`, writes `team_metric_value` (migration 0020) for the ready matches without the current version of `team.buy` (or, on a map with a zone table, of `team.take_t`), from their canonical Parquet tables derived again. Nothing else is recomputed (no session changes its id); a visited match's team rows are replaced whole, and it can be run again.
 - `reanalyze.py`: `untraded-worker reanalyze [--force]`, the matches parsed before analysed again from their Parquet tables (derived tables, metrics, replays, SQL rows), and their players' sessions queued again: after an update that adds metrics or versions. Without `--force`, only the matches missing the current `rating.untraded`. Also how `credit.py` reaches the matches of an older version: run `--force` once after updating, and it withdraws the access and sessions they should no longer give.
 - `demo.py`: `untraded-worker import-demo <dir> [--name] [--consent-version]`, the demo account (`76561190000100001`, out of the references by level): its user (created as an invited account signing in once, with a consent to analysis only and no source) and the anonymized matches of `untraded demo build`, loaded as the parse job would; again, it skips the loaded ones.
@@ -87,9 +87,11 @@ after a new replay format or a new win-probability model. Both log and skip a ma
 - `sessions.py`: the `session` job (`{"steam_id": ..., "match_id": ...}`). Matches with at most
   one hour between the end of one and the start of the next form a session; a match that joins
   two sessions merges them. Its report (`play_session_metric`) compares it with the player's
-  30 days before (`untraded.reference`), recomputed from the Parquet tables. A match is also in
-  the reference of the sessions of the 30 days after it: when it arrives late (a demo sent days
-  later), those sessions are recomputed too.
+  30 days before (`untraded.reference`), recomputed from the Parquet tables: those of the
+  session's mode when they are enough, else of every mode, else its level in that mode
+  (`docs/advice.md`, "References"). Computed again with the same matches, it keeps its id. A match
+  is also in the reference of the sessions of the 30 days after it: when it arrives late (a demo
+  sent days later), those sessions are recomputed too.
 - `advice.py`: the session's findings, right after its report: the rules of `untraded.advice`
   against the same reference, every finding kept (the three priorities, numbered 1 to 3, then the
   others from 4), each event with its `demo_gototick`.

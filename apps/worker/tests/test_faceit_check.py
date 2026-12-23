@@ -264,6 +264,54 @@ def test_a_verified_match_gets_its_players_elo(db: psycopg.Connection[Any]) -> N
     assert fake.calls == []
 
 
+@pytest.mark.db
+@pytest.mark.parametrize(
+    ("kind", "band", "consents", "queued"),
+    [
+        ("none", 2000, True, 1),
+        ("none", 1000, True, 0),
+        ("self", 2000, True, 0),
+        ("none", 2000, False, 0),
+    ],
+    ids=["no-reference", "band-not-published", "has-a-reference", "consent-withdrawn"],
+)
+def test_a_verified_match_queues_the_reports_left_without_a_reference(
+    db: psycopg.Connection[Any], kind: str, band: int, consents: bool, queued: int
+) -> None:
+    match_id = faceit_match(db)
+    if not consents:
+        db.execute(
+            "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
+            "SELECT id, '2', false, false, 'test' FROM app_user WHERE steam_id = %s",
+            (STEAM,),
+        )
+    db.execute("TRUNCATE level_reference")
+    db.execute(
+        "INSERT INTO metric_definition (metric_id, version, name, unit, kind, params, doc) "
+        "VALUES ('base.kills', '1.0.0', 'Kills', 'count', 'value', '{}', '') "
+        "ON CONFLICT DO NOTHING"
+    )
+    db.execute(
+        "INSERT INTO level_reference (mode, band_low, band_high, used_low, used_high, metric_id, "
+        "version, basis, value, player_matches, players, rounds) "
+        "VALUES ('faceit', %s, %s, %s, %s, 'base.kills', '1.0.0', 'per_round', 0.7, 300, 30, 1)",
+        (band, band + 250, band, band + 250),
+    )
+    db.execute(
+        "WITH s AS (INSERT INTO play_session (steam_id, started_at, ended_at, matches, rounds, "
+        "reference_from, reference_to, reference_matches, reference_rounds, enough, params, "
+        "reference_kind) VALUES (%s, now(), now(), 1, 20, current_date, current_date, 0, 0, "
+        "%s, '{}', %s) RETURNING id) "
+        "INSERT INTO play_session_match (session_id, match_id) SELECT id, %s FROM s",
+        (STEAM, kind != "none", kind, match_id),
+    )
+    fake = FakeFaceit(stats_of_the_match(), {STEAM: 2100, STEAM + 1: 2400})
+    faceit_check.Checker(db, fake).run()  # type: ignore[arg-type]
+    jobs = db.execute("SELECT payload FROM job WHERE kind = 'session'").fetchall()
+    payload = {"steam_id": str(STEAM), "match_id": str(match_id), "follow": False}
+    assert [p for (p,) in jobs] == [payload] * queued
+
+
 LEVEL_ROWS = """
 SELECT count(*) FROM match_player mp JOIN player p ON p.steam_id = mp.steam_id
 WHERE mp.steam_id = %s AND mp.faceit_elo > 0 AND NOT p.benchmark_opt_out

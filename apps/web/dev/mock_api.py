@@ -549,6 +549,21 @@ SCENARIOS: dict[int, tuple[int, int, bool]] = {
     5: (6, 140, False),
 }
 
+# The modes of a session's matches (repeated in turn), then those of its reference: n -> (session,
+# reference). The default is Premier against Premier.
+# 0: FACEIT against its level; 1: FACEIT against the player's FACEIT matches; 2: FACEIT with too few
+# of them, so against every mode; 3: FACEIT with no reference; 4: a session that mixes modes; 6: a
+# report computed before the modes were noted (none given); 7: scrims against scrims.
+SESSION_MODES: dict[int, tuple[list[str], list[str]]] = {
+    0: (["faceit"], ["faceit"]),
+    1: (["faceit"], ["faceit"]),
+    2: (["faceit"], ["faceit", "premier"]),
+    3: (["faceit"], []),
+    4: (["premier", "faceit"], ["faceit", "premier"]),
+    6: (["premier"], []),
+    7: (["scrim"], ["scrim"]),
+}
+
 # The key figures follow a slow improvement (the newest session first), so the progress page
 # draws something readable: (newest value, oldest value, noise, newest reference, oldest one).
 HEADLINE_TREND = {
@@ -620,6 +635,9 @@ def build_sessions() -> list[dict[str, Any]]:
         start += size
         if not group:
             break
+        modes, reference_modes = SESSION_MODES.get(n, (["premier"], ["premier"]))
+        for i, match in enumerate(group):
+            match["mode"] = modes[i % len(modes)]
         enough = KINDS[n] != "none"
         rounds = sum(m["rounds_played"] for m in group)
         values = with_cases([headline(comparison(m, enough), n, enough) for m in METRICS], rounds)
@@ -638,18 +656,20 @@ def build_sessions() -> list[dict[str, Any]]:
                 "losses": len(group) - wins,
                 "ties": 0,
                 "enough": enough,
+                "modes": modes,
                 "headlines": [v for h in HEADLINES for v in values if v["metric_id"] == h],
                 "_values": values,
                 "_matches": group,
                 "_kind": KINDS[n],
                 "_reference_matches": ref_matches,
+                "_reference_modes": reference_modes,
             }
         )
     return found
 
 
 SESSIONS = build_sessions()
-PUBLIC = {"_values", "_matches", "_kind", "_reference_matches"}
+PUBLIC = {"_values", "_matches", "_kind", "_reference_matches", "_reference_modes"}
 
 
 def summary(session: dict[str, Any]) -> dict[str, Any]:
@@ -678,6 +698,7 @@ def summary(session: dict[str, Any]) -> dict[str, Any]:
 def report(n: int) -> dict[str, Any]:
     session = SESSIONS[n]
     kind = session["_kind"]
+    faceit = session["_reference_modes"] == ["faceit"]
     previous = SESSIONS[n + 1] if n + 1 < len(SESSIONS) else None
     history = list(reversed(SESSIONS[n : n + 5]))
     follow = []
@@ -704,8 +725,9 @@ def report(n: int) -> dict[str, Any]:
     return summary(session) | {
         "reference": {
             "kind": kind,
-            "level_low": 15000 if kind == "level" else None,
-            "level_high": 22500 if kind == "level" else None,
+            "modes": session["_reference_modes"],
+            "level_low": (1750 if faceit else 15000) if kind == "level" else None,
+            "level_high": (2500 if faceit else 22500) if kind == "level" else None,
             "since": "2026-09-20",
             "until": "2026-10-19",
             "matches": session["_reference_matches"],

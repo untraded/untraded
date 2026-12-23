@@ -243,7 +243,7 @@ def test_a_recomputed_or_grown_session_is_not_reported_again(db: Any) -> None:
     add_device(db, user)
     session, matches = add_session(db, CLOSE_AFTER + dt.timedelta(minutes=1))
     run(db, job_of())
-    # `reanalyze --force`: the session is written again, with a new id, and a late match joins.
+    # A late match joins the session: it is written again, with a new id.
     db.execute("DELETE FROM play_session WHERE id = %s", (session,))
     again, _more = add_session(db, CLOSE_AFTER + dt.timedelta(minutes=1), 1)
     db.execute("INSERT INTO play_session_match VALUES (%s, %s)", (again, matches[0]))

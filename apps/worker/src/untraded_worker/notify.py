@@ -15,7 +15,7 @@ player's latest session, if:
 - nothing of the player is still on its way (a match of their sources being downloaded or
   parsed, a `session` job waiting): the job comes back `RECHECK` later, `MAX_WAITS` times at most;
 - no message already went to that channel for a session holding one of its matches: a session
-  recomputed (a new id) or grown by a late match is not reported twice (`notification_sent`).
+  recomputed or grown by a late match (a new id) is not reported twice (`notification_sent`).
 
 The text is in the player's language, neutral: how many matches, how many priorities, and the
 title of the first one (`LABELS`); no other player is named. The link is the session's report:

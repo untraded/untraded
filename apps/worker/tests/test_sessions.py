@@ -16,13 +16,14 @@ import pytest
 from untraded import reference
 from untraded.advice import Finding
 from untraded.metrics import REGISTRY
-from untraded_worker import advice, queue, spread
+from untraded_worker import advice, faceit_check, queue, spread
 from untraded_worker.analysis import Analysis
 from untraded_worker.load import load_match
 from untraded_worker.sessions import (
     PlayedMatch,
     SessionJob,
     later_sessions,
+    one_mode,
     queue_sessions,
     session_of,
 )
@@ -38,7 +39,10 @@ def at(hours: float, minutes: float = 40, days: int = 0) -> tuple[dt.datetime, d
 
 
 def played(*spans: tuple[dt.datetime, dt.datetime]) -> list[PlayedMatch]:
-    return [PlayedMatch(uuid.uuid4(), f"{i:064x}", s, e, "") for i, (s, e) in enumerate(spans)]
+    return [
+        PlayedMatch(uuid.uuid4(), f"{i:064x}", s, e, "", "premier")
+        for i, (s, e) in enumerate(spans)
+    ]
 
 
 def test_a_session_runs_while_breaks_last_at_most_an_hour() -> None:
@@ -131,11 +135,12 @@ def add_match(
     store: LocalStore,
     analysis: Analysis,
     span: tuple[dt.datetime, dt.datetime],
+    mode: str = "premier",
 ) -> uuid.UUID:
     row = db.execute(
-        "INSERT INTO match (mode, status, played_at, ended_at) VALUES ('premier', 'ready', %s, %s) "
+        "INSERT INTO match (mode, status, played_at, ended_at) VALUES (%s, 'ready', %s, %s) "
         "RETURNING id",
-        span,
+        (mode, *span),
     ).fetchone()
     assert row is not None
     match_id = uuid.UUID(str(row[0]))
@@ -897,3 +902,219 @@ def test_a_player_with_a_channel_on_gets_their_report_queued(
     )
     run(job, db, first)
     assert db.execute(count).fetchone() == (1,)
+
+
+# ------------------------------------------------------------------------------------------
+# The mode of the reference: the session's own, every mode, or the level in that mode.
+
+
+def test_a_session_has_a_mode_when_its_matches_share_one() -> None:
+    first, second = played(at(18), at(19.5))
+    assert one_mode([first, second]) == "premier"
+    assert one_mode([first, dataclasses.replace(second, mode="faceit")]) is None
+
+
+def used(db: psycopg.Connection[Any]) -> tuple[Any, ...]:
+    """What the only session was compared with: kind, modes, matches, and the levels pooled."""
+    row = db.execute(
+        "SELECT reference_kind, params->'reference_modes', reference_matches, "
+        "reference_level_low, reference_level_high FROM play_session"
+    ).fetchall()
+    assert len(row) == 1
+    return tuple(row[0])
+
+
+def history(
+    db: psycopg.Connection[Any], store: LocalStore, analysis: Analysis, **modes: int
+) -> None:
+    """The player's matches of the days before, one a day: so many of each mode."""
+    days = 2
+    for mode, count in modes.items():
+        for _ in range(count):
+            add_match(db, store, analysis, at(20, days=-days), mode)
+            days += 1
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    ("session", "before", "expected"),
+    [
+        pytest.param(["faceit"], {"faceit": 3, "premier": 4}, (["faceit"], 3), id="own-mode"),
+        pytest.param(["premier"], {"faceit": 3, "premier": 4}, (["premier"], 4), id="premier-too"),
+        pytest.param(["premier"], {"premier": 4}, (["premier"], 4), id="premier-only"),
+        # Two are needed: with one, every mode.
+        pytest.param(
+            ["faceit"], {"faceit": 1, "premier": 4}, (["faceit", "premier"], 5), id="too-few"
+        ),
+        pytest.param(["faceit"], {"premier": 4}, (["premier"], 4), id="none-of-the-mode"),
+        pytest.param(["scrim"], {"scrim": 2, "faceit": 4}, (["scrim"], 2), id="scrim"),
+        pytest.param(
+            ["premier", "faceit"],
+            {"faceit": 3, "premier": 4},
+            (["faceit", "premier"], 7),
+            id="mixed-session",
+        ),
+    ],
+)
+def test_the_reference_is_of_the_sessions_mode_when_it_holds_enough(
+    db: psycopg.Connection[Any],
+    tmp_path: Path,
+    analysis: Analysis,
+    session: list[str],
+    before: dict[str, int],
+    expected: tuple[list[str], int],
+) -> None:
+    store = LocalStore(tmp_path)
+    history(db, store, analysis, **before)
+    for n, mode in enumerate(session):  # 20 minutes between two matches: one session
+        match_id = add_match(db, store, analysis, at(18 + n), mode)
+    run(SessionJob(store, min_matches=2, min_rounds=5), db, match_id)
+    assert used(db) == ("self", *expected, None, None)
+
+
+@pytest.mark.db
+def test_the_rounds_of_the_mode_count_too(
+    db: psycopg.Connection[Any], tmp_path: Path, analysis: Analysis
+) -> None:
+    store = LocalStore(tmp_path)
+    history(db, store, analysis, faceit=2, premier=4)
+    match_id = add_match(db, store, analysis, at(20), "faceit")
+    # Two FACEIT matches of 5 rounds: enough matches, not enough rounds of that mode.
+    run(SessionJob(store, min_matches=2, min_rounds=12), db, match_id)
+    assert used(db)[:3] == ("self", ["faceit", "premier"], 6)
+
+
+def level_of(db: psycopg.Connection[Any], mode: str, low: int, width: int) -> None:
+    """A published band of `mode`, alone (no widening), with a value for the kills."""
+    kills = REGISTRY["base.kills"]
+    db.execute(
+        """
+        INSERT INTO level_reference (mode, band_low, band_high, used_low, used_high, metric_id,
+            version, basis, value, player_matches, players, rounds)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, 'per_round', 0.5, 400, 40, 9000)
+        """,
+        (mode, low, low + width, low, low + width, kills.id, kills.version),
+    )
+
+
+def with_elo(db: psycopg.Connection[Any], match_id: uuid.UUID, elo: int) -> None:
+    db.execute(
+        "UPDATE match_player SET faceit_elo = %s, faceit_elo_at = now() "
+        "WHERE match_id = %s AND steam_id = %s",
+        (elo, match_id, ME),
+    )
+
+
+@pytest.mark.db
+def test_a_faceit_session_is_compared_with_its_elo_band(
+    db: psycopg.Connection[Any], tmp_path: Path, analysis: Analysis
+) -> None:
+    store = LocalStore(tmp_path)
+    match_id = add_match(db, store, analysis, at(20), "faceit")
+    # 2,130 ELO is in the band from 2,000: not that of the Premier width (0 to 2,500).
+    level_of(db, "faceit", 0, 250)
+    level_of(db, "faceit", 2000, 250)
+    with_elo(db, match_id, 2130)
+    run(SessionJob(store), db, match_id)
+    assert used(db) == ("level", ["faceit"], 400, 2000, 2250)
+    # The band only: the ELO itself is nowhere in the report.
+    kept = db.execute(
+        "SELECT to_jsonb(s) FROM play_session s UNION ALL SELECT to_jsonb(v) "
+        "FROM play_session_metric v UNION ALL SELECT to_jsonb(a) FROM advice a"
+    ).fetchall()
+    assert len(kept) > 1
+    assert not [row for (row,) in kept if 2130 in row.values()]
+    assert 2130 not in kept[0][0]["params"].values()
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    "modes",
+    [["faceit"], ["premier", "faceit"], ["esea"]],
+    ids=["faceit", "mixed", "esea"],
+)
+def test_only_a_premier_session_is_compared_with_premier_players(
+    db: psycopg.Connection[Any], tmp_path: Path, analysis: Analysis, modes: list[str]
+) -> None:
+    store = LocalStore(tmp_path)
+    for n, mode in enumerate(modes):
+        match_id = add_match(db, store, analysis, at(18 + n), mode)
+    db.execute("UPDATE match_player SET rank = 18200 WHERE steam_id = %s", (ME,))
+    level_of(db, "premier", 17500, 2500)
+    run(SessionJob(store), db, match_id)
+    assert used(db) == ("none", [], 0, None, None)
+
+
+@pytest.mark.db
+def test_an_elo_that_comes_late_gives_the_report_its_reference_in_place(
+    db: psycopg.Connection[Any],
+    tmp_path: Path,
+    analysis: Analysis,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = LocalStore(tmp_path)
+    user = with_workspace(db)
+    firing(monkeypatch, fake_finding("a", 5.0, [1]))
+    match_id = add_match(db, store, analysis, at(20), "faceit")
+    level_of(db, "faceit", 2000, 250)
+    db.execute(
+        "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
+        "VALUES (%s, '2', true, false, 'test')",
+        (user,),
+    )
+    job = SessionJob(store)
+    run(job, db, match_id)
+    assert used(db)[0] == "none"
+    before = db.execute("SELECT id FROM play_session").fetchone()
+    vote(db, user, match_id, 1, comment="seen")
+
+    assert faceit_check.queue_leveled(db, match_id) == 0  # no ELO yet
+    with_elo(db, match_id, 900)
+    assert faceit_check.queue_leveled(db, match_id) == 0  # a band nobody published
+    with_elo(db, match_id, 2130)
+    assert faceit_check.queue_leveled(db, match_id) == 1
+    queued = queue.claim(db, ["session"], "test")
+    assert queued is not None
+    assert queued.payload == {"steam_id": str(ME), "match_id": str(match_id), "follow": False}
+    job(db, queued)
+    assert used(db) == ("level", ["faceit"], 400, 2000, 2250)
+    assert db.execute("SELECT id FROM play_session").fetchone() == before
+    assert votes(db) == [("a", 1, "seen", DAY)]
+    # It has a reference now: nothing more to compute.
+    assert faceit_check.queue_leveled(db, match_id) == 0
+
+
+@pytest.mark.db
+def test_a_session_keeps_its_id_only_with_the_same_matches(
+    db: psycopg.Connection[Any], tmp_path: Path, analysis: Analysis
+) -> None:
+    store = LocalStore(tmp_path)
+    first = add_match(db, store, analysis, at(18))
+    job = SessionJob(store)
+    ids = "SELECT id FROM play_session"
+    run(job, db, first)
+    before = db.execute(ids).fetchall()
+    run(job, db, first)
+    assert db.execute(ids).fetchall() == before
+    add_match(db, store, analysis, at(19))  # one more match: another session, as before
+    run(job, db, first)
+    after = db.execute(ids).fetchall()
+    assert len(after) == 1
+    assert after != before
+
+
+@pytest.mark.db
+def test_backfill_reads_the_band_of_the_sessions_mode(
+    db: psycopg.Connection[Any], tmp_path: Path, analysis: Analysis
+) -> None:
+    store = LocalStore(tmp_path)
+    match_id = add_match(db, store, analysis, at(20), "faceit")
+    with_elo(db, match_id, 2130)
+    level_of(db, "faceit", 2000, 250)
+    level_of(db, "premier", 0, 2500)
+    run(SessionJob(store), db, match_id)
+    assert spreads(db)["base.kills"] == (0.5, None, None)
+    db.execute("UPDATE level_reference SET p10 = 0.2, p90 = 0.9 WHERE mode = 'faceit'")
+    db.execute("UPDATE level_reference SET p10 = 0.1, p90 = 0.8 WHERE mode = 'premier'")
+    assert spread.backfill(db, store, refresh_levels=False) == 1
+    assert spreads(db)["base.kills"] == (0.5, 0.2, 0.9)

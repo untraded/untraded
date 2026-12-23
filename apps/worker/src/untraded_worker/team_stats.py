@@ -4,7 +4,7 @@
 backfill-team-stats` (migration 0020).
 
 It writes `team_metric_value` and nothing else: the player metrics, sessions and their ids, the
-advice and the votes stay as they are (a `reanalyze --force` would give every session a new id).
+advice and the votes stay as they are (a `reanalyze --force` would compute them all again).
 The numbers come from the match's canonical Parquet tables, derived again as the parse job does.
 It can be run again: it only visits the ready matches without a row of the current version of
 `MARKER`, or with a team row of a version that is no longer current (after a new formula), and

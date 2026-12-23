@@ -290,7 +290,8 @@ def compute_all(conn: psycopg.Connection[Any]) -> None:
 def level_reference(
     conn: psycopg.Connection[Any], rank: int | None, mode: str = "premier"
 ) -> pl.DataFrame:
-    """The reference of the band of `rank` (empty when none is published)."""
+    """The reference of `mode` for the band of `rank`, a Premier rating or a FACEIT ELO (empty
+    when none is published)."""
     columns = [
         "metric_id", "version", "basis", "value", "p10", "p90", "used_low", "used_high",
         "player_matches", "rounds",
@@ -299,6 +300,6 @@ def level_reference(
         return pl.DataFrame(schema=columns)
     rows = conn.execute(
         f"SELECT {', '.join(columns)} FROM level_reference WHERE mode = %s AND band_low = %s",
-        (mode, band_of(rank)),
+        (mode, band_of(rank, MODES[mode][1])),
     ).fetchall()
     return pl.DataFrame(rows, schema=columns, orient="row")

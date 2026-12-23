@@ -649,13 +649,13 @@ on the disk until `docker image prune`.
 new matches arrive. The files derived from the Parquet are not rewritten by themselves: after an
 update that changes them, write them for the matches parsed before. Each command skips the
 matches that already have them; `--force` rewrites every match. Recomputing a session keeps
-the votes on the findings that still fire, at the same rule version; a finding that no longer
-fires, a new version of its rule, or a session withdrawn because one of its matches no longer
-counts for the player, loses its votes.
+its address, as long as its matches are the same, and the votes on the findings that still fire,
+at the same rule version; a finding that no longer fires, a new version of its rule, or a session
+withdrawn because one of its matches no longer counts for the player, loses its votes.
 
 ```bash
 docker compose exec worker untraded-worker reanalyze         # new metrics or versions (the Untraded Rating)
-docker compose exec worker untraded-worker reanalyze --force # every match; once when updating past the rule on whom a sent demo counts for
+docker compose exec worker untraded-worker reanalyze --force # every match; once when updating past the rule on whom a sent demo counts for; optional after the references by mode (FACEIT sessions compared with FACEIT)
 docker compose exec worker untraded-worker backfill-spread   # once after migration 0015: the spread of older sessions' references (no session is recomputed)
 docker compose exec worker untraded-worker backfill-team-stats   # after migration 0020 and after a new team metric (the T takes): the team metrics of older matches (nothing else is recomputed)
 docker compose exec worker untraded-worker swings --force    # a new win-probability model

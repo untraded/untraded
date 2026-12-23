@@ -246,6 +246,7 @@ def test_session_report(client: TestClient, session_id: uuid.UUID) -> None:
     report = as_player(client, ME).get(f"/sessions/{session_id}").json()
     assert report["reference"] == {
         "kind": "self",
+        "modes": [],  # computed before they were noted
         "level_low": None,
         "level_high": None,
         "since": "2026-09-19",
@@ -257,6 +258,7 @@ def test_session_report(client: TestClient, session_id: uuid.UUID) -> None:
         "min_rounds": 0,
     }
     assert [m["map"] for m in report["match_list"]] == ["de_cache"]
+    assert report["modes"] == ["premier"]
     assert report["match_list"][0]["my_result"] == "loss"
     metrics = {m["metric_id"]: m for m in report["metrics"]}
     assert set(metrics) == set(COMPARED)
@@ -268,6 +270,78 @@ def test_session_report(client: TestClient, session_id: uuid.UUID) -> None:
     assert metrics["trade.traded_death_pct"]["cases"] == 8
     assert metrics["base.kills"]["cases"] is None
     assert [m for m, c in metrics.items() if c["signed"]] == ["base.kd_diff"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "stored", "modes"),
+    [
+        ("self", ["faceit"], ["faceit"]),
+        ("self", ["faceit", "premier"], ["faceit", "premier"]),
+        ("level", ["faceit"], ["faceit"]),
+        ("level", None, ["premier"]),  # before the modes were noted, only Premier had levels
+        ("none", [], []),
+    ],
+)
+def test_the_reference_names_its_modes(
+    client: TestClient,
+    session_id: uuid.UUID,
+    kind: str,
+    stored: list[str] | None,
+    modes: list[str],
+) -> None:
+    change = (
+        "UPDATE play_session SET reference_kind = %s, "
+        "params = jsonb_strip_nulls("
+        "jsonb_build_object('min_matches', 5, 'reference_modes', %s::jsonb)) "
+        "WHERE id = %s"
+    )
+    with psycopg.connect(URL, autocommit=True) as conn:
+        value = None if stored is None else Jsonb(stored)
+        conn.execute(change, (kind, value, session_id))
+        try:
+            report = as_player(client, ME).get(f"/sessions/{session_id}").json()
+        finally:
+            conn.execute(change, ("self", None, session_id))
+    assert (report["reference"]["kind"], report["reference"]["modes"]) == (kind, modes)
+
+
+def test_a_session_gives_the_modes_of_its_matches(
+    client: TestClient, session_id: uuid.UUID
+) -> None:
+    """The most played first, in the list as in the report."""
+    with psycopg.connect(URL, autocommit=True) as conn:
+        added = [
+            row[0]
+            for minutes in (45, 90)
+            for row in conn.execute(
+                "INSERT INTO match (mode, status, played_at) VALUES ('faceit', 'ready', %s) "
+                "RETURNING id",
+                (START + dt.timedelta(minutes=minutes),),
+            )
+        ]
+        for match_id in added:
+            conn.execute(
+                "INSERT INTO match_source (match_id, kind, external_id) "
+                "VALUES (%s, 'valve_bot', %s)",
+                (match_id, str(match_id)),
+            )
+            conn.execute(
+                "INSERT INTO match_player (match_id, steam_id, team, name, rounds_on_team) "
+                "VALUES (%s, %s, 'A', 'me', 20)",
+                (match_id, ME),
+            )
+            refresh_access(conn, match_id)
+            conn.execute(
+                "INSERT INTO play_session_match (session_id, match_id) VALUES (%s, %s)",
+                (session_id, match_id),
+            )
+        try:
+            me = as_player(client, ME)
+            report = me.get(f"/sessions/{session_id}").json()
+            listed = me.get("/sessions").json()["items"][0]
+        finally:
+            conn.execute("DELETE FROM match WHERE id = ANY(%s)", (added,))
+    assert report["modes"] == listed["modes"] == ["faceit", "premier"]
 
 
 def test_a_stranger_sees_no_session(client: TestClient, session_id: uuid.UUID) -> None:

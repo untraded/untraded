@@ -23,4 +23,5 @@ The level references, and with them the habits' comparison, count only Premier m
 - An instance without a FACEIT key verifies nothing: FACEIT players have no band, and the page says why (`faceit_unavailable`).
 - A FACEIT match sent before its FACEIT id was noted (December 2026) cannot be verified, and the file name is not kept to recover it.
 - The references move when the worker reads a newer ELO only for matches checked later; a player's level in an old match stays the one read then.
+- Since 23/12, the session reports use these references too: a FACEIT session of a player without enough history is compared with the band of their ELO in its most recent verified match, never with Premier players. That is a second use of a user's **own** ELO, besides the averages: the report stores the bounds of the players pooled (visible to its player only, erased with the account), never the ELO.
 - The consent text must say that FACEIT is asked about the players of the FACEIT matches sent, for anonymous averages by level.
