@@ -14,6 +14,11 @@ is also in the reference of the sessions of the `window_days` that follow it: wh
 (a demo sent days after it was played), the job queues a `session` job for each of those sessions
 too (payload `"follow": false`, so they do not queue others in turn).
 
+A player who gains FACEIT matches another player sent (`lobby`, payload `{"steam_id": "...",
+"gained": ["<uuid>", ...]}`) may gain a month of them at once: that job computes nothing itself, it
+queues one job per session they change, among the sessions of the last `REPORTED`: the latest first,
+the others after every match just played (`BACKFILL`).
+
 A session whose matches are all of one mode is compared with the player's own matches **of that
 mode** when they are enough; else, and for a session that mixes modes, with those of every mode
 (`params.reference_modes` says which the reference holds, and the report names them). Without
@@ -49,6 +54,12 @@ from untraded_worker.store import LocalStore
 
 GAP = dt.timedelta(hours=1)
 """More than this between the end of a match and the start of the next: a new session."""
+REPORTED = dt.timedelta(days=30)
+"""Matches gained from others make or change the reports of the sessions this recent only: an older
+match is in the player's list, without a report."""
+BACKFILL = -1
+"""The priority of the sessions computed again behind the scenes: after every match just played
+(`job_default_priority`, migration 0024; the collector does the same for a new Steam account)."""
 
 
 @dataclass(frozen=True)
@@ -178,26 +189,105 @@ def queue_sessions(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
     return len(players)
 
 
-def withdraw_sessions(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
-    """Deletes the sessions holding the match of players it does not count for, written before
-    `credit` existed, and queues the sessions of their other matches; returns how many went. A
-    session job alone would not do it: it never sees a match that no longer counts."""
+def withdraw_sessions(
+    conn: psycopg.Connection[Any],
+    *match_ids: uuid.UUID,
+    lost: Sequence[tuple[int, uuid.UUID]] = (),
+) -> int:
+    """Deletes the sessions holding one of the matches of players it does not count for; returns
+    how many went. Queues, once each, the sessions of their other matches, and the later ones
+    whose reference held the match. A session job alone would not do it: it never sees a match that
+    no longer counts. `lost` (player, match): who just lost which. A match older than `REPORTED`
+    may be in their references without a session of its own."""
     stale = conn.execute(
         f"""
-        SELECT s.id, s.steam_id, array(
+        SELECT s.id, s.steam_id, s.started_at, array(
+            SELECT o.match_id FROM play_session_match o
+            WHERE o.session_id = s.id AND {credited("o.match_id", "s.steam_id")})
+        FROM play_session s
+        JOIN app_user u ON u.steam_id = s.steam_id AND u.deleted_at IS NULL
+        WHERE EXISTS (
+            SELECT 1 FROM play_session_match sm
+            WHERE sm.session_id = s.id AND sm.match_id = ANY(%s)
+              AND NOT {credited("sm.match_id", "s.steam_id")})
+        """,
+        (list(match_ids),),
+    ).fetchall()
+    conn.execute("DELETE FROM play_session WHERE id = ANY(%s)", ([row[0] for row in stale],))
+    unreported = conn.execute(
+        "SELECT l.steam_id, m.played_at, '{}'::uuid[] "
+        "FROM unnest(%s::bigint[], %s::uuid[]) l (steam_id, match_id) "
+        "JOIN match m ON m.id = l.match_id WHERE m.played_at IS NOT NULL",
+        ([steam_id for steam_id, _ in lost], [match_id for _, match_id in lost]),
+    ).fetchall()
+    _queue_without(conn, [*(row[1:] for row in stale), *unreported])
+    return len(stale)
+
+
+def move_match(conn: psycopg.Connection[Any], match_id: uuid.UUID, started: dt.datetime) -> bool:
+    """Gives the match its true start (FACEIT's, `faceit_check`), when the one its sender gave is
+    more than a minute away; returns whether it did. Who sees it is read again (a roster's players
+    are those of its date), and so are the sessions it leaves, those whose reference held it, and
+    the one it joins. The caller holds the match's row."""
+    moved = conn.execute(
+        "SELECT 1 FROM match WHERE id = %(id)s AND (played_at IS NULL "
+        "OR abs(extract(epoch FROM played_at - %(started)s)) > 60)",
+        {"id": match_id, "started": started},
+    ).fetchone()
+    if moved is None:
+        return False
+    left = conn.execute(
+        """
+        SELECT s.steam_id, s.started_at, array(
             SELECT o.match_id FROM play_session_match o
             WHERE o.session_id = s.id AND o.match_id <> sm.match_id)
-        FROM play_session s JOIN play_session_match sm ON sm.session_id = s.id
+        FROM play_session s
+        JOIN play_session_match sm ON sm.session_id = s.id AND sm.match_id = %s
         JOIN app_user u ON u.steam_id = s.steam_id AND u.deleted_at IS NULL
-        WHERE sm.match_id = %s AND NOT {credited("sm.match_id", "s.steam_id")}
         """,
         (match_id,),
     ).fetchall()
-    for session_id, steam_id, others in stale:
-        conn.execute("DELETE FROM play_session WHERE id = %s", (session_id,))
-        for other in others:
-            queue.enqueue(conn, "session", {"steam_id": str(steam_id), "match_id": str(other)})
-    return len(stale)
+    conn.execute(
+        "UPDATE match SET played_at = %(started)s, "
+        "ended_at = %(started)s + (ended_at - played_at) WHERE id = %(id)s",
+        {"id": match_id, "started": started},
+    )
+    load.refresh_access(conn, match_id)
+    _queue_without(conn, left)
+    queue_sessions(conn, match_id)
+    return True
+
+
+def _queue_without(
+    conn: psycopg.Connection[Any], left: Sequence[tuple[int, dt.datetime, list[uuid.UUID]]]
+) -> None:
+    """Queues, once each, what a match leaves behind it: for each session that held it (player,
+    start, other matches), the sessions of the others, and the later ones it was a reference of."""
+    again: dict[tuple[int, uuid.UUID], int] = {}
+    for steam_id, started_at, others in left:
+        # One match per session after it: its job recomputes the session whole. A day more than the
+        # window: a session too many is only computed again.
+        later = conn.execute(
+            """
+            SELECT (SELECT o.match_id FROM play_session_match o WHERE o.session_id = s.id
+                    ORDER BY o.match_id LIMIT 1)
+            FROM play_session s
+            WHERE s.steam_id = %s AND s.started_at > %s AND s.started_at <= %s
+            """,
+            (steam_id, started_at, started_at + dt.timedelta(days=reference.WINDOW_DAYS + 1)),
+        ).fetchall()
+        for (match_id,) in later:
+            if match_id is not None:
+                again.setdefault((steam_id, match_id), BACKFILL)
+        for match_id in others:
+            again[steam_id, match_id] = 0
+    for (steam_id, match_id), priority in again.items():
+        queue.enqueue(
+            conn,
+            "session",
+            {"steam_id": str(steam_id), "match_id": str(match_id), "follow": False},
+            priority=priority,
+        )
 
 
 @dataclass(frozen=True)
@@ -210,13 +300,17 @@ class SessionJob:
 
     def __call__(self, conn: psycopg.Connection[Any], job: Job) -> None:
         steam_id = int(job.payload["steam_id"])
-        match_id = uuid.UUID(str(job.payload["match_id"]))
         if not self._registered(conn, steam_id):
             # Erased while this job was queued, or running elsewhere: a shared match still names
             # them. Its row goes too, since its payload holds their Steam ID.
             conn.execute("DELETE FROM job WHERE id = %s", (job.id,))
             return
         played = self._played(conn, steam_id)
+        if "gained" in job.payload:
+            gained = {uuid.UUID(str(i)) for i in job.payload["gained"]}
+            self._queue_changed(conn, steam_id, played, gained)
+            return
+        match_id = uuid.UUID(str(job.payload["match_id"]))
         session = session_of(played, match_id)
         if not session:
             return  # the match is gone, not ready, or undated
@@ -250,6 +344,30 @@ class SessionJob:
                     "session",
                     {"steam_id": str(steam_id), "match_id": str(later[0].id), "follow": False},
                 )
+
+    def _queue_changed(
+        self,
+        conn: psycopg.Connection[Any],
+        steam_id: int,
+        played: Sequence[PlayedMatch],
+        gained: set[uuid.UUID],
+    ) -> None:
+        """Queues each recent session that holds a match of `gained`, or whose reference does,
+        once."""
+        changed: dict[uuid.UUID, PlayedMatch] = {}
+        for session in sessions_of(played):
+            if any(m.id in gained for m in session):
+                for other in [session, *later_sessions(played, session, self.window_days)]:
+                    changed[other[0].id] = other[-1]
+        since = dt.datetime.now(dt.UTC) - REPORTED
+        recent = [(last.started_at, i) for i, last in changed.items() if last.started_at >= since]
+        for n, (_, match_id) in enumerate(sorted(recent, reverse=True)):
+            queue.enqueue(
+                conn,
+                "session",
+                {"steam_id": str(steam_id), "match_id": str(match_id), "follow": False},
+                priority=0 if n == 0 else BACKFILL,
+            )
 
     def _compare(
         self,

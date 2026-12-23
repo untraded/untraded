@@ -57,6 +57,7 @@ from untraded_worker import (
     uploads,
 )
 from untraded_worker.analysis import analyze
+from untraded_worker.credit import CONSENTS
 from untraded_worker.disk import DiskGuard, parse_min_free
 from untraded_worker.download import BlockedAddressError, DemoGone, fetch
 from untraded_worker.isolated import IsolatedParse, ParseTimeoutError
@@ -92,7 +93,7 @@ WHERE ms.match_id = %(match)s AND ms.kind = 'upload' AND ms.rejected IS NULL
     WHERE r.workspace_id = s.workspace_id AND r.active
       AND rm.valid_from <= coalesce(m.played_at::date, current_date)
       AND (rm.valid_to IS NULL OR rm.valid_to >= coalesce(m.played_at::date, current_date))
-      AND {load.CONSENTS.format(steam_id="rm.steam_id")}
+      AND {CONSENTS.format(steam_id="rm.steam_id")}
     GROUP BY p.side
     HAVING count(DISTINCT rm.steam_id) >= 3
   )
@@ -182,6 +183,7 @@ class ParseJob:
             (prefix, match_id),
         )
         load.refresh_access(conn, match_id)
+        sessions.withdraw_sessions(conn, match_id)
         sessions.queue_sessions(conn, match_id)
         team_discord.queue_posts(conn, match_id)
 
@@ -272,6 +274,10 @@ class ParseJob:
                 SELECT 1 FROM match_source ms JOIN ingest_source s ON s.id = ms.source_id
                 WHERE ms.match_id = k.id AND ms.rejected IS NULL AND s.workspace_id IS NOT NULL)
               AND NOT EXISTS ({VOUCHED.format(match="k.id")})
+              -- FACEIT confirmed it (its date is FACEIT's) for players who keep it, though the
+              -- account of the one who sent it is gone.
+              AND NOT EXISTS (
+                SELECT 1 FROM faceit_match_check c WHERE c.match_id = k.id AND c.verified)
               AND EXISTS ({VOUCHED.format(match="d.id")})
             """,
             {"known": known, "duplicate": duplicate},
@@ -281,6 +287,9 @@ class ParseJob:
         )
         conn.execute("DELETE FROM match WHERE id = %s", (duplicate,))
         load.refresh_access(conn, known)
+        # A match can stop counting for a player here (a consent withdrawn just before): once it
+        # is out of their list, nothing else would look at their sessions.
+        sessions.withdraw_sessions(conn, known)
         sessions.queue_sessions(conn, known)
         team_discord.queue_posts(conn, known)
         self._drop_demo(conn, duplicate_demo)

@@ -101,7 +101,7 @@ stack variables.
 | `UNTRADED_MAX_USERS` | no | with `UNTRADED_SIGNUP=open`, the most accounts open sign-up lets in; past it, a newcomer is told the beta is full and may ask for a place (admins' invitations and teams' links still work). Counted: real accounts not erased, whatever their consent (an account that has not consented yet, or withdrew, may consent at any time): only erasing an account frees its place (`/admin` shows the count). An erased player may sign up again once the erasure is done, as a new account. Unset or `0`: no cap. Mind the load: each new player's past month of Premier matches is downloaded and parsed, by a single worker |
 | `UNTRADED_TEAMS` | no | team mode: `off` (the default) or `on`. Off, an admin creates no team, nobody joins one and no invitation link is made; the teams that exist (the demo's included) stay readable. Turn it on only once the consent text your players agree to covers teams (see "Teams") |
 | `UNTRADED_DEMO_STEAM_ID` | no | the demo account's SteamID64 (`76561190000100001`), once loaded (`untraded-worker import-demo`, below): `/api/auth/demo` opens it to anyone, read-only, and the landing page offers it (give the web service the same value; `compose.yaml` does). Only a fake id (below `76561197960265728`) is accepted |
-| `FACEIT_API_KEY` | no | a FACEIT Data API key (server side, from FACEIT's developer portal), for the API and the worker (`compose.yaml` gives both the same): FACEIT demos sent from the site take the date of their match instead of the file's (the download's), the browser extension lists the matches to import, and the worker checks the FACEIT matches against FACEIT's statistics so that they count in the FACEIT level references ("Habits") |
+| `FACEIT_API_KEY` | no | a FACEIT Data API key (server side, from FACEIT's developer portal), for the API and the worker (`compose.yaml` gives both the same): FACEIT demos sent from the site take the date of their match instead of the file's (the download's), the browser extension lists the matches to import, and the worker checks the FACEIT matches against FACEIT's statistics so that they count in the FACEIT level references ("Habits") and for the other registered players of the match whose consent covers it ("One import for the lobby") |
 | `UNTRADED_FACEIT_LINKS` | no | `on` lets players import FACEIT matches with the browser extension ("FACEIT matches", below); `off`, the default, refuses every link and new token at once |
 | `UNTRADED_EXTENSION_FIREFOX_URL`, `UNTRADED_EXTENSION_CHROME_URL` | no | where players install the extension from (https), shown in their first steps and settings |
 | `UNTRADED_CONSENT_VERSION` | no | the version of the consent text invited players agree to on the site (`3`, which covers FACEIT and the notifications, not teams). Change it when the text changes: players then agree again. If your `.env` still sets `2`, remove it or set `3` |
@@ -116,7 +116,7 @@ stack variables.
 | `UNTRADED_BIND`, `UNTRADED_WEB_PORT`, `UNTRADED_API_PORT` | no | where the web and the API are published for the reverse proxy (`127.0.0.1`, ports 3000 and 8000); `172.17.0.1` lets a reverse proxy running in Docker reach them |
 | `UNTRADED_UPLOAD_MAX_MB`, `UNTRADED_UPLOAD_MAX_DEMO_GB` | no | the largest demo a player may send from the site (400 MB), and once decompressed (1.5 GB) |
 | `UNTRADED_PARSE_TIMEOUT_SECONDS`, `UNTRADED_WORKER_MEMORY` | no | a parse still running after 600 s is stopped; the worker's memory limit (`6g`): a demo that eats all the memory kills its parse, not the database |
-| `UNTRADED_UPLOADS_PER_DAY`, `UNTRADED_UPLOADS_IN_FLIGHT` | no | uploads per player in 24 hours (20) and still being analysed (3); `0` lifts a limit. Admins (`UNTRADED_ADMIN_STEAM_IDS`) have neither for their own uploads (a team's limits still hold) |
+| `UNTRADED_UPLOADS_PER_DAY`, `UNTRADED_UPLOADS_IN_FLIGHT` | no | uploads per player in 24 hours (20) and still being analysed (3); `0` lifts a limit. What failed takes none of the day's uploads (a player's expired FACEIT link or broken download, a team's refused demo), up to three times as many failures as uploads. Admins (`UNTRADED_ADMIN_STEAM_IDS`) have neither for their own uploads (a team's limits still hold) |
 | `UNTRADED_UPLOAD_MIN_FREE_GB` | no | uploads are refused when they would leave the disk less free space (5): see "Disk space" below |
 | `UNTRADED_WORKER_MIN_FREE_GB` | no | Valve downloads wait while the `store` volume's disk has less free space (5), and parses below 2.5 GB: see "Disk space" below. `0` turns the guard off |
 | `UNTRADED_CLIPS_STORE` | no | where a team's clips are kept: `local` (the default, the `store` volume) or `sftp` (below, "Team clips") |
@@ -386,7 +386,24 @@ for the extensions already linked too.
   connection) fails, and the player opens the demo again; stop the API with it in mind.
 - **The list of matches to import** needs `FACEIT_API_KEY`: FACEIT is asked for the recent matches
   of a player who consents and has linked the extension, at most every 5 minutes. Without the key,
-  the list is empty and sending a link still works, dated from the file.
+  the list is empty and sending a link still works, dated from the file. A best-of-three stays in
+  the list until its last map is here, when FACEIT says how many demos it has; when it does not,
+  the match leaves the list with its first map, and the others can still be sent.
+- **One import for the lobby** also needs `FACEIT_API_KEY`, in the worker. Once FACEIT's statistics
+  confirm a match a player sent, it counts for every registered player of it who consents to the
+  analysis by a text that covers it: any version but `1` and `2`, which do not say that a match
+  another player sent can count for the reader. It leaves their matches to import and joins their
+  sessions. Nobody is told who sent it, nor who else it counts for. A match sent for a team stays
+  the team's, and one FACEIT does not confirm stays its sender's. A player who signs up later gets the matches already
+  confirmed 20 at a time, one batch a minute while the worker is idle (all at once if they join a
+  team), with a report for those of the last 30 days, computed after every match just played.
+  Withdrawing the consent takes them back at once. The first start after the upgrade does the same
+  for the matches confirmed before it. When a sender's account is erased, a confirmed match stays
+  for the others, without them. Such a match does not count for a player who agreed to
+  version `1` or `2`, until they agree to a later one: they keep the matches they sent. If your
+  instance has a text of its own under another `UNTRADED_CONSENT_VERSION`, it is taken as covering
+  this: it must say that a match another player sent can count for the reader, and that it stays
+  when its sender leaves. If it does not, see [Updating](#updating) **before** you update.
 - **The token** the extension keeps opens the three `/faceit` routes alone. Linking again replaces
   it, unlinking deletes it, and so does erasing the account.
 - **The disk**: a FACEIT demo weighs 200 to 300 MB, and 20 a day per player are allowed. On a small
@@ -480,8 +497,9 @@ With team mode on:
   in, past `UNTRADED_MAX_USERS` too: the newcomer signs in from the link, agrees to the consent
   text, then joins. A link stops working when revoked, used up, expired, or when its maker leaves.
 - **The roster rule**: a team sees a match when 3 players of its roster on the match's date
-  (registered, consenting to the analysis) played it on the same side, and it counts for one of
-  them; that side is the team's side ("our side") in its matches, statistics and record. A member
+  (registered, consenting to the analysis) played it on the same side, and one of them sent it or
+  Valve served it (a match someone else sent, which FACEIT confirmed, opens nothing to a team by
+  this rule); that side is the team's side ("our side") in its matches, statistics and record. A member
   may also share their solo matches with a team (off by default); the team then sees them without
   a side. A team never sees its members' sessions, advice or votes.
 - **Team uploads**: a member with `matches.upload` sends a scrim or an official match for the team
@@ -783,6 +801,17 @@ docker compose exec worker untraded-worker backfill-team-stats   # after migrati
 docker compose exec worker untraded-worker swings --force    # a new win-probability model
 docker compose exec worker untraded-worker replays --force   # a new round replay format (2D viewer)
 ```
+
+**Before updating to a version with migration 0035** ("One import for the lobby"), if you use
+`FACEIT_API_KEY` or may set it later, and your players agreed to a text of your own, under a version
+other than `1` and `2` (one that opens teams, say): the consents already given count at once, so
+confirmed matches that others sent reach those players. If that text does not say so, changing
+`UNTRADED_CONSENT_VERSION` is not enough: a player keeps the version they agreed to until they agree
+again. Build the worker with that version added to `TEXTS_WITHOUT_LOBBY`
+(`apps/worker/src/untraded_worker/credit.py`), and keep that change in every later build as long as
+a player's latest consent names that version: a published image does not have it. Then publish a
+text that says it under a new version: each player gets these matches once they agree to it. Players
+who agreed to `1` or `2` need nothing.
 
 The replays carry the swings, read from the `swing` table: after a new model, run `swings
 --force` first, then `replays --force`.

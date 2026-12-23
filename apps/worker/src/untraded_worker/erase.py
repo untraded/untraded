@@ -15,7 +15,9 @@ Afterwards the player is what any non-registered player of a match is:
   over first: `request_erasure` refuses them before closing the account, and this job too;
 - the matches that count for no other user (`credit`) are deleted whole: rows, Parquet and raw
   demo, and so are the matches their sources brought that were never parsed (waiting, or failed).
-  A demo they sent goes even if it names other users: it was never on those users' accounts;
+  A demo they sent goes even if it names other users: it was never on those users' accounts. A
+  FACEIT match they sent that FACEIT confirmed counts for those users too (`lobby`): it stays
+  theirs, with no trace of who sent it;
 - a match a team sent for itself stays too (`TEAM_SENT`): it is the team's, whoever played it,
   and counts for nobody's account. If the player sent it, the team's history no longer names them
   (`upload_sender` goes with the account);
@@ -301,11 +303,11 @@ def _delete_files(store: LocalStore, deleted: list[Row], demos: list[str]) -> in
 def drop_team_matches(
     conn: psycopg.Connection[Any], store: LocalStore, match_ids: list[uuid.UUID]
 ) -> Erased:
-    """A deleted team's matches (`delete_team`, migration 0018): those it sent for itself go,
-    rows, Parquet and raw demo, unless they count for a registered user or another live source
-    brought them too (another team, a player's own upload, the collector). Checked here, under
-    the matches' locks, not when the team was deleted: a player may have sent the same demo
-    since. Running it again is harmless."""
+    """A deleted team's matches (`delete_team`, migration 0018), and those their last player
+    lost (`lobby.settle`): those it sent for itself go, rows, Parquet and raw demo, unless they
+    count for a registered user or another live source brought them too (another team, a
+    player's own upload, the collector). Checked here, under the matches' locks, not when the
+    team was deleted: a player may have sent the same demo since. Running it again is harmless."""
     with conn.transaction():
         # Locked first, then read in another statement: a statement that waits on a lock reads
         # the rows it was waiting for with its own snapshot, and would miss a player's copy of

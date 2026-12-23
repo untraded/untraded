@@ -6,7 +6,9 @@
 `workspace_match` is computed when a match is analysed (`load.refresh_access`). A team's roster,
 its members, a player's sharing choice or consent can change afterwards: the database functions
 behind those changes (migration 0016) queue this job for the player concerned, and it recomputes
-every match of theirs. An erasure does the same within its own transaction (`erase`).
+every match of theirs. An erasure does the same within its own transaction (`erase`). For a
+FACEIT match another player sent, a consent given or withdrawn also changes the player's own list
+and sessions (`lobby`).
 
 Matches are locked in the order of their ids, as one statement, before any is recomputed: the
 analysis holds a match's row while it writes, so two jobs never wait on each other in a circle.
@@ -22,7 +24,7 @@ from typing import Any
 
 import psycopg
 
-from untraded_worker import load
+from untraded_worker import lobby
 from untraded_worker.queue import Job
 
 log = logging.getLogger("untraded.worker")
@@ -31,12 +33,7 @@ log = logging.getLogger("untraded.worker")
 def refresh_matches(conn: psycopg.Connection[Any], match_ids: Sequence[uuid.UUID]) -> int:
     """Locks the matches in a stable order, then recomputes who sees each; returns how many
     still exist. Runs in the caller's transaction."""
-    locked = conn.execute(
-        "SELECT id FROM match WHERE id = ANY(%s) ORDER BY id FOR UPDATE", (list(match_ids),)
-    ).fetchall()
-    for (match_id,) in locked:
-        load.refresh_access(conn, match_id)
-    return len(locked)
+    return lobby.settle(conn, match_ids)
 
 
 def player_matches(conn: psycopg.Connection[Any], steam_id: int) -> list[uuid.UUID]:

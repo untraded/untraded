@@ -42,7 +42,7 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `UNTRADED_STORE_DIR` | unset | the worker's store, read only, for the round replays and the team's rounds laid over each other; unset, every replay is a 404 and every round of an overlay is `unavailable` |
 | `UNTRADED_UPLOADS_DIR` | unset | where the demos players send are written, for the worker (`ingest_upload`); unset, uploads are off (503) |
 | `UNTRADED_UPLOAD_MAX_MB` | `400` | the largest file a player may send |
-| `UNTRADED_UPLOADS_PER_DAY` | `20` | uploads per player in 24 hours; `0` for no limit |
+| `UNTRADED_UPLOADS_PER_DAY` | `20` | uploads per player in 24 hours, those that failed counted apart (migration 0035); `0` for no limit |
 | `UNTRADED_UPLOADS_IN_FLIGHT` | `3` | a player's uploads not analysed yet; `0` for no limit |
 | `UNTRADED_UPLOAD_MIN_FREE_GB` | `5` | uploads are refused when they, with those being received, would leave the uploads disk less free space; one under way is cut below it |
 | `UNTRADED_WORKER_MIN_FREE_GB` | `5` | the worker's threshold (downloads wait below it on the store's disk, and parses below 2.5 GB), shown by `/admin/health` (`store_disk`); give it the worker's value |

@@ -14,13 +14,14 @@ counts. For each FACEIT match parsed (`ready`) and not checked yet:
   (`/matches/{id}/stats`), then `compare` checks the map, the ten players, each team's final score
   and each player's kills and deaths. A kill or a death counts as the scoreboard may count it (a
   team kill or a suicide taken off, or not): an edit that changes who killed whom still shows;
-- a match that agrees is `verified`, and each of its players gets their FACEIT ELO now
-  (`/players?game=cs2&game_player_id=`), close to the match's (imports are less than 28 days old):
-  `match_player.faceit_elo`. An erased player (opted out of the references, and no user any more)
-  gets none, and FACEIT is not asked about them; a user who opted out keeps theirs, which
-  `levels` leaves out of the references while they stay out. The users' sessions left without a
-  reference are then computed again (`queue_leveled`). One that does not agree gets the first
-  `reason` found, and stays its players' match: it only counts for no reference.
+- a match that agrees is `verified`, takes FACEIT's date if its own was another, and each of its
+  players gets their FACEIT ELO now (`/players?game=cs2&game_player_id=`), close to the match's
+  (imports are less than 28 days old): `match_player.faceit_elo`. An erased player (opted out of the
+  references, and no user any more) gets none, and FACEIT is not asked about them; a user who opted
+  out keeps theirs, which `levels` leaves out of the references while they stay out. The users'
+  sessions left without a reference are then computed again (`queue_leveled`). One that does not
+  agree gets the first `reason` found, and stays its players' match: it only counts for no
+  reference.
 
 The users who consent to the analysis and played a FACEIT match in the last 30 days also get
 their current ELO (`faceit_elo`), which places them in a FACEIT band (`my_faceit_elo`): their own,
@@ -396,6 +397,8 @@ class Checker:
         with self.conn.transaction():
             # An erasure meanwhile wins: this waits for it, then reads the opt-out it committed.
             self.conn.execute("SELECT pg_advisory_xact_lock(%s)", (ELO_LOCK,))
+            # Then the match, before its players' rows, as an analysis takes them.
+            self.conn.execute("SELECT 1 FROM match WHERE id = %s FOR UPDATE", (match_id,))
             erased = {
                 r[0]
                 for r in self.conn.execute(
@@ -410,10 +413,25 @@ class Checker:
                         "WHERE match_id = %s AND steam_id = %s",
                         (elo, read_at, match_id, steam),
                     )
+            # The date is the sender's word when FACEIT did not answer the API, or was not asked:
+            # the match is about to count for others, at FACEIT's. Before it is recorded: those who
+            # gain it then come through `lobby`, as for any other match.
+            if info.started is not None and self._misdated(match_id, int(number), info.started):
+                from untraded_worker import sessions  # it imports `load`, which imports this module
+
+                sessions.move_match(self.conn, match_id, info.started)
             self._record(match_id, faceit_id, None)
             # Their report came first, without a reference: it can now have their level's.
             queue_leveled(self.conn, match_id)
         return None
+
+    def _misdated(self, match_id: Any, number: int, started: dt.datetime) -> bool:
+        """Whether the match takes FACEIT's start. FACEIT gives the first map's: a later one of a
+        best-of keeps its own date, unless it is before the match or more than a day after."""
+        row = self.conn.execute("SELECT played_at FROM match WHERE id = %s", (match_id,)).fetchone()
+        if row is None or row[0] is None or number == 1:
+            return row is not None
+        return not started <= row[0] <= started + dt.timedelta(days=1)
 
     def elo(self, steam: int) -> tuple[int | None, dt.datetime]:
         """The player's ELO now and when it was read: from the cache when it is recent, else from
@@ -455,7 +473,13 @@ class Checker:
             VALUES (%s, %s, %s, %s)
             ON CONFLICT (match_id) DO UPDATE
             SET faceit_id = excluded.faceit_id, verified = excluded.verified,
-                reason = excluded.reason, checked_at = now()
+                reason = excluded.reason,
+                -- Verified twice (a catch-up beside the worker): the first time stands, it says
+                -- which of two copies counts (`credit.CONFIRMED`).
+                checked_at = CASE WHEN faceit_match_check.verified AND excluded.verified
+                                  THEN faceit_match_check.checked_at ELSE now() END
+            -- Nor does a failure, FACEIT's or a list read before, undo it: others have the match.
+            WHERE excluded.verified OR NOT faceit_match_check.verified
             """,
             (match_id, faceit_id, reason is None, reason),
         )

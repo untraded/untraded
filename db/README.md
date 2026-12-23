@@ -52,6 +52,7 @@ The connection comes from `UNTRADED_DATABASE_URL`, for example `postgresql+psyco
 | 0032 | FACEIT levels: each match checked against FACEIT's statistics, and the players' ELO |
 | 0033 | notifications: the player's switches, their devices, and what was sent |
 | 0034 | the demos Valve does not give yet, asked for again (`demo_request`) |
+| 0035 | functions only: a FACEIT match confirmed counts as imported for the other players it counts for, and an upload that failed for another reason than its sender no longer takes a place in their day |
 
 - **Migration 0001** is the reference schema validated in ADR 0011, frozen: `docs/db/schema.sql` must stay identical to it, which a test checks.
 - **Later changes** are new migrations, never edits of an applied one. They form one line from 0001, and each one goes down and up again (`db/tests`).

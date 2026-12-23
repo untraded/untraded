@@ -647,6 +647,35 @@ SET LOCAL ROLE untraded_api;
 SELECT expect('the demo requests are not readable', denied('SELECT 1 FROM demo_request'), 1);
 SELECT expect('nor removable', denied('DELETE FROM demo_request'), 1);
 RESET ROLE;
+
+-- One FACEIT import for the lobby (migration 0035): a confirmed match of the player's own list
+-- leaves the ones to import, whoever sent it, and nobody reads who did. Both matches above are
+-- confirmed; Bob's list has the first only, and Alice sent neither.
+SET LOCAL ROLE untraded_api;
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000a';  -- Alice
+SELECT expect('Alice''s FACEIT matches, sent by others',
+    (SELECT count(DISTINCT faceit_id) FROM my_faceit_imports()), 2);
+SELECT expect('the sender of a confirmed match is not readable',
+    denied('SELECT user_id FROM upload_faceit'), 1);
+SELECT expect('Alice''s uploads left', (SELECT my_uploads_left(20)), 20);
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000b';  -- Bob
+SELECT expect('Bob''s FACEIT matches', (SELECT count(DISTINCT faceit_id) FROM my_faceit_imports()), 1);
+SELECT expect('an upload under way counts', (SELECT my_uploads_left(20)), 19);
+SELECT expect('no limit, no count', (SELECT count(my_uploads_left(0))), 0);
+SELECT expect('Bob counts another''s uploads', denied(
+    $q$SELECT uploads_left('00000000-0000-0000-0000-000000000001', 20)$q$), 1);
+SELECT expect('a viewer has no team uploads',
+    (SELECT count(team_uploads_left('00000000-0000-0000-0000-0000000000f1', 20))), 0);
+SELECT expect('nor a stranger',
+    (SELECT count(team_uploads_left('00000000-0000-0000-0000-0000000000e1', 20))), 0);
+SELECT fail_my_faceit_link('00000000-0000-0000-0000-0000000000b9', 'expired');
+SELECT expect('an expired link does not', (SELECT my_uploads_left(20)), 20);
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000a';  -- Alice, the owner of f1
+SELECT expect('the team''s uploads left',
+    (SELECT team_uploads_left('00000000-0000-0000-0000-0000000000f1', 20)), 20);
+SET LOCAL app.user_id = '00000000-0000-0000-0000-0000000000ff';  -- nobody
+SELECT expect('FACEIT matches of nobody', (SELECT count(*) FROM my_faceit_imports()), 0);
+RESET ROLE;
 ROLLBACK;
 
 \echo 'RLS check passed'

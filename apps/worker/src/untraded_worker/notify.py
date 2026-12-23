@@ -216,15 +216,22 @@ def _queue(
     )
 
 
+NOT_WITHDRAWN = (
+    "NOT EXISTS (SELECT 1 FROM consent_current cc WHERE cc.user_id = u.id AND NOT cc.analysis)"
+)
+"""A SQL condition: the user `u` did not withdraw their consent. Their own matches are computed
+again without those that leave their sessions: nobody writes to them about it."""
+
+
 def schedule(conn: psycopg.Connection[Any], steam_id: int, ended_at: dt.datetime) -> bool:
     """Called by the `session` job once it wrote a session that ended at `ended_at`: queues (or
     pushes back) the player's `notify_session` job when they turned a channel on and the session
     is recent. Returns whether it did."""
     on = conn.execute(
-        """
+        f"""
         SELECT 1 FROM notification_setting s JOIN app_user u ON u.id = s.user_id
         WHERE u.steam_id = %s AND u.deleted_at IS NULL AND (s.push OR s.discord)
-          AND %s > now() - %s
+          AND {NOT_WITHDRAWN} AND %s > now() - %s
         """,
         (steam_id, ended_at, RECENT),
     ).fetchone()
@@ -390,10 +397,10 @@ class NotifyJob:
     @staticmethod
     def _player(conn: psycopg.Connection[Any], steam_id: int) -> Player | None:
         row = conn.execute(
-            """
+            f"""
             SELECT u.id, s.push, s.discord, s.locale, s.discord_user_id
             FROM app_user u JOIN notification_setting s ON s.user_id = u.id
-            WHERE u.steam_id = %s AND u.deleted_at IS NULL
+            WHERE u.steam_id = %s AND u.deleted_at IS NULL AND {NOT_WITHDRAWN}
             FOR KEY SHARE OF u
             """,
             (steam_id,),
@@ -416,12 +423,13 @@ class NotifyJob:
     @staticmethod
     def _busy(conn: psycopg.Connection[Any], steam_id: int) -> bool:
         """Whether something of the player is still on its way: a `session` job waiting or
-        running, or a match one of their sources brought in the last day, not analysed yet."""
+        running, or a match one of their sources brought in the last day, not analysed yet. Not the
+        older reports a shared match changes (`sessions.BACKFILL`): they may take hours."""
         row = conn.execute(
             """
             SELECT EXISTS (
                 SELECT 1 FROM job WHERE kind = 'session' AND status IN ('queued', 'running')
-                  AND payload->>'steam_id' = %(text)s)
+                  AND priority >= 0 AND payload->>'steam_id' = %(text)s)
             OR EXISTS (
                 SELECT 1 FROM match m
                 JOIN match_source ms ON ms.match_id = m.id AND ms.rejected IS NULL

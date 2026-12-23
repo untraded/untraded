@@ -64,7 +64,7 @@
   },
   "upload": {
     "title": "Envoyer une démo",
-    "lead": "Pour tes matchs FACEIT, ESEA et tes scrims : télécharge la démo sur la page du match, puis envoie-la ici. L'analyse prend quelques minutes, et le match rejoint tes sessions comme un match Premier. Il ne compte que pour toi : un coéquipier qui le veut aussi envoie le même fichier.",
+    "lead": "Pour tes matchs FACEIT, ESEA et tes scrims : télécharge les démos sur la page des matchs, puis envoie-les ici, plusieurs à la fois si tu veux. L'analyse prend quelques minutes, et chaque match rejoint tes sessions comme un match Premier.",
     "refusals": {
       "off": {
         "title": "L'envoi de démos est désactivé sur ce serveur",
@@ -84,15 +84,15 @@
       },
       "busy": {
         "title": "Trop de démos sont en cours d'analyse",
-        "text": "Attends qu'une analyse se termine, puis envoie la suivante."
+        "text": "Tu peux déjà choisir tes fichiers : chacun part dès qu'une analyse se termine."
       }
     },
     "openSettings": "Ouvrir les Réglages",
-    "dropTitle": "Glisse ta démo ici",
-    "dropHint": "Ou choisis le fichier : .dem, .dem.zst (FACEIT), .dem.bz2 ou .dem.gz, {max} au plus. Un match Premier que le bot n'a pas récupéré passe aussi.",
-    "choose": "Choisir un fichier",
+    "dropTitle": "Glisse tes démos ici",
+    "dropHint": "Ou choisis les fichiers, un ou plusieurs : .dem, .dem.zst (FACEIT), .dem.bz2 ou .dem.gz, {max} au plus chacun. Un match Premier que le bot n'a pas récupéré passe aussi.",
+    "choose": "Choisir des fichiers",
     "remove": "Retirer ce fichier",
-    "file": "Démo à envoyer",
+    "file": "Démos à envoyer",
     "mode": "Mode",
     "modes": {
       "faceit": "FACEIT",
@@ -101,13 +101,11 @@
       "premier": "Premier"
     },
     "date": "Début du match",
-    "dateHint": "Préremplie d'après le fichier : c'est souvent la date du téléchargement, pas celle du match. Elle range le match dans la bonne session : corrige-la si besoin.",
+    "dateHint": "La date est préremplie d'après le fichier : c'est souvent celle du téléchargement, pas celle du match. Elle range le match dans la bonne session : corrige-la si besoin.",
     "dateFaceit": "Date reprise de FACEIT. Elle range le match dans la bonne session.",
     "send": "Envoyer",
-    "cancel": "Annuler l'envoi",
     "progress": "Envoi : {sent} sur {total}",
     "done": "Démo reçue. L'analyse prend quelques minutes : suis-la dans tes envois, ci-dessous.",
-    "aborted": "Envoi annulé.",
     "errors": {
       "not_a_demo": "Ce fichier n'est pas une démo CS2. Vérifie que c'est bien la démo (.dem, ou .dem.zst pour FACEIT).",
       "too_large": "Ce fichier dépasse la taille maximale ({max}).",
@@ -117,6 +115,8 @@
       "disk_full": "Le serveur manque de place. Réessaie plus tard.",
       "off": "L'envoi de démos est désactivé sur ce serveur.",
       "date": "La date du match est invalide ou dans le futur.",
+      "signed_out": "Ta session a expiré. Recharge la page, reconnecte-toi, puis choisis à nouveau tes fichiers.",
+      "unread": "Ce fichier ne se lit plus : il a été déplacé, supprimé ou modifié. Choisis-le à nouveau.",
       "network": "L'envoi a été coupé. Vérifie ta connexion, puis réessaie.",
       "unknown": "L'envoi a échoué. Réessaie dans un moment."
     },
@@ -149,8 +149,10 @@
       "already": "Tu as déjà ce match, ou il est en route."
     },
     "cta": "Envoyer une démo",
-    "leadFaceit": "Tes matchs FACEIT s'importent avec l'extension. Pour ESEA, les scrims ou une démo que tu as déjà, envoie le fichier. Le match rejoint tes sessions quelques minutes plus tard, et ne compte que pour toi.",
-    "fileManual": "Ou envoie un fichier"
+    "leadFaceit": "Tes matchs FACEIT s'importent avec l'extension. Pour ESEA, les scrims ou une démo que tu as déjà, envoie les fichiers. Le match rejoint tes sessions quelques minutes plus tard.",
+    "fileManual": "Ou envoie des fichiers",
+    "countsAlone": "Il ne compte que pour toi : un coéquipier qui le veut aussi envoie le même fichier.",
+    "countsShared": "Un match FACEIT que les statistiques de FACEIT confirment compte aussi pour les autres joueurs inscrits qui l'ont joué, s'ils l'ont accepté ; tout autre match ne compte que pour toi."
   },
   "faceit": {
     "title": "Matchs FACEIT à importer",
@@ -182,6 +184,10 @@
       "off": "Ce serveur ne peut pas lister tes matchs FACEIT. Dans l'extension, choisis de toujours envoyer la démo, puis clique sur « Watch demo » sur la page de tes matchs.",
       "not_found": "Aucun compte FACEIT n'est associé à ton compte Steam. Si tu joues sur FACEIT avec un autre compte Steam, connecte-toi ici avec celui-là.",
       "unavailable": "FACEIT ne répond pas : la liste de tes matchs n'est pas disponible. Réessaie dans un moment."
+    },
+    "mapsLeft": {
+      "one": "carte {maps} à importer",
+      "other": "cartes {maps} à importer"
     },
     "loading": "Recherche de tes matchs FACEIT…"
   },
@@ -238,13 +244,58 @@
     "hideCode": "Masquer le code",
     "justLinked": "Reliée à l'instant."
   },
+  "uploadQueue": {
+    "add": "Ajouter des fichiers",
+    "leave": "Des démos sont encore en cours d'envoi. Quitter la page et arrêter l'envoi ?",
+    "stop": "Arrêter",
+    "left": {
+      "one": "Encore {count} envoi possible aujourd'hui.",
+      "other": "Encore {count} envois possibles aujourd'hui."
+    },
+    "leftTeam": {
+      "one": "Encore {count} envoi possible aujourd'hui pour l'équipe.",
+      "other": "Encore {count} envois possibles aujourd'hui pour l'équipe."
+    },
+    "over": "Démos choisies : {chosen}. Envois possibles aujourd'hui : {left}. Elles partent dans cet ordre, et les dernières restent ici.",
+    "sendMany": {
+      "one": "Envoyer {count} démo",
+      "other": "Envoyer {count} démos"
+    },
+    "dateFrom": {
+      "file": "Devinée d'après le fichier : à vérifier.",
+      "faceit": "Donnée par FACEIT."
+    },
+    "states": {
+      "ready": "Non envoyée",
+      "waiting": "Attend son tour",
+      "held": "En attente",
+      "sending": "Envoi en cours",
+      "received": "Reçue",
+      "refused": "Refusée"
+    },
+    "held": "Plusieurs démos sont en cours d'analyse : celle-ci part dès qu'une analyse se termine. Garde cette page ouverte.",
+    "received": {
+      "one": "{count} démo reçue",
+      "other": "{count} démos reçues"
+    },
+    "refused": {
+      "one": "{count} refusée",
+      "other": "{count} refusées"
+    },
+    "unsent": {
+      "one": "{count} non envoyée",
+      "other": "{count} non envoyées"
+    },
+    "follow": "L'analyse prend quelques minutes : suis-la dans les envois, ci-dessous.",
+    "again": "Tu peux renvoyer celles qui ne sont pas parties."
+  },
   "teamUpload": {
     "title": "Envoyer un match",
     "lead": "Les scrims et les matchs officiels FACEIT et ESEA de l'équipe : le match va à l'équipe, et à elle seule. Il n'entre dans les sessions de personne, pas même dans celles de la personne qui l'envoie. Un coach qui n'a pas joué peut l'envoyer.",
     "rule": "3 joueurs du roster, même côté",
     "readOnly": "Ton rôle permet de lire les envois de l'équipe, pas d'en faire. Demande à un coach ou au propriétaire.",
     "openRoster": "Ouvrir le roster",
-    "dateHint": "Remplie d'après le fichier : souvent la date du téléchargement, pas celle du match. Le roster est lu à cette date : corrige-la si besoin.",
+    "dateHint": "La date est préremplie d'après le fichier : c'est souvent celle du téléchargement, pas celle du match. Le roster est lu à cette date : corrige-la si besoin.",
     "dateFaceit": "Date reprise de FACEIT. Le roster est lu à cette date.",
     "done": "Démo reçue. L'analyse prend quelques minutes : suis-la dans les envois de l'équipe, plus bas.",
     "history": "Les envois de l'équipe",
@@ -260,7 +311,7 @@
       },
       "busy": {
         "title": "Trop de démos de l'équipe sont en cours d'analyse",
-        "text": "Attends qu'une analyse se termine, puis envoie la suivante."
+        "text": "Tu peux déjà choisir tes fichiers : chacun part dès qu'une analyse se termine."
       }
     },
     "errors": {
@@ -357,7 +408,7 @@
     "referencesHint": "Elles y entrent sans ton nom, mêlées à celles des autres joueurs de ta tranche. Non : elles n'y comptent plus, et tu gardes ta propre comparaison. Prend effet dans l'heure.",
     "referencesFailed": "Ton choix n'a pas été enregistré. Réessaie dans un instant.",
     "withdraw": "Retirer mon accord",
-    "withdrawHint": "Nous arrêtons de suivre tes matchs, et tes données restent. Pour les supprimer, va en bas de la page.",
+    "withdrawHint": "Nous arrêtons de suivre tes matchs. Ceux que d'autres joueurs ont envoyés quittent ton compte ; le reste de tes données est gardé. Pour les supprimer, va en bas de la page.",
     "withdrawConfirm": "Retirer ton accord et arrêter le suivi de tes matchs ?",
     "confirm": "Oui, retirer",
     "cancel": "Annuler",

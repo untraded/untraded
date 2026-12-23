@@ -4,6 +4,29 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { PUBLIC_API_PATH } from "@/lib/api-path";
+
+const ANSWER_MS = 5000;
+let asking = false;
+
+/** Re-renders the page if the API answers, its database included. A page that fails to render gives
+ * way to the error page, and what it held goes with it: a queue of files being sent would not
+ * outlive an API that restarts. One question at a time; signed out is an answer (the page redirects). */
+export async function refreshWhenUp(router: { refresh: () => void }): Promise<void> {
+  if (asking) return;
+  asking = true;
+  try {
+    const { status } = await fetch(`${PUBLIC_API_PATH}/me`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(ANSWER_MS),
+    });
+    if (status < 500) router.refresh();
+  } catch {
+    // No answer: the page stays as it is.
+  } finally {
+    asking = false;
+  }
+}
 
 /** Re-renders the page every `seconds` while `active` (a demo still being analysed), for at most
  * `minutes` when given (a wait that may last days). Renders nothing. A hidden tab skips the refreshes, then refreshes once when it shows again. */
@@ -22,7 +45,7 @@ export function RefreshWhile({
     const end = minutes === undefined ? Number.POSITIVE_INFINITY : Date.now() + minutes * 60_000;
     const refresh = () => {
       if (Date.now() > end) window.clearInterval(timer);
-      else if (!document.hidden) router.refresh();
+      else if (!document.hidden) void refreshWhenUp(router);
     };
     const timer = window.setInterval(refresh, seconds * 1000);
     document.addEventListener("visibilitychange", refresh);

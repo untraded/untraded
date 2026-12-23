@@ -132,6 +132,7 @@ def test_the_limits(db: psycopg.Connection[Any], settings: Settings, client: Any
     me = client(dataclasses.replace(settings, uploads_per_day=0, uploads_in_flight=1))
     room = me.get("/uploads").json()
     assert (room["refusal"], room["max_bytes"]) == (None, settings.upload_max_bytes)
+    assert room["left"] is None  # no daily limit
     assert me.post("/uploads", params=PARAMS, content=ZSTD).status_code == 202
     assert me.get("/uploads").json()["refusal"] == "busy"
     busy = me.post("/uploads", params=PARAMS, content=ZSTD)
@@ -146,11 +147,31 @@ def test_the_limits(db: psycopg.Connection[Any], settings: Settings, client: Any
     assert len(files(settings)) == 2
 
 
+def test_what_counts_in_the_daily_limit(
+    db: psycopg.Connection[Any], settings: Settings, client: Any
+) -> None:
+    me = client(dataclasses.replace(settings, uploads_per_day=2, uploads_in_flight=0))
+    assert me.get("/uploads").json()["left"] == 2
+    upload = me.post("/uploads", params=PARAMS, content=ZSTD).json()["upload_id"]
+    assert me.get("/uploads").json()["left"] == 1
+
+    def rejected(reason: str) -> int:
+        db.execute("UPDATE match_source SET rejected = %s WHERE external_id = %s", (reason, upload))
+        return int(me.get("/uploads").json()["left"])
+
+    assert [rejected(r) for r in ("expired", "download_failed")] == [2, 2]
+    # A demo the player chose and that is refused was one of the day's: it took the same work.
+    assert [rejected(r) for r in ("not_a_demo", "not_a_player", "corrupt")] == [1, 1, 1]
+    db.execute("UPDATE match_source SET received_at = now() - interval '25 hours'")
+    assert me.get("/uploads").json()["left"] == 2
+
+
 def test_an_admin_has_no_limits(settings: Settings, client: Any) -> None:
     tight = dataclasses.replace(settings, uploads_per_day=1, uploads_in_flight=1)
     admin = client(dataclasses.replace(tight, admins=frozenset({PLAYER})))
     for _ in range(3):  # none analysed yet, more than a day's worth
-        assert admin.get("/uploads").json()["refusal"] is None
+        listed = admin.get("/uploads").json()
+        assert (listed["refusal"], listed["left"]) == (None, None)
         assert admin.post("/uploads", params=PARAMS, content=ZSTD).status_code == 202
     assert len(files(settings)) == 3
     # The same account, no longer an admin: the limits are back.

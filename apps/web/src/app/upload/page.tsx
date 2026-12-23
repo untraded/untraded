@@ -9,6 +9,7 @@ import { DemoUploadNote } from "@/components/upload/demo-note";
 import { FaceitPanel } from "@/components/upload/faceit-panel";
 import { RefreshWhile } from "@/components/upload/refresh-while";
 import { UploadForm } from "@/components/upload/upload-form";
+import { uploadLabels } from "@/components/upload/upload-labels";
 import { UploadRow } from "@/components/upload/upload-row";
 import type { Locale } from "@/i18n/locale";
 import { findExtension, getMe, getUploads } from "@/lib/api";
@@ -18,22 +19,9 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("upload"))("title") };
 }
 
-const SEND_ERRORS = [
-  "not_a_demo",
-  "too_large",
-  "consent",
-  "quota",
-  "busy",
-  "disk_full",
-  "off",
-  "date",
-  "network",
-  "unknown",
-] as const;
-
 /**
  * Sending a demo (FACEIT, ESEA, a scrim, or a Premier match the bot missed): why it would be
- * refused, said before sending; the FACEIT matches the extension can import, where the instance
+ * refused, or have to wait, said before sending; the FACEIT matches the extension can import, where the instance
  * takes its links; the form; then what became of each demo sent in the last 30 days,
  * refreshed while one is being analysed. Each block is a panel. No context bar: the page is about
  * no session or match, and what it watches (the analyses under way) is its own last panel.
@@ -44,6 +32,7 @@ export default async function UploadPage() {
   const t = await getTranslations("upload");
   const locale = (await getLocale()) as Locale;
   const max = bytes(list.max_bytes, locale);
+  const labels = await uploadLabels(max, false);
   const refusal = list.refusal;
   const processing = list.items.some(
     (item) => item.state === "processing" || item.state === "fetching",
@@ -53,7 +42,8 @@ export default async function UploadPage() {
     <header className="mb-2 flex flex-col gap-1.5">
       <h1 className="text-2xl font-semibold md:text-[1.75rem]">{t("title")}</h1>
       <p className="max-w-prose text-sm text-muted-foreground">
-        {t(faceit ? "leadFaceit" : "lead")}
+        {t(faceit ? "leadFaceit" : "lead")}{" "}
+        {t(list.faceit_checked ? "countsShared" : "countsAlone")}
       </p>
     </header>
   );
@@ -61,32 +51,11 @@ export default async function UploadPage() {
     <Panel title={t(faceit ? "fileManual" : "file")}>
       <UploadForm
         maxBytes={list.max_bytes}
+        left={list.left ?? null}
         secondary={faceit}
         disabled={disabled}
         locale={locale}
-        labels={{
-          dropTitle: t("dropTitle"),
-          dropHint: t("dropHint", { max }),
-          choose: t("choose"),
-          remove: t("remove"),
-          file: t("file"),
-          mode: t("mode"),
-          modes: { faceit: t("modes.faceit"), esea: t("modes.esea"), scrim: t("modes.scrim") },
-          date: t("date"),
-          dateHint: t("dateHint"),
-          dateFaceit: t("dateFaceit"),
-          send: t("send"),
-          cancel: t("cancel"),
-          progress: t.raw("progress") as string,
-          done: t("done"),
-          aborted: t("aborted"),
-          errors: Object.fromEntries(
-            SEND_ERRORS.map((key) => [
-              key,
-              key === "too_large" ? t("errors.too_large", { max }) : t(`errors.${key}`),
-            ]),
-          ) as Record<(typeof SEND_ERRORS)[number], string>,
-        }}
+        labels={labels}
       />
     </Panel>
   );
@@ -124,7 +93,8 @@ export default async function UploadPage() {
 
       {faceit && <FaceitPanel linked={extension.linked_at !== null} uploads={list} />}
 
-      {form(refusal !== null)}
+      {/* Too many analyses under way: the files chosen wait for one to end. */}
+      {form(refusal !== null && refusal !== "busy")}
 
       <Panel title={t("history")} aside={t("historyHint")} flush>
         {list.items.length === 0 ? (

@@ -208,8 +208,13 @@ def test_a_withdrawal_stops_the_source(db: psycopg.Connection[Any], tmp_path: Pa
             "/me/consent", json={"text_version": "3", "analysis": True, "research_corpus": True}
         )
         client.put("/me/source", json={"auth_code": AUTH_CODE, "share_code": SHARE_CODE})
+        access = "SELECT count(*) FROM job WHERE kind = 'refresh_team_access'"
+        before = db.execute(access).fetchone()
+        assert before is not None
         withdraw = {"text_version": "3", "analysis": False, "research_corpus": True}
         assert client.post("/me/consent", json=withdraw).status_code == 204
+        # In no team: the matches others sent leave their account at once all the same.
+        assert db.execute(access).fetchone() == (before[0] + 1,)
         me = client.get("/me").json()
         assert me["consent"]["analysis"] is False
         assert me["consent"]["research_corpus"] is False
