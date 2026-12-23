@@ -21,15 +21,19 @@ const AGAIN_MS = 60_000;
  * "8 FACEIT matches to import", on the home page of a player who linked the extension. Asked from
  * the browser once the page is there: the API asks FACEIT, which may be slow or down, and the page
  * never waits for it. Nothing while asking, without any, or when FACEIT does not answer. It sits
- * beside the title on a computer and ends the page on a phone, so it moves nothing when it comes.
+ * beside the title on a computer and ends the page on a phone, so it moves nothing when it comes;
+ * not on a phone when the page already leads there (`offered`).
  */
 export function FaceitReminder({
   arrived,
+  offered,
   locale,
   labels,
 }: {
   /** Names the matches on their way: a change asks again, as one may have left the list. */
   arrived: string;
+  /** A block of the page already has the way to these matches. */
+  offered: boolean;
   locale: Locale;
   labels: { count: PluralLabel; onComputer: string };
 }) {
@@ -78,6 +82,7 @@ export function FaceitReminder({
       className={cn(
         buttonVariants({ variant: "outline" }),
         "order-last h-auto min-h-9 justify-between py-1.5 whitespace-normal md:absolute md:top-0.5 md:right-0",
+        offered && "max-md:hidden",
       )}
     >
       <span>

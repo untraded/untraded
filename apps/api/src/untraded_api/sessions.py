@@ -195,7 +195,7 @@ class SessionReport(SessionSummary):
     follow_up: list[FollowUp]
     """The previous session's priorities and their indicators since (vision § 5)."""
     top_habit: HabitOut | None
-    """The player's costliest habit now (`GET /me/habits`, their setting), recalled above the
+    """The player's costliest habit now (`GET /me/habits`, their setting), recalled under the
     priorities; null when there is none."""
 
 

@@ -17,10 +17,14 @@ const PANELS = ["sites", "economy", "postPlant", "retakes"] as const;
 
 /**
  * A team's stats while they load: the title and its lead, the filters (their choices on their
- * way), the summary, then the four panels two by two and the trade network, as the page.
+ * way), the summary, what stands out, then the four panels two by two and the trade network, as the page.
  */
 export default async function TeamStatsLoading() {
-  const [t, teams] = await Promise.all([getTranslations("teamStats"), getTranslations("teams")]);
+  const [t, teams, f] = await Promise.all([
+    getTranslations("teamStats"),
+    getTranslations("teams"),
+    getTranslations("teamFindings"),
+  ]);
   return (
     <>
       <TeamTitle title={teams("stats")} />
@@ -42,6 +46,11 @@ export default async function TeamStatsLoading() {
             ))}
           </div>
           <SkeletonLine className="text-sm" width="w-56" />
+          <PanelSkeleton title={f("standout")} aside="w-32">
+            {slots(2).map((i) => (
+              <SkeletonLine key={i} className="text-sm" width="w-72 max-w-full" />
+            ))}
+          </PanelSkeleton>
           <div className="grid gap-4 lg:grid-cols-2">
             {PANELS.map((panel) => (
               <PanelSkeleton key={panel} title={t(panel)} aside="w-20">

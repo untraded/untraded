@@ -30,6 +30,7 @@ from untraded_api import (
     onboarding,
     sessions,
     team_discord,
+    team_findings,
     team_matches,
     team_overlay,
     team_review,
@@ -96,6 +97,7 @@ def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) 
     app.include_router(teams.admin_router)
     app.include_router(team_matches.router)
     app.include_router(team_review.router)
+    app.include_router(team_findings.router)
     app.include_router(team_rounds.router)
     app.include_router(team_overlay.router)
     app.include_router(team_stats.router)

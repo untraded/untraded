@@ -1042,7 +1042,7 @@
     "drill": {
       "trade_timing": {
         "title": "Train the trade swing",
-        "how": "On retake or 5v5 servers, swing right after your teammate's contact, within one to two seconds. Rewatch the rounds above and note when you could have swung."
+        "how": "On retake or 5v5 servers, swing right after your teammate's contact, within one to two seconds. Rewatch this priority's rounds and note when you could have swung."
       },
       "prefire": {
         "title": "Prefire the routes you play",
@@ -2205,7 +2205,8 @@
     "few": "few rounds",
     "how": "How it's calculated",
     "sites": "Success by site, T side",
-    "sitesHint": "T rounds by the site of the plant, and the share won.",
+    "sitesHint": "T rounds won by the site of the plant. Under {min} rounds, a rate is greyed.",
+    "sitesCaption": "T rounds won by map (rows) and site of the plant (columns)",
     "site": {
       "A": "Site A",
       "B": "Site B",
@@ -2265,6 +2266,47 @@
       "force": "Force",
       "full": "Full"
     }
+  },
+  "teamFindings": {
+    "work": "To work on as a team",
+    "strengths": "What works",
+    "standout": "What stands out",
+    "workShort": "To work on",
+    "over": "Last {days} days",
+    "matches": "{count, plural, one {# match} other {# matches}}",
+    "situation": {
+      "side": "{side} side on {map}",
+      "post_plant": "{site} post-plants on {map}",
+      "retake": "{site} retakes on {map}",
+      "pistol": "Pistol rounds",
+      "full_buys": "Full buy against full buy"
+    },
+    "share": "<b>{rate}%</b> of rounds won",
+    "against": {
+      "side": "against {rate}% on {side} side on the other maps",
+      "post_plant": "against {rate}% after the other plants",
+      "retake": "against {rate}% on the other retakes",
+      "even": "against 50% between equal teams"
+    },
+    "gap": "Gap between {low} and {high} points",
+    "see": "See the {count} rounds",
+    "more": "{count, plural, one {# more point} other {# more points}} in the stats",
+    "allStats": "All stats",
+    "noWork": "Nothing to work on is beyond chance over this period.",
+    "noStrengths": "No strength is beyond chance over this period.",
+    "none": "Nothing is beyond chance over this period: no gap is clear enough to work on.",
+    "compared": "{count, plural, one {# situation compared} other {# situations compared}}",
+    "empty": "No analysed match in the last {days} days where three roster players played together.",
+    "few": "Not enough rounds yet to say what stands out.",
+    "needs": "It takes at least {rounds} rounds of one situation, over {matches} matches.",
+    "closest": "Closest: {situation}, {rounds, plural, one {# round} other {# rounds}} and {matches, plural, one {# match} other {# matches}}.",
+    "closestOthers": "Closest: {situation}. There is too little to compare it with: {others, plural, one {# other round of the same kind} other {# other rounds of the same kind}}, and it takes {min}.",
+    "send": "Send a match",
+    "method": "How these are chosen",
+    "methodAgainst": "A map, a post-plant or a retake is compared with the team's other rounds of the same kind. Pistol rounds and full buys against full buys are compared with 50%, what two equal teams win.",
+    "methodChance": "A point only shows when its gap is beyond what chance can give, given how many situations are compared and that a whole match can go well or badly. Between maps or sites, it must also exceed {margin} points: some maps favour a side for everyone. A point that only mirrors another is left out.",
+    "methodOrder": "What weighs the most rounds comes first.",
+    "methodLink": "The full method"
   },
   "teamRounds": {
     "title": "Rounds",
