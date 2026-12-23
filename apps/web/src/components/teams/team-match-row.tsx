@@ -3,6 +3,7 @@
 import { ChevronRight, CircleSlash, Hourglass, type LucideIcon, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
+import { modeName } from "@/components/match/mode-tag";
 import type { Locale } from "@/i18n/locale";
 import type { MatchStatus, TeamMatchSummary } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -25,8 +26,8 @@ const WAITING: Record<Exclude<MatchStatus, "ready">, LucideIcon> = {
   unavailable: CircleSlash,
 };
 
-/** The column names, above a list of rows in a wide list (hidden from screen readers: each row
- * names its parts). */
+/** The column names, once above the panels of a wide list, in line with their rows (1 px more for
+ * the panels' border). Hidden from screen readers: each row names its parts. */
 export async function TeamMatchHeads() {
   const t = await getTranslations("matches");
   const tm = await getTranslations("teamMatches");
@@ -34,7 +35,7 @@ export async function TeamMatchHeads() {
     <div
       aria-hidden="true"
       className={cn(
-        "hidden border-b border-line-soft px-4 py-1.5 text-xs font-medium text-muted-foreground @3xl:grid",
+        "-mb-2.5 hidden px-[calc(1rem+1px)] text-xs font-medium text-muted-foreground @3xl:grid",
         TEAM_MATCH_COLUMNS,
       )}
     >
@@ -77,7 +78,6 @@ export async function TeamMatchRow({
   const whenShort = !at || recent ? clock : `${shortDay(at, locale, timeZone)}, ${clock}`;
   const score = teamScore(match);
   const result = match.our_result;
-  const mode = `modes.${match.mode}`;
   const players = match.team_players.map((p) => p.name).join(", ");
   const Icon = match.status === "ready" ? null : WAITING[match.status];
   return (
@@ -124,7 +124,9 @@ export async function TeamMatchRow({
                 </span>
               )
             )}
-            {score[0]} – {score[1]}
+            <span className="whitespace-nowrap">
+              {score[0]} – {score[1]}
+            </span>
           </span>
         ) : (
           <span
@@ -138,7 +140,7 @@ export async function TeamMatchRow({
           </span>
         )}
         <span className="col-start-2 row-start-2 text-right text-xs text-muted-foreground @3xl:col-start-4 @3xl:row-start-1 @3xl:text-left @3xl:text-sm">
-          {m.has(mode) ? m(mode) : match.mode}
+          {modeName(m, match.mode)}
         </span>
         {players && (
           <span className="col-span-2 col-start-1 row-start-3 truncate text-xs text-muted-foreground @3xl:col-span-1 @3xl:col-start-5 @3xl:row-start-1 @3xl:text-sm">

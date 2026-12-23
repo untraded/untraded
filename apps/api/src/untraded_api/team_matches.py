@@ -29,6 +29,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 
 from untraded_api.deps import ConnDep
+from untraded_api.match_filters import Filtered, MapFilter, MatchMode, ModeFilter, filtered_page
 from untraded_api.matches import LINE, PlayerLine, Round, line, match_rounds, result, wide_line
 from untraded_api.teams import Slug, team_id
 
@@ -67,7 +68,7 @@ class TeamMatchSummary(BaseModel):
     date; by side, then name."""
 
 
-class TeamMatchList(BaseModel):
+class TeamMatchList(Filtered):
     items: list[TeamMatchSummary]
     limit: int
     offset: int
@@ -195,17 +196,23 @@ def readable_team(conn: psycopg.Connection[Any], slug: str) -> uuid.UUID:
     return team
 
 
-def _list(
-    conn: psycopg.Connection[Any], team: uuid.UUID, limit: int, offset: int
-) -> list[TeamMatchSummary]:
-    # The page is cut first, so that the sides and players are only read for the matches it
-    # shows; the order is total (the id breaks ties).
-    page = team_matches(f"ORDER BY {ORDER} LIMIT %(limit)s OFFSET %(offset)s")
+def _page(
+    conn: psycopg.Connection[Any],
+    team: uuid.UUID,
+    limit: int,
+    offset: int,
+    mode: MatchMode | None = None,
+    map_: str | None = None,
+) -> tuple[list[TeamMatchSummary], Filtered]:
+    # The page is cut first, so that the sides and players are only read for the matches it shows.
+    ids, choices = filtered_page(
+        conn, f"FROM {team_matches()} m", {"team": team}, limit, offset, mode, map_
+    )
     rows = conn.execute(
-        f"{summary_query(page)} ORDER BY {ORDER}",
-        {"team": team, "limit": limit, "offset": offset},
+        f"{summary_query(team_matches('WHERE m.id = ANY(%(ids)s)'))} ORDER BY {ORDER}",
+        {"team": team, "ids": ids},
     ).fetchall()
-    return [TeamMatchSummary(**summary_fields(row)) for row in rows]
+    return [TeamMatchSummary(**summary_fields(row)) for row in rows], choices
 
 
 @router.get("/teams/{slug}/matches")
@@ -214,10 +221,14 @@ def list_team_matches(
     conn: ConnDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
+    mode: ModeFilter = None,
+    map_: MapFilter = None,
 ) -> TeamMatchList:
-    """The matches the team sees, whatever the reason, most recent first."""
+    """The matches the team sees, whatever the reason, most recent first, of one `mode` and one
+    `map` when asked (`match_filters`)."""
     team = readable_team(conn, slug)
-    return TeamMatchList(items=_list(conn, team, limit, offset), limit=limit, offset=offset)
+    items, choices = _page(conn, team, limit, offset, mode, map_)
+    return TeamMatchList(items=items, limit=limit, offset=offset, **dict(choices))
 
 
 @router.get("/teams/{slug}/overview")
@@ -226,7 +237,7 @@ def team_overview(slug: Slug, conn: ConnDep) -> TeamOverview:
     30 days (parsed matches whose side is known)."""
     team = readable_team(conn, slug)
     params = {"team": team, "days": RECORD_DAYS}
-    count = conn.execute(f"SELECT count(*) FROM {team_matches()} m", params).fetchone()
+    recent, every = _page(conn, team, RECENT, 0)
     record = conn.execute(
         f"""
         SELECT count(*) FILTER (WHERE diff > 0), count(*) FILTER (WHERE diff < 0),
@@ -243,11 +254,10 @@ def team_overview(slug: Slug, conn: ConnDep) -> TeamOverview:
         """,
         params,
     ).fetchone()
-    assert count is not None
     assert record is not None
     return TeamOverview(
-        matches=count[0],
-        recent=_list(conn, team, RECENT, 0),
+        matches=every.total,
+        recent=recent,
         record=TeamRecord(days=RECORD_DAYS, wins=record[0], losses=record[1], ties=record[2]),
     )
 

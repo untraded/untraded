@@ -209,7 +209,7 @@
   /* A sticky context bar must not hide what the keyboard focuses or a link jumps to. */
   @media (width >= 80rem) {
     html:has([data-context-bar]) {
-      scroll-padding-top: 5rem;
+      scroll-padding-top: 6rem;
     }
   }
   /* Nor may the viewer's controls, glued above a phone's tabs. */

@@ -25,7 +25,12 @@ export function pageOf<T>(fetched: readonly T[], offset: number, size: number): 
 }
 
 /** The `offset` of a list's search params: a whole number, 0 when missing or invalid. */
-export function offsetParam(raw: string | undefined): number {
+export function offsetParam(raw: string | string[] | undefined): number {
   const asked = Math.trunc(Number(raw ?? 0));
   return Number.isSafeInteger(asked) && asked > 0 ? asked : 0;
+}
+
+/** The address of the page of `list` (its address, filters included) that starts at `offset`. */
+export function pageHref(list: string, offset: number): string {
+  return offset > 0 ? `${list}${list.includes("?") ? "&" : "?"}offset=${offset}` : list;
 }

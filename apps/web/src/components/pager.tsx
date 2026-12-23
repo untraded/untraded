@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import type { Page } from "@/lib/paging";
+import { type Page, pageHref } from "@/lib/paging";
 
 /**
  * Newer and older links under a list read in pages, with the range shown between them. Nothing on
@@ -22,7 +22,7 @@ export function Pager({
   range,
 }: {
   page: Page<unknown>;
-  /** The list's address, without its query. */
+  /** The address of the list's first page, its filters included. */
   base: string;
   offset: number;
   size: number;
@@ -39,10 +39,7 @@ export function Pager({
     <nav aria-label={label} className="flex items-center justify-between gap-3">
       {offset > 0 ? (
         // Past the end, back to the first page rather than to another empty one.
-        <Link
-          href={page.beyond ? base : `${base}?offset=${Math.max(0, offset - size)}`}
-          className={pager}
-        >
+        <Link href={pageHref(base, page.beyond ? 0 : offset - size)} className={pager}>
           <ChevronLeft aria-hidden="true" className="size-4" />
           {newer}
         </Link>
@@ -51,7 +48,7 @@ export function Pager({
       )}
       {range && <span className="text-[0.8125rem] text-muted-foreground">{range}</span>}
       {page.more ? (
-        <Link href={`${base}?offset=${offset + size}`} className={pager}>
+        <Link href={pageHref(base, offset + size)} className={pager}>
           {older}
           <ChevronRight aria-hidden="true" className="size-4" />
         </Link>

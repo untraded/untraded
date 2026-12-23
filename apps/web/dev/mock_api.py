@@ -12,7 +12,7 @@ run to the next. It answers like `apps/api` (same JSON shapes, see `apps/web/src
   👍/👎 (kept in memory), and the follow-up of the previous priorities; `SCENARIOS` adds sessions
   of 1, 3, 4, 6 and 8 matches and references without the 10th and 90th percentiles (too few matches of the
   player's own, too few players at their level);
-- matches cover every status (ready, analysing, unavailable...);
+- matches cover every status (ready, analysing, unavailable...), four modes and seven maps;
 - onboarding (consent, then the two codes) and the admin, with players in every state;
 - round replays for the 2D viewer, from the `premier-half` fixture (see `fixture_replays`).
 
@@ -40,6 +40,8 @@ teams readable).
 `/api/mock/discord/<state>` switches a team's Discord channel (see `DISCORD_STATES`).
 `/api/mock/habits/<state>` switches the habits page (see `HABIT_STATES`).
 `/api/mock/notifications/<state>` switches the player's notifications (see `NOTIFY_STATES`).
+`/api/mock/matches/<state>` switches the player's match list: `mixed` (the default), `single` (one
+mode played: no mode filter), `one` (one match) or `empty`.
 Erasure: `POST /me/erase` signs the player out (signing in again starts afresh), and erasing a
 player from the admin removes them from the list (409 for the admin themself).
 
@@ -131,6 +133,19 @@ def line() -> dict[str, float]:
     }
 
 
+MODES = ("premier", "faceit", "esea", "scrim", "pro")
+
+
+def mode_of(n: int) -> str:
+    """The mode of the nth match: mostly FACEIT, then Premier, and a few ESEA matches and scrims
+    (each on some maps only, so that a mode and a map may have no match together)."""
+    if n % 15 == 5:
+        return "esea"
+    if n % 15 == 9:
+        return "scrim"
+    return "premier" if n % 5 in (2, 4) else "faceit"
+
+
 def build_matches() -> list[dict[str, Any]]:
     statuses = ["parsing"] + ["ready"] * 11 + ["unavailable", "failed"] + ["ready"] * 46
     found = []
@@ -146,7 +161,7 @@ def build_matches() -> list[dict[str, Any]]:
                 "id": mock_id(1, n),
                 "played_at": iso(start),
                 "ended_at": iso(start + dt.timedelta(minutes=38)),
-                "mode": "premier",
+                "mode": mode_of(n),
                 "status": status,
                 "map": MAPS[n % len(MAPS)],
                 "score_a": a if ready else None,
@@ -167,6 +182,44 @@ MATCHES = build_matches()
 MATCHES[3]["my_line"]["untraded"] = None
 MATCHES[3]["my_line"]["level"] = None
 MATCHES[4]["my_line"]["kast"] = None
+
+
+MATCH_LIST = {"state": "mixed"}
+"""The player's match list, switched by `/api/mock/matches/<state>`."""
+MATCH_LISTS: dict[str, Any] = {
+    "mixed": lambda: library_matches(),
+    "single": lambda: [m for m in MATCHES if m["mode"] == "premier"],
+    "one": lambda: MATCHES[1:2],
+    "empty": list,
+}
+
+
+def match_page(items: list[dict[str, Any]], query: str) -> tuple[int, dict[str, Any]]:
+    """A page of a list of matches, the player's or a team's, filtered as `match_filters.py` in
+    `apps/api` does: an unknown mode or a malformed map or page is refused."""
+    args = urllib.parse.parse_qs(query, keep_blank_values=True)
+    mode, map_ = args.get("mode", [None])[-1], args.get("map", [None])[-1]
+    try:
+        limit = int(args.get("limit", ["20"])[-1])
+        offset = int(args.get("offset", ["0"])[-1])
+    except ValueError:
+        return 422, {"detail": "limit and offset are integers"}
+    if not 1 <= limit <= 100 or offset < 0:
+        return 422, {"detail": "limit is 1 to 100, offset 0 or more"}
+    if mode is not None and mode not in MODES:
+        return 422, {"detail": f"mode is one of {', '.join(MODES)}"}
+    if map_ is not None and not re.fullmatch(r"[a-z0-9_]{1,40}", map_):
+        return 422, {"detail": "invalid map"}
+    in_mode = [m for m in items if mode in (None, m["mode"])]
+    found = [m for m in in_mode if map_ in (None, m["map"])]
+    return 200, {
+        "items": found[offset : offset + limit],
+        "limit": limit,
+        "offset": offset,
+        "total": len(found),
+        "modes": [m for m in MODES if any(i["mode"] == m for i in items)],
+        "maps": sorted({m["map"] for m in in_mode if m["map"]}),
+    }
 
 
 def match_detail(match: dict[str, Any]) -> dict[str, Any]:
@@ -1852,17 +1905,7 @@ def team_matches_get(
         return refused(handler, 404, "team_not_found")
     items = team_matches(team)
     if rest is None:
-        args = urllib.parse.parse_qs(query)
-        try:
-            limit = int(args.get("limit", ["20"])[0])
-            offset = int(args.get("offset", ["0"])[0])
-        except ValueError:
-            return handler.reply(422, {"detail": "limit and offset are integers"})
-        if not 1 <= limit <= 100 or offset < 0:
-            return handler.reply(422, {"detail": "limit is 1 to 100, offset 0 or more"})
-        return handler.reply(
-            200, {"items": items[offset : offset + limit], "limit": limit, "offset": offset}
-        )
+        return handler.reply(*match_page(items, query))
     found = next((m for m in items if m["id"] == rest), None)
     if found is None:
         return refused(handler, 404, "match_not_found")
@@ -3821,6 +3864,11 @@ class Handler(BaseHTTPRequestHandler):
                 mode="invite" if found[1] == "invite" else "open", full=found[1] == "full"
             )
             return self.reply(303, headers={"location": f"{WEB}/"})
+        if found := re.fullmatch(r"/mock/matches/(\w+)", path):
+            if found[1] not in MATCH_LISTS:
+                return self.reply(404, {"detail": f"states: {', '.join(MATCH_LISTS)}"})
+            MATCH_LIST["state"] = found[1]
+            return self.reply(303, headers={"location": f"{WEB}/matches"})
         if path == "/auth/demo":
             cookie = f"{COOKIE}=demo; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400"
             return self.reply(303, headers={"location": f"{WEB}/", "set-cookie": cookie})
@@ -3960,13 +4008,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/admin/invitation-requests":
             return self.reply(200, {"items": INVITATION_REQUESTS})
         offset = int((re.search(r"offset=(\d+)", query) or [0, 0])[1])
-        if path in ("/matches", "/sessions"):
+        if path == "/matches":
+            items = MATCHES if self.demo() else MATCH_LISTS[MATCH_LIST["state"]]()
+            return self.reply(*match_page(items, query))
+        if path == "/sessions":
             # As the API: `limit` from 1 to 100, 20 by default.
             limit = min(100, max(1, int((re.search(r"limit=(\d+)", query) or [0, 20])[1])))
-            if path == "/matches":
-                items = MATCHES if self.demo() else library_matches()
-            else:
-                items = [summary(s) for s in SESSIONS] if self.demo() else library_sessions()
+            items = [summary(s) for s in SESSIONS] if self.demo() else library_sessions()
             items = items[offset : offset + limit]
             return self.reply(200, {"items": items, "limit": limit, "offset": offset})
         # As FastAPI: an id that is not a UUID is refused before any lookup.
