@@ -18,7 +18,8 @@ import {
   TAG_MAX,
   TAGS_PER_ROUND,
 } from "@/lib/review";
-import { teamMatchHref } from "@/lib/teams";
+import { roundOfKey } from "@/lib/team-rounds";
+import { teamHref, teamMatchHref } from "@/lib/teams";
 
 // A team's review writes, as `docs/contrat-api-equipes-e7.md` (HQ) names them. Every id is checked
 // here before it reaches an API path, and the texts are bounded as the API bounds them; the API
@@ -183,6 +184,55 @@ export async function addToPlaylist(formData: FormData): Promise<void> {
   });
   revalidatePath(reviewHref(target.slug));
   backToRound(target, errorOf(result));
+}
+
+/** What the round list's selection shows once sent: a refusal, or the playlist the rounds went to
+ * and how many were sent. */
+export type SelectionState = {
+  error: ReviewError | null;
+  added: { playlist: string; name: string; count: number } | null;
+};
+
+/** As many rounds as the API takes at once: a full playlist. */
+const ROUNDS_AT_ONCE = 100;
+
+/**
+ * Adds the rounds ticked in the team's round list to a playlist: one of the team's, or a new one
+ * (`playlist=new`, then `name`) that starts with them. All of them, or none. The list stays where
+ * it is: the outcome comes back to its form.
+ */
+export async function addRoundsToPlaylist(
+  _: SelectionState,
+  formData: FormData,
+): Promise<SelectionState> {
+  const refused = (error: ReviewError): SelectionState => ({ error, added: null });
+  const slug = slugOf(formData);
+  const rounds = formData.getAll("rounds").map((key) => roundOfKey(String(key)));
+  const checked = rounds.filter((r) => r !== null);
+  if (!slug || checked.length === 0 || checked.length < rounds.length) return refused("failed");
+  if (checked.length > ROUNDS_AT_ONCE) return refused("playlist_full");
+  let result: Awaited<ReturnType<typeof apiSend>>;
+  if (field(formData, "playlist") === "new") {
+    const text = playlistText(formData);
+    if (!text) return refused("name_invalid");
+    result = await apiSend(`/teams/${slug}/playlists`, "POST", { ...text, rounds: checked });
+  } else {
+    const playlist = idOf(formData, "playlist");
+    if (!playlist) return refused("failed");
+    result = await apiSend(`/teams/${slug}/playlists/${playlist}/rounds/batch`, "POST", {
+      rounds: checked,
+    });
+  }
+  const error = errorOf(result);
+  if (error) return refused(error);
+  const saved = result.data as { id?: unknown; name?: unknown } | null;
+  if (typeof saved?.id !== "string" || !UUID.test(saved.id)) return refused("failed");
+  revalidatePath(reviewHref(slug));
+  revalidatePath(teamHref(slug, "rounds"));
+  return {
+    error: null,
+    added: { playlist: saved.id, name: String(saved.name ?? ""), count: checked.length },
+  };
 }
 
 /** A playlist's name and description as the API counts them; `null` when out of bounds. */

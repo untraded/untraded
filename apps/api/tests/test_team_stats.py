@@ -153,12 +153,23 @@ def test_the_team_reads_its_side_of_its_matches_added_up(people: People) -> None
         {"site": "B", "rounds": 3, "won": 1},
     ]
     assert body["retakes"]["by_situation"] == [{"us": 1, "them": 2, "rounds": 3, "won": 1}]
+    buys = ("pistol", "eco", "semi", "force", "full")
+    met = {("pistol", "pistol"): (2, 1), ("eco", "full"): (3, 1), ("full", "eco"): (8, 4)}
     assert body["economy"] == [
-        {"buy": "pistol", "rounds": 2, "won": 1},
-        {"buy": "eco", "rounds": 3, "won": 1},
-        {"buy": "semi", "rounds": 0, "won": 0},
-        {"buy": "force", "rounds": 0, "won": 0},
-        {"buy": "full", "rounds": 8, "won": 4},
+        {
+            "buy": buy,
+            "rounds": sum(met.get((buy, enemy), (0, 0))[0] for enemy in buys),
+            "won": sum(met.get((buy, enemy), (0, 0))[1] for enemy in buys),
+            "against": [
+                {
+                    "buy": enemy,
+                    "rounds": met.get((buy, enemy), (0, 0))[0],
+                    "won": met.get((buy, enemy), (0, 0))[1],
+                }
+                for enemy in buys
+            ],
+        }
+        for buy in buys
     ]
     none = {"rounds": 0, "won": 0, "smokes": 0, "smokes_won": 0, "gap": None}
     assert body["takes"] == [

@@ -1896,14 +1896,16 @@ def team_overview(team: dict[str, Any]) -> dict[str, Any]:
 def team_matches_get(
     handler: Handler, team: dict[str, Any], page: str, rest: str | None, query: str
 ) -> None:
-    """`GET /teams/{slug}/matches[/{id}]`, `/overview` and `/stats`, as in `apps/api`
-    (`team_matches.py`, `team_stats.py`)."""
+    """`GET /teams/{slug}/matches[/{id}]`, `/overview`, `/stats` and `/rounds`, as in `apps/api`
+    (`team_matches.py`, `team_stats.py`, `team_rounds.py`)."""
     if not can(team, "matches.read"):
         return refused(handler, 403, "forbidden")
     if page == "overview" and rest is None:
         return handler.reply(200, team_overview(team))
     if page == "stats" and rest is None:
         return handler.reply(*team_stats(team, query))
+    if page == "rounds" and rest is None:
+        return handler.reply(*team_rounds(team, query))
     if page != "matches":
         return refused(handler, 404, "team_not_found")
     items = team_matches(team)
@@ -2027,19 +2029,21 @@ def _takes(
     return out, others
 
 
-def team_stats(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]:
-    """Validates the filters as the API does, then adds up the drawn counts."""
-    args = urllib.parse.parse_qs(query)
+def stats_matches(
+    team: dict[str, Any], args: dict[str, list[str]]
+) -> tuple[list[str], list[dict[str, Any]], list[dict[str, Any]]] | str:
+    """The matches the team's stats and rounds read, from the filters they share: the maps of the
+    period, the matches counted and those pending. The reason of a refusal (422) otherwise."""
     map_ = args.get("map", [None])[0]
     type_ = args.get("type", ["all"])[0]
     try:
         days = int(args.get("days", ["30"])[0])
     except ValueError:
-        return 422, {"detail": "days is an integer"}
+        return "days is an integer"
     if not 1 <= days <= 365 or type_ not in ("all", "scrim", "official"):
-        return 422, {"detail": "days is 1 to 365, type all, scrim or official"}
+        return "days is 1 to 365, type all, scrim or official"
     if map_ is not None and not re.fullmatch(r"[a-z0-9_]{1,40}", map_):
-        return 422, {"detail": "invalid map"}
+        return "invalid map"
     since = NOW - dt.timedelta(days=days)
     chosen = [
         m
@@ -2050,53 +2054,144 @@ def team_stats(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]:
         and (type_ == "all" or (m["mode"] == "scrim") == (type_ == "scrim"))
     ]
     maps = sorted({m["map"] for m in chosen if m["map"]})
+    # Before the map filter: the same matches wait whatever the map asked.
+    waiting = {m["id"] for k, m in enumerate(chosen) if team["_n"] == 1 and k % 4 == 3}
     chosen = [m for m in chosen if map_ is None or m["map"] == map_]
-    pending = [m for k, m in enumerate(chosen) if team["_n"] == 1 and k % 4 == 3]
-    counted = [m for m in chosen if m not in pending]
+    return (
+        maps,
+        [m for m in chosen if m["id"] not in waiting],
+        [m for m in chosen if m["id"] in waiting],
+    )
+
+
+def drawn_rounds(m: dict[str, Any]) -> list[dict[str, Any]]:
+    """A match's rounds from our side, always the same ones: the stats count them and the round
+    list shows them, so that a number and its list agree here as in the API."""
+    rng = random.Random(m["id"])
+    ours = m["our_team"]
+    final = (m["score_a"], m["score_b"]) if ours == "A" else (m["score_b"], m["score_a"])
+    us_score = them_score = 0
+    found = []
+    for n in range(1, (m["rounds_played"] or 0) + 1):
+        left = final[0] - us_score, final[1] - them_score
+        won = rng.random() < left[0] / (left[0] + left[1])
+        side = "CT" if (ours == "A") == (n <= 12) else "T"
+        if n in (1, 13):
+            buy = enemy = "pistol"
+        else:
+            buy = rng.choices(BUYS[1:], [2, 1, 2, 8])[0]
+            enemy = rng.choices(BUYS[1:], [2, 1, 2, 8])[0]
+        plant = rng.choices(["A", "B", "none", "unknown"], [30, 26, 43, 1])[0]
+        alive = plant != "none"
+        found.append(
+            {
+                "match_id": m["id"],
+                "round": n,
+                "map": m["map"],
+                "played_at": m["played_at"],
+                "mode": m["mode"],
+                "match_score_us": final[0],
+                "match_score_them": final[1],
+                "score_us": us_score,
+                "score_them": them_score,
+                "side": side,
+                "won": won,
+                "reason": rng.choice(
+                    ["elimination", "bomb_exploded" if won == (side == "T") else "bomb_defused"]
+                )
+                if alive
+                else rng.choice(["elimination", "time_ran_out"]),
+                "buy": buy,
+                "enemy_buy": enemy,
+                "plant": plant,
+                "us": max(1, rng.randint(2, 5) - (not won)) if alive else None,
+                "them": max(1, rng.randint(1, 4)) if alive else None,
+                "opening": rng.choices(["won", "lost", None], [12, 12, 1])[0],
+            }
+        )
+        us_score, them_score = us_score + won, them_score + (not won)
+    return found
+
+
+def team_rounds(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]:
+    """`GET /teams/{slug}/rounds`, as in `apps/api` (`team_rounds.py`)."""
+    args = urllib.parse.parse_qs(query)
+    chosen = stats_matches(team, args)
+    if isinstance(chosen, str):
+        return 422, {"detail": chosen}
+    maps, counted, pending = chosen
+    asked = {name: values[0] for name, values in args.items()}
+    choices = {
+        "side": ("CT", "T"),
+        "buy": BUYS,
+        "enemy_buy": BUYS,
+        "plant": ("A", "B", "unknown", "none", "any"),
+        "opening": ("won", "lost"),
+        "result": ("won", "lost"),
+    }
+    situation = asked.get("situation")
+    if any(not asked[name].isdigit() for name in ("limit", "offset") if name in asked):
+        return 422, {"detail": "limit and offset are integers"}
+    if any(asked[name] not in known for name, known in choices.items() if name in asked) or (
+        situation is not None and not re.fullmatch(r"\d{1,2}v\d{1,2}", situation)
+    ):
+        return 422, {"detail": "invalid filter"}
+    limit, offset = int(asked.get("limit", "50")), int(asked.get("offset", "0"))
+    slug = team["slug"]
+
+    def tags(r: dict[str, Any]) -> list[str]:
+        return sorted_tags(REVIEW["tags"].get((slug, r["match_id"], r["round"]), []))
+
+    def kept(r: dict[str, Any]) -> bool:
+        plant = asked.get("plant")
+        return (
+            all(r[f] == asked[f] for f in ("side", "buy", "enemy_buy", "opening") if f in asked)
+            and ("result" not in asked or r["won"] == (asked["result"] == "won"))
+            and (plant is None or r["plant"] == plant or (plant == "any" and r["plant"] != "none"))
+            and (situation is None or f"{r['us']}v{r['them']}" == situation)
+            and ("tag" not in asked or asked["tag"].lower() in (t.lower() for t in tags(r)))
+        )
+
+    listed = [r for m in counted for r in drawn_rounds(m) if kept(r)]
+    listed.sort(key=lambda r: r["round"])
+    listed.sort(key=lambda r: r["played_at"], reverse=True)
+    items = [
+        r
+        | {
+            "tags": tags(r),
+            "comments": sum(
+                (c["_team"], c["match_id"], c["round"]) == (slug, r["match_id"], r["round"])
+                for c in REVIEW["comments"]
+            ),
+        }
+        for r in listed[offset : offset + limit]
+    ]
+    return 200, {
+        "items": items,
+        "limit": limit,
+        "offset": offset,
+        "total": len(listed),
+        "won": sum(r["won"] for r in listed),
+        "matches": len({r["match_id"] for r in listed}),
+        "pending": len(pending),
+        "maps": maps,
+        "permissions": review_permissions(team),
+    }
+
+
+def team_stats(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]:
+    """Validates the filters as the API does, then counts the drawn rounds."""
+    args = urllib.parse.parse_qs(query)
+    chosen = stats_matches(team, args)
+    if isinstance(chosen, str):
+        return 422, {"detail": chosen}
+    maps, counted, pending = chosen
     roster = [p for p in team["_members"] if p["roster"]][:5]
-    sites: dict[tuple[str, str], list[int]] = {}
-    plants: dict[str, dict[str, Any]] = {}
-    for block in ("post_plant", "retakes"):
-        plants[block] = {"rounds": 0, "won": 0, "sites": {"A": [0, 0], "B": [0, 0]}, "sit": {}}
-    economy = {b: [0, 0] for b in BUYS}
+    rounds = [r for m in counted for r in drawn_rounds(m)]
     deaths: dict[str, list[int]] = {p["steam_id"]: [0, 0] for p in roster}
     links: dict[tuple[str, str], int] = {}
-    rounds = 0
     for m in counted:
-        rng = random.Random(m["id"])
-        total = m["rounds_played"] or 24
-        rounds += total
-        t_rounds = total // 2
-        on = {"A": rng.randint(3, 6), "B": rng.randint(2, 5)}
-        on_none = max(0, t_rounds - on["A"] - on["B"])
-        for site, n in (*on.items(), ("none", on_none)):
-            cell = sites.setdefault((m["map"], site), [0, 0])
-            cell[0] += n
-            cell[1] += _won(rng, n, 0.3 if site == "none" else 0.6)
-        for block, rate in (("post_plant", 0.65), ("retakes", 0.35)):
-            for site in ("A", "B"):
-                n = rng.randint(1, 4)
-                won = _won(rng, n, rate)
-                us, them = rng.choice([(4, 3), (3, 3), (3, 2), (2, 3), (2, 2), (4, 2), (1, 2)])
-                b = plants[block]
-                b["rounds"] += n
-                b["won"] += won
-                b["sites"][site][0] += n
-                b["sites"][site][1] += won
-                cell = b["sit"].setdefault((us, them), [0, 0])
-                cell[0] += n
-                cell[1] += won
-        left = total
-        for buy, n in (("pistol", 2), ("eco", rng.randint(2, 4)), ("semi", rng.randint(0, 2)),
-                       ("force", rng.randint(1, 3))):  # fmt: skip
-            n = min(n, left)
-            left -= n
-            economy[buy][0] += n
-            economy[buy][1] += _won(
-                rng, n, {"pistol": 0.5, "eco": 0.15, "semi": 0.4, "force": 0.3}[buy]
-            )
-        economy["full"][0] += left
-        economy["full"][1] += _won(rng, left, 0.55)
+        rng = random.Random(f"{m['id']}:trades")
         for victim in roster:
             n = rng.randint(10, 19)
             traded = 0
@@ -2110,41 +2205,61 @@ def team_stats(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]:
             deaths[victim["steam_id"]][0] += n
             deaths[victim["steam_id"]][1] += min(n, traded)
 
-    def block(name: str) -> dict[str, Any]:
-        b = plants[name]
-        order = sorted(b["sit"], key=lambda s: (s[1] - s[0], -s[0]))
-        return {
-            "rounds": b["rounds"],
-            "won": b["won"],
-            "by_site": [{"site": s, "rounds": c[0], "won": c[1]} for s, c in b["sites"].items()],
+    def count(of: list[dict[str, Any]]) -> dict[str, int]:
+        return {"rounds": len(of), "won": sum(r["won"] for r in of)}
+
+    def block(side: str) -> dict[str, Any]:
+        planted = [r for r in rounds if r["side"] == side and r["plant"] != "none"]
+        situations = sorted(
+            {(r["us"], r["them"]) for r in planted}, key=lambda s: (s[1] - s[0], -s[0])
+        )
+        return count(planted) | {
+            "by_site": [
+                {"site": s, **count([r for r in planted if r["plant"] == s])} for s in ("A", "B")
+            ],
             "by_situation": [
-                {"us": s[0], "them": s[1], "rounds": b["sit"][s][0], "won": b["sit"][s][1]}
-                for s in order
+                {"us": s[0], "them": s[1]}
+                | count([r for r in planted if (r["us"], r["them"]) == s])
+                for s in situations
             ],
         }
 
-    order = {"A": 0, "B": 1, "none": 2, "unknown": 3}
     names = {p["steam_id"]: p["display_name"] for p in roster}
     players = [s for s, d in deaths.items() if d[0] > 0]
     takes, takes_unavailable = _takes(counted, pending)
+    sites = [
+        {"map": m, "site": s}
+        | count([r for r in rounds if (r["map"], r["side"], r["plant"]) == (m, "T", s)])
+        for m in sorted({r["map"] for r in rounds})
+        for s in ("A", "B", "none", "unknown")
+    ]
     return 200, {
-        "map": map_,
-        "days": days,
-        "type": type_,
+        "map": args.get("map", [None])[0],
+        "days": int(args.get("days", ["30"])[0]),
+        "type": args.get("type", ["all"])[0],
         "maps": maps,
         "matches": len(counted),
-        "rounds": rounds,
+        "rounds": len(rounds),
         "pending": len(pending),
         "trade_window_s": 5.0,
         "metrics": TEAM_STATS_METRICS,
-        "sites": [
-            {"map": m, "site": s, "rounds": c[0], "won": c[1]}
-            for (m, s), c in sorted(sites.items(), key=lambda i: (i[0][0], order[i[0][1]]))
-            if c[0] > 0
+        "sites": [row for row in sites if row["rounds"]],
+        "post_plant": block("T"),
+        "retakes": block("CT"),
+        "economy": [
+            {
+                "buy": b,
+                **count([r for r in rounds if r["buy"] == b]),
+                "against": [
+                    {
+                        "buy": e,
+                        **count([r for r in rounds if (r["buy"], r["enemy_buy"]) == (b, e)]),
+                    }
+                    for e in BUYS
+                ],
+            }
+            for b in BUYS
         ],
-        "post_plant": block("post_plant"),
-        "retakes": block("retakes"),
-        "economy": [{"buy": b, "rounds": c[0], "won": c[1]} for b, c in economy.items()],
         "trades": {
             "players": [
                 {"steam_id": s, "name": names[s], "deaths": deaths[s][0], "traded": deaths[s][1]}
@@ -2203,7 +2318,7 @@ def team_get(handler: Handler, path: str, query: str = "") -> bool:
             else:
                 refused(handler, 403, "forbidden")
             return True
-    if found := re.fullmatch(r"/teams/([^/]+)/(matches|overview|stats)(?:/([^/]+))?", path):
+    if found := re.fullmatch(r"/teams/([^/]+)/(matches|overview|stats|rounds)(?:/([^/]+))?", path):
         team = TEAMS.get(urllib.parse.unquote(found[1]).lower())
         if team is None or mine(team) is None:
             refused(handler, 404, "team_not_found")
@@ -2777,7 +2892,9 @@ def review_write(
     """The review routes that write; `False` for any other path."""
     on_round = re.fullmatch(r"/matches/([^/]+)/rounds/(\d+)/(comments|tags)", rest)
     comment = re.fullmatch(r"/comments/([^/]+)", rest)
-    playlist = re.fullmatch(r"/playlists(?:/([^/]+)(/rounds(?:/([^/]+)/(\d+))?|/order)?)?", rest)
+    playlist = re.fullmatch(
+        r"/playlists(?:/([^/]+)(/rounds(?:/batch|/([^/]+)/(\d+))?|/order)?)?", rest
+    )
     if not (on_round or comment or playlist):
         return False
     if not can(team, "matches.read"):
@@ -2876,6 +2993,12 @@ def review_write(
     if not can(team, "review.manage"):
         refused(handler, 403, "forbidden")
         return True
+
+    def several(asked: Any) -> list[tuple[str, int]] | None:
+        """The rounds of the body, all of the team's; `None` once refused."""
+        refs = [(str(r.get("match_id")), r.get("round")) for r in asked]
+        return refs if all(round_ok(m, n) for m, n in refs) else None
+
     if playlist[1] is None and method == "POST":
         name = clean_line(body.get("name"), 1, 80)
         about = clean_line(body.get("description", ""), 0, 280)
@@ -2885,9 +3008,10 @@ def review_write(
             refused(handler, 422, "description_invalid")
         elif sum(1 for p in REVIEW["playlists"] if p["_team"] == slug) >= 50:
             refused(handler, 409, "playlist_limit")
-        else:
+        elif (first := several(body.get("rounds") or [])) is not None:
             made = {"id": str(uuid.uuid4()), "_team": slug, "name": name, "description": about,
-                    "created_at": now, "updated_at": now, "_rounds": []}  # fmt: skip
+                    "created_at": now, "updated_at": now,
+                    "_rounds": list(dict.fromkeys(first))}  # fmt: skip
             REVIEW["playlists"].append(made)
             handler.reply(201, playlist_out(team, made))
         return True
@@ -2915,6 +3039,16 @@ def review_write(
     elif part is None and method == "DELETE":
         REVIEW["playlists"].remove(found_p)
         handler.reply(204)
+    elif part == "/rounds/batch" and method == "POST":
+        added = several(body.get("rounds") or [])
+        if added is not None:
+            together = list(dict.fromkeys(found_p["_rounds"] + added))
+            if len(together) > 100:
+                refused(handler, 409, "playlist_full")
+                return True
+            found_p["_rounds"] = together
+            found_p["updated_at"] = now
+            handler.reply(200, playlist_out(team, found_p))
     elif part == "/rounds" and method == "POST":
         match_id, number = str(body.get("match_id", "")), body.get("round")
         if not isinstance(number, int):

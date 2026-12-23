@@ -42,6 +42,8 @@ BODY_MAX = 10_000
 LINE_MAX = 1_000
 TAGS_MAX = 50
 ORDER_MAX = 200
+ROUNDS_MAX = 100
+"""Rounds added to a playlist at once: as many as it holds."""
 
 
 class ReviewComment(BaseModel):
@@ -132,9 +134,16 @@ class TagsIn(BaseModel):
     tags: list[Annotated[str, Field(max_length=LINE_MAX)]] = Field(max_length=TAGS_MAX)
 
 
+class RoundRef(BaseModel):
+    match_id: uuid.UUID
+    round: int = Field(ge=1, le=99)
+
+
 class PlaylistIn(BaseModel):
     name: str = Field(max_length=LINE_MAX)
     description: str = Field(default="", max_length=LINE_MAX)
+    rounds: list[RoundRef] = Field(default_factory=list, max_length=ROUNDS_MAX)
+    """The rounds it starts with, in this order."""
 
 
 class PlaylistEditIn(BaseModel):
@@ -142,9 +151,8 @@ class PlaylistEditIn(BaseModel):
     description: str | None = Field(default=None, max_length=LINE_MAX)
 
 
-class RoundRef(BaseModel):
-    match_id: uuid.UUID
-    round: int = Field(ge=1, le=99)
+class RoundsIn(BaseModel):
+    rounds: list[RoundRef] = Field(min_length=1, max_length=ROUNDS_MAX)
 
 
 class OrderIn(BaseModel):
@@ -412,14 +420,35 @@ def set_tags(
     return found or RoundTags(round=round_number, tags=[])
 
 
+def _add_rounds(
+    conn: psycopg.Connection[Any], team: uuid.UUID, playlist: uuid.UUID, rounds: list[RoundRef]
+) -> None:
+    """Adds the rounds at the end of the playlist, in this order; one already in it stays where it
+    is. The request is one transaction: a refusal on any of them writes none. Each round holds its
+    match until the end, in the order asked, where the worker locks several in their own order: the
+    database then cuts one of the two. This request can be sent again, a job of the worker is
+    tried again."""
+    try:
+        with refusals():
+            for r in rounds:
+                conn.execute(
+                    "SELECT add_review_playlist_round(%s, %s, %s, %s)",
+                    (team, playlist, r.match_id, r.round),
+                )
+    except psycopg.errors.DeadlockDetected:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "busy") from None
+
+
 @router.post("/teams/{slug}/playlists", status_code=status.HTTP_201_CREATED)
 def create_playlist(slug: Slug, body: PlaylistIn, conn: ConnDep) -> Playlist:
+    """A new playlist, with the rounds it starts with if any: all of it is written, or nothing."""
     team = readable_team(conn, slug)
     with refusals():
         row = conn.execute(
             "SELECT create_review_playlist(%s, %s, %s)", (team, body.name, body.description)
         ).fetchone()
     assert row is not None
+    _add_rounds(conn, team, row[0], body.rounds)
     return read_playlist(conn, team, row[0])
 
 
@@ -449,11 +478,17 @@ def add_playlist_round(
 ) -> Playlist:
     """Adds a round at the end of the playlist (nothing changes when it is in it already)."""
     team = readable_team(conn, slug)
-    with refusals():
-        conn.execute(
-            "SELECT add_review_playlist_round(%s, %s, %s, %s)",
-            (team, playlist_id, body.match_id, body.round),
-        )
+    _add_rounds(conn, team, playlist_id, [body])
+    return read_playlist(conn, team, playlist_id)
+
+
+@router.post("/teams/{slug}/playlists/{playlist_id}/rounds/batch")
+def add_playlist_rounds(
+    slug: Slug, playlist_id: uuid.UUID, body: RoundsIn, conn: ConnDep
+) -> Playlist:
+    """Adds several rounds at the end of the playlist, in this order: all of them, or none."""
+    team = readable_team(conn, slug)
+    _add_rounds(conn, team, playlist_id, body.rounds)
     return read_playlist(conn, team, playlist_id)
 
 

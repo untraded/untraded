@@ -8,9 +8,12 @@ import { teamHref } from "./teams";
 
 export type StatsQuery = { map?: string; days?: string; type?: string };
 
-export const PERIODS = [7, 30, 90] as const;
+/** Up to a year, the most the API reads. */
+export const PERIODS = [7, 30, 90, 180, 365] as const;
 export const TYPES: readonly TeamMatchType[] = ["all", "scrim", "official"];
-const DEFAULT_DAYS = 30;
+export const DEFAULT_DAYS = 30;
+/** The map names an address can carry. */
+export const MAP = /^[a-z0-9_]{1,40}$/;
 
 /** The filters of the address, as the API takes them: anything else falls back to the default. */
 export function filtersOf(query: StatsQuery): {
@@ -18,11 +21,12 @@ export function filtersOf(query: StatsQuery): {
   days: number;
   type: TeamMatchType;
 } {
-  const days = Number(query.days);
-  const type = TYPES.find((t) => t === query.type) ?? "all";
-  const map =
-    typeof query.map === "string" && /^[a-z0-9_]{1,40}$/.test(query.map) ? query.map : null;
-  return { map, days: (PERIODS as readonly number[]).includes(days) ? days : DEFAULT_DAYS, type };
+  const map = typeof query.map === "string" && MAP.test(query.map) ? query.map : null;
+  return {
+    map,
+    days: PERIODS.find((days) => String(days) === query.days) ?? DEFAULT_DAYS,
+    type: TYPES.find((type) => type === query.type) ?? "all",
+  };
 }
 
 /** The address of the page with some filters changed, the defaults left out. */

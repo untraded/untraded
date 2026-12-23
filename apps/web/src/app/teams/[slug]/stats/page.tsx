@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { FilterLinks } from "@/components/filter-links";
 import { MIN_ROUNDS, TeamStatsView } from "@/components/teams/team-stats-view";
 import { getMe, getTeam, getTeamStats } from "@/lib/api";
 import { mapName } from "@/lib/format";
+import { roundsHref } from "@/lib/team-rounds";
 import { filtersOf, PERIODS, type StatsQuery, statsHref, TYPES } from "@/lib/team-stats";
 import { readsMatches, validTeamParam } from "@/lib/teams";
 
@@ -89,6 +91,17 @@ export default async function TeamStatsPage({ params, searchParams }: Params) {
         {(stats.matches > 0 || stats.pending > 0) && (
           <p className="text-sm tabular-nums">
             {stats.matches > 0 && t("summary", { matches: stats.matches, rounds: stats.rounds })}
+            {stats.rounds > 0 && (
+              <>
+                {" · "}
+                <Link
+                  href={roundsHref(team.slug, filters)}
+                  className="text-link underline underline-offset-3"
+                >
+                  {t("seeRounds")}
+                </Link>
+              </>
+            )}
             {stats.pending > 0 && (
               <span className="block text-xs text-muted-foreground">
                 {t("pending", { count: stats.pending })}
@@ -101,7 +114,7 @@ export default async function TeamStatsPage({ params, searchParams }: Params) {
             {t("empty")}
           </p>
         ) : (
-          <TeamStatsView stats={stats} />
+          <TeamStatsView slug={team.slug} stats={stats} />
         )}
       </section>
     </>

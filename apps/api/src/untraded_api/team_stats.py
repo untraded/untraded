@@ -100,10 +100,15 @@ class PlantBlock(BaseModel):
     """By advantage (us - them), largest first, then by our players alive."""
 
 
-class BuyRow(BaseModel):
+class BuyCount(BaseModel):
     buy: Literal["pistol", "eco", "semi", "force", "full"]
     rounds: int
     won: int
+
+
+class BuyRow(BuyCount):
+    against: list[BuyCount]
+    """The same rounds by the enemy's buy: the five types, in this order."""
 
 
 class TradePlayer(BaseModel):
@@ -448,6 +453,7 @@ def team_stats(
     sites: dict[tuple[str, str], Count] = defaultdict(Count)
     plants: dict[str, list[tuple[str, str, int, int]]] = defaultdict(list)
     buys = {b: Count() for b in BUYS}
+    against = {(b, enemy): Count() for b in BUYS for enemy in BUYS}
     trades: list[tuple[uuid.UUID, str, str, int, int]] = []
     takes: dict[str, dict[uuid.UUID, dict[Cell, tuple[int, int]]]] = defaultdict(dict)
     rounds = 0
@@ -462,6 +468,8 @@ def team_stats(
             rounds += cases
             if key in buys:
                 buys[key].add(cases, hits)
+            if (key, sub_key) in against:
+                against[key, sub_key].add(cases, hits)
         elif metric == "team.trades":
             trades.append((match_id, key, sub_key, cases, hits))
     metrics = conn.execute(METRICS).fetchall()
@@ -485,7 +493,21 @@ def team_stats(
         post_plant=_plants(plants["team.post_plant"]),
         retakes=_plants(plants["team.retake"]),
         economy=[
-            BuyRow.model_validate({"buy": b, "rounds": c.rounds, "won": c.won})
+            BuyRow.model_validate(
+                {
+                    "buy": b,
+                    "rounds": c.rounds,
+                    "won": c.won,
+                    "against": [
+                        {
+                            "buy": enemy,
+                            "rounds": against[b, enemy].rounds,
+                            "won": against[b, enemy].won,
+                        }
+                        for enemy in BUYS
+                    ],
+                }
+            )
             for b, c in buys.items()
         ],
         trades=_trades(trades, players),

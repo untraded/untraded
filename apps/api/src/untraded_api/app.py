@@ -32,6 +32,7 @@ from untraded_api import (
     team_discord,
     team_matches,
     team_review,
+    team_rounds,
     team_stats,
     team_stratbook,
     teams,
@@ -93,6 +94,7 @@ def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) 
     app.include_router(teams.admin_router)
     app.include_router(team_matches.router)
     app.include_router(team_review.router)
+    app.include_router(team_rounds.router)
     app.include_router(team_stats.router)
     app.include_router(team_stratbook.router)
     app.include_router(team_discord.router)
