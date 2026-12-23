@@ -3,10 +3,10 @@
 """One FACEIT import for everyone who played the match.
 
 Once FACEIT's statistics confirm a match a player sent (`faceit_check`), it counts for each
-registered player of it who consents to the analysis (`credit.CONFIRMED`, the only place the rule
-is written). That rule is read as of now, and what it opens is kept: the match in a player's list
-(`workspace_match`), and their sessions. `settle` brings the second in step with the first, for the
-matches FACEIT confirmed:
+registered player of it who consents to the analysis by a text that says so (`credit.CONFIRMED`,
+the only place the rule is written). That rule is read as of now, and what it opens is kept: the
+match in a player's list (`workspace_match`), and their sessions. `settle` brings the second in
+step with the first, for the matches FACEIT confirmed:
 - a player who gains a match gets it in their list, and the sessions it changes are computed
   (`gained`, a `session` job): those of the last `sessions.REPORTED` only;
 - a player who loses one (they withdrew their consent, or sent their own copy of it since) has it
@@ -16,11 +16,12 @@ matches FACEIT confirmed:
 
 `Spread` runs when the worker is idle, `BATCH` matches at a time, the latest first. It finds what
 is out of step whatever the cause: a match just confirmed, a player who signed up or consented
-after it was, the matches confirmed before this existed. So a player who joins late finds the
-matches their lobbies already sent, a batch a minute: the older ones in their list and in their
-reference, a report for the recent ones, computed after every match just played. What changes a
-player's teams settles all their matches at once instead (`team_access`), as it always did for who
-sees them; the sessions computed are the same recent ones, once each.
+after it was, or agreed to the text that covers it, the matches confirmed before this existed. So a
+player who joins late finds the matches their lobbies already sent, a batch a minute: the older
+ones in their list and in their reference, a report for the recent ones, computed after every match
+just played. What changes a player's teams settles all their matches at once instead
+(`team_access`), as it always did for who sees them; the sessions computed are the same recent
+ones, once each.
 
 Nothing here says who sent a match, to anyone: the players are never told, and the logs count."""
 

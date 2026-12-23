@@ -10,7 +10,8 @@ account. So a match counts for a player when:
 - or that player sent it themselves (whatever else it names, they answer for it);
 - or FACEIT confirmed it (`faceit_check`: the map, the ten players, the score, each one's kills and
   deaths agree with FACEIT's own statistics), a player sent it for themselves, and this player
-  played in it and consents to the analysis now: one import serves the whole lobby (`CONFIRMED`).
+  played in it and consents to the analysis now, by a text that says so (`TEXTS_WITHOUT_LOBBY`):
+  one import serves the whole lobby (`CONFIRMED`).
 
 Any other kind of source (a future URL or browser extension) counts for its sender only, until it
 is added here on purpose. A refused upload counts for nobody, and neither does the upload of an
@@ -31,13 +32,30 @@ confirm nothing for a third player: they could be two accounts of one person. Wi
 
 from __future__ import annotations
 
-CONSENTS = """EXISTS (
+TEXTS_WITHOUT_LOBBY = ("1", "2")
+"""The versions of this repository's consent text (`consent.text_version`) that do not say a match
+another player sent can count for the reader. Whoever agreed to one of them last gets no such
+match: their own, and those Valve served, count as before. The version is the player's, not the
+instance's of now, so nobody gets one before they agreed to the next text. An instance may name its
+own versions: any other counts as saying it (docs/self-hosting.md asks for that)."""
+
+
+def _consents(and_also: str = "") -> str:
+    return f"""EXISTS (
     SELECT 1 FROM app_user consent_u
     JOIN consent_current consent_c ON consent_c.user_id = consent_u.id
-    WHERE consent_u.steam_id = {steam_id} AND consent_u.deleted_at IS NULL
-      AND consent_c.analysis)"""
+    WHERE consent_u.steam_id = {{steam_id}} AND consent_u.deleted_at IS NULL
+      AND consent_c.analysis{and_also})"""
+
+
+CONSENTS = _consents()
 """A SQL condition: the player is a live user who consents to the analysis (`steam_id` is a SQL
 expression of the enclosing query)."""
+
+CONSENTS_TO_LOBBY = _consents(
+    f" AND consent_c.text_version NOT IN ({', '.join(map(repr, TEXTS_WITHOUT_LOBBY))})"
+)
+"""A SQL condition: `CONSENTS`, by a text that covers the matches other players send."""
 
 CONFIRMED = f"""EXISTS (
     SELECT 1 FROM faceit_match_check lobby_c
@@ -67,9 +85,11 @@ CONFIRMED = f"""EXISTS (
                 JOIN app_user copy_u ON copy_u.id = copy_s.user_id
                 WHERE copy_ms.match_id = copy_c.match_id AND copy_ms.rejected IS NULL
                   AND copy_u.steam_id = {{steam_id}})))))
-    AND {CONSENTS}"""
+    AND {CONSENTS_TO_LOBBY}"""
 """A SQL condition (`match`, `steam_id`): FACEIT confirmed the match, and it counts for this player
 of it without them sending it.
+- They agreed to a text that says it (`TEXTS_WITHOUT_LOBBY`). Their agreement is what counts, not
+  the sender's: what the sender agreed to covers the match they sent.
 - They played at least a round: a name a demo adds without one is not checked against FACEIT.
 - A player's own upload brought it (one whose account was erased since included), not only a
   team's: what a team sends stays the team's.
@@ -81,15 +101,21 @@ of it without them sending it.
   query, instead of looking for a copy of each (no index holds the FACEIT id)."""
 
 
-def credited(match: str, steam_id: str) -> str:
-    """A SQL condition: the match counts for the player. `match` and `steam_id` are SQL expressions
-    of the enclosing query (trusted constants, never input)."""
-    return f"""(EXISTS (
+def vouched(match: str, steam_id: str) -> str:
+    """A SQL condition: the match counts for the player by its source: Valve served it, or they
+    sent it."""
+    return f"""EXISTS (
         SELECT 1 FROM match_source credit_ms
         LEFT JOIN ingest_source credit_s ON credit_s.id = credit_ms.source_id
         LEFT JOIN app_user credit_u ON credit_u.id = credit_s.user_id
         WHERE credit_ms.match_id = {match} AND credit_ms.rejected IS NULL
           AND (credit_ms.kind = 'valve_bot'
                OR (credit_ms.kind = 'upload' AND starts_with(credit_ms.external_id, 'demo:'))
-               OR credit_u.steam_id = {steam_id}))
-        OR ({CONFIRMED.format(match=match, steam_id=steam_id)}))"""
+               OR credit_u.steam_id = {steam_id}))"""
+
+
+def credited(match: str, steam_id: str) -> str:
+    """A SQL condition: the match counts for the player. `match` and `steam_id` are SQL expressions
+    of the enclosing query (trusted constants, never input)."""
+    confirmed = CONFIRMED.format(match=match, steam_id=steam_id)
+    return f"({vouched(match, steam_id)}\n        OR ({confirmed}))"

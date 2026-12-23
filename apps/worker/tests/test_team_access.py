@@ -114,6 +114,84 @@ def test_three_roster_players_on_the_same_side_open_the_match(
     assert _reason(db, team, match_id) is None
 
 
+def _agree(db: psycopg.Connection[Any], user: uuid.UUID, version: str) -> None:
+    db.execute(
+        "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by, "
+        "recorded_at) VALUES (%s, %s, true, false, 'test', clock_timestamp())",
+        (user, version),
+    )
+
+
+def test_a_match_only_faceit_brings_opens_to_a_team_that_agreed_to_it(
+    db: psycopg.Connection[Any], analysis: Analysis
+) -> None:
+    users = {steam_id: _user(db, steam_id) for steam_id in (1, 2, 3, 6, 7)}  # text 2
+    _agree(db, users[1], "3")
+    match_id = _match(db, analysis)
+    team = _team(db, 1, [1, 2, 3])
+    db.execute(
+        "INSERT INTO workspace_player (workspace_id, steam_id, share_solo) VALUES (%s, 1, true) "
+        "ON CONFLICT (workspace_id, steam_id) DO UPDATE SET share_solo = true",
+        (team,),
+    )
+
+    def sent_by(steam_id: int) -> None:
+        db.execute(
+            "INSERT INTO ingest_source (user_id, kind) SELECT %(u)s, 'upload' WHERE NOT EXISTS "
+            "(SELECT 1 FROM ingest_source WHERE user_id = %(u)s)",
+            {"u": users[steam_id]},
+        )
+        db.execute("DELETE FROM match_source")
+        db.execute(
+            "INSERT INTO match_source (match_id, kind, external_id, source_id) "
+            "SELECT %s, 'upload', %s, id FROM ingest_source WHERE user_id = %s",
+            (match_id, str(uuid.uuid4()), users[steam_id]),
+        )
+        refresh_access(db, match_id)
+
+    def seen() -> Any:
+        return db.execute(
+            "SELECT reason::text, our_team::text FROM workspace_match WHERE workspace_id = %s",
+            (team,),
+        ).fetchone()
+
+    db.execute(
+        "INSERT INTO faceit_match_check (match_id, faceit_id, verified) VALUES (%s, %s, true)",
+        (match_id, "1-0a1b2c3d-0000-4000-8000-000000000001"),
+    )
+    # An opponent sent it. It counts for player 1, who shares it as any match of theirs: without a
+    # side, the numbers of the two others stay out of the team's.
+    sent_by(6)
+    assert seen() == ("shared", None)
+    # Nor does one bring them that a member outside the roster sent without sharing it.
+    db.execute(
+        "INSERT INTO workspace_player (workspace_id, steam_id, share_solo) VALUES (%s, 7, false)",
+        (team,),
+    )
+    sent_by(7)
+    assert seen() == ("shared", None)
+    db.execute("UPDATE workspace_player SET share_solo = true WHERE steam_id = 7")
+    refresh_access(db, match_id)
+    assert seen() == ("shared", "A")  # shared by who sent it: as before
+    sent_by(6)
+    db.execute("UPDATE workspace_player SET share_solo = false")
+    refresh_access(db, match_id)
+    assert seen() is None
+    _agree(db, users[2], "3")
+    refresh_access(db, match_id)
+    assert seen() is None
+    _agree(db, users[3], "3")
+    refresh_access(db, match_id)
+    assert seen() == ("roster", "A")
+    # One of them sent it: as before, whatever the text.
+    for steam_id in (1, 2, 3):
+        _agree(db, users[steam_id], "2")
+    refresh_access(db, match_id)
+    assert seen() is None
+    sent_by(2)
+    assert seen() == ("roster", "A")
+
+
 def test_a_player_without_consent_counts_for_no_roster_and_shares_nothing(
     db: psycopg.Connection[Any], analysis: Analysis
 ) -> None:

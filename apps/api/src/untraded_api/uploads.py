@@ -119,7 +119,8 @@ class UploadList(BaseModel):
     not send for the team."""
     faceit_checked: bool = False
     """Whether FACEIT matches are checked with FACEIT here (`FACEIT_API_KEY`, the worker's too): a
-    confirmed one counts for every registered player of it. Never for a team's upload."""
+    confirmed one counts for every registered player of it whose consent covers it. Never for a
+    team's upload."""
     max_bytes: int
     """The largest file the player may send: the site checks it first too."""
 

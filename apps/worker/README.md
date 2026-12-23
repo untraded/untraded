@@ -42,7 +42,7 @@ after a new replay format or a new win-probability model. Both log and skip a ma
 | `UNTRADED_WORKER_MIN_FREE_GB` | `5` | `download` waits (postponed 5 minutes, no attempt used) while the store's disk has less free space, `parse` and `ingest_upload` below 2.5 GB; `0`: no guard |
 | `UNTRADED_SECRET_KEY` | unset | the API's key: opens the address of a team's Discord webhook. Unset, the teams' Discord jobs wait in the queue |
 | `UNTRADED_SITE_URL` | unset | the site's address, for the links of the messages sent |
-| `FACEIT_API_KEY` | unset | checks FACEIT matches against FACEIT's statistics, and reads the players' ELO; a match confirmed counts for its other registered players who consent; unset, a sent match is its senders' alone, and there are no FACEIT level references |
+| `FACEIT_API_KEY` | unset | checks FACEIT matches against FACEIT's statistics, and reads the players' ELO; a match confirmed counts for its other registered players whose consent covers it (`credit.py`); unset, a sent match is its senders' alone, and there are no FACEIT level references |
 | `UNTRADED_VAPID_PUBLIC_KEY`, `UNTRADED_VAPID_PRIVATE_KEY`, `UNTRADED_VAPID_SUBJECT` | unset | the keys of the app notifications; unset, that channel is off |
 | `UNTRADED_DISCORD_BOT_TOKEN` | unset | the bot that writes to players; unset, that channel is off |
 | `UNTRADED_CLIPS_*`, `UNTRADED_CLIP_MAX_SECONDS` | see the guide | where a team's clips are kept, and the longest one ([Team clips](../../docs/self-hosting.md#team-clips)) |
@@ -67,7 +67,7 @@ after a new replay format or a new win-probability model. Both log and skip a ma
   `t`), Parquet under `matches/{id}/`, the round replays, SQL tables, `workspace_match`, status
   `ready` (`failed` once the job is dead), then a `session` job per registered player the
   match counts for (`credit.py`: everyone when Valve served it, otherwise only those who sent
-  it, and its registered, consenting players once FACEIT confirmed it). A demo already known by its sha256 is merged into its match. A demo of a mode we do not
+  it, and its registered players whose consent covers it once FACEIT confirmed it). A demo already known by its sha256 is merged into its match. A demo of a mode we do not
   analyse (Competitive or Wingman, from Valve's share-code chain) makes the match `unavailable`
   and its demo is deleted; so does a demo sent by a player who is not in the match, when nothing
   else brought it (`not_a_player`). `download` (`{"match_id": ..., "url": ...}`): resumable HTTP

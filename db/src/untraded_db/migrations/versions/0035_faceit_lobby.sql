@@ -5,9 +5,10 @@
 -- signatures they had: the previous version of the services runs on this schema.
 --
 -- - A FACEIT match another player sent, once FACEIT confirmed it, counts for every registered
---   player of it who consents (the worker's `credit.py`, the only place that rule is written). The
---   worker puts it in their list (`workspace_match`), and `my_faceit_imports` reads it there: it
---   leaves their list of matches to import.
+--   player of it whose consent covers the matches other players send: any version of the text but
+--   '1' and '2' (the worker's `credit.py`, the only place that rule is written). The worker puts
+--   it in their list (`workspace_match`), and `my_faceit_imports` reads it there: it leaves their
+--   list of matches to import.
 -- - An upload that failed through no fault of the player's (a FACEIT link expired, a download that
 --   broke), or that a team had refused, no longer takes one of the day's uploads. A cap of its own,
 --   three times higher, still bounds them.

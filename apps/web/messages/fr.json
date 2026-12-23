@@ -152,7 +152,7 @@
     "leadFaceit": "Tes matchs FACEIT s'importent avec l'extension. Pour ESEA, les scrims ou une démo que tu as déjà, envoie les fichiers. Le match rejoint tes sessions quelques minutes plus tard.",
     "fileManual": "Ou envoie des fichiers",
     "countsAlone": "Il ne compte que pour toi : un coéquipier qui le veut aussi envoie le même fichier.",
-    "countsShared": "Un match FACEIT que les statistiques de FACEIT confirment compte aussi pour les autres joueurs inscrits qui l'ont joué ; tout autre match ne compte que pour toi."
+    "countsShared": "Un match FACEIT que les statistiques de FACEIT confirment compte aussi pour les autres joueurs inscrits qui l'ont joué, s'ils l'ont accepté ; tout autre match ne compte que pour toi."
   },
   "faceit": {
     "title": "Matchs FACEIT à importer",

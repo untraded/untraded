@@ -152,7 +152,7 @@
     "leadFaceit": "Your FACEIT matches are imported with the extension. For ESEA, scrims or a demo you already have, send the files. The match joins your sessions a few minutes later.",
     "fileManual": "Or send files",
     "countsAlone": "It counts for you alone: a teammate who wants it sends the same file.",
-    "countsShared": "A FACEIT match that FACEIT's statistics confirm also counts for its other registered players; any other counts for you alone."
+    "countsShared": "A FACEIT match that FACEIT's statistics confirm also counts for its other registered players, if they agreed to it; any other counts for you alone."
   },
   "faceit": {
     "title": "FACEIT matches to import",

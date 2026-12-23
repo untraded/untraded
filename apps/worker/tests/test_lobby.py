@@ -41,16 +41,20 @@ def store(tmp_path: Path) -> LocalStore:
     return LocalStore(tmp_path)
 
 
-def consent(db: psycopg.Connection[Any], steam_id: int, analysis: bool) -> None:
+def consent(
+    db: psycopg.Connection[Any], steam_id: int, analysis: bool, *, version: str = "3"
+) -> None:
     db.execute(
         "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by, "
-        "recorded_at) SELECT id, '2', %s, false, 'test', clock_timestamp() "
+        "recorded_at) SELECT id, %s, %s, false, 'test', clock_timestamp() "
         "FROM app_user WHERE steam_id = %s",
-        (analysis, steam_id),
+        (version, analysis, steam_id),
     )
 
 
-def user(db: psycopg.Connection[Any], steam_id: int, *, consents: bool = True) -> uuid.UUID:
+def user(
+    db: psycopg.Connection[Any], steam_id: int, *, consents: bool = True, version: str = "3"
+) -> uuid.UUID:
     row = db.execute(
         "INSERT INTO app_user (steam_id, display_name) VALUES (%s, 'u') RETURNING id", (steam_id,)
     ).fetchone()
@@ -59,7 +63,7 @@ def user(db: psycopg.Connection[Any], steam_id: int, *, consents: bool = True) -
         "INSERT INTO workspace (kind, name, slug, created_by) VALUES ('personal', 'w', %s, %s)",
         (f"u-{steam_id}", row[0]),
     )
-    consent(db, steam_id, consents)
+    consent(db, steam_id, consents, version=version)
     return uuid.UUID(str(row[0]))
 
 
@@ -357,6 +361,51 @@ def test_a_match_without_a_report_leaves_the_references_too(
     played.spread()
     played.work()
     assert db.execute(held, (MATE,)).fetchall() == [(0,)]
+
+
+@pytest.mark.parametrize("before", ["1", "2"])
+def test_only_a_text_that_covers_it_brings_the_matches_of_others(
+    db: psycopg.Connection[Any], played: Lobby, before: str
+) -> None:
+    sender = user(db, SENDER, version=before)  # what they agreed to covers what they send
+    mate = user(db, MATE, version=before)
+    user(db, RIVAL)
+    shared = played.match(sender, days=2)
+    sent = played.match(mate, days=1)
+    played.check(shared)
+    played.spread()
+    played.work()
+    assert played.seen_by(shared) == [SENDER, RIVAL]
+    assert played.sessions(SENDER) == [shared]
+    assert played.sessions(RIVAL) == [shared]
+    assert played.seen_by(sent) == [MATE]
+    assert played.sessions(MATE) == [sent]  # their own, as before
+    db.execute("DELETE FROM job")
+    played.spread()  # nothing is out of step: the first pass leaves them alone, every time
+    assert db.execute("SELECT count(*) FROM job").fetchone() == (0,)
+
+    consent(db, MATE, analysis=True, version="3")
+    played.spread()
+    played.work()
+    assert played.seen_by(shared) == [SENDER, MATE, RIVAL]
+    assert played.sessions(MATE) == [shared, sent]
+
+    consent(db, MATE, analysis=False, version="3")
+    played.spread()
+    played.work()
+    assert played.seen_by(shared) == [SENDER, RIVAL]
+    assert played.sessions(MATE) == [sent]
+
+
+def test_a_text_of_the_instances_own_covers_it(db: psycopg.Connection[Any], played: Lobby) -> None:
+    sender = user(db, SENDER, version="2")
+    user(db, MATE, version="club-2026")
+    shared = played.match(sender)
+    played.check(shared)
+    played.spread()
+    played.work()
+    assert played.seen_by(shared) == [SENDER, MATE]
+    assert played.sessions(MATE) == [shared]
 
 
 def test_a_merge_after_a_withdrawn_consent_leaves_no_session(

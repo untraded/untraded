@@ -203,11 +203,11 @@ def faceit_matches(
     running: DownloadsDep,
 ) -> FaceitMatches:
     """The player's FACEIT matches of the last 28 days that are not here yet, newest first;
-    token or session. A match another player sent leaves the list once FACEIT confirmed it: it
-    counts for this one too. A best-of-three stays while one of its maps is missing, when FACEIT
-    says how many it has; when it does not, it leaves with its first map. FACEIT is asked only
-    about a player who consents and has linked the extension, while links are on, and never for the
-    public demo: `faceit` is `off` otherwise."""
+    token or session. A match another player sent leaves the list once it counts for this one
+    too: FACEIT confirmed it, and their consent covers it. A best-of-three stays while
+    one of its maps is missing, when FACEIT says how many it has; when it does not, it leaves with
+    its first map. FACEIT is asked only about a player who consents and has linked the extension,
+    while links are on, and never for the public demo: `faceit` is `off` otherwise."""
     with db.transaction(user) as conn:
         conn.execute("SELECT settle_faceit_links()")
         refusal = _refusal(conn, settings, running, user)
