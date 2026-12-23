@@ -373,6 +373,23 @@ def test_an_address_sealed_with_another_key_is_asked_again(
     assert state(db, team) == ("webhook_gone", False)
 
 
+@pytest.mark.db
+def test_an_address_that_cannot_be_opened_stops_only_its_own_team(
+    db: psycopg.Connection[Any], analysis: Analysis
+) -> None:
+    team = setup(db, key=bytes(32))
+    other = _team(db, 1, [1, 2, 3], slug="other")
+    link(db, other)
+    match_id = team_match(db, analysis)
+    assert team_discord.queue_posts(db, match_id) == 2
+    fake = Fake()
+    post(db, team, fake)
+    post(db, other, fake)
+    assert len(fake.posted()) == 1
+    assert state(db, team) == ("webhook_gone", False)
+    assert state(db, other) == (None, True)
+
+
 def unlink(db: psycopg.Connection[Any], team: uuid.UUID) -> None:
     """As `unlink_team_discord` does once the caller is checked."""
     db.execute("SELECT team_discord_detach(%s)", (team,))

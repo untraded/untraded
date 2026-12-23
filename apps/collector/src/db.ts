@@ -138,6 +138,12 @@ export class SourceChangedError extends Error {
 const NO_DEMO = "Valve has no demo for this match";
 
 /**
+ * The `last_error` of a source whose authentication code UNTRADED_SECRET_KEY does not open: the
+ * key changed, or the row is damaged. The site asks its player for their codes again.
+ */
+export const UNREADABLE = "unreadable";
+
+/**
  * SQL: the player `u` did not withdraw their consent. One added on the command line without any
  * is followed: a self-hosted instance's owner, for one.
  */
@@ -166,35 +172,77 @@ interface SourceRow {
   config: { known_share_code?: string; refused_share_code?: string };
   secret: Buffer | null;
   last_success_at: Date | null;
+  last_error: string | null;
+  enabled: boolean;
 }
 
 export class PgStore implements Store {
   constructor(
     private readonly pool: pg.Pool,
     private readonly key: Buffer,
+    private readonly log: (message: string) => void = console.error,
   ) {}
 
+  /**
+   * The enabled sources. One whose code cannot be read is left out and marked `UNREADABLE`, its
+   * code kept as it is: the mark goes once the code can be read again, on a paused source too.
+   */
   async sources(): Promise<Source[]> {
     const { rows } = await this.pool.query<SourceRow>(
-      `SELECT s.id, u.steam_id::text AS steam_id, s.config, s.secret, s.last_success_at
+      `SELECT s.id, u.steam_id::text AS steam_id, s.config, s.secret, s.last_success_at,
+              s.last_error, s.enabled
        FROM ingest_source s JOIN app_user u ON u.id = s.user_id
-       WHERE s.kind = 'valve_bot' AND s.enabled AND u.deleted_at IS NULL
+       WHERE s.kind = 'valve_bot' AND (s.enabled OR s.last_error = $1) AND u.deleted_at IS NULL
        ORDER BY s.created_at`,
+      [UNREADABLE],
     );
-    return rows.flatMap((row) =>
-      row.secret
-        ? [
-            {
-              id: row.id,
-              steamId: row.steam_id,
-              authCode: decrypt(this.key, row.secret, row.id),
-              knownShareCode: row.config.known_share_code,
-              refusedShareCode: row.config.refused_share_code,
-              fresh: row.last_success_at === null,
-            },
-          ]
-        : [],
-    );
+    const sources: Source[] = [];
+    const unreadable: string[] = [];
+    for (const row of rows) {
+      if (!row.secret) continue;
+      const authCode = this.open(row.secret, row.id);
+      if ((authCode === undefined) !== (row.last_error === UNREADABLE)) {
+        // Not when the player gave other codes meanwhile: this is about the previous ones.
+        await this.pool.query(
+          "UPDATE ingest_source SET last_error = $2 WHERE id = $1 AND secret = $3",
+          [row.id, authCode === undefined ? UNREADABLE : null, row.secret],
+        );
+      }
+      if (!row.enabled) continue;
+      if (authCode === undefined) {
+        unreadable.push(row.id);
+        continue;
+      }
+      sources.push({
+        id: row.id,
+        steamId: row.steam_id,
+        authCode,
+        knownShareCode: row.config.known_share_code,
+        refusedShareCode: row.config.refused_share_code,
+        fresh: row.last_success_at === null,
+      });
+    }
+    if (unreadable.length > 0) {
+      this.log(
+        sources.length === 0
+          ? `NO PLAYER IS FOLLOWED: UNTRADED_SECRET_KEY opens none of the ${unreadable.length} ` +
+              "authentication code(s) in the database. It is probably not the key they were " +
+              "stored with: put that key back and they work again. After a change of key, " +
+              'players give their codes again (docs/self-hosting.md, "Changing the secret key")'
+          : `${unreadable.length} source(s) skipped, their authentication code cannot be read ` +
+              `with UNTRADED_SECRET_KEY: ${unreadable.join(", ")}`,
+      );
+    }
+    return sources;
+  }
+
+  /** What `encrypt` sealed for this row, or undefined when this key does not open it. */
+  private open(sealed: Buffer, id: string): string | undefined {
+    try {
+      return decrypt(this.key, sealed, id);
+    } catch {
+      return undefined; // a wrong key, a damaged value: none says more
+    }
   }
 
   /** The enabled sources' codes, without their secrets: read often, between rounds. */
@@ -204,9 +252,11 @@ export class PgStore implements Store {
               s.last_success_at IS NULL AND s.last_error IS NULL AS fresh
        FROM ingest_source s JOIN app_user u ON u.id = s.user_id
        WHERE s.kind = 'valve_bot' AND s.enabled AND u.deleted_at IS NULL
-         AND s.secret IS NOT NULL AND s.config ->> 'known_share_code' IS NOT NULL
+         AND s.secret IS NOT NULL AND s.last_error IS DISTINCT FROM $1
+         AND s.config ->> 'known_share_code' IS NOT NULL
          AND s.config ->> 'known_share_code' IS DISTINCT FROM s.config ->> 'refused_share_code'
        ORDER BY s.created_at`,
+      [UNREADABLE],
     );
     return rows;
   }
@@ -285,18 +335,34 @@ export class PgStore implements Store {
          AND s.enabled AND u.deleted_at IS NULL AND ${CONSENTS}
        -- Those left unanswered go last, each in turn: a round stops at the first failure.
        ORDER BY r.unanswered, CASE WHEN r.unanswered THEN r.next_ask_at END,
-                coalesce(m.played_at, r.found_at) DESC
-       LIMIT $1`,
-      [limit],
+                coalesce(m.played_at, r.found_at) DESC`,
     );
-    return rows.map((row) => ({
-      id: row.match_id,
-      shareCode: decrypt(this.key, row.sealed_code, row.match_id),
-      steamId: row.steam_id,
-      checkPlayer: row.check_player,
-      asks: row.asks,
-      playedAt: row.played_at ?? undefined,
-    }));
+    // The limit counts the codes that can be read: the others must not take the places. They stay
+    // due, for the former key to come back, until `settleDemos` ends them.
+    const waiting: WaitingMatch[] = [];
+    let unreadable = 0;
+    for (const row of rows) {
+      if (waiting.length === limit) break;
+      const shareCode = this.open(row.sealed_code, row.match_id);
+      if (shareCode === undefined) {
+        unreadable++;
+        continue;
+      }
+      waiting.push({
+        id: row.match_id,
+        shareCode,
+        steamId: row.steam_id,
+        checkPlayer: row.check_player,
+        asks: row.asks,
+        playedAt: row.played_at ?? undefined,
+      });
+    }
+    if (unreadable > 0) {
+      this.log(
+        `${unreadable} match(es) not asked for again: UNTRADED_SECRET_KEY does not open their code`,
+      );
+    }
+    return waiting;
   }
 
   async demoAnswered(waiting: WaitingMatch, match: FoundMatch): Promise<AskOutcome> {

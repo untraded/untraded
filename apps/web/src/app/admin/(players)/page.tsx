@@ -263,7 +263,9 @@ async function PlayerRow({
               ? t("error403")
               : error === "412"
                 ? t("error412")
-                : t("errorOther", { error })}
+                : error === "unreadable"
+                  ? t("errorUnreadable")
+                  : t("errorOther", { error })}
           </span>
         )}
       </div>

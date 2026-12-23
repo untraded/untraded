@@ -48,7 +48,8 @@ export interface Consent {
 export interface MySource {
   enabled: boolean;
   last_success_at: string | null;
-  /** `403`: their authentication code changed; `412`: the known share code is too old. */
+  /** `403`: their authentication code changed; `412`: the known share code is too old;
+   * `unreadable`: the site's key no longer opens their stored code. */
   last_error: string | null;
 }
 

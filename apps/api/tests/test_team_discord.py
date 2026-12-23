@@ -391,6 +391,36 @@ def test_removing_the_link_leaves_the_worker_its_messages_to_delete(people: Peop
     assert count(people, "job") == 0
 
 
+def test_an_address_the_key_no_longer_opens_is_asked_again(people: People) -> None:
+    make_team(people)
+    linked(people)
+    row = people.db.execute("SELECT webhook_sealed FROM team_discord").fetchone()
+    assert row is not None
+    webhook = discord.parse(ADDRESS)
+    people.db.execute(
+        "UPDATE team_discord SET webhook_sealed = %s",
+        (discord.seal(bytes(32), webhook, team_uuid(people)),),
+    )
+    calls = len(fake(people).calls)
+    assert refused(people.call(OWNER, "POST", f"{LINK}/test")) == (409, "webhook_not_found")
+    assert len(fake(people).calls) == calls
+    assert people.call(OWNER, "GET", LINK).json()["link"]["last_error"] == "webhook_gone"
+
+    # The former key back: a test message is enough.
+    people.db.execute("UPDATE team_discord SET webhook_sealed = %s", (row[0],))
+    assert people.call(OWNER, "POST", f"{LINK}/test").status_code == 204
+    assert people.call(OWNER, "GET", LINK).json()["link"]["last_error"] is None
+
+    # Another key for good: the same address, given again.
+    people.db.execute(
+        "UPDATE team_discord SET webhook_sealed = %s, last_error = 'webhook_gone', "
+        "last_error_at = now()",
+        (discord.seal(bytes(32), webhook, team_uuid(people)),),
+    )
+    assert linked(people)["link"]["last_error"] is None
+    assert people.call(OWNER, "POST", f"{LINK}/test").status_code == 204
+
+
 def test_a_new_address_starts_a_new_link(people: People) -> None:
     make_team(people)
     linked(people)
