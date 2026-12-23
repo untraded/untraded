@@ -39,7 +39,7 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `UNTRADED_SECRET_KEY` | unset | the collector's key (32 bytes, base64): encrypts the authentication code a player gives on the site, and the address of a team's Discord webhook. Unset, players cannot give their codes (503), and teams cannot link a channel |
 | `STEAM_WEB_API_KEY` | unset | checks a player's codes with Steam before keeping them; unset, they are kept unchecked |
 | `UNTRADED_BACKUPS_DIR` | unset | the `backup` service's dumps, read only, for `/admin/health` |
-| `UNTRADED_STORE_DIR` | unset | the worker's store, read only, for the round replays; unset, every replay is a 404 |
+| `UNTRADED_STORE_DIR` | unset | the worker's store, read only, for the round replays and the team's rounds laid over each other; unset, every replay is a 404 and every round of an overlay is `unavailable` |
 | `UNTRADED_UPLOADS_DIR` | unset | where the demos players send are written, for the worker (`ingest_upload`); unset, uploads are off (503) |
 | `UNTRADED_UPLOAD_MAX_MB` | `400` | the largest file a player may send |
 | `UNTRADED_UPLOADS_PER_DAY` | `20` | uploads per player in 24 hours; `0` for no limit |
@@ -89,6 +89,7 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `/teams/{slug}/members/{user_id}`, `/teams/{slug}/owner`, `/teams/{slug}/roles`, `/teams/{slug}/roster/{steam_id}`, `/teams/{slug}/share-solo` | members, ownership, the team's own roles, the roster, and the user's choice to share their solo matches |
 | `/teams/{slug}/invitations`, `GET /team-invitations/{token}`, `POST /team-invitations/{token}/accept` | invitation links: making, listing and revoking them; reading one and joining |
 | `GET /teams/{slug}/overview`, `/teams/{slug}/matches`, `/teams/{slug}/matches/{id}`, `/teams/{slug}/stats`, `/teams/{slug}/rounds` | the team's matches read from its side, its tactical stats, and its rounds filtered by situation |
+| `GET /teams/{slug}/rounds/overlay?map=` | the rounds of `/teams/{slug}/rounds` on one `map` (required), with the same filters and rights and no `limit` nor `offset`: the first 100, each as the 2D radar draws it, in pixels: both sides' positions second by second, grenades, kills and the plant. Nobody is named, on either side: no name, SteamID, weapon or index of a player. `unavailable` counts the rounds without a replay to read (none in this version of the format, a damaged file, a map without a radar, no `UNTRADED_STORE_DIR`). Never cached by the browser (`no-store`); 503 `busy` when too many requests are reading replays ([memory](#round-summaries)) |
 | `/teams/{slug}/matches/{id}/review`, `/teams/{slug}/matches/{id}/rounds/{n}/comments`, `/teams/{slug}/matches/{id}/rounds/{n}/tags`, `/teams/{slug}/comments/{id}`, `/teams/{slug}/review/tags`, `/teams/{slug}/playlists` | the review: comments and tags on a round, playlists of rounds |
 | `/teams/{slug}/stratbook`, `/teams/{slug}/clips` | lineups, strats and execs, and their short clips |
 | `/teams/{slug}/discord` | the team's report in its Discord channel: link a webhook, test it, remove it |
@@ -102,6 +103,16 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `DELETE /admin/sources/{id}` | stops following a player and deletes their encrypted code; their matches, account and access to the site stay |
 | `GET /admin/health` | database size, jobs by status and the last failed ones, matches of the last 7 days by status, sources (total, paused, erroring), the newest dump and the off-site copy's `offsite.json` if any, free disk |
 | `GET /health` | liveness |
+
+## Round summaries
+
+`/teams/{slug}/rounds/overlay` cuts each round's replay down to a summary (`team_overlay.py`, about
+6 kB, where a replay is 0.6 MB of JSON), and keeps the 2,000 used last in memory: about 12 MB, 32 MB
+at most. There is nothing to set. A summary is read again when its file changes (date or size) and
+holds neither an identity nor a team; rights are checked in the database on every request, before
+it is used. Reading 100 replays for the first time takes a second or two: one request does it at a
+time, for 10 seconds at most, without a database connection, and four at most wait for their turn,
+10 seconds each. Past that, 503 `busy`: what was read is kept, so asking again goes on from there.
 
 ## Security
 

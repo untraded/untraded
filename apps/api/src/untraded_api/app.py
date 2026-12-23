@@ -31,6 +31,7 @@ from untraded_api import (
     sessions,
     team_discord,
     team_matches,
+    team_overlay,
     team_review,
     team_rounds,
     team_stats,
@@ -72,6 +73,7 @@ def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) 
     app.state.settings = settings
     app.state.steam_client = client
     app.state.faceit_downloads = downloads
+    app.state.round_summaries = team_overlay.Summaries()
     app.state.discord = discord.https  # how a team's Discord webhook is called; tests replace it
     app.state.discord_user = discord_user.https  # a player's Discord link; tests replace it
 
@@ -95,6 +97,7 @@ def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) 
     app.include_router(team_matches.router)
     app.include_router(team_review.router)
     app.include_router(team_rounds.router)
+    app.include_router(team_overlay.router)
     app.include_router(team_stats.router)
     app.include_router(team_stratbook.router)
     app.include_router(team_discord.router)
