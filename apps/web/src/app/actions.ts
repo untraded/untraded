@@ -5,6 +5,7 @@
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { getLocale } from "next-intl/server";
 import {
   LOCALE_COOKIE,
   LOCALES,
@@ -14,12 +15,26 @@ import {
   TONE_COOKIE,
   TONES,
 } from "@/i18n/locale";
-import { apiPost, apiSend, refusalCode, refusedField, SESSION_COOKIE } from "@/lib/api";
+import {
+  apiPost,
+  apiSend,
+  findNotifications,
+  refusalCode,
+  refusedField,
+  SESSION_COOKIE,
+} from "@/lib/api";
 import { type CodeField, type CodeIssue, codeIssue, placeCodes } from "@/lib/codes";
 import { HABIT_BAND, HABIT_ELO_BAND } from "@/lib/habits";
 
-/** Ends the session in the database, then drops the cookie. */
-export async function signOut(): Promise<void> {
+/** Ends the session in the database, then drops the cookie. `device` is this browser among
+ * those that receive the player's notifications (`lib/push.ts`): it leaves the account first,
+ * while the session still names the player. */
+export async function signOut(device: string | null): Promise<void> {
+  if (typeof device === "string" && /^[0-9a-f-]{36}$/i.test(device)) {
+    // Whatever the answer, and without waiting long for it: the browser has dropped its
+    // subscription too.
+    await apiSend(`/me/notifications/push/${device}`, "DELETE", undefined, 3_000);
+  }
   await apiPost("/auth/logout");
   (await cookies()).delete(SESSION_COOKIE);
   redirect("/");
@@ -28,11 +43,19 @@ export async function signOut(): Promise<void> {
 export async function setLocale(formData: FormData): Promise<void> {
   const locale = String(formData.get("locale"));
   if ((LOCALES as readonly string[]).includes(locale)) {
-    (await cookies()).set(LOCALE_COOKIE, locale as Locale, {
+    const store = await cookies();
+    store.set(LOCALE_COOKIE, locale as Locale, {
       maxAge: 60 * 60 * 24 * 365,
       sameSite: "lax",
       path: "/",
     });
+    // The messages sent to the player follow the site's language. Best effort: the next change
+    // of their notifications sends it again.
+    if (!store.has(SESSION_COOKIE)) return;
+    const notifications = await findNotifications();
+    if (notifications?.push.enabled || notifications?.discord.enabled) {
+      await apiSend("/me/notifications", "PUT", { locale });
+    }
   }
 }
 
@@ -176,6 +199,25 @@ export async function setReferencesSetting(formData: FormData): Promise<void> {
   const result = await apiSend("/me/settings/references", "PUT", { opt_out: count === "off" });
   revalidatePath("/settings");
   redirect(result.ok ? "/settings#references" : "/settings?references=failed#references");
+}
+
+/** Turns the Discord messages on or off, once the account is linked. */
+export async function setDiscordMessages(formData: FormData): Promise<void> {
+  const on = String(formData.get("discord") ?? "");
+  if (on !== "on" && on !== "off") return;
+  const result = await apiSend("/me/notifications", "PUT", {
+    discord: on === "on",
+    locale: await getLocale(),
+  });
+  revalidatePath("/", "layout");
+  redirect(`/settings${result.ok ? "" : "?notifications=failed"}#notifications`);
+}
+
+/** Unlinks the player's Discord account: the API forgets its id and turns the channel off. */
+export async function unlinkDiscord(): Promise<void> {
+  const result = await apiSend("/me/notifications/discord", "DELETE");
+  revalidatePath("/", "layout");
+  redirect(`/settings${result.ok ? "" : "?notifications=failed"}#notifications`);
 }
 
 export type CodesState = {

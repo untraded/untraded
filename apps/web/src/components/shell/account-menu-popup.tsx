@@ -5,8 +5,8 @@
 import { Download, LogOut } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useTransition } from "react";
-import { signOut } from "@/app/actions";
 import { useCanInstall } from "@/components/pwa/use-install";
+import { leave } from "@/components/sign-out";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -53,7 +53,7 @@ export function AccountMenuPopup({
             {labels.install}
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem onClick={() => startTransition(() => signOut())}>
+        <DropdownMenuItem onClick={() => startTransition(leave)}>
           <LogOut aria-hidden="true" />
           {labels.signOut}
         </DropdownMenuItem>

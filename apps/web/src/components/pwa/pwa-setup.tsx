@@ -5,20 +5,26 @@
 import { useEffect } from "react";
 // Imported for its listeners too: the browser's install offer is kept from the first moment.
 import "@/lib/install";
+import { answerWorker, registerServiceWorker } from "@/lib/push";
 
 /**
  * Registers the service worker (`app/sw.js/route.ts`) on every page, signed in or not: it lets
- * the browser install the site and shows a page of its own when offline. Production only: in
- * development nothing is registered, so nothing stands between the dev server and the browser.
- * `updateViaCache: "none"` makes the browser fetch the worker afresh at every check, so a new
- * deployment's worker takes over at the next visit.
+ * the browser install the site, shows a page of its own when offline and receives the
+ * notifications; it is told what this tab shows when a notification is clicked. Production only: in development nothing is registered (unless one turns the
+ * notifications on), so nothing stands between the dev server and the browser.
  */
 export function PwaSetup() {
   useEffect(() => {
     if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).catch(() => {
+    registerServiceWorker().catch(() => {
       // Not served over HTTPS, or blocked by the browser: the site works the same without it.
     });
+  }, []);
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const answer = (event: MessageEvent) => answerWorker(event, window.location);
+    navigator.serviceWorker.addEventListener("message", answer);
+    return () => navigator.serviceWorker.removeEventListener("message", answer);
   }, []);
   return null;
 }

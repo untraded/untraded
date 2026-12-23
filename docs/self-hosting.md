@@ -552,6 +552,11 @@ services are called (Google's, Mozilla's, Apple's and Microsoft's): the worker n
 over HTTPS. The message is encrypted for the player's browser: the push service reads neither
 the text nor who the player is.
 
+The site must be reached over HTTPS: browsers refuse notifications without it (`localhost` aside).
+A player turns them on in their settings, on each device; on an iPhone or iPad, only once the site is
+installed on the home screen. While no channel is set up, the session report offers them too. Signing
+out takes the browser off the player's devices: it shows nothing until they turn it on again.
+
 **Discord direct messages**: in the [Discord developer portal](https://discord.com/developers/applications),
 use the application of your server's bot, or create one:
 

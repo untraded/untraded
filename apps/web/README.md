@@ -35,7 +35,7 @@ pnpm --filter @untraded/web dev    # http://localhost:3000, with the API on http
 | `/progress` | the player's key figures session after session against their reference (last 10 sessions, 30 days, 3 months or all), and the previous priorities |
 | `/upload` | sending a demo (FACEIT, ESEA, a scrim, or a Premier match the bot missed), with what became of those of the last 30 days |
 | `/formulas`, `/formulas/{id}` | every metric's formula, from `docs/metrics/` (read at run time, shipped in the image), with the player's last value |
-| `/settings` | tone (coach or analyst), language, theme (system, light, dark), consent (read the text, change box 2, withdraw), codes (again when the collector fails), and erasure of the account |
+| `/settings` | tone (coach or analyst), language, theme (system, light, dark), notifications (the app's on each device, the Discord bot's messages; `?discord=` how linking went), consent (read the text, change box 2, withdraw), codes (again when the collector fails), and erasure of the account |
 | `/admin`, `/admin/health` | admins only: every player, from invited to followed (invite, withdraw an invitation, pause, resume or remove a source, erase), and how the server is doing (database, jobs and the last failed ones, collection, backups, disk) |
 
 ## How it works
@@ -75,10 +75,19 @@ or `player` (not an admin). Codes that answer like Steam would: the auth code `X
 and the share code `CSGO-00000-00000-00000-00000-00000` are refused (422), and `STEA-MDOWN-0503`
 stands for Steam not answering (503).
 
+Notifications: `/api/mock/notifications/<state>` sets the channels: `new` (both offered, nothing on),
+`on`, `elsewhere` (on for another device), `nodevice`, `paused`, `unlinked`, `unreachable` (the bot
+cannot write), `noserver`, `pushonly`, `discordonly` or `off` (an instance without keys). Linking
+Discord comes back linked at once; `/settings?discord=<outcome>` shows the other outcomes. The report
+offers the notifications in the `new`, `nodevice`, `pushonly` and `discordonly` states, until "Later" or "No
+thanks" (`untraded_notify_offer` in the browser's storage). A browser subscribes for real, but the
+mock sends nothing: to try a message, build the site and deliver one from the browser's developer
+tools (Application, Service workers, Push).
+
 Uploads: `/api/mock/uploads/<refusal>` sets why a new demo would be refused (`off`, `disk_full`,
 `consent`, `quota`, `busy`, or `none`). A demo sent is processed for 20 seconds, then its file
 name decides what became of it: `notademo`, `corrupt`, `compet` (Competitive), `notme` (the
 player is not in it) or `broken` (parsing failed); any other name becomes a match.
 
-`pnpm test` covers the formatting, the language choice, onboarding, uploads, the replay and
+`pnpm test` covers the formatting, the language choice, onboarding, uploads, the notifications, the replay and
 win-probability helpers; `pnpm build` checks every page.

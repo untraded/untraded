@@ -5,8 +5,8 @@
 import { Download, LogOut } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { signOut } from "@/app/actions";
 import { useCanInstall } from "@/components/pwa/use-install";
+import { leave } from "@/components/sign-out";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { install } from "@/lib/install";
 import type { LazyStart } from "./lazy-popup";
@@ -122,7 +122,7 @@ export function MoreSheetPopup({
             {labels.install}
           </button>
         )}
-        <button type="button" className={row} onClick={() => startTransition(() => signOut())}>
+        <button type="button" className={row} onClick={() => startTransition(leave)}>
           <LogOut aria-hidden="true" />
           {labels.signOut}
         </button>

@@ -16,6 +16,7 @@ import {
   translateReview,
   translateSummary,
 } from "@/lib/demo-review";
+import type { Notifications } from "@/lib/notifications";
 import { previousMatches } from "@/lib/self-norm";
 import {
   type DiscordLocale,
@@ -647,11 +648,12 @@ export interface ApiResult {
 }
 
 /** Sends a write to the API with the session cookie, and says how it went. A server that does
- * not answer reads as a 503. */
+ * not answer reads as a 503, after `timeoutMs` when the caller cannot wait for it. */
 export async function apiSend(
   path: string,
   method: "POST" | "PUT" | "PATCH" | "DELETE",
   body?: unknown,
+  timeoutMs?: number,
 ): Promise<ApiResult> {
   const headers: Record<string, string> = await sessionHeader();
   if (body !== undefined) headers["content-type"] = "application/json";
@@ -661,6 +663,7 @@ export async function apiSend(
       headers,
       body: body === undefined ? null : JSON.stringify(body),
       cache: "no-store",
+      ...(timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(timeoutMs) }),
     });
     const text = await response.text();
     let parsed: unknown = null;
@@ -976,6 +979,9 @@ export const findHabits = () => apiGetOptional<HabitsReport>("/me/habits");
  * left out of them: `null` when the API cannot say. */
 export const findReferencesSetting = () =>
   apiGetOptional<{ opt_out: boolean }>("/me/settings/references");
+/** The player's notification channels, and what the instance offers: `null` when the API cannot say
+ * (or predates them). */
+export const findNotifications = () => apiGetOptional<Notifications>("/me/notifications");
 export const getMatch = (id: string) => apiGet<MatchDetail>(`/matches/${encodeURIComponent(id)}`);
 /** The real players; with `demo`, the demo's invented accounts too (`demo_hidden` counts them
  * when they are left out). */

@@ -7,6 +7,7 @@ import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
 import { FollowUpList } from "@/components/follow-up";
 import { HabitBanner } from "@/components/habits";
 import { type GapRow, MetricGaps } from "@/components/metric-gaps";
+import { NotificationsOffer } from "@/components/notifications/notifications-offer";
 import { PositionRuler, RulerLegend } from "@/components/position-ruler";
 import { Priorities } from "@/components/priorities";
 import { describeReference } from "@/components/reference";
@@ -37,6 +38,7 @@ import {
 } from "@/lib/format";
 import { shown } from "@/lib/hidden-metrics";
 import { catalogFor } from "@/lib/metric-docs-files";
+import { discordLinkHref, type Notifications, offersNotifications } from "@/lib/notifications";
 import { MIN_SPREAD_MATCHES, position, zoneTrend } from "@/lib/position";
 
 const FAMILIES = ["base", "rating", "duel", "trade", "clutch", "util", "eco", "pos"];
@@ -51,11 +53,15 @@ export async function Report({
   report,
   back,
   readOnly = false,
+  notifications = null,
 }: {
   report: SessionReport;
   back: boolean;
   /** The read-only demo: the priorities take no vote. */
   readOnly?: boolean;
+  /** The player's notification channels, offered under the priorities while none is set up; null
+   * offers nothing. */
+  notifications?: Notifications | null;
 }) {
   const t = await getTranslations("sessions");
   const families = await getTranslations("families");
@@ -220,16 +226,19 @@ export async function Report({
       {report.top_habit && <HabitBanner habit={report.top_habit} tone={tone} locale={locale} />}
 
       <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_18.75rem]">
-        <Priorities
-          advice={report.advice}
-          others={others}
-          sessionId={report.id}
-          locale={locale}
-          tone={tone}
-          hasReference={reference.enough}
-          matches={matches}
-          readOnly={readOnly}
-        />
+        <div className="flex min-w-0 flex-col gap-3.5">
+          <Priorities
+            advice={report.advice}
+            others={others}
+            sessionId={report.id}
+            locale={locale}
+            tone={tone}
+            hasReference={reference.enough}
+            matches={matches}
+            readOnly={readOnly}
+          />
+          {notifications && <Offer notifications={notifications} locale={locale} />}
+        </div>
         <aside className="flex flex-col gap-3.5">
           <Panel title={t("keyFigures")}>
             <ul className="grid gap-x-4 sm:grid-cols-2 lg:grid-cols-1">
@@ -343,5 +352,38 @@ export async function Report({
         />
       </Panel>
     </article>
+  );
+}
+
+/** The offer to receive the next report, for the channels this instance has. */
+async function Offer({ notifications, locale }: { notifications: Notifications; locale: Locale }) {
+  const { push, discord } = notifications;
+  const t = await getTranslations("notifications");
+  return (
+    <NotificationsOffer
+      offer={offersNotifications(notifications)}
+      publicKey={push.available ? push.public_key : null}
+      discordHref={discord.available ? discordLinkHref(locale) : null}
+      locale={locale}
+      labels={{
+        title: t("offer.title"),
+        lead: t("offer.lead"),
+        enable: t("offer.enable"),
+        working: t("push.working"),
+        discord: t("offer.discord"),
+        install: t("offer.install"),
+        ios: t("offer.ios"),
+        later: t("offer.later"),
+        never: t("offer.never"),
+        done: t("offer.done"),
+        doneLead: t("offer.doneLead"),
+        settings: t("offer.settings"),
+        blocked: t("push.blocked"),
+        dismissed: t("push.dismissed"),
+        failed: t("push.failed"),
+        refused: t("push.saveFailed"),
+        offline: t("push.offline"),
+      }}
+    />
   );
 }
