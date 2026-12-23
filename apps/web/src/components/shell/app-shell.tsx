@@ -294,7 +294,7 @@ export async function AppShell({
         <main
           id="content"
           tabIndex={-1}
-          className="mx-auto max-w-6xl px-4 pt-6 pb-24 max-md:group-has-[[data-install-strip]]/shell:pb-40 md:px-8 md:pt-8 md:pb-12"
+          className="mx-auto max-w-6xl px-4 pt-6 pb-24 max-md:group-[:has([data-install-strip]):not(:has([data-notify-offer]))]/shell:pb-40 md:px-8 md:pt-8 md:pb-12"
         >
           {me.demo && <DemoBanner />}
           {children}

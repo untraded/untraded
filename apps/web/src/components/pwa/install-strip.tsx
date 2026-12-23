@@ -31,7 +31,8 @@ export interface InstallStripLabels {
  * browser). Its button installs (or, on an iPhone, opens the two-tap help, once); either way the
  * strip is then gone for good, and "Install the app" stays in "More" and the settings.
  *
- * It carries `data-install-strip`, by which the page above leaves room for it.
+ * It carries `data-install-strip`, by which the page above leaves room for it, and gives way to the
+ * session report's offer of the notifications (`data-notify-offer`): one offer at a time.
  */
 export function InstallStrip({ labels }: { labels: InstallStripLabels }) {
   const state = useInstallState();
@@ -53,7 +54,7 @@ export function InstallStrip({ labels }: { labels: InstallStripLabels }) {
     <section
       data-install-strip
       aria-label={labels.label}
-      className="flex items-center gap-3 border-t border-chrome-line py-1.5 pr-1 pl-3"
+      className="flex items-center gap-3 border-t border-chrome-line py-1.5 pr-1 pl-3 group-has-[[data-notify-offer]]/shell:hidden"
     >
       <AppIcon className="size-8 shrink-0 rounded-[7px]" />
       <div className="min-w-0 flex-1 leading-tight">

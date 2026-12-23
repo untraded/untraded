@@ -31,7 +31,8 @@ function RowSkeleton({ title, hint }: { title?: string; hint?: string }) {
  * The settings while they load: the title, the preferences (their names known, their choices on
  * their way), then the consent, the follow-up of the matches and the account, as for a player who
  * gave their consent (the common case). The install row, shown only where the browser can
- * install the app, and the erasure, at the end of the page, wait for it.
+ * install the app, the notifications, which an instance may not offer, and the erasure, at the end
+ * of the page, wait for it.
  */
 export default async function SettingsLoading() {
   const t = await getTranslations("settings");

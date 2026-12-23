@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-import { LogOut } from "lucide-react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
@@ -15,7 +14,6 @@ import {
   setReferencesSetting,
   setTheme,
   setTone,
-  signOut,
   withdrawConsent,
 } from "@/app/actions";
 import { setShareSolo } from "@/app/teams/actions";
@@ -25,7 +23,9 @@ import { codesLabels } from "@/components/codes-labels";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { ConsentText } from "@/components/consent-text";
 import { ExtensionPanel } from "@/components/extension/extension-panel";
+import { NotificationsPanel } from "@/components/notifications/notifications-panel";
 import { InstallSetting } from "@/components/pwa/install-setting";
+import { SignOutForm } from "@/components/sign-out";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import {
@@ -40,6 +40,7 @@ import {
 import {
   findExtension,
   findHabits,
+  findNotifications,
   findReferencesSetting,
   findTeam,
   getMe,
@@ -67,7 +68,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * The player's settings, one panel per subject: the preferences this browser keeps, then (not in
- * the read-only demo) their consent and how their matches are followed, the FACEIT extension,
+ * the read-only demo) how their reports come to them, their consent and how their matches are followed, the FACEIT extension,
  * their Steam account, and last the erasure, which the consent panel points down to. No context bar: the page is about no
  * session or match, and has no figures to keep in view.
  */
@@ -80,19 +81,23 @@ export default async function Settings({
     withdraw?: string;
     habits?: string;
     references?: string;
+    discord?: string;
+    notifications?: string;
   }>;
 }) {
-  const [me, t, advice, store, locale, params, extension, habits, references] = await Promise.all([
-    getMe(),
-    getTranslations("settings"),
-    getTranslations("advice"),
-    cookies(),
-    getLocale(),
-    searchParams,
-    findExtension(),
-    findHabits(),
-    findReferencesSetting(),
-  ]);
+  const [me, t, advice, store, locale, params, extension, habits, references, notifications] =
+    await Promise.all([
+      getMe(),
+      getTranslations("settings"),
+      getTranslations("advice"),
+      cookies(),
+      getLocale(),
+      searchParams,
+      findExtension(),
+      findHabits(),
+      findReferencesSetting(),
+      findNotifications(),
+    ]);
   if (!me) redirect("/");
   const [demo, install] = await Promise.all([getTranslations("demo"), getTranslations("install")]);
   return (
@@ -141,6 +146,13 @@ export default async function Settings({
         </p>
       ) : (
         <>
+          {notifications && (
+            <NotificationsPanel
+              notifications={notifications}
+              outcome={params.discord}
+              failed={params.notifications === "failed"}
+            />
+          )}
           <ConsentPanel
             me={me}
             refused={params.withdraw}
@@ -158,12 +170,7 @@ export default async function Settings({
           <p className="min-w-0 text-sm break-words text-muted-foreground">
             {t("signedInAs", { name: me.display_name })}
           </p>
-          <form action={signOut}>
-            <Button type="submit" variant="outline">
-              <LogOut data-icon="inline-start" aria-hidden="true" />
-              {t("signOut")}
-            </Button>
-          </form>
+          <SignOutForm label={t("signOut")} />
         </div>
       </Panel>
       {!me.demo && <ErasePanel refusal={params.erase} />}

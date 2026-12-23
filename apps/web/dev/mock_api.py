@@ -36,6 +36,7 @@ that every team screen shows) or `off` (as a new instance: no team created or jo
 teams readable).
 `/api/mock/discord/<state>` switches a team's Discord channel (see `DISCORD_STATES`).
 `/api/mock/habits/<state>` switches the habits page (see `HABIT_STATES`).
+`/api/mock/notifications/<state>` switches the player's notifications (see `NOTIFY_STATES`).
 Erasure: `POST /me/erase` signs the player out (signing in again starts afresh), and erasing a
 player from the admin removes them from the list (409 for the admin themself).
 
@@ -3528,6 +3529,152 @@ def references_put(handler: Handler, path: str, body: dict[str, Any]) -> bool:
     return True
 
 
+# The report that comes to the player (`docs/contrat-api-notifications-forme.md` in the HQ;
+# `apps/api/src/untraded_api/notifications.py`). `/mock/notifications/<state>` switches it:
+# `new` (the default: both channels offered, nothing on), `on` (both on, two devices), `elsewhere`
+# (the app's on, for another device), `nodevice` (on, its last device gone), `paused` (both set up,
+# then turned off), `unlinked` (the app's on, Discord not linked), `unreachable` (the bot cannot
+# write to the player), `noserver` (the same, on an instance that gives no Discord server),
+# `pushonly` and `discordonly` (an instance with the keys of one channel), `off` (without any).
+# Discord is not asked: its link comes back linked at once. The other outcomes show on
+# `/settings?discord=denied`, `expired`, `unavailable` and `error`. The public key is a real one,
+# so that a browser subscribes with it; nobody has its private key, so nothing is ever sent.
+NOTIFY_STATES = (
+    "new", "on", "elsewhere", "nodevice", "paused", "unlinked", "unreachable", "noserver",
+    "pushonly", "discordonly", "off",
+)  # fmt: skip
+NOTIFY_KEY = (
+    "BHzYzSlBbBXMw_KCFWGw5ktWN8SjcBGeTSahWUKBYqu6GCpq37MuVW_fMnl-HDVd4n3saZAKqhHWEyLoyPtzS1Q"
+)
+NOTIFY: dict[str, Any] = {}
+
+
+def set_notifications(state: str) -> None:
+    def device(n: int, label: str, days: int, sent: int | None) -> dict[str, Any]:
+        return {
+            "id": mock_id(0x9000, n),
+            "label": label,
+            "created_at": iso(NOW - dt.timedelta(days=days)),
+            "last_ok_at": None if sent is None else iso(NOW - dt.timedelta(days=sent)),
+        }
+
+    phone = device(1, "Chrome · Android", 21, 1)
+    unknown = device(2, "", 9, None)
+    devices = {
+        "on": [phone, unknown],
+        "elsewhere": [phone],
+        "paused": [phone],
+        "unlinked": [phone, unknown],
+    }.get(state, [])
+    linked = state in ("on", "paused", "unreachable", "noserver")
+    NOTIFY.clear()
+    NOTIFY.update(
+        locale="en",
+        push={
+            "available": state not in ("discordonly", "off"),
+            "enabled": state in ("on", "elsewhere", "nodevice", "unlinked"),
+            "devices": devices,
+        },
+        discord={
+            "available": state not in ("pushonly", "off"),
+            "enabled": linked and state != "paused",
+            "linked": linked,
+            "linked_at": iso(NOW - dt.timedelta(days=12)) if linked else None,
+            "unreachable": state in ("unreachable", "noserver"),
+            "server_url": None if state == "noserver" else "https://discord.gg/untraded-mock",
+        },
+    )
+
+
+set_notifications("new")
+
+
+def notifications_request(
+    handler: Handler, method: str, path: str, query: str, body: dict[str, Any]
+) -> bool:
+    """The routes of `/me/notifications`; `False` for any other path."""
+    prefix = "/me/notifications"
+    if path != prefix and not path.startswith(f"{prefix}/"):
+        return False
+    push, on_discord, rest = NOTIFY["push"], NOTIFY["discord"], path[len(prefix) :]
+    device = re.fullmatch(r"/push/([0-9a-f-]{36})", rest)
+    if (method, rest) == ("GET", ""):
+        key = NOTIFY_KEY if push["available"] else None
+        handler.reply(200, NOTIFY | {"push": push | {"public_key": key}})
+    elif (method, rest) == ("GET", "/discord/link"):
+        # The demo account, or an instance without the application, comes back at once.
+        outcome = "unavailable"
+        if on_discord["available"] and not handler.demo():
+            locale = urllib.parse.parse_qs(query).get("locale", ["en"])[0]
+            on_discord.update(
+                enabled=True, linked=True, linked_at=iso(dt.datetime.now(dt.UTC)), unreachable=False
+            )
+            NOTIFY["locale"] = locale if locale in ("fr", "en") else "en"
+            outcome = "linked"
+        handler.reply(303, headers={"location": f"{WEB}/settings?discord={outcome}"})
+    elif (method, rest) == ("PUT", ""):
+        switches = [body.get("push"), body.get("discord")]
+        if (
+            body.keys() - {"push", "discord", "locale"}
+            or any(value is not None and not isinstance(value, bool) for value in switches)
+            or body.get("locale") not in (None, "fr", "en")
+        ):
+            handler.reply(422, {"detail": "invalid"})
+        elif body.get("push") and not push["available"]:
+            refused(handler, 409, "push_unavailable")
+        elif body.get("discord") and not on_discord["available"]:
+            refused(handler, 409, "discord_unavailable")
+        elif body.get("discord") and not on_discord["linked"]:
+            refused(handler, 409, "discord_not_linked")
+        else:
+            for channel, value in zip((push, on_discord), switches, strict=True):
+                if value is not None:
+                    channel["enabled"] = value
+            NOTIFY["locale"] = body.get("locale") or NOTIFY["locale"]
+            handler.reply(204)
+    elif (method, rest) == ("POST", "/push"):
+        endpoint, keys = body.get("endpoint"), body.get("keys")
+        if not push["available"]:
+            refused(handler, 409, "push_unavailable")
+        elif not isinstance(endpoint, str) or not endpoint.startswith("https://"):
+            refused(handler, 422, "endpoint_invalid")
+        elif not isinstance(keys, dict) or not (keys.get("p256dh") and keys.get("auth")):
+            refused(handler, 422, "keys_invalid")
+        else:
+            # The same browser subscribed again is the same device.
+            kept = str(uuid.uuid5(uuid.NAMESPACE_URL, endpoint))
+            others = [d for d in push["devices"] if d["id"] != kept]
+            added = {
+                "id": kept,
+                "label": browser_label(handler.headers.get("user-agent") or ""),
+                "created_at": iso(dt.datetime.now(dt.UTC)),
+                "last_ok_at": None,
+            }
+            push["devices"] = [added, *others][:10]
+            handler.reply(201, {"id": kept})
+    elif method == "DELETE" and device:
+        left = [d for d in push["devices"] if d["id"] != device[1]]
+        if len(left) == len(push["devices"]):
+            refused(handler, 404, "device_not_found")
+        else:
+            push["devices"] = left
+            handler.reply(204)
+    elif (method, rest) == ("DELETE", "/discord"):
+        on_discord.update(enabled=False, linked=False, linked_at=None, unreachable=False)
+        handler.reply(204)
+    else:
+        handler.reply(404, {"detail": "not found"})
+    return True
+
+
+def browser_label(agent: str) -> str:
+    """A rough `webpush.label`: the browser and its system."""
+    browsers = (("Edg/", "Edge"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari"))  # fmt: skip
+    systems = (("Android", "Android"), ("iPhone", "iPhone"), ("Windows", "Windows"), ("Mac OS", "Mac"), ("Linux", "Linux"))  # fmt: skip
+    found = [next((name for mark, name in known if mark in agent), "") for known in (browsers, systems)]  # fmt: skip
+    return " · ".join(name for name in found if name)
+
+
 def read_body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
     size = int(handler.headers.get("content-length") or 0)
     data: dict[str, Any] = json.loads(handler.rfile.read(size) or b"{}")
@@ -3631,6 +3778,13 @@ class Handler(BaseHTTPRequestHandler):
             HEALTH.update(json.loads(json.dumps(HEALTH_GOOD)) | HEALTH_STATES[found[1]])
             return self.reply(303, headers={"location": f"{WEB}/admin/health"})
         if habits_get(self, path, query):
+            return None
+        if found := re.fullmatch(r"/mock/notifications/(\w+)", path):
+            if found[1] not in NOTIFY_STATES:
+                return self.reply(404, {"detail": f"states: {', '.join(NOTIFY_STATES)}"})
+            set_notifications(found[1])
+            return self.reply(303, headers={"location": f"{WEB}/settings#notifications"})
+        if notifications_request(self, "GET", path, query, {}):
             return None
         if path == "/me/settings/references":
             if not self.signed_in():
@@ -3778,6 +3932,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(401, {"detail": "not signed in"})
         if team_write(self, "POST", path, body):
             return None
+        if notifications_request(self, "POST", path, query, body):
+            return None
         if self.path == "/me/erase":
             if body.get("confirm") is not True:
                 return self.reply(422, {"detail": {"field": "confirm"}})
@@ -3850,6 +4006,8 @@ class Handler(BaseHTTPRequestHandler):
             return None
         if references_put(self, self.path, body):
             return None
+        if notifications_request(self, "PUT", self.path, "", body):
+            return None
         if self.path != "/me/source":
             return self.reply(404, {"detail": "not found"})
         if not ME_STATE["can_add_source"]:
@@ -3880,6 +4038,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.signed_in():
             return self.reply(401, {"detail": "not signed in"})
         if team_write(self, "DELETE", self.path, {}):
+            return None
+        if notifications_request(self, "DELETE", self.path, "", {}):
             return None
         if not ME_STATE["admin"]:
             return self.reply(403, {"detail": "admins only"})
