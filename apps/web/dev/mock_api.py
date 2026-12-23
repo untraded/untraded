@@ -27,6 +27,9 @@ what is pasted, and two codes pasted the other way round are put back in place.
 `/api/mock/health/<state>` switches the admin's health page: `good` (the default), `late` (old
 dump and copy, disk filling up), `low` (disk short: downloads wait) or `failing` (no dump, the copy
 failed, disk nearly full: analyses wait too).
+`/api/mock/funnel/<state>` switches the admin's sign-up page (see `FUNNEL_STATES`): `few` (the
+default), `many`, `empty` (nothing yet), `full` (a day reached the limit), `off` (visits never
+counted), `stopped` (counted, then turned off) or `short` (sign-ins too short to tell who came back).
 `/api/mock/signup/<mode>` switches how newcomers get in (`GET /signup`, the landing's texts):
 `invite` (the default), `open` or `full` (open, cap reached: `/api/auth/steam` then comes back
 with `?signin=full` and no session, to show the request for a place).
@@ -1440,6 +1443,67 @@ def store_disk(free: int) -> dict[str, int]:
         "free": free,
         "min_free": 5_000_000_000,
         "parse_min_free": 2_500_000_000,
+    }
+
+
+FUNNEL = {"state": "few"}
+FUNNEL_STATES: dict[str, tuple[list[int], int, int, tuple[int, int, int]]] = {
+    # The visits (landing, demo, steam, back, of which known), then the accounts (account, consent,
+    # source, match, report), over 30 days; the requests; the days at the limit; who came back.
+    "few": ([42, 11, 9, 8, 3, 4, 3, 2, 2, 1], 1, 0, (5, 3, 2)),
+    "many": ([1840, 610, 402, 371, 96, 251, 228, 149, 131, 126], 12, 0, (143, 61, 48)),
+    "empty": ([0] * 10, 0, 0, (0, 0, 0)),
+    "full": ([10450, 610, 402, 371, 96, 251, 228, 149, 131, 126], 0, 1, (143, 61, 48)),
+    "off": ([0, 0, 0, 0, 0, 4, 3, 2, 2, 1], 0, 0, (5, 3, 3)),
+    "stopped": ([42, 11, 9, 8, 3, 4, 3, 2, 2, 1], 1, 0, (5, 3, 2)),
+    "short": ([42, 11, 9, 8, 3, 4, 3, 2, 2, 1], 1, 0, (0, 0, 0)),
+}
+"""Invented, as everything here."""
+
+
+def funnel(days: int) -> dict[str, Any]:
+    """`GET /admin/funnel`: the state's numbers, scaled to the period; counted for 45 days."""
+    state = FUNNEL["state"]
+    numbers, requests, full, (old, again, week) = FUNNEL_STATES[state]
+    scale = {7: 0.25, 30: 1.0, 90: 1.4}[days]
+    landing, demo, steam, back, known, *accounts = (math.ceil(n * scale) for n in numbers)
+    landing = max(landing, 10_000 + 90 * days) if full else landing
+    today = NOW.date()
+    first = today - dt.timedelta(days=days - 1)
+    off, empty = state == "off", state == "empty"
+
+    def step(key: str, count: int | None, of: int | None) -> dict[str, Any]:
+        return {"key": key, "count": count, "reached": None if of is None else count, "of": of}
+
+    visits = [("landing", landing, None), ("demo", demo, landing), ("steam", steam, landing)]
+    visits.append(("back", back, steam))
+    made, consent, source, match, report = accounts
+    return {
+        "days": days,
+        "since": first.isoformat(),
+        "counting": state not in ("off", "stopped"),
+        "counted_since": None if off or empty else (today - dt.timedelta(days=45)).isoformat(),
+        "full_days": full,
+        "daily_limit": 10_000,
+        "steps": [step(k, None if off else n, None if off else of) for k, n, of in visits]
+        + [
+            step("account", made, None if off or empty else back - known),
+            step("consent", consent, made),
+            step("source", source, consent),
+            step("match", match, source),
+            step("report", report, match),
+        ],
+        "known": known,
+        "requests": requests,
+        "returned": None
+        if state == "short"
+        else {
+            "since": (today - dt.timedelta(days=min(29, days + 7))).isoformat(),
+            "until": (today - dt.timedelta(days=8)).isoformat(),
+            "accounts": old,
+            "seen_again": again,
+            "first_week": week,
+        },
     }
 
 
@@ -4198,7 +4262,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             return self.reply(200, {"status": "ok"})
         if path == "/signup":
-            return self.reply(200, SIGNUP)
+            counted = FUNNEL["state"] not in ("off", "stopped")
+            return self.reply(200, SIGNUP | {"counted": counted})
         if found := re.fullmatch(r"/mock/signup/(\w+)", path):
             if found[1] not in ("invite", "open", "full"):
                 return self.reply(404, {"detail": "modes: invite, open, full"})
@@ -4276,6 +4341,11 @@ class Handler(BaseHTTPRequestHandler):
             HEALTH.clear()
             HEALTH.update(json.loads(json.dumps(HEALTH_GOOD)) | HEALTH_STATES[found[1]])
             return self.reply(303, headers={"location": f"{WEB}/admin/health"})
+        if found := re.fullmatch(r"/mock/funnel/(\w+)", path):
+            if found[1] not in FUNNEL_STATES:
+                return self.reply(404, {"detail": f"states: {', '.join(FUNNEL_STATES)}"})
+            FUNNEL["state"] = found[1]
+            return self.reply(303, headers={"location": f"{WEB}/admin/funnel"})
         if habits_get(self, path, query):
             return None
         if found := re.fullmatch(r"/mock/notifications/(\w+)", path):
@@ -4358,6 +4428,11 @@ class Handler(BaseHTTPRequestHandler):
             )
         if path == "/admin/health":
             return self.reply(200, HEALTH)
+        if path == "/admin/funnel":
+            days = int((re.search(r"days=(\d+)", query) or [0, 30])[1])
+            if days not in (7, 30, 90):
+                return self.reply(422, {"detail": "days: 7, 30 or 90"})
+            return self.reply(200, funnel(days))
         if path == "/admin/invitation-requests":
             return self.reply(200, {"items": INVITATION_REQUESTS})
         offset = int((re.search(r"offset=(\d+)", query) or [0, 0])[1])
@@ -4428,6 +4503,8 @@ class Handler(BaseHTTPRequestHandler):
             return receive_upload(self, query)
         if receive_clip(self, path):
             return None
+        if path == "/signup/landing":
+            return self.reply(204)
         if path == "/auth/invitation-request":
             # The real API checks the signed cookie of a refused sign-in; here, it is recorded.
             return self.reply(303, headers={"location": f"{WEB}/?signin=requested"})

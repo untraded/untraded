@@ -50,6 +50,7 @@ from untraded_api.deps import (
     token_hash,
 )
 from untraded_api.settings import Settings
+from untraded_api.signup_steps import CounterDep
 
 router = APIRouter()
 
@@ -173,7 +174,9 @@ def back_to_web(settings: Settings, outcome: str | None = None) -> RedirectRespo
 
 
 @router.get("/auth/steam")
-def sign_in(settings: SettingsDep, team_invite: str | None = None) -> RedirectResponse:
+def sign_in(
+    settings: SettingsDep, count: CounterDep, team_invite: str | None = None
+) -> RedirectResponse:
     """Sends the visitor to Steam. With `team_invite` (the token of a team's invitation link),
     the token rides in the sign-in cookie, after the nonce: back from Steam, a valid link lets a
     new account into the beta, and the visitor lands on the link's page to confirm (`/join/`).
@@ -196,19 +199,24 @@ def sign_in(settings: SettingsDep, team_invite: str | None = None) -> RedirectRe
         samesite="lax",  # sent back on Steam's redirect, a top-level navigation
         path="/",
     )
+    count("steam")
     return response
 
 
 @router.get("/auth/steam/callback")
-def sign_in_callback(request: Request, db: DatabaseDep, settings: SettingsDep) -> RedirectResponse:
-    response = _callback(request, db, settings)
+def sign_in_callback(
+    request: Request, db: DatabaseDep, settings: SettingsDep, count: CounterDep
+) -> RedirectResponse:
+    response = _callback(request, db, settings, count)
     response.delete_cookie(
         signin_cookie(settings), path="/", secure=settings.cookie_secure, httponly=True
     )
     return response
 
 
-def _callback(request: Request, db: Database, settings: Settings) -> RedirectResponse:
+def _callback(
+    request: Request, db: Database, settings: Settings, count: CounterDep
+) -> RedirectResponse:
     client: httpx.Client = request.app.state.steam_client
     state, _, invite = request.cookies.get(signin_cookie(settings), "").partition(".")
     if not state or not hmac.compare_digest(state, request.query_params.get("state", "")):
@@ -238,6 +246,7 @@ def _callback(request: Request, db: Database, settings: Settings) -> RedirectRes
             ),
         ).fetchone()
     if row is None or row[0] is None:
+        count("back")
         refused = back_to_web(settings, "full" if beta_full(db, settings) else "not_invited")
         refused.set_cookie(
             REQUEST_COOKIE,
@@ -259,6 +268,7 @@ def _callback(request: Request, db: Database, settings: Settings) -> RedirectRes
             refused.delete_cookie(COOKIE, path="/", secure=settings.cookie_secure, httponly=True)
             refused.headers.update(CLEAR_CACHE)
         return refused
+    count("back", token)
     response = (
         RedirectResponse(f"{settings.web_url}/join/{invite}", status.HTTP_303_SEE_OTHER)
         if invite
@@ -301,6 +311,8 @@ class Signup(BaseModel):
     """`open`: signing in with Steam creates an account; `invite`: an invitation is needed."""
     full: bool
     """In `open` mode, whether the beta has reached its cap: a new account asks for a place."""
+    counted: bool = False
+    """Whether the landing page says it was shown (`POST /signup/landing`): `signup_counts`."""
 
 
 def beta_full(db: Database, settings: Settings) -> bool:
@@ -316,7 +328,11 @@ def beta_full(db: Database, settings: Settings) -> bool:
 def signup(db: DatabaseDep, settings: SettingsDep) -> Signup:
     """How a new account gets in here, for the web's texts. Public: it says whether the beta is
     full, never how many accounts there are."""
-    return Signup(mode="open" if settings.signup_open else "invite", full=beta_full(db, settings))
+    return Signup(
+        mode="open" if settings.signup_open else "invite",
+        full=beta_full(db, settings),
+        counted=settings.signup_counts,
+    )
 
 
 DEMO_SESSION = dt.timedelta(hours=2)
@@ -324,7 +340,9 @@ DEMO_SESSION = dt.timedelta(hours=2)
 
 
 @router.get("/auth/demo")
-def demo_sign_in(request: Request, db: DatabaseDep, settings: SettingsDep) -> RedirectResponse:
+def demo_sign_in(
+    request: Request, db: DatabaseDep, settings: SettingsDep, count: CounterDep
+) -> RedirectResponse:
     """Opens a read-only session on the demo account (`UNTRADED_DEMO_STEAM_ID`), for anyone: no
     Steam sign-in. 404 when this server has no demo. A visitor already signed in (a player, or
     the demo) keeps their session: a link elsewhere cannot sign a player out."""
@@ -340,6 +358,7 @@ def demo_sign_in(request: Request, db: DatabaseDep, settings: SettingsDep) -> Re
         ).fetchone()
     if row is None or row[0] is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no demo here")
+    count("demo")
     response = back_to_web(settings)
     response.set_cookie(
         COOKIE,

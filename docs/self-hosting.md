@@ -99,6 +99,7 @@ stack variables.
 | `UNTRADED_ADMIN_STEAM_IDS` | for invitations | SteamID64s of the admins, comma-separated. From the site's admin pages (API: `/admin`) they invite players, pause, resume or remove a followed player, erase a player, and follow the jobs, the collector, the backups and the disk |
 | `UNTRADED_SIGNUP` | no | who may create an account. `invite` (the default): only a player an admin invited, or who comes by a team's invitation link; anyone else may ask for an invitation, which admins see at `/admin`. `open`: anyone who signs in with Steam gets an account. Either way, every new player agrees to the consent text before anything else, and nothing of theirs is collected until they give their codes. Keep `invite` for a private instance: `open` lets the whole internet in |
 | `UNTRADED_MAX_USERS` | no | with `UNTRADED_SIGNUP=open`, the most accounts open sign-up lets in; past it, a newcomer is told the beta is full and may ask for a place (admins' invitations and teams' links still work). Counted: real accounts not erased, whatever their consent (an account that has not consented yet, or withdrew, may consent at any time): only erasing an account frees its place (`/admin` shows the count). An erased player may sign up again once the erasure is done, as a new account. Unset or `0`: no cap. Mind the load: each new player's past month of Premier matches is downloaded and parsed, by a single worker |
+| `UNTRADED_SIGNUP_COUNTS` | no | `off` stops counting the visits that reach each step before an account (`on` by default: totals per day, on your server only). Not in `compose.yaml`: see "Sign-ups" below |
 | `UNTRADED_TEAMS` | no | team mode: `off` (the default) or `on`. Off, an admin creates no team, nobody joins one and no invitation link is made; the teams that exist (the demo's included) stay readable. Turn it on only once the consent text your players agree to covers teams (see "Teams") |
 | `UNTRADED_DEMO_STEAM_ID` | no | the demo account's SteamID64 (`76561190000100001`), once loaded (`untraded-worker import-demo`, below): `/api/auth/demo` opens it to anyone, read-only, and the landing page offers it (give the web service the same value; `compose.yaml` does). Only a fake id (below `76561197960265728`) is accepted |
 | `FACEIT_API_KEY` | no | a FACEIT Data API key (server side, from FACEIT's developer portal), for the API and the worker (`compose.yaml` gives both the same): FACEIT demos sent from the site take the date of their match instead of the file's (the download's), the browser extension lists the matches to import, and the worker checks the FACEIT matches against FACEIT's statistics so that they count in the FACEIT level references ("Habits") and for the other registered players of the match whose consent covers it ("One import for the lobby") |
@@ -275,6 +276,49 @@ answer is logged by the collector (`ask 3, link no, match age 1.5 h, ... present
 Admins see the same from the site, on the admin's health page (`/admin/health`): jobs by status
 and the last failed ones, the matches of the last 7 days, the sources in error, the last dump
 and the free disk.
+
+## Sign-ups
+
+Admins see where players stop between the landing page and coming back (`/admin/funnel`), over 7, 30
+or 90 days.
+
+- **Before the account**, the API counts visits: the landing page seen, the demo opened, sent to
+  Steam, back from Steam. All it keeps is a total per day (UTC) and per step, in the table
+  `signup_count`: no cookie, no identifier, no address, no browser, no referrer, nothing left with
+  the visitor, and nothing sent to anyone else. So these are visits, not people. The browser's name
+  is read in memory, only to leave out the robots that give theirs. Counting starts with the version
+  that brings it: nothing is known from before. The request that says the landing page was shown appears in the
+  access logs of the API and of your reverse proxy like any other; Untraded adds nothing else there.
+- **From the account on**, nothing is recorded for this page: the numbers are read from the accounts
+  themselves (consent, sources, matches, reports, sign-in sessions), and an erased account leaves
+  them at once. The totals of visits stay: nothing in them points to anyone.
+- **Coming back** counts only accounts made more than 7 days ago, and none older than a sign-in
+  (30 days): past it, the session that tells is deleted.
+
+Counting comes after the answer to the visitor, and a failure shows only in the API's logs. A step
+counts at most 60 visits in a burst, then one a second, and 10,000 a day; two are written at a time,
+so when several arrive at the same instant, above all on a slow database, some are not counted,
+without a trace. A flood cannot fill the database, but it can spoil a day's numbers and crowd out
+real visits. The page says when a day reached the limit; a flood below it does not show. If it
+happens, rate-limit `/api/signup/landing`, `/api/auth/steam` and `/api/auth/demo` at your reverse
+proxy.
+
+To turn it off, set it on the API in a `compose.override.yaml` next to `compose.yaml`, then run
+`docker compose up -d` (a `restart` keeps the old value). Docker Compose reads that file by itself,
+but not when you name the files yourself. Add it to them then: one more `-f compose.override.yaml`
+after the others, at every update too, or at the end of `COMPOSE_FILE` (`:compose.override.yaml`,
+with `;` instead of `:` on Windows).
+
+```yaml
+services:
+  api:
+    environment:
+      UNTRADED_SIGNUP_COUNTS: "off"
+```
+
+Nothing more is counted, and the landing page stops saying it was shown. The admin's page keeps the
+accounts' steps, and the visits counted before until you delete them:
+`docker compose exec db psql -U untraded -c 'DELETE FROM signup_count'`.
 
 ## The queue
 

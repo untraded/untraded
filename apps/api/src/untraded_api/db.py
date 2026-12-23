@@ -40,10 +40,13 @@ class Database:
         self.pool.close()
 
     @contextmanager
-    def transaction(self, user: uuid.UUID | None) -> Iterator[psycopg.Connection[Any]]:
+    def transaction(
+        self, user: uuid.UUID | None, *, timeout: float | None = None
+    ) -> Iterator[psycopg.Connection[Any]]:
         """A transaction as `untraded_api`, seen as `user` (or as nobody). Commits at the end,
-        rolls back on an exception."""
-        with self.pool.connection() as conn:
+        rolls back on an exception. `timeout`: how long to wait for a connection, in seconds (the
+        pool's own by default)."""
+        with self.pool.connection(timeout=timeout) as conn:
             conn.execute(f"SET LOCAL ROLE {API_ROLE}")
             if user is not None:
                 conn.execute("SELECT set_config('app.user_id', %s, true)", (str(user),))

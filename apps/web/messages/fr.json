@@ -1600,7 +1600,52 @@
     "teamDeleteFailed": "La suppression n'a pas marché. Réessaie dans un instant.",
     "teamDemo": "Démo",
     "teamDemoHint": "L'équipe de la démo publique se retire avec untraded-worker remove-demo-team.",
-    "teamFacts": "{members, plural, one {# membre} other {# membres}} · {sent, plural, one {# match envoyé} other {# matchs envoyés}} · créée le {date}"
+    "teamFacts": "{members, plural, one {# membre} other {# membres}} · {sent, plural, one {# match envoyé} other {# matchs envoyés}} · créée le {date}",
+    "funnel": {
+      "tab": "Inscriptions",
+      "period": "Période",
+      "days": "{days} jours",
+      "visitsTitle": "Avant le compte",
+      "visitsNote": "Des visites, pas des personnes",
+      "visitsLead": "Des totaux par jour (UTC). Rien n'est gardé sur qui vient : la même personne compte à nouveau si elle recharge la page ou se reconnecte. Les robots qui se présentent comme tels ne comptent pas.",
+      "countedSince": "Première visite comptée le {date} : on ne sait rien d'avant, ni des jours où le comptage était éteint.",
+      "countedPart": "Première visite comptée le {date} : seule une partie de cette période est couverte, et on ne sait rien d'avant, ni des jours où le comptage était éteint.",
+      "countedNone": "Les visites sont comptées à partir de la mise en ligne du comptage, pas avant : aucune pour l'instant.",
+      "countingOff": "Les visites ne sont pas comptées sur ce site (UNTRADED_SIGNUP_COUNTS=off).",
+      "countingStopped": "Les visites ne sont plus comptées sur ce site (UNTRADED_SIGNUP_COUNTS=off) : ces nombres datent d'avant l'arrêt.",
+      "fullDays": "{count, plural, one {# jour de cette période a atteint} other {# jours de cette période ont atteint}} la limite de {limit} par étape : au-delà, rien n'est compté, et c'est souvent un robot ou un afflux provoqué. Ne te fie pas à ces nombres.",
+      "share": "{reached} sur {of}",
+      "few": "trop peu pour conclure",
+      "steps": {
+        "landing": "Page d'arrivée vue",
+        "demo": "Démo ouverte",
+        "steam": "Parti vers Steam",
+        "back": "Revenu de Steam",
+        "account": "Compte créé",
+        "consent": "Accord donné",
+        "source": "Matchs en route",
+        "match": "Premier match analysé",
+        "report": "Premier rapport prêt"
+      },
+      "notes": {
+        "demo": "Un détour : comparé à la page d'arrivée",
+        "steam": "« Se connecter avec Steam », comparé à la page d'arrivée",
+        "back": "{count, plural, one {# avait déjà un compte} other {# avaient déjà un compte}}",
+        "requests": "{count, plural, one {# demande d'invitation en attente} other {# demandes d'invitation en attente}}",
+        "source": "Codes Steam, FACEIT relié, démo envoyée, ou match importé par quelqu'un d'autre"
+      },
+      "accountsTitle": "À partir du compte",
+      "accountsNote": "Comptes créés depuis le {date}",
+      "accountsLead": "Lu dans les comptes tels qu'ils sont aujourd'hui : un compte effacé quitte tous les nombres. Une étape compte les comptes qui ont aussi passé les précédentes.",
+      "accountsCompared": "La première étape est comparée aux retours de Steam sans compte, les jours où des visites sont comptées, sauf le premier. C'est approximatif : un jour où le comptage a été éteint ou rallumé n'est compté qu'en partie, et un compte ajouté en ligne de commande n'est pas passé par Steam.",
+      "returnedTitle": "Le retour",
+      "returnedNote": "Comptes créés du {since} au {until}",
+      "returnedWhat": "Revus un jour ou plus après la création du compte.",
+      "returnedWeek": "Retour certain sous 7 jours : {sure} sur {seen}. Pour les autres, on ne sait pas quand ils sont revenus la première fois : une connexion ne garde que sa dernière utilisation.",
+      "returnedRule": "Seuls les comptes de plus de 7 jours comptent : les autres ont encore le temps. Les plus anciens sont écartés, car une connexion est supprimée quand elle expire. Quelqu'un qui s'est déconnecté depuis n'apparaît pas comme revenu.",
+      "returnedNone": "Aucun compte de cette période n'est assez ancien.",
+      "returnedOff": "Les connexions sont trop courtes sur ce site pour savoir qui est revenu (UNTRADED_SESSION_DAYS)."
+    }
   },
   "viewer": {
     "title": "Round {round}",

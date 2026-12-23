@@ -57,7 +57,7 @@ def test_a_refused_answer_goes_back_to_the_web(client: TestClient) -> None:
 
 def test_a_server_says_how_newcomers_get_in(client: TestClient) -> None:
     # Invite mode, the default, answers without reading the database.
-    assert client.get("/signup").json() == {"mode": "invite", "full": False}
+    assert client.get("/signup").json() == {"mode": "invite", "full": False, "counted": False}
 
 
 def test_signup_settings_default_to_invite_and_refuse_a_typo() -> None:

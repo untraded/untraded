@@ -38,6 +38,7 @@ Every table and column is shown. Solid lines are foreign keys; dotted lines are 
 | 0030 team Discord | `team_discord`, `team_discord_message`, `team_discord_removal`, `team_discord_call`; the permission `discord.manage` (coaches); the functions of a team's Discord link; a deleted team's messages queued for deletion in Discord (ADR 0012) |
 | 0034 demo requests | `demo_request` (a Valve match whose demo is asked for again, with its sealed share code); `next_demo_ask()`, the schedule |
 | 0035 FACEIT lobby | functions only: `my_faceit_imports()` also gives the confirmed matches of the player's list, whoever sent them; `uploads_left` (what the daily limit counts, internal), `my_uploads_left`, `team_uploads_left`; `queue_my_team_access()` also queues the job for a player who no longer consents, in a team or not |
+| 0036 sign-up counts | `signup_count` (a total per day and step before an account: no row stands for a visit); `count_signup_step()`, the API's only way to it |
 
 ## Tenancy and players
 
@@ -148,6 +149,11 @@ erDiagram
         bytea token_hash UK "sha256 of the token"
         timestamptz created_at
         timestamptz last_used_at
+    }
+    signup_count {
+        date day PK "UTC; tied to no account"
+        text step PK "landing, demo, steam, back_new, back_known"
+        integer total "1 to 10000"
     }
     team_invitation {
         uuid id PK
@@ -852,11 +858,12 @@ The API runs each transaction as `untraded_api` (no `BYPASSRLS`) with `app.user_
 | a team the user reads the matches of (`matches.read`), for a match the team itself sees (`review_readable`) | `review_comment`, `review_tag`, `review_playlist_round`; `review_playlist` (the team only) |
 | the teams whose matches the user reads (`matches.read`) | `team_clip`, `team_lineup`, `team_strat`, `team_strat_step`, `team_exec`, `team_exec_task` |
 | the user's own rows | `ingest_source`, `advice_feedback`, `consent`; `app_user` (and the users they share a workspace with) |
-| none (functions only) | `auth_session`, `upload_sender`, `team_clip_sent`, `extension_token`, `upload_faceit`, `faceit_elo`, `demo_request` (the services only) |
+| none (functions only) | `auth_session`, `upload_sender`, `team_clip_sent`, `extension_token`, `upload_faceit`, `faceit_elo`, `demo_request` (the services only), `signup_count` |
 | no row-level security | `metric_definition`, `metric_current`, `level_reference`, `invitation`, `invitation_request`, `job` |
 
 - `untraded_api` reads every table and view of migrations 0001 and 0002 except `auth_session`, `ingest_source` and `job`, plus `level_reference`, `consent` and `consent_current`; it has no grant on `invitation`. It writes only `advice_feedback` (the user's own votes) and `consent` (insert), and otherwise goes through `SECURITY DEFINER` functions:
   - sign-in: `open_auth_session`, `auth_session_user`, `close_auth_session`;
+  - the steps before an account (0036): `count_signup_step` (one more in the day's total, nothing about who);
   - the player's Steam codes: `my_source`, `set_my_source`, `pause_my_sources` (the API never reads a secret);
   - erasure: `request_my_erasure` (`request_erasure`, for any Steam id, is not granted to it); both mark the account deleted, pause its sources, close its sessions, drop a pending invitation and queue an `erase_player` job;
   - uploads: `my_upload_refusal`, `my_uploads_left` and `team_uploads_left` (0035), `add_my_upload` (a pending `match`, its `match_source` and an `ingest_upload` job), `my_uploads`;

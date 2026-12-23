@@ -676,6 +676,14 @@ SELECT expect('the team''s uploads left',
 SET LOCAL app.user_id = '00000000-0000-0000-0000-0000000000ff';  -- nobody
 SELECT expect('FACEIT matches of nobody', (SELECT count(*) FROM my_faceit_imports()), 0);
 RESET ROLE;
+
+-- The totals of the steps before an account (migration 0036): the API adds to them, one at a time,
+-- through the function only.
+SET LOCAL ROLE untraded_api;
+SELECT count_signup_step('landing');
+SELECT expect('the totals are not readable', denied('SELECT 1 FROM signup_count'), 1);
+SELECT expect('nor writable', denied('UPDATE signup_count SET total = 1'), 1);
+RESET ROLE;
 ROLLBACK;
 
 \echo 'RLS check passed'
