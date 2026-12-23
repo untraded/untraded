@@ -5,6 +5,7 @@ test calls FACEIT."""
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import uuid
 from typing import Any
@@ -124,6 +125,7 @@ class FakeFaceit:
         self._elos = elos
         self.calls: list[tuple[str, Any]] = []
         self.limit_after: int | None = None
+        self.started: dt.datetime | None = None
 
     def _call(self, what: str, arg: Any) -> None:
         if self.limit_after is not None and len(self.calls) >= self.limit_after:
@@ -132,7 +134,8 @@ class FakeFaceit:
 
     def match(self, faceit_id: str) -> MatchInfo | None:
         self._call("match", faceit_id)
-        return None if self._stats is None else MatchInfo({f"p{i}": STEAM + i for i in range(4)})
+        roster = {f"p{i}": STEAM + i for i in range(4)}
+        return None if self._stats is None else MatchInfo(roster, self.started)
 
     def stats(self, faceit_id: str) -> list[MapStats] | None:
         self._call("stats", faceit_id)
@@ -262,6 +265,35 @@ def test_a_verified_match_gets_its_players_elo(db: psycopg.Connection[Any]) -> N
     fake.calls.clear()
     faceit_check.Checker(db, fake).run()  # type: ignore[arg-type]
     assert fake.calls == []
+
+
+@pytest.mark.db
+def test_a_verified_match_takes_faceits_date(db: psycopg.Connection[Any]) -> None:
+    match_id = faceit_match(db)  # its sender says two days ago
+    fake = FakeFaceit(stats_of_the_match(), {})
+    fake.started = dt.datetime(2026, 11, 3, 20, 15, tzinfo=dt.UTC)
+    assert faceit_check.Checker(db, fake).run() == {"verified": 1}  # type: ignore[arg-type]
+    played = "SELECT played_at FROM match WHERE id = %s"
+    assert db.execute(played, (match_id,)).fetchone() == (fake.started,)
+    # Verified again (a catch-up beside the worker): the first time stands.
+    checked = "SELECT checked_at FROM faceit_match_check WHERE match_id = %s"
+    first = db.execute(checked, (match_id,)).fetchone()
+    faceit_check.Checker(db, fake)._record(match_id, FACEIT_ID, None)  # type: ignore[arg-type]
+    assert db.execute(checked, (match_id,)).fetchone() == first
+    # FACEIT dates a best-of by its first map: a later one keeps a date that can be its own.
+    checker = faceit_check.Checker(db, fake)  # type: ignore[arg-type]
+    hour = dt.timedelta(hours=1)
+    assert checker._misdated(match_id, 1, fake.started - hour)
+    assert not checker._misdated(match_id, 2, fake.started - hour)
+    assert checker._misdated(match_id, 2, fake.started + hour)
+    assert checker._misdated(match_id, 2, fake.started - 30 * hour)
+    # One FACEIT does not confirm keeps the date it came with.
+    other = faceit_match(db, faceit_id="1-0a1b2c3d-0000-4000-8000-000000000002")
+    before = db.execute(played, (other,)).fetchone()
+    wrong = FakeFaceit([dataclasses.replace(stats_of_the_match()[0], map="de_nuke")], {})
+    wrong.started = fake.started
+    assert faceit_check.Checker(db, wrong).run() == {"map": 1}  # type: ignore[arg-type]
+    assert db.execute(played, (other,)).fetchone() == before
 
 
 @pytest.mark.db

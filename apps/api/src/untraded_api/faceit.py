@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 The Untraded Authors
 # SPDX-License-Identifier: AGPL-3.0-only
-"""FACEIT's Data API: when a match was played, and a player's recent matches.
+"""FACEIT's Data API: when a match was played, how many demos it has, and a player's recent matches.
 
 A FACEIT demo downloaded from a match room is named after the match (`1-<uuid>-1-1.dem.zst`),
 and the demo itself carries no date: the API asks FACEIT for the match's start, so the player
@@ -11,6 +11,11 @@ The calls are bounded: each answer (and each failure) is kept an hour, at most `
 calls run at once (a request that finds none free gets no date rather than waiting), and a call
 gives up after a few seconds. A player cannot make the server hammer FACEIT with its key: their
 list of matches (`history`, two calls, four for those who play most) is kept a few minutes too.
+
+A best-of-three is one FACEIT match with a demo per map, and the player's history does not say so:
+only the match itself does (`demo_url`, the address of each of its demos, whose file name holds its
+number). `demos` asks, for the matches a player already imported a map of; where FACEIT does not
+say, nothing is assumed.
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ import datetime as dt
 import re
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -33,8 +39,18 @@ KEEP = 3600.0
 CS2_RELEASE = dt.datetime(2023, 9, 27, tzinfo=dt.UTC)
 """No CS2 match started before it."""
 
+
+@dataclass(frozen=True)
+class Details:
+    """What `/matches/{id}` says that is used here."""
+
+    started: dt.datetime | None = None
+    demos: frozenset[int] = frozenset()
+    """The numbers of the match's demos (`demo`): one per map. Empty when FACEIT gives none."""
+
+
+_cache: dict[str, tuple[float, Details]] = {}
 _slots = threading.BoundedSemaphore(CONCURRENT)
-_cache: dict[str, tuple[float, dt.datetime | None]] = {}
 _cache_lock = threading.Lock()
 
 
@@ -50,7 +66,7 @@ def plausible(when: dt.datetime | None, now: dt.datetime | None = None) -> dt.da
     return when if when is not None and CS2_RELEASE <= when <= limit else None
 
 
-def _ask(client: httpx.Client, api_key: str, faceit_id: str) -> dt.datetime | None:
+def _ask(client: httpx.Client, api_key: str, faceit_id: str) -> Details:
     try:
         response = client.get(
             MATCHES.format(faceit_id),
@@ -58,10 +74,27 @@ def _ask(client: httpx.Client, api_key: str, faceit_id: str) -> dt.datetime | No
             timeout=TIMEOUT,
         )
         if response.status_code != 200:
-            return None
+            return Details()
         body = response.json()
     except (httpx.HTTPError, ValueError):
-        return None
+        return Details()
+    return Details(_start(body), _demos(body, faceit_id))
+
+
+def _demos(body: Any, faceit_id: str) -> frozenset[int]:
+    """The numbers of the demos `demo_url` lists. None at all if one of them cannot be read: a
+    part of the list would pass for the whole."""
+    urls = body.get("demo_url") if isinstance(body, dict) else None
+    found: set[int] = set()
+    for url in urls if isinstance(urls, list) else ():
+        named = DEMO_FILE.search(url.lower()) if isinstance(url, str) else None
+        if named is None or named.group(1) != faceit_id:
+            return frozenset()
+        found.add(int(named.group(2)))
+    return frozenset(found)
+
+
+def _start(body: Any) -> dt.datetime | None:
     for key in ("started_at", "configured_at"):
         value = body.get(key) if isinstance(body, dict) else None
         if type(value) is int and value > 0:
@@ -75,34 +108,72 @@ def _ask(client: httpx.Client, api_key: str, faceit_id: str) -> dt.datetime | No
 def started_at(client: httpx.Client, api_key: str, faceit_id: str) -> dt.datetime | None:
     """The match's start (`started_at`, else `configured_at`), or None when FACEIT cannot say,
     is busy, or answered something no CS2 match could have."""
-    if MATCH_ID.fullmatch(faceit_id) is None:
-        return None
+    return _details(client, api_key, faceit_id).started
+
+
+def demos(
+    client: httpx.Client,
+    api_key: str,
+    faceit_ids: Sequence[str],
+    *,
+    since: float | None = None,
+) -> dict[str, frozenset[int]]:
+    """The numbers of each match's demos, one per map; a match FACEIT says nothing of is left out.
+    At most `MAX_ASKED` calls, and none once `PATIENCE` is over, counted from `since` (a
+    `time.monotonic()`, now by default): the player is waiting for a list, and the next one asks
+    for the rest."""
+    found: dict[str, frozenset[int]] = {}
+    started, asked = time.monotonic() if since is None else since, 0
+    for faceit_id in faceit_ids:
+        if _kept(faceit_id) is None:
+            if asked >= MAX_ASKED or time.monotonic() - started > PATIENCE:
+                continue
+            asked += 1
+        numbers = _details(client, api_key, faceit_id).demos
+        if numbers:
+            found[faceit_id] = numbers
+    return found
+
+
+def _kept(faceit_id: str) -> Details | None:
     now = time.monotonic()
     with _cache_lock:
         kept = _cache.get(faceit_id)
-        if kept is not None and now - kept[0] < KEEP:
-            return kept[1]
+    return kept[1] if kept is not None and now - kept[0] < KEEP else None
+
+
+def _details(client: httpx.Client, api_key: str, faceit_id: str) -> Details:
+    if MATCH_ID.fullmatch(faceit_id) is None:
+        return Details()
+    now = time.monotonic()
+    kept = _kept(faceit_id)
+    if kept is not None:
+        return kept
     if not _slots.acquire(blocking=False):
-        return None  # too many calls already: no date rather than a queue of threads
+        return Details()  # too many calls already: no answer rather than a queue of threads
     try:
-        when = _ask(client, api_key, faceit_id)
+        found = _ask(client, api_key, faceit_id)
     finally:
         _slots.release()
     with _cache_lock:
         if len(_cache) > 10_000:  # an old answer is cheap to ask again
             _cache.clear()
-        _cache[faceit_id] = (now, when)
-    return when
+        _cache[faceit_id] = (now, found)
+    return found
 
 
 PLAYERS = "https://open.faceit.com/data/v4/players"
 ROOM = "https://www.faceit.com/en/cs2/room/{}"
 DEMO_NUMBER = re.compile(r"-(\d{1,2})-\d{1,2}\.dem", re.ASCII)
+DEMO_FILE = re.compile(rf"/({MATCH_ID.pattern})-(\d{{1,2}})-\d{{1,2}}\.dem(?:\.\w+)?$", re.ASCII)
+"""The end of a demo's address in `demo_url`."""
 PAGE = 100
 """Matches FACEIT gives in one answer, at most."""
 PAGES = 3
 PATIENCE = 6.0
 """Seconds after which no further page is asked for: those who wait for the list give up at 10."""
+MAX_ASKED = 5
+"""Matches asked about for one list, at most (`demos`); the answers are kept."""
 KEEP_HISTORY = 300.0
 KEEP_FAILURE = 60.0
 
@@ -121,6 +192,8 @@ def demo(file_name: str) -> tuple[str, int] | None:
 class Played:
     faceit_id: str
     ended: dt.datetime
+    one_map: bool = False
+    """The score adds up to 1: one map won, so one demo, whatever FACEIT counts there."""
 
 
 @dataclass(frozen=True)
@@ -208,7 +281,12 @@ def _played(item: Any) -> Played | None:
         when = plausible(dt.datetime.fromtimestamp(ended, dt.UTC))
     except (OverflowError, OSError, ValueError):
         return None
-    return Played(faceit_id, when) if when is not None else None
+    if when is None:
+        return None
+    results = item.get("results")
+    score = results.get("score") if isinstance(results, dict) else None
+    won = list(score.values()) if isinstance(score, dict) else []
+    return Played(faceit_id, when, all(type(n) is int and n >= 0 for n in won) and sum(won) == 1)
 
 
 def forget() -> None:

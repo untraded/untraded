@@ -113,7 +113,11 @@ def _seen_by(db: psycopg.Connection[Any], match_id: uuid.UUID) -> list[int]:
 
 
 def _counts_for(db: psycopg.Connection[Any], match_id: uuid.UUID, steam_id: int) -> bool:
-    row = db.execute(f"SELECT {credited('%s', '%s::bigint')}", (match_id, steam_id)).fetchone()
+    row = db.execute(
+        f"SELECT {credited('q.match_id', 'q.steam_id')} "
+        "FROM (SELECT %s::uuid AS match_id, %s::bigint AS steam_id) q",
+        (match_id, steam_id),
+    ).fetchone()
     assert row is not None
     return bool(row[0])
 
@@ -338,7 +342,8 @@ def test_reanalysis_withdraws_the_sessions_written_before_the_rule(
     owners = db.execute("SELECT steam_id FROM play_session").fetchall()
     assert owners == [(SENDER,)]  # theirs stands: the match counts for them
     payloads = db.execute("SELECT payload FROM job WHERE kind = 'session'").fetchall()
-    assert {"steam_id": str(NAMED), "match_id": str(real)} in [p for (p,) in payloads]
+    again = {"steam_id": str(NAMED), "match_id": str(real), "follow": False}
+    assert again in [p for (p,) in payloads]
     assert sorted({int(p["steam_id"]) for (p,) in payloads}) == [SENDER, NAMED]
     assert _seen_by(db, sent) == [SENDER]
 

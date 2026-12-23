@@ -198,6 +198,38 @@ def test_the_limits_are_counted_per_team(
     assert coach.post("/uploads", params=own, content=ZSTD).status_code == 202
 
 
+def test_a_refused_demo_takes_no_upload_of_the_teams_day(
+    db: psycopg.Connection[Any], settings: Settings, client: Any, team: Team
+) -> None:
+    coach = client(dataclasses.replace(settings, uploads_per_day=2, uploads_in_flight=0), COACH)
+
+    def left() -> Any:
+        return coach.get("/teams/team-one/uploads").json()["left"]
+
+    def send(rejected: str | None) -> int:
+        sent = coach.post("/uploads", params=PARAMS, content=ZSTD)
+        if sent.status_code == 202:
+            db.execute(
+                "UPDATE match_source SET rejected = %s WHERE external_id = %s",
+                (rejected, sent.json()["upload_id"]),
+            )
+        return int(sent.status_code)
+
+    assert left() == 2
+    for reason in ("not_enough_roster", "not_a_demo", "corrupt", "not_a_player", "too_large"):
+        assert send(reason) == 202
+        assert left() == 2
+    assert send(None) == 202
+    assert left() == 1
+    # Three times the day's uploads refused: enough for today.
+    assert send("not_a_demo") == 202
+    assert left() == 0
+    assert coach.get("/teams/team-one/uploads").json()["refusal"] == "quota"
+    assert send(None) == 429
+    # A member who may not send is not told a number; the refusal says why.
+    assert client(settings, VIEWER).get("/teams/team-one/uploads").json()["left"] is None
+
+
 def test_an_admin_keeps_the_team_limits(
     db: psycopg.Connection[Any], settings: Settings, client: Any, team: Team
 ) -> None:

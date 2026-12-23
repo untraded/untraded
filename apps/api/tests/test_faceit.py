@@ -86,6 +86,46 @@ def test_an_answer_is_kept_and_calls_are_bounded() -> None:
     assert len(calls) == 1
 
 
+def test_the_demos_of_a_match(monkeypatch: pytest.MonkeyPatch) -> None:
+    host = "https://demos.faceit-cdn.net/cs2/"
+    calls: list[str] = []
+
+    def client(body: object) -> httpx.Client:
+        def handle(request: httpx.Request) -> httpx.Response:
+            calls.append(request.url.path)
+            return httpx.Response(200, json=body)
+
+        return httpx.Client(transport=httpx.MockTransport(handle))
+
+    two = {
+        "demo_url": [f"{host}{FACEIT_ID}-{n}-1.dem.gz" for n in (1, 2)],
+        "started_at": 1761510000,
+    }
+    asked = client(two)
+    assert faceit.demos(asked, "key", [FACEIT_ID]) == {FACEIT_ID: {1, 2}}
+    # One answer serves both questions.
+    assert started_at(asked, "key", FACEIT_ID) is not None
+    assert len(calls) == 1
+    # What FACEIT does not say, or says of another match, is not guessed.
+    other = FACEIT_ID[:-1] + "0"
+    for urls in (None, [], "x", [1], [f"{host}x.dem"], [f"{host}{other}-1-1.dem.zst"]):
+        faceit.forget()
+        assert faceit.demos(client({"demo_url": urls}), "key", [FACEIT_ID]) == {}
+    # A few calls a list, no more; what is kept costs none.
+    faceit.forget()
+    calls.clear()
+    many = [f"{FACEIT_ID[:-2]}{n:02}" for n in range(faceit.MAX_ASKED + 3)]
+    faceit.demos(client({}), "key", many)
+    assert len(calls) == faceit.MAX_ASKED
+    faceit.demos(client({}), "key", many)
+    assert len(calls) == faceit.MAX_ASKED + 3
+    faceit.forget()
+    calls.clear()
+    monkeypatch.setattr(faceit, "PATIENCE", -1.0)
+    assert faceit.demos(client(two), "key", many) == {}
+    assert calls == []
+
+
 def account(answers: dict[str, httpx.Response], calls: list[str] | None = None) -> httpx.Client:
     def handle(request: httpx.Request) -> httpx.Response:
         assert request.headers["authorization"] == "Bearer key"

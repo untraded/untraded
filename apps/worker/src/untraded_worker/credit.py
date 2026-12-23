@@ -7,31 +7,89 @@ account. So a match counts for a player when:
 - it came from a source that vouches for everyone in it: a demo Valve served to the collector
   (`valve_bot`), or the demo account's own import (an `upload` with a `demo:` id, which only
   `untraded-worker import-demo` writes: a sent demo's id is a UUID the API draws);
-- or that player sent it themselves (whatever else it names, they answer for it).
+- or that player sent it themselves (whatever else it names, they answer for it);
+- or FACEIT confirmed it (`faceit_check`: the map, the ten players, the score, each one's kills and
+  deaths agree with FACEIT's own statistics), a player sent it for themselves, and this player
+  played in it and consents to the analysis now: one import serves the whole lobby (`CONFIRMED`).
 
 Any other kind of source (a future URL or browser extension) counts for its sender only, until it
 is added here on purpose. A refused upload counts for nobody, and neither does the upload of an
-account since erased: its `source_id` is null. Nor does a demo a team sent for itself: its source
-is the workspace's, with no user. The team sees it (`workspace_match.reason = 'team'`), no
-player's account does.
+account since erased: its `source_id` is null (a match FACEIT confirmed stays the other players').
+Nor does a demo a team sent for itself: its source is the workspace's, with no user. The team sees
+it (`workspace_match.reason = 'team'`), no player's account does.
 
-What follows from it: their sessions, their reference, the match in their list. The other players
-remain in the match, as non-registered players are, and see it if they send the same file: the
-demo is known by its hash, so it merges (`jobs.ParseJob`), and it then counts for them too. Two
-uploads of the same file confirm nothing for a third player: they could be two accounts of one
-person."""
+What follows from it: their sessions, their reference, the match in their list (`workspace_match`,
+which `load.refresh_access` keeps, and `lobby` once FACEIT confirmed a match). The site's functions
+read the rule there (`my_faceit_imports`, migration 0035), and never write it a second time. Nobody
+is told who sent a match, nor its sender whom else it counts for.
+
+Until FACEIT confirms it, a sent demo is its sender's alone: the other players remain in the match,
+as non-registered players are, and see it if they send the same file. The demo is known by its
+hash, so it merges (`jobs.ParseJob`), and it then counts for them too. Two uploads of the same file
+confirm nothing for a third player: they could be two accounts of one person. Without
+`FACEIT_API_KEY`, nothing is ever confirmed: a sent demo is its senders' alone."""
 
 from __future__ import annotations
+
+CONSENTS = """EXISTS (
+    SELECT 1 FROM app_user consent_u
+    JOIN consent_current consent_c ON consent_c.user_id = consent_u.id
+    WHERE consent_u.steam_id = {steam_id} AND consent_u.deleted_at IS NULL
+      AND consent_c.analysis)"""
+"""A SQL condition: the player is a live user who consents to the analysis (`steam_id` is a SQL
+expression of the enclosing query)."""
+
+CONFIRMED = f"""EXISTS (
+    SELECT 1 FROM faceit_match_check lobby_c
+    JOIN match lobby_m ON lobby_m.id = lobby_c.match_id
+    JOIN match_player lobby_mp ON lobby_mp.match_id = lobby_c.match_id
+      AND lobby_mp.steam_id = {{steam_id}} AND lobby_mp.rounds_on_team > 0
+    WHERE lobby_c.match_id = {{match}} AND lobby_c.verified
+      AND EXISTS (
+        SELECT 1 FROM match_source lobby_ms
+        LEFT JOIN ingest_source lobby_s ON lobby_s.id = lobby_ms.source_id
+        WHERE lobby_ms.match_id = lobby_c.match_id AND lobby_ms.kind = 'upload'
+          AND lobby_ms.rejected IS NULL AND lobby_s.workspace_id IS NULL)
+      AND (lobby_c.faceit_id NOT IN (
+        SELECT many_c.faceit_id FROM faceit_match_check many_c
+        WHERE many_c.faceit_id IS NOT NULL GROUP BY many_c.faceit_id HAVING count(*) > 1)
+       OR NOT EXISTS (
+        SELECT 1 FROM faceit_match_check copy_c
+        JOIN match copy_m ON copy_m.id = copy_c.match_id AND copy_m.status = 'ready'
+        WHERE copy_c.faceit_id = lobby_c.faceit_id AND copy_c.match_id <> lobby_c.match_id
+          AND copy_m.map = lobby_m.map
+          AND ((copy_c.verified
+                AND (copy_c.checked_at, copy_c.match_id)
+                    < (lobby_c.checked_at, lobby_c.match_id))
+               OR EXISTS (
+                SELECT 1 FROM match_source copy_ms
+                JOIN ingest_source copy_s ON copy_s.id = copy_ms.source_id
+                JOIN app_user copy_u ON copy_u.id = copy_s.user_id
+                WHERE copy_ms.match_id = copy_c.match_id AND copy_ms.rejected IS NULL
+                  AND copy_u.steam_id = {{steam_id}})))))
+    AND {CONSENTS}"""
+"""A SQL condition (`match`, `steam_id`): FACEIT confirmed the match, and it counts for this player
+of it without them sending it.
+- They played at least a round: a name a demo adds without one is not checked against FACEIT.
+- A player's own upload brought it (one whose account was erased since included), not only a
+  team's: what a team sends stays the team's.
+- One copy of a FACEIT match counts once. Two demos of it that differ (one was edited, or cut) are
+  two matches here: the player's own copy counts, else the first FACEIT confirmed: one confirmed
+  later never takes the place of the one the players have. A copy without its FACEIT id (a renamed
+  file) is not known as one. The map tells the demos of a best-of- three apart: FACEIT never plays
+  one twice in a match. Most have a single demo: `NOT IN` settles those from one list, read once per
+  query, instead of looking for a copy of each (no index holds the FACEIT id)."""
 
 
 def credited(match: str, steam_id: str) -> str:
     """A SQL condition: the match counts for the player. `match` and `steam_id` are SQL expressions
     of the enclosing query (trusted constants, never input)."""
-    return f"""EXISTS (
+    return f"""(EXISTS (
         SELECT 1 FROM match_source credit_ms
         LEFT JOIN ingest_source credit_s ON credit_s.id = credit_ms.source_id
         LEFT JOIN app_user credit_u ON credit_u.id = credit_s.user_id
         WHERE credit_ms.match_id = {match} AND credit_ms.rejected IS NULL
           AND (credit_ms.kind = 'valve_bot'
                OR (credit_ms.kind = 'upload' AND starts_with(credit_ms.external_id, 'demo:'))
-               OR credit_u.steam_id = {steam_id}))"""
+               OR credit_u.steam_id = {steam_id}))
+        OR ({CONFIRMED.format(match=match, steam_id=steam_id)}))"""

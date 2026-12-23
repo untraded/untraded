@@ -23,7 +23,7 @@ from psycopg.types.json import Jsonb
 from untraded.metrics import REGISTRY
 from untraded_worker import faceit_check
 from untraded_worker.analysis import Analysis
-from untraded_worker.credit import credited
+from untraded_worker.credit import CONSENTS, credited
 
 DEFAULT_PARAMS = "default"
 """`params_hash` of the values computed with every parameter at its default."""
@@ -365,15 +365,6 @@ def _table_rows(match_id: uuid.UUID, analysis: Analysis) -> Iterable[tuple[Any, 
             )  # fmt: skip
 
 
-CONSENTS = """EXISTS (
-    SELECT 1 FROM app_user consent_u
-    JOIN consent_current consent_c ON consent_c.user_id = consent_u.id
-    WHERE consent_u.steam_id = {steam_id} AND consent_u.deleted_at IS NULL
-      AND consent_c.analysis)"""
-"""A SQL condition: the player is a live user who consents to the analysis (`steam_id` is a SQL
-expression of the enclosing query)."""
-
-
 SIDES = f"""
 SELECT q.workspace_id, CASE WHEN count(*) = 1 THEN min(q.side) END AS side
 FROM (
@@ -394,8 +385,9 @@ GROUP BY q.workspace_id
 """
 """Our side in the match for each team where the roster rule finds one: the side where 3 of its
 roster's players on the match's date (registered, consenting) played, the rule of `refresh_access`
-and of the team's uploads (`jobs.ROSTER_SHORT`). A team with a row whose `side` is null has 3 of
-them on both sides: no side. A team without a row has no side where the rule finds 3."""
+and of the team's uploads (`jobs.ROSTER_SHORT`), which also takes a name without a round (a coach).
+A team with a row whose `side` is null has 3 of them on both sides: no side. A team without a row
+has no side where the rule finds 3."""
 
 OUR_SIDES = f"""
 UPDATE workspace_match wm SET our_team = s.side
@@ -426,7 +418,8 @@ def refresh_access(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
     roster does not take them back. A roster sees it when 3 of its
     members played it on the same side, and it counts for at least one of them: a team's scrim
     sent by one of its players reaches the team, a demo forged by an outsider naming three of them
-    does not, and neither does a match where they only met (2 on one side, 1 on the other). Only
+    does not, and neither does a match where they only met (2 on one side, 1 on the other), nor one
+    where some of them played no round (a name a demo adds: FACEIT confirms those who played). Only
     players who consent to the analysis count for a roster or share their matches: withdrawing
     the consent takes their matches out of their teams (`refresh_team_access` follows it).
 
@@ -477,6 +470,7 @@ def refresh_access(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
         JOIN workspace w ON w.id = r.workspace_id AND w.kind = 'team'
         JOIN roster_member rm ON rm.roster_id = r.id
         JOIN match_player mp ON mp.steam_id = rm.steam_id AND mp.match_id = %(match)s
+            AND mp.rounds_on_team > 0
         JOIN match m ON m.id = %(match)s
         WHERE r.active
           AND rm.valid_from <= coalesce(m.played_at::date, current_date)

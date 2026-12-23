@@ -19,6 +19,7 @@ missing or of another form makes the part it belongs to unknown, never a guess.
 
 from __future__ import annotations
 
+import datetime as dt
 import http.client
 import json
 import logging
@@ -59,6 +60,7 @@ MATCH_ID = re.compile(r"1-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 PLAYER_ID = re.compile(r"[0-9A-Za-z-]{1,64}", re.ASCII)
 STEAM_ID = re.compile(r"[0-9]{17}", re.ASCII)
 MAX_ELO = 10_000
+CS2_RELEASE = dt.datetime(2023, 9, 27, tzinfo=dt.UTC)
 
 
 class UnavailableError(Exception):
@@ -161,6 +163,8 @@ class MapStats:
 class MatchInfo:
     roster: dict[str, int]
     """FACEIT player id → Steam ID, for every player of the match whose Steam ID FACEIT gives."""
+    started: dt.datetime | None = None
+    """When it started (`started_at`, else `configured_at`), if FACEIT says so plausibly."""
 
 
 class Client:
@@ -278,7 +282,19 @@ def parse_match(body: Any) -> MatchInfo:
                     and STEAM_ID.fullmatch(steam)
                 ):
                     roster[player_id] = int(steam)
-    return MatchInfo(roster)
+    return MatchInfo(roster, _started(body))
+
+
+def _started(body: Any) -> dt.datetime | None:
+    """The start of a match, as the API reads it (`untraded_api.faceit`): Unix seconds, between
+    CS2's release and tomorrow."""
+    for key in ("started_at", "configured_at"):
+        seconds = body.get(key) if isinstance(body, dict) else None
+        if type(seconds) is int and 0 < seconds < 1 << 40:
+            when = dt.datetime.fromtimestamp(seconds, dt.UTC)
+            if CS2_RELEASE <= when <= dt.datetime.now(dt.UTC) + dt.timedelta(days=1):
+                return when
+    return None
 
 
 def parse_stats(body: Any) -> list[MapStats]:

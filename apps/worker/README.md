@@ -60,19 +60,22 @@ after a new replay format or a new win-probability model. Both log and skip a ma
   by `job_rank`, one tier higher after 24 hours in the queue, so the backfill never starves.
 - `runner.py`: the loop. The claim commits first; the handler's writes and the completion then
   commit together, and a failure (Rust panics included) is rolled back and recorded. When the
-  queue is empty, it runs the periodic tasks (level references, retention, the purge of expired sign-in sessions).
+  queue is empty, it runs the periodic tasks (level references, FACEIT checks and what they open (`lobby.py`), retention, the purge of expired sign-in sessions).
 - `store.py`: the local object store; an S3-compatible one implements the same methods later.
 - `jobs.py`: the handlers by kind. `parse` (`{"match_id": ...}`): demo from the store, canonical
   and derived tables (the `swing` table included), round model and metrics (scopes `match`, `ct`,
   `t`), Parquet under `matches/{id}/`, the round replays, SQL tables, `workspace_match`, status
   `ready` (`failed` once the job is dead), then a `session` job per registered player the
   match counts for (`credit.py`: everyone when Valve served it, otherwise only those who sent
-  it). A demo already known by its sha256 is merged into its match. A demo of a mode we do not
+  it, and its registered, consenting players once FACEIT confirmed it). A demo already known by its sha256 is merged into its match. A demo of a mode we do not
   analyse (Competitive or Wingman, from Valve's share-code chain) makes the match `unavailable`
   and its demo is deleted; so does a demo sent by a player who is not in the match, when nothing
   else brought it (`not_a_player`). `download` (`{"match_id": ..., "url": ...}`): resumable HTTP
   download (Valve drops connections), stored as received under `demos/{sha256}{suffix}`, then a
   `parse` job; a demo gone from the server (404, 410) makes the match `unavailable`.
+- `lobby.py`: when the worker is idle, puts the matches FACEIT confirmed in the lists of the
+  players they count for, or takes them out (a withdrawn consent), 20 at a time, and queues the
+  `session` jobs that follow (`{"steam_id": ..., "gained": [...]}`: one report per recent session, all but the latest after every match just played).
 - `download.py`: the resumable download, and the address check of
   `UNTRADED_ALLOW_PRIVATE_DEMO_URLS`.
 - `uploads.py`: the `ingest_upload` job (`{"match_id": ..., "file": ...}`), for a demo a player

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 from typing import Any
 
@@ -68,6 +69,20 @@ def test_the_roster_maps_faceit_ids_to_steam_ids() -> None:
         }
     }
     assert faceit_data.parse_match(body).roster == {"p-1": STEAM}
+
+
+def test_the_start_is_read_when_it_is_plausible() -> None:
+    def started(**body: object) -> dt.datetime | None:
+        return faceit_data.parse_match(body).started
+
+    start = dt.datetime(2026, 11, 3, 20, 15, tzinfo=dt.UTC)
+    seconds = int(start.timestamp())
+    assert started(started_at=seconds, configured_at=seconds - 600) == start
+    assert started(configured_at=seconds) == start
+    assert started(started_at=0, configured_at=str(seconds)) is None
+    assert started(started_at=1_000_000_000) is None  # before CS2
+    assert started(started_at=int(dt.datetime.now().timestamp()) + 7 * 86_400) is None
+    assert started() is None
 
 
 def test_the_elo_is_cs2s_and_plausible() -> None:

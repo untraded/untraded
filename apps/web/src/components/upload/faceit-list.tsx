@@ -39,6 +39,8 @@ export interface FaceitLabels {
   openLabel: string;
   count: PluralLabel;
   more: PluralLabel;
+  /** With `{maps}`: a best-of-three some maps of which are here already. */
+  mapsLeft: PluralLabel;
 }
 
 /**
@@ -140,9 +142,13 @@ export function FaceitList({
       ? (labels.refusals[refusal] ?? labels.otherRefusal)
       : null;
 
+  const numbers = new Intl.ListFormat(locale, { type: "conjunction" });
+  const mapNumbers = (maps: number[]) => numbers.format(maps.map(String));
+
   const row = (item: (typeof items)[number]) => {
     const date = `${weekdayDay(item.finished_at, locale, timeZone)}, ${time(item.finished_at, locale, timeZone)}`;
     const href = safeLink(item.url, "faceit.com");
+    const left = item.maps_left ?? [];
     return (
       <li
         key={item.faceit_id}
@@ -151,6 +157,15 @@ export function FaceitList({
         <p className="min-w-0 text-sm">
           <span className="font-semibold tabular-nums">{date}</span>
           {item.map && <span className="text-muted-foreground"> · {mapName(item.map)}</span>}
+          {left.length > 0 && (
+            <span className="text-muted-foreground">
+              {" · "}
+              {pluralLabel(labels.mapsLeft, left.length, locale).replace(
+                "{maps}",
+                mapNumbers(left),
+              )}
+            </span>
+          )}
         </p>
         {href && (
           <a

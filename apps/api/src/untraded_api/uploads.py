@@ -18,7 +18,9 @@ Refusals are `{"reason": code}`, codes the site translates: `not_a_demo`, `too_l
 A member with `matches.upload` sends a demo for their team with `?team=<slug>` (migration 0018):
 the match counts for the team alone, never for a player's own account, and needs 3 players of
 the team's roster on the date of the match, on the same side (`not_enough_roster` otherwise).
-The limits are counted per team. More refusals then: `team_not_found` (not a member),
+The limits are counted per team. What failed takes none of the day's uploads (an expired FACEIT link
+or a broken download for a player, a refused demo for a team), up to three times as many failures
+as uploads (`uploads_left`, migration 0035). More refusals then: `team_not_found` (not a member),
 `forbidden` (no `matches.upload`), `not_enough_roster` (the roster could never pass the rule).
 `GET /teams/{slug}/uploads` lists the team's uploads, with who sent each.
 
@@ -112,6 +114,12 @@ class UploadList(BaseModel):
     """Why a demo sent now would be refused (`off`, `disk_full`, `consent`, `quota`, `busy`; for
     a team also `forbidden` and `not_enough_roster`), or null: the site says so before sending
     hundreds of megabytes the API would not read."""
+    left: int | None = None
+    """How many demos may still be sent today; null without a daily limit, and for a member who may
+    not send for the team."""
+    faceit_checked: bool = False
+    """Whether FACEIT matches are checked with FACEIT here (`FACEIT_API_KEY`, the worker's too): a
+    confirmed one counts for every registered player of it. Never for a team's upload."""
     max_bytes: int
     """The largest file the player may send: the site checks it first too."""
 
@@ -139,6 +147,20 @@ def limits(
             (team, settings.uploads_per_day, settings.uploads_in_flight),
         ).fetchone()
     return str(row[0]) if row and row[0] is not None else None
+
+
+def _left(
+    conn: psycopg.Connection[Any], settings: Settings, user: uuid.UUID, team: uuid.UUID | None
+) -> int | None:
+    """How many demos the user may still send today (for the team, if given)."""
+    if team is None:
+        per_day, _ = bounds(conn, settings, user)
+        row = conn.execute("SELECT my_uploads_left(%s)", (per_day,)).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT team_uploads_left(%s, %s)", (team, settings.uploads_per_day)
+        ).fetchone()
+    return int(row[0]) if row and row[0] is not None else None
 
 
 def _team(conn: psycopg.Connection[Any], slug: str) -> uuid.UUID:
@@ -412,6 +434,8 @@ def _list(
     return UploadList(
         items=[_line(tuple(row)) for row in rows],
         refusal=refusal,
+        left=_left(conn, settings, user, team),
+        faceit_checked=team is None and bool(settings.faceit_api_key),
         max_bytes=settings.upload_max_bytes,
     )
 

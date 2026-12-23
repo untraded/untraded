@@ -64,7 +64,7 @@
   },
   "upload": {
     "title": "Send a demo",
-    "lead": "For your FACEIT and ESEA matches and your scrims: download the demo from the match page, then send it here. The analysis takes a few minutes, and the match joins your sessions like a Premier match. It counts for you alone: a teammate who wants it sends the same file.",
+    "lead": "For your FACEIT and ESEA matches and your scrims: download the demos from the match pages, then send them here, several at once if you like. The analysis takes a few minutes, and each match joins your sessions like a Premier match.",
     "refusals": {
       "off": {
         "title": "Sending demos is off on this server",
@@ -84,15 +84,15 @@
       },
       "busy": {
         "title": "Too many demos are being analysed",
-        "text": "Wait for one analysis to finish, then send the next."
+        "text": "You can already choose your files: each one goes as soon as an analysis ends."
       }
     },
     "openSettings": "Open the Settings",
-    "dropTitle": "Drop your demo here",
-    "dropHint": "Or choose the file: .dem, .dem.zst (FACEIT), .dem.bz2 or .dem.gz, {max} at most. A Premier match the bot missed works too.",
-    "choose": "Choose a file",
+    "dropTitle": "Drop your demos here",
+    "dropHint": "Or choose the files, one or several: .dem, .dem.zst (FACEIT), .dem.bz2 or .dem.gz, {max} at most each. A Premier match the bot missed works too.",
+    "choose": "Choose files",
     "remove": "Remove this file",
-    "file": "Demo to send",
+    "file": "Demos to send",
     "mode": "Mode",
     "modes": {
       "faceit": "FACEIT",
@@ -101,13 +101,11 @@
       "premier": "Premier"
     },
     "date": "Match start",
-    "dateHint": "Filled in from the file: often the download date, not the match's. It puts the match in the right session: fix it if needed.",
+    "dateHint": "The date is filled in from the file: often the download date, not the match's. It puts the match in the right session: fix it if needed.",
     "dateFaceit": "Date taken from FACEIT. It puts the match in the right session.",
     "send": "Send",
-    "cancel": "Cancel the upload",
     "progress": "Sending: {sent} of {total}",
     "done": "Demo received. The analysis takes a few minutes: follow it in your uploads, below.",
-    "aborted": "Upload cancelled.",
     "errors": {
       "not_a_demo": "This file is not a CS2 demo. Check that it is the demo itself (.dem, or .dem.zst for FACEIT).",
       "too_large": "This file is over the maximum size ({max}).",
@@ -117,6 +115,8 @@
       "disk_full": "The server is short of space. Try again later.",
       "off": "Sending demos is off on this server.",
       "date": "The match date is invalid or in the future.",
+      "signed_out": "Your session has ended. Reload the page, sign in again, then choose your files again.",
+      "unread": "This file can no longer be read: it was moved, deleted or changed. Choose it again.",
       "network": "The upload was cut off. Check your connection, then try again.",
       "unknown": "The upload failed. Try again in a moment."
     },
@@ -149,8 +149,10 @@
       "already": "You already have this match, or it is on its way."
     },
     "cta": "Send a demo",
-    "leadFaceit": "Your FACEIT matches are imported with the extension. For ESEA, scrims or a demo you already have, send the file. The match joins your sessions a few minutes later, and counts for you alone.",
-    "fileManual": "Or send a file"
+    "leadFaceit": "Your FACEIT matches are imported with the extension. For ESEA, scrims or a demo you already have, send the files. The match joins your sessions a few minutes later.",
+    "fileManual": "Or send files",
+    "countsAlone": "It counts for you alone: a teammate who wants it sends the same file.",
+    "countsShared": "A FACEIT match that FACEIT's statistics confirm also counts for its other registered players; any other counts for you alone."
   },
   "faceit": {
     "title": "FACEIT matches to import",
@@ -182,6 +184,10 @@
       "off": "This server cannot list your FACEIT matches. In the extension, choose to always send the demo, then click “Watch demo” on your match pages.",
       "not_found": "No FACEIT account goes with your Steam account. If you play FACEIT with another Steam account, sign in here with that one.",
       "unavailable": "FACEIT does not answer: the list of your matches is not available. Try again in a moment."
+    },
+    "mapsLeft": {
+      "one": "map {maps} to import",
+      "other": "maps {maps} to import"
     },
     "loading": "Looking for your FACEIT matches…"
   },
@@ -238,13 +244,58 @@
     "hideCode": "Hide the code",
     "justLinked": "Linked just now."
   },
+  "uploadQueue": {
+    "add": "Add files",
+    "leave": "Demos are still being sent. Leave the page and stop sending?",
+    "stop": "Stop",
+    "left": {
+      "one": "{count} upload left today.",
+      "other": "{count} uploads left today."
+    },
+    "leftTeam": {
+      "one": "{count} upload left today for the team.",
+      "other": "{count} uploads left today for the team."
+    },
+    "over": "{chosen} demos chosen, {left} left to send today: they go in this order, and the last ones stay here.",
+    "sendMany": {
+      "one": "Send {count} demo",
+      "other": "Send {count} demos"
+    },
+    "dateFrom": {
+      "file": "Guessed from the file: check it.",
+      "faceit": "From FACEIT."
+    },
+    "states": {
+      "ready": "Not sent",
+      "waiting": "Waiting its turn",
+      "held": "On hold",
+      "sending": "Sending",
+      "received": "Received",
+      "refused": "Refused"
+    },
+    "held": "Several demos are being analysed: this one goes as soon as an analysis ends. Keep this page open.",
+    "received": {
+      "one": "{count} demo received",
+      "other": "{count} demos received"
+    },
+    "refused": {
+      "one": "{count} refused",
+      "other": "{count} refused"
+    },
+    "unsent": {
+      "one": "{count} not sent",
+      "other": "{count} not sent"
+    },
+    "follow": "The analysis takes a few minutes: follow it in the uploads, below.",
+    "again": "You can send again those that did not go."
+  },
   "teamUpload": {
     "title": "Send a match",
     "lead": "The team's scrims and official FACEIT and ESEA matches: the match goes to the team, and to the team only. It enters nobody's own sessions, not even the sender's. A coach who did not play can send it.",
     "rule": "3 players of the roster, same side",
     "readOnly": "Your role reads the team's uploads but does not send them. Ask a coach or the owner.",
     "openRoster": "Open the roster",
-    "dateHint": "Filled in from the file: often the download date, not the match's. The roster is read at this date: fix it if needed.",
+    "dateHint": "The date is filled in from the file: often the download date, not the match's. The roster is read at this date: fix it if needed.",
     "dateFaceit": "Date taken from FACEIT. The roster is read at this date.",
     "done": "Demo received. The analysis takes a few minutes: follow it in the team's uploads, below.",
     "history": "The team's uploads",
@@ -260,7 +311,7 @@
       },
       "busy": {
         "title": "Too many of the team's demos are being analysed",
-        "text": "Wait for one analysis to finish, then send the next."
+        "text": "You can already choose your files: each one goes as soon as an analysis ends."
       }
     },
     "errors": {
@@ -357,7 +408,7 @@
     "referencesHint": "They go in without your name, mixed with those of the other players in your band. No: they no longer count there, and you keep your own comparison. Takes effect within the hour.",
     "referencesFailed": "Your choice was not saved. Try again in a moment.",
     "withdraw": "Withdraw my consent",
-    "withdrawHint": "We stop following your matches, and your data stays. To delete it, go to the bottom of the page.",
+    "withdrawHint": "We stop following your matches. Those other players sent leave your account; the rest of your data stays. To delete it, go to the bottom of the page.",
     "withdrawConfirm": "Withdraw your consent and stop following your matches?",
     "confirm": "Yes, withdraw",
     "cancel": "Cancel",

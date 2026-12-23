@@ -51,6 +51,7 @@ export async function FaceitPanel({ linked, uploads }: { linked: boolean; upload
             openLabel: t.raw("openLabel") as string,
             count: t.raw("count") as PluralLabel,
             more: t.raw("more") as PluralLabel,
+            mapsLeft: t.raw("mapsLeft") as PluralLabel,
           }}
           skeleton={
             <PanelSkeleton title={t("title")} flush>

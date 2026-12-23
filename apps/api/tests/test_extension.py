@@ -317,9 +317,8 @@ def test_what_is_refused(
     me.link()
     bad = {"url": "https://evil.com/x.dem.zst"}
     assert refusal(me.ext.post("/faceit/links", json=bad)) == (422, {"reason": "bad_link"})
-    # An upload counts for the limits from its first second, failed or not.
+    # An upload counts for the limits from its first second.
     for n in (1, 2):
-        fetch.error = FetchError("expired")
         me.settled(me.ext.post("/faceit/links", json=link(n)).json()["upload_id"])
     assert refusal(me.ext.post("/faceit/links", json=link(3))) == (429, {"reason": "quota"})
     assert me.ext.get("/faceit/matches").json()["refusal"] == "quota"
@@ -327,6 +326,29 @@ def test_what_is_refused(
     assert me.web.post("/me/consent", json=withdrawn).status_code == 204
     assert refusal(me.ext.post("/faceit/links", json=link(3))) == (409, {"reason": "consent"})
     assert me.ext.get("/faceit/matches").json()["refusal"] == "consent"
+
+
+def test_a_failed_download_takes_no_upload_of_the_day(
+    settings: Settings, start: Any, fetch: Fetch
+) -> None:
+    me = start(dataclasses.replace(settings, uploads_per_day=2))
+    me.link()
+
+    def left() -> int:
+        return int(me.web.get("/uploads").json()["left"])
+
+    for n, reason in enumerate(["expired", "download_failed"] * 2 + ["expired"], start=1):
+        fetch.error = FetchError(reason)
+        me.settled(me.ext.post("/faceit/links", json=link(n)).json()["upload_id"])
+        assert left() == 2
+    fetch.error = None
+    me.settled(me.ext.post("/faceit/links", json=link(6)).json()["upload_id"])
+    assert left() == 1
+    # A cap of their own bounds the failures: three times the day's uploads.
+    fetch.error = FetchError("expired")
+    me.settled(me.ext.post("/faceit/links", json=link(7)).json()["upload_id"])
+    assert left() == 0
+    assert refusal(me.ext.post("/faceit/links", json=link(8))) == (429, {"reason": "quota"})
 
 
 def test_an_admin_has_no_limits(settings: Settings, start: Any, fetch: Fetch) -> None:
@@ -450,8 +472,13 @@ def test_a_player_who_leaves_during_the_download(
     assert db.execute("SELECT count(*) FROM job WHERE kind = 'ingest_upload'").fetchone() == (0,)
 
 
-def history(ids: list[int], calls: list[str] | None = None) -> httpx.Client:
+def history(
+    ids: list[int], calls: list[str] | None = None, maps: dict[int, Any] | None = None
+) -> httpx.Client:
+    """A player who played the matches `ids`, one a day; `maps` holds what FACEIT says of the ones
+    asked about."""
     now = int(time.time())
+    asked = {f"/data/v4/matches/{faceit_id(n)}": body for n, body in (maps or {}).items()}
 
     def handle(request: httpx.Request) -> httpx.Response:
         if calls is not None:
@@ -459,8 +486,16 @@ def history(ids: list[int], calls: list[str] | None = None) -> httpx.Client:
         if request.url.path == "/data/v4/players":
             assert request.url.params["game_player_id"] == str(PLAYER)
             return httpx.Response(200, json={"player_id": "abc-1"})
+        if request.url.path.startswith("/data/v4/matches/"):
+            body = asked.get(request.url.path)
+            return httpx.Response(200 if body is not None else 503, json=body)
         items = [
-            {"match_id": faceit_id(n), "finished_at": now - n * 86400, "status": "finished"}
+            {
+                "match_id": faceit_id(n),
+                "finished_at": now - n * 86400,
+                "status": "finished",
+                "results": {"score": {"faction1": 1 if n < 10 else 2, "faction2": 0}},
+            }
             for n in ids
         ]
         return httpx.Response(200, json={"items": items})
@@ -508,6 +543,88 @@ def test_the_matches_to_import(
     fetch.gate.set()
     me.settled(upload)
     assert ids() == [faceit_id(1), faceit_id(3)]
+
+
+def demos(n: int, *numbers: int) -> dict[str, Any]:
+    """FACEIT's answer about a match with these demos."""
+    host = "https://demos.faceit-cdn.net/cs2/"
+    return {"demo_url": [f"{host}{faceit_id(n)}-{k}-1.dem.zst" for k in numbers]}
+
+
+def test_a_best_of_three_stays_until_its_last_map(
+    db: psycopg.Connection[Any], settings: Settings, start: Any, fetch: Fetch
+) -> None:
+    calls: list[str] = []
+    # 11 has three maps; FACEIT says nothing of 12, and lists 13 with a name of its own.
+    odd = {"demo_url": [*demos(13, 1)["demo_url"], "https://demos.faceit-cdn.net/x.dem"]}
+    client = history([1, 11, 12, 13], calls, {1: demos(1, 1, 2), 11: demos(11, 1, 2, 3), 13: odd})
+    # Nothing analyses them here: without this limit, the fourth would wait.
+    limits = dataclasses.replace(settings, faceit_api_key="key", uploads_in_flight=0)
+    me = start(limits, client=client)
+    me.link()
+
+    def left() -> dict[str, Any]:
+        items = me.ext.get("/faceit/matches").json()["items"]
+        return {i["faceit_id"]: i["maps_left"] for i in items}
+
+    assert left() == {faceit_id(n): None for n in (1, 11, 12, 13)}
+    faceit.forget()
+    for n in (1, 11, 12, 13):
+        me.settled(me.ext.post("/faceit/links", json=link(n)).json()["upload_id"])
+    faceit.forget()
+    calls.clear()
+    # One map won: one demo, FACEIT is not asked. Unknown: out of the list, as before.
+    assert left() == {faceit_id(11): [2, 3]}
+    assert sorted(c for c in calls if "/matches/" in c) == [
+        f"/data/v4/matches/{faceit_id(n)}" for n in (11, 12, 13)
+    ]
+    me.settled(me.ext.post("/faceit/links", json=link(11, 3)).json()["upload_id"])
+    assert left() == {faceit_id(11): [2]}
+    me.settled(me.ext.post("/faceit/links", json=link(11, 2)).json()["upload_id"])
+    assert left() == {}
+
+
+def test_a_match_another_player_sent_leaves_the_list_once_confirmed(
+    db: psycopg.Connection[Any], settings: Settings, start: Any, fetch: Fetch
+) -> None:
+    keyed = dataclasses.replace(settings, faceit_api_key="key")
+    me = start(keyed, client=history([1, 2, 11], maps={11: demos(11, 1, 2)}))
+    me.link()
+    other = start(settings, OTHER)  # no key: FACEIT is not asked
+    other.link()
+    # Both played 1, 2 and 11; the other player sent them.
+    db.execute("INSERT INTO player (steam_id, last_name) VALUES (%s, 'me')", (PLAYER,))
+    uploads = {}
+    for n in (1, 2, 11):
+        uploads[n] = other.ext.post("/faceit/links", json=link(n)).json()["upload_id"]
+        other.settled(uploads[n])
+
+    def ids() -> list[str]:
+        return [i["faceit_id"] for i in me.ext.get("/faceit/matches").json()["items"]]
+
+    faceit.forget()
+    assert ids() == [faceit_id(n) for n in (1, 2, 11)]
+    # What the worker writes once FACEIT confirmed 1 and 11 (`lobby`).
+    for n in (1, 11):
+        db.execute(
+            "INSERT INTO faceit_match_check (match_id, faceit_id, verified) VALUES (%s, %s, true)",
+            (uploads[n], faceit_id(n)),
+        )
+        db.execute(
+            "INSERT INTO workspace_match (workspace_id, match_id, reason) SELECT w.id, %s, 'own' "
+            "FROM workspace w JOIN app_user u ON u.id = w.created_by "
+            "WHERE w.kind = 'personal' AND u.steam_id = %s",
+            (uploads[n], PLAYER),
+        )
+    listed = me.ext.get("/faceit/matches").json()["items"]
+    assert [(i["faceit_id"], i["maps_left"]) for i in listed] == [
+        (faceit_id(2), None),
+        (faceit_id(11), [2]),
+    ]
+    assert refusal(me.ext.post("/faceit/links", json=link(1))) == (409, {"reason": "already"})
+    # Nothing in the answers names the other player, nor lists the match among one's uploads.
+    assert me.web.get("/uploads").json()["items"] == []
+    assert str(OTHER) not in me.ext.get("/faceit/matches").text
 
 
 def test_all_of_them(settings: Settings, start: Any) -> None:

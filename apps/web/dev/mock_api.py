@@ -856,10 +856,11 @@ def player_metrics(match_id: str, steam_id: str) -> dict[str, Any]:
 
 
 # Uploads, as in `apps/api` (`uploads.py`). `/mock/uploads/<refusal>` sets why a new demo would be
-# refused before it is sent (`off`, `disk_full`, `consent`, `quota`, `busy`, or `none`). A demo is
-# processed for 20 s, then its file name decides what became of it: `notademo`, `corrupt`,
+# refused before it is sent (`off`, `disk_full`, `consent`, `quota`, `busy`, or `none`), and
+# `/mock/uploads/left/<n>` how many may still be sent today. A demo is processed for 20 s, three at
+# once at most (`busy`), then its file name decides what became of it: `notademo`, `corrupt`,
 # `compet` (Competitive), `notme` (the player is not in it) or `broken` (parsing failed); any
-# other name becomes a match.
+# other name becomes a match. One named `badmagic` is refused while it is sent (`not_a_demo`).
 #
 # A team's uploads (`POST /uploads?team=<slug>`, `GET /teams/<slug>/uploads`, E4 contract in the
 # QG): Northwind has three, by its coach and its players. `/mock/team-uploads/<refusal>` sets why
@@ -876,7 +877,7 @@ UPLOAD_OUTCOMES = {
     "notme": "not_a_player",
     "broken": "parse_failed",
 }
-UPLOAD_STATE: dict[str, Any] = {"refusal": None, "team_refusal": None}
+UPLOAD_STATE: dict[str, Any] = {"refusal": None, "team_refusal": None, "left": 20}
 TEAM_UPLOAD_STATUS = {"not_enough_roster": 409, "quota": 429, "busy": 429, "consent": 409}
 PROCESSING = dt.timedelta(seconds=20)
 
@@ -912,6 +913,16 @@ TEAM_UPLOADS: dict[str, list[dict[str, Any]]] = {
 }
 
 
+def upload_refusal(items: list[dict[str, Any]]) -> str | None:
+    """Why a demo would be refused now: what was set, the day's limit, three under way."""
+    if UPLOAD_STATE["refusal"]:
+        return str(UPLOAD_STATE["refusal"])
+    if UPLOAD_STATE["left"] <= 0:
+        return "quota"
+    under_way = sum(upload_line(u)["state"] in ("fetching", "processing") for u in items)
+    return "busy" if under_way >= 3 else None
+
+
 def team_upload_refusal(team: dict[str, Any]) -> str | None:
     """Why the signed-in member may not send a demo for the team now (`GET` and `POST`)."""
     if UPLOAD_STATE["refusal"] in ("off", "disk_full"):
@@ -919,7 +930,7 @@ def team_upload_refusal(team: dict[str, Any]) -> str | None:
     if not can(team, "matches.upload"):
         return "forbidden"
     refusal = UPLOAD_STATE["team_refusal"]
-    return None if refusal is None else str(refusal)
+    return str(refusal) if refusal else upload_refusal(TEAM_UPLOADS.get(team["slug"], []))
 
 
 def team_uploads_get(handler: Handler, path: str) -> bool:
@@ -942,6 +953,8 @@ def team_uploads_get(handler: Handler, path: str) -> bool:
         {
             "items": [upload_line(u) for u in TEAM_UPLOADS.get(team["slug"], [])],
             "refusal": team_upload_refusal(team),
+            "left": UPLOAD_STATE["left"] if can(team, "matches.upload") else None,
+            "faceit_checked": False,
             "max_bytes": UPLOAD_MAX,
         },
     )
@@ -967,7 +980,7 @@ def receive_upload(handler: Handler, query: str) -> None:
     args = dict(re.findall(r"([a-z_]+)=([^&]*)", query))
     name = urllib.parse.unquote(args.get("name", ""))
     size = int(handler.headers.get("content-length") or 0)
-    refusal = UPLOAD_STATE["refusal"]
+    refusal = upload_refusal(UPLOADS)
     if refusal == "off":
         return handler.reply(503, {"detail": "uploads are off here"})
     if args.get("mode") not in ("faceit", "esea", "scrim"):
@@ -1000,6 +1013,9 @@ def receive_upload(handler: Handler, query: str) -> None:
         if not chunk:
             break
         left -= len(chunk)
+    if "badmagic" in name.lower():
+        return handler.reply(422, {"detail": {"reason": "not_a_demo"}})
+    UPLOAD_STATE["left"] -= 1
     outcomes = UPLOAD_OUTCOMES | ({"short": "not_enough_roster"} if team else {})
     outcome = next((o for key, o in outcomes.items() if key in name.lower()), "ready")
     if team and outcome == "not_a_player":
@@ -1077,6 +1093,8 @@ def set_faceit(name: str) -> bool:
                 "url": f"https://www.faceit.com/en/cs2/room/{faceit_id}",
                 "finished_at": iso(NOW - dt.timedelta(hours=3 + state.get("hours", 19) * n)),
                 "map": None,
+                # A best-of-three, its first map here already.
+                "maps_left": [2, 3] if n == 6 else None,
             }
         )
     linked = state.get("linked", True)
@@ -4101,6 +4119,9 @@ class Handler(BaseHTTPRequestHandler):
             # The match's start, as FACEIT's Data API gives it (#139): two hours ago here.
             played = dt.datetime.now(dt.UTC).replace(microsecond=0) - dt.timedelta(hours=2)
             return self.reply(200, {"played_at": played.isoformat().replace("+00:00", "Z")})
+        if found := re.fullmatch(r"/mock/uploads/left/(\d+)", path):
+            UPLOAD_STATE["left"] = int(found[1])
+            return self.reply(303, headers={"location": f"{WEB}/upload"})
         if found := re.fullmatch(r"/mock/uploads/(\w+)", path):
             choice = None if found[1] == "none" else found[1]
             if choice is not None and choice not in UPLOAD_STATUS:
@@ -4122,7 +4143,9 @@ class Handler(BaseHTTPRequestHandler):
                     "items": [
                         upload_line(u) for u in (UPLOADS if self.demo() else library_uploads())
                     ],
-                    "refusal": UPLOAD_STATE["refusal"],
+                    "refusal": upload_refusal(UPLOADS),
+                    "left": UPLOAD_STATE["left"],
+                    "faceit_checked": True,
                     "max_bytes": UPLOAD_MAX,
                 },
             )

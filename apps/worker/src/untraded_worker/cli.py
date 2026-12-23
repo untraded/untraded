@@ -50,6 +50,7 @@ from untraded_worker import (
     faceit_links,
     isolated,
     levels,
+    lobby,
     notify,
     reanalyze,
     replays,
@@ -271,6 +272,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         periodic.append(Periodic(faceit_check.EVERY, faceit_check.Check(faceit)))
     else:
         logging.info("no %s: the FACEIT matches are not checked", faceit_data.VARIABLE)
+    # After the check: a match just confirmed reaches its players in the same turn.
+    periodic.append(Periodic(faceit_check.EVERY, lobby.Spread()))
     if keep is not None or keep_uploads is not None:
         periodic.append(Periodic(RETENTION_EVERY, retention.Sweep(store, keep, keep_uploads)))
     if args.no_housekeeping:

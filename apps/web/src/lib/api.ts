@@ -647,6 +647,12 @@ export interface UploadLine {
 export interface UploadList {
   items: UploadLine[];
   refusal: UploadRefusal | null;
+  /** How many demos may still be sent today; `null` without a daily limit, and for a member who may
+   * not send for the team. Missing from an API that predates it. */
+  left?: number | null;
+  /** The instance checks FACEIT matches with FACEIT: one that agrees counts for every registered
+   * player of it. */
+  faceit_checked?: boolean;
   /** The largest file the API takes. */
   max_bytes: number;
 }
@@ -665,7 +671,14 @@ export interface FaceitMatches {
   faceit: "ok" | "off" | "not_found" | "unavailable";
   /** Why a link sent now would be refused. */
   refusal: UploadRefusal | null;
-  items: { faceit_id: string; url: string; finished_at: string; map: string | null }[];
+  items: {
+    faceit_id: string;
+    url: string;
+    finished_at: string;
+    map: string | null;
+    /** A best-of-three partly here: the numbers of the maps left to import. */
+    maps_left?: number[] | null;
+  }[];
 }
 
 /** The cookie header to forward: only our session cookie. */

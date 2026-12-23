@@ -21,6 +21,7 @@ import datetime as dt
 import logging
 import re
 import secrets
+import time
 import uuid
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -119,6 +120,9 @@ class FaceitMatch(BaseModel):
     finished_at: dt.datetime
     map: str | None = None
     """Always null for now: FACEIT's history does not give it."""
+    maps_left: list[int] | None = None
+    """For a best-of-three some maps of which are here already: the numbers of the others (1 for
+    the first map played). Null otherwise."""
 
 
 class FaceitMatches(BaseModel):
@@ -199,16 +203,19 @@ def faceit_matches(
     running: DownloadsDep,
 ) -> FaceitMatches:
     """The player's FACEIT matches of the last 28 days that are not here yet, newest first;
-    token or session. FACEIT is asked only about a player who consents and has linked the
-    extension, while links are on, and never for the public demo: `faceit` is `off` otherwise."""
+    token or session. A match another player sent leaves the list once FACEIT confirmed it: it
+    counts for this one too. A best-of-three stays while one of its maps is missing, when FACEIT
+    says how many it has; when it does not, it leaves with its first map. FACEIT is asked only
+    about a player who consents and has linked the extension, while links are on, and never for the
+    public demo: `faceit` is `off` otherwise."""
     with db.transaction(user) as conn:
         conn.execute("SELECT settle_faceit_links()")
         refusal = _refusal(conn, settings, running, user)
         linked = conn.execute("SELECT 1 FROM my_extension_token()").fetchone()
         row = conn.execute("SELECT steam_id FROM app_user WHERE id = %s", (user,)).fetchone()
-        imported = {
-            r[0] for r in conn.execute("SELECT faceit_id FROM my_faceit_imports()").fetchall()
-        }
+        imported: dict[str, set[int | None]] = {}
+        for faceit_id, number in conn.execute("SELECT faceit_id, map FROM my_faceit_imports()"):
+            imported.setdefault(faceit_id, set()).add(number)
     # The transaction is over: no connection waits on FACEIT.
     if (
         not settings.faceit_api_key
@@ -219,13 +226,32 @@ def faceit_matches(
     ):
         return FaceitMatches(faceit="off", refusal=refusal, items=[])
     client: httpx.Client = request.app.state.steam_client
+    asked = time.monotonic()  # one patience for the list and what completes it
     history = faceit.history(client, settings.faceit_api_key, row[0])
     since = dt.datetime.now(dt.UTC) - KEPT
-    items = [
-        FaceitMatch(faceit_id=m.faceit_id, url=faceit.ROOM.format(m.faceit_id), finished_at=m.ended)
-        for m in history.matches
-        if m.ended >= since and m.faceit_id not in imported
+    recent = [m for m in history.matches if m.ended >= since]
+    # Which map is here is not always known (its sender's account was erased): nothing is asked.
+    started = [
+        m.faceit_id
+        for m in recent
+        if m.faceit_id in imported and None not in imported[m.faceit_id] and not m.one_map
     ]
+    demos = faceit.demos(client, settings.faceit_api_key, started, since=asked)
+    items = []
+    for match in recent:
+        left = None
+        if match.faceit_id in imported:
+            left = sorted(demos.get(match.faceit_id, frozenset()) - imported[match.faceit_id])
+            if not left:
+                continue
+        items.append(
+            FaceitMatch(
+                faceit_id=match.faceit_id,
+                url=faceit.ROOM.format(match.faceit_id),
+                finished_at=match.ended,
+                maps_left=left,
+            )
+        )
     return FaceitMatches(faceit=history.state, refusal=refusal, items=items)
 
 

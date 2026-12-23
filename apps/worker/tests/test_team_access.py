@@ -105,6 +105,13 @@ def test_three_roster_players_on_the_same_side_open_the_match(
     )
     refresh_access(db, match_id)
     assert _reason(db, team, match_id) == "roster"
+    # A name without a round is not one of its players: a demo can add any.
+    db.execute(
+        "UPDATE match_player SET rounds_on_team = 0 WHERE match_id = %s AND steam_id = 3",
+        (match_id,),
+    )
+    refresh_access(db, match_id)
+    assert _reason(db, team, match_id) is None
 
 
 def test_a_player_without_consent_counts_for_no_roster_and_shares_nothing(
