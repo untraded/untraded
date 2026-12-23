@@ -18,6 +18,7 @@ pnpm --filter @untraded/web dev    # http://localhost:3000, with the API on http
 | `UNTRADED_SITE_URL` | unset | the site's address as browsers see it: the share image and the icons are linked from it |
 | `UNTRADED_DISCORD_URL` | unset | an invitation link to the instance's Discord server (`https://discord.gg/...`), shown on the sign-in page; unset hides it |
 | `UNTRADED_DEMO_STEAM_ID` | unset | the API's demo account (same value): set, the signed-out landing page offers the read-only demo (`/api/auth/demo`); unset hides the button |
+| `UNTRADED_NOESIS_PAGE` | `off` | `on` serves `/from-noesis`; anything else answers 404 there |
 | `UNTRADED_OPERATOR_NAME`, `UNTRADED_OPERATOR_EMAIL` | unset | the data controller and their contact, named in the consent text players agree to |
 | `UNTRADED_HOSTING` | unset | where the data lives, as the consent text states it |
 | `UNTRADED_DEMO_RETENTION_DAYS` | unset | the worker's raw demo retention, stated in the consent text (unset: kept; `0`: deleted once parsed) |
@@ -39,6 +40,7 @@ pnpm --filter @untraded/web dev    # http://localhost:3000, with the API on http
 | `/settings` | tone (coach or analyst), language, theme (system, light, dark), notifications (the app's on each device, the Discord bot's messages; `?discord=` how linking went), consent (read the text, change box 2, withdraw), codes (again when the collector fails), the browser extension's link, the level references (opt out), the habits' level, and erasure of the account |
 | `/teams/{slug}` | a team's space: its home, `/matches` (read from the team's side), `/stats`, `/rounds` (filtered by situation: a list, or with `?view=radar` the rounds of one map laid over each other on its radar, at one instant), `/review` (comments, tags, playlists), `/stratbook`, `/members`, `/roles`, `/upload` |
 | `/join/{token}` | a team's invitation link |
+| `/from-noesis` | for players who leave Noesis, which announced it would close on 31 December 2026: what to save (the text changes by itself once the day is over), what they find here today, what is missing. Public, no link leads to it, and 404 unless `UNTRADED_NOESIS_PAGE=on` |
 | `/admin`, `/admin/teams`, `/admin/health` | admins only: the teams (create, delete), every player, from invited to followed (invite, withdraw an invitation, pause, resume or remove a source, erase), and how the server is doing (database, jobs and the last failed ones, collection, backups, disk) |
 
 ## How it works

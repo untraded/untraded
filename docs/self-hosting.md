@@ -123,6 +123,7 @@ stack variables.
 | `UNTRADED_CLIP_MAX_MB`, `UNTRADED_CLIP_MAX_SECONDS` | no | the largest clip a member may send (30 MB) and the longest (30 s) |
 | `UNTRADED_CLIPS_PER_TEAM`, `UNTRADED_CLIPS_TEAM_GB`, `UNTRADED_CLIPS_PER_DAY` | no | clips a team keeps (200) and their size (5 GB), clips it sends in 24 hours (20); `0` lifts a limit |
 | `UNTRADED_DISCORD_URL` | no | an invitation link to your Discord server (`https://discord.gg/...`), shown on the sign-in page, next to the invitation request, and to a player whom your Discord bot cannot write to ("Notifications") |
+| `UNTRADED_NOESIS_PAGE` | no | `on` serves `/from-noesis`, a public page for players who leave Noesis, a demo review tool that announced it would close on 31 December 2026; `off`, the default, answers 404 there. Leave it off: the page is about the project's own site, and says that team spaces are not open |
 | `UNTRADED_VAPID_PUBLIC_KEY`, `UNTRADED_VAPID_PRIVATE_KEY`, `UNTRADED_VAPID_SUBJECT` | no | the instance's keys for the notifications of the installed app, and how push services reach you (`mailto:` or your site's address): see "Notifications". The API needs the public key only, the worker all three. Unset: the site does not offer app notifications |
 | `UNTRADED_DISCORD_CLIENT_ID`, `UNTRADED_DISCORD_CLIENT_SECRET`, `UNTRADED_DISCORD_BOT_TOKEN` | no | your Discord application, for the direct messages of its bot: the API links a player's Discord account with the first two, the worker sends with the token. See "Notifications". Unset: the site does not offer Discord |
 | `UNTRADED_OPERATOR_NAME`, `UNTRADED_OPERATOR_EMAIL` | for invited players | who runs this instance and where players write to use their rights: the consent text names them as the data controller |
@@ -483,7 +484,8 @@ still delete one. The public demo's team is imported by the worker
 Links made before team mode was turned off work again if it is turned back on before they expire
 (7 days): revoke them from the team's members page if they should not. Turn it on once the consent
 text your players agree to covers teams (a team reads its members' matches together): change `UNTRADED_CONSENT_VERSION` with the text, so that every player agrees
-again, then set `UNTRADED_TEAMS=on`.
+again, then set `UNTRADED_TEAMS=on` (and leave `UNTRADED_NOESIS_PAGE` off: that page says teams
+are not open).
 
 With team mode on:
 
