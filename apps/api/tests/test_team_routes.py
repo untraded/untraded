@@ -53,7 +53,7 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
         web_url="http://web",
         cookie_secure=False,
         admins=frozenset({ADMIN}),
-        consent_version="2",
+        consent_version="3",
         backups_dir=str(tmp_path),
         teams=True,
     )
@@ -75,7 +75,7 @@ class People:
         if consents:
             self.db.execute(
                 "INSERT INTO consent (user_id, text_version, analysis, research_corpus, "
-                "recorded_by) SELECT id, '2', true, false, 'test' FROM app_user "
+                "recorded_by) SELECT id, '3', true, false, 'test' FROM app_user "
                 "WHERE steam_id = %s",
                 (steam_id,),
             )
@@ -296,7 +296,7 @@ def test_consent_comes_before_joining(people: People) -> None:
         NEWCOMER,
         "POST",
         "/me/consent",
-        json={"text_version": "2", "analysis": True, "research_corpus": False},
+        json={"text_version": "3", "analysis": True, "research_corpus": False},
     )
     assert agreed.status_code == 204
     assert people.call(NEWCOMER, "POST", f"/team-invitations/{token}/accept").status_code == 200
@@ -341,11 +341,11 @@ def test_the_last_use_of_a_link_goes_to_one_person_only(people: People) -> None:
 
     def accept_second() -> None:
         results["second"] = outcome(
-            second, "SELECT accept_team_invitation(%s, '2')", (token_hash(token),)
+            second, "SELECT accept_team_invitation(%s, '3')", (token_hash(token),)
         )
 
     with as_api(first) as conn:
-        conn.execute("SELECT accept_team_invitation(%s, '2')", (token_hash(token),))
+        conn.execute("SELECT accept_team_invitation(%s, '3')", (token_hash(token),))
         racer = threading.Thread(target=accept_second)
         racer.start()
         time.sleep(0.5)
@@ -693,7 +693,7 @@ def test_withdrawing_the_consent_leaves_every_team(people: People) -> None:
     people.call(OWNER, "PUT", f"/teams/team-one/roster/{MEMBER}", json={"role": "starter"})
     people.call(MEMBER, "PUT", "/teams/team-one/share-solo", json={"share": True})
     people.db.execute("TRUNCATE job")
-    withdraw = {"text_version": "2", "analysis": False, "research_corpus": False}
+    withdraw = {"text_version": "3", "analysis": False, "research_corpus": False}
 
     refused = people.call(OWNER, "POST", "/me/consent", json=withdraw)
     assert (refused.status_code, refused.json()["detail"]) == (409, "owner_must_hand_over")
@@ -768,7 +768,7 @@ def closed(people: People, tmp_path: Path) -> Iterator[People]:
         web_url="http://web",
         cookie_secure=False,
         admins=frozenset({ADMIN}),
-        consent_version="2",
+        consent_version="3",
         backups_dir=str(tmp_path),
     )
     assert settings.teams is False

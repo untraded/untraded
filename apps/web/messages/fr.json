@@ -349,6 +349,8 @@
     "consentWithdrawn": "Retiré : nous ne suivons plus tes matchs.",
     "consentOutdated": "Le texte a changé depuis : lis la nouvelle version.",
     "readText": "Lire le texte",
+    "readNew": "Lire la nouvelle version",
+    "readAccepted": "Relire le texte que tu avais accepté (version {version})",
     "corpus": "Verser mes démos au corpus de recherche (case 2)",
     "corpusHint": "Facultatif. Tu peux changer d'avis à tout moment.",
     "references": "Compter mes statistiques dans les références par niveau",
@@ -379,7 +381,7 @@
       "i2": "tes sessions, tes priorités et tes statistiques ;",
       "i3": "les matchs où aucun autre inscrit n'a joué, avec leurs démos et leurs fichiers."
     },
-    "eraseShared": "Les matchs joués avec d'autres inscrits restent les leurs : tu n'y figures plus que comme un joueur non inscrit, et tu sors des références par niveau. Si aucun match ne reste, nous gardons uniquement ton SteamID, sans pseudo ni statistiques, pour que tu ne reviennes pas dans ces références. Un match joué plus tard avec un inscrit te citera comme tout joueur non inscrit. Les sauvegardes du serveur s'effacent d'elles-mêmes, en 4 semaines au plus.",
+    "eraseShared": "Les matchs joués avec d'autres inscrits restent les leurs : tu n'y figures plus que comme un joueur non inscrit, et tu sors des références par niveau. Si aucun match ne reste, nous gardons uniquement ton SteamID, sans pseudo ni statistiques, pour que tu ne reviennes pas dans ces références. Un match joué plus tard avec un inscrit te citera comme tout joueur non inscrit. Les sauvegardes de la base s'effacent d'elles-mêmes, en 4 semaines environ.",
     "eraseFinal": "C'est définitif : on ne peut ni l'annuler, ni récupérer tes données.",
     "erase": "Supprimer mon compte et mes données",
     "eraseConfirm": "Supprimer définitivement ton compte et tes données ?",
@@ -1120,7 +1122,7 @@
         "i2": "<b>Les autres testeurs</b> : rien de toi. Ils voient seulement les matchs où ils ont joué, avec les joueurs de ces matchs, comme dans une démo.",
         "i3": "<b>L'équipe d'Untraded</b> ({operator}) : l'ensemble des données, pour faire fonctionner et corriger l'outil.",
         "i4": "<b>Hébergement</b> : {hosting}.",
-        "hostingUnknown": "<b>Hébergement</b> : demande-le à {email}."
+        "i4Unknown": "<b>Hébergement</b> : demande-le à {email}."
       },
       "s4": {
         "title": "4. Combien de temps",
@@ -1179,7 +1181,7 @@
         "i2": "<b>Les autres testeurs</b> : rien de toi. Ils voient seulement les matchs où ils ont joué, avec les joueurs de ces matchs, comme dans une démo.",
         "i3": "<b>L'équipe d'Untraded</b> ({operator}) : l'ensemble des données, pour faire fonctionner et corriger l'outil.",
         "i4": "<b>Hébergement</b> : {hosting}.",
-        "hostingUnknown": "<b>Hébergement</b> : demande-le à {email}."
+        "i4Unknown": "<b>Hébergement</b> : demande-le à {email}."
       },
       "s4": {
         "title": "4. Combien de temps",
@@ -1209,6 +1211,85 @@
       "box1": "<b>1. (obligatoire pour participer)</b> J'accepte que mes matchs, récupérés par le bot ou envoyés par moi, soient analysés comme décrit ci-dessus, et que mes statistiques entrent dans les références anonymes par niveau.",
       "box2": "<b>2. (facultatif)</b> J'accepte que les démos de mes matchs, y compris celles que j'envoie, soient conservées dans le corpus de recherche privé d'Untraded au-delà de la durée ci-dessus, pour calibrer l'outil et construire le modèle de rating, jusqu'à ce que je retire mon accord.",
       "version": "Version 2 du texte, 26/10/2026 : ajoute les démos que tu envoies depuis le site."
+    },
+    "v3": {
+      "title": "Participer à la bêta d'Untraded",
+      "lead": "Untraded analyse tes matchs Counter-Strike 2 : il récupère les démos, calcule tes statistiques et te donne après chaque session tes priorités, avec les rounds qui les prouvent. Ce texte dit ce que nous faisons de tes données, pour que tu acceptes en connaissance de cause. Tous les sites Untraded n'ont pas les mêmes fonctions : ce qui concerne une fonction absente de celui-ci ne s'applique pas.",
+      "controller": "<b>Responsable du traitement</b>, « nous » dans ce texte : {operator}, {email}.",
+      "s1": {
+        "title": "1. Ce que nous collectons",
+        "i1": "<b>Ton identifiant Steam</b> (SteamID64) et ton <b>pseudo Steam</b>, pour te connecter et reconnaître tes matchs.",
+        "i2": "<b>Tes codes Steam, si tu les donnes</b> : le code d'authentification de l'historique des matchs et un code de partage. Avec eux, notre compte bot récupère tes matchs Premier auprès de Valve. Le code d'authentification est <b>chiffré</b> dans notre base.",
+        "i3": "<b>Les démos de tes matchs</b> : celles que Valve fournit, et celles que <b>tu envoies toi-même</b>, en fichier ou avec l'extension FACEIT. Une démo contient tout ce qui s'est passé dans le match, y compris les actions et les pseudos des <b>autres joueurs</b>. Si tu envoies une démo où tu n'as pas joué, elle est refusée et supprimée.",
+        "i4": "<b>Les statistiques calculées</b> à partir de ces démos : métriques, rapports de session, priorités, et tes habitudes des 30 derniers jours.",
+        "i5": "<b>Si tu joues sur FACEIT</b> : les statistiques de tes matchs et ton ELO, demandés à FACEIT (§ 2).",
+        "i6": "<b>Tes avis</b> (utile ou pas utile) sur les conseils, et tes réglages : langue, ton, thème, fuseau horaire, comparaisons, notifications.",
+        "i7": "<b>Des cookies</b> : un pour rester connecté, d'autres pour tes préférences ou le temps d'une connexion à Steam ou à Discord. Aucun cookie publicitaire ni de mesure d'audience.",
+        "i8": "<b>Des traces techniques</b> : la date de ta dernière visite et, si tu actives les notifications de l'application, l'adresse que ton navigateur donne pour les recevoir, avec le nom du navigateur et du système. Les journaux du serveur peuvent contenir ton adresse IP.",
+        "i9": "<b>Des totaux par jour</b> : ce site peut compter combien de visites atteignent chaque étape de l'inscription. Ce comptage ne garde que des nombres : ni cookie, ni adresse IP, ni identifiant.",
+        "after": "Nous ne te demandons ni ton mot de passe Steam ou FACEIT, ni ton adresse e-mail, ni moyen de paiement."
+      },
+      "s2": {
+        "title": "2. Tes matchs FACEIT",
+        "i1": "<b>La vérification.</b> Pour un match FACEIT, nous pouvons demander à FACEIT ses statistiques : la date, la carte, le score, les joueurs, leurs kills et leurs morts. Si elles correspondent à la démo, le match est confirmé.",
+        "i2": "<b>L'ELO.</b> Pour un match confirmé, nous demandons aussi l'ELO des dix joueurs et nous le gardons avec le match. Il sert aux moyennes anonymes par niveau, et à choisir la tranche de joueurs à laquelle tu es comparé. Si tu as joué sur FACEIT dans les 30 derniers jours, nous redemandons le tien environ une fois par jour. Le site ne montre ton ELO à aucun autre joueur.",
+        "i3": "<b>Les matchs envoyés par un autre joueur.</b> Un match FACEIT confirmé où tu as joué peut aussi compter pour toi quand c'est un autre joueur du match qui l'a envoyé, même avant ton accord. Il entre alors dans tes matchs, tes rapports et les moyennes auxquelles tu te compares. Le site ne te dit pas qui l'a envoyé.",
+        "i4": "<b>Les matchs que tu envoies.</b> Dans l'autre sens, un match FACEIT confirmé que tu envoies peut compter pour les autres joueurs inscrits qui y ont joué. Le site ne leur dit pas qu'il vient de toi. C'est aussi vrai de ceux que tu as déjà envoyés, et cela continue si tu retires ton accord.",
+        "i5": "<b>L'extension de navigateur, si tu l'installes.</b> Elle ne clique jamais à ta place. Quand <b>tu cliques toi-même</b> sur « Watch demo » pendant un import, ou à tout moment si tu as activé « Toujours envoyer », elle nous envoie le lien de téléchargement, et notre serveur télécharge la démo. Pour cela, elle regarde l'adresse des pages FACEIT que tu ouvres et les téléchargements de ton navigateur ; ceux qui ne sont pas des démos FACEIT sont ignorés. Elle ne lit ni le contenu des pages FACEIT, ni tes cookies, ni ton compte FACEIT. Pour savoir quels matchs te proposer, nous demandons à FACEIT la liste de tes matchs du dernier mois."
+      },
+      "s3": {
+        "title": "3. Pourquoi",
+        "i1": "<b>T'analyser</b> : produire tes rapports, tes priorités et le suivi de tes indicateurs.",
+        "i2": "<b>Améliorer l'outil</b> : calibrer les seuils des règles, corriger les erreurs, mesurer si les conseils sont utiles.",
+        "i3": "<b>Les références par niveau</b> : tes sessions et tes habitudes peuvent être comparées à des joueurs de ton niveau, ou du niveau au-dessus. Ces références sont des <b>chiffres d'ensemble anonymes</b>, calculés sur les joueurs, inscrits ou non, des matchs Premier fournis par Valve et des matchs FACEIT confirmés. Elles ne sont publiées qu'à partir de 20 joueurs. Tu peux en <b>sortir tes statistiques</b> à tout moment dans les Réglages : tu gardes ta propre comparaison.",
+        "i4": "<b>Te prévenir, si tu l'actives</b> : un message quand ton rapport est prêt, dans l'application ou sur Discord.",
+        "i5": "<b>La recherche, avec ton accord séparé (case 2)</b> : garder les démos des matchs qui comptent pour toi dans un <b>corpus de recherche</b> privé, pour calibrer l'outil et construire un modèle de rating ouvert (probabilité de victoire par round). Une démo peut aussi y être gardée sans ton accord, si un autre joueur pour qui le match compte a accepté.",
+        "after": "Nous ne vendons pas tes données, nous ne faisons pas de publicité, et nous ne publions rien qui t'identifie. Le <b>code</b> d'Untraded est open source ; <b>tes données ne le sont pas</b>."
+      },
+      "s4": {
+        "title": "4. Qui voit quoi, qui reçoit quoi",
+        "i1": "<b>Toi</b> : tes matchs, tes sessions, tes priorités, tes habitudes.",
+        "i2": "<b>Les autres joueurs inscrits</b> : seulement les matchs qui comptent aussi pour eux, avec ton pseudo et tes statistiques dans ces matchs, comme dans une démo. Ils ne voient ni tes sessions, ni tes priorités, ni tes habitudes. Ce texte ne couvre pas les équipes.",
+        "i3": "<b>L'opérateur de ce site</b> ({operator}) : l'ensemble des données, pour faire fonctionner et corriger l'outil.",
+        "i4": "<b>Valve (Steam)</b> : ton identifiant Steam et tes codes, pour te connecter et trouver tes matchs Premier.",
+        "i5": "<b>FACEIT</b> : les identifiants des matchs et les identifiants Steam de leurs joueurs, pour les demandes du § 2.",
+        "i6": "<b>Les services de notification, si tu les actives</b>. Le message dit combien de matchs et de priorités contient ton rapport, le titre de la première priorité et un lien. Dans l'application, il passe par le service de ton navigateur (Google, Mozilla, Apple ou Microsoft), chiffré : ce service ne peut pas le lire. Par message privé Discord, <b>Discord peut le lire</b> ; nous gardons seulement ton identifiant Discord. Ces services peuvent être hors de l'Union européenne.",
+        "i7": "<b>L'hébergeur</b>, où sont stockées les données : {hosting}.",
+        "i7Unknown": "<b>L'hébergeur</b>, où sont stockées les données : demande lequel à {email}."
+      },
+      "s5": {
+        "title": "5. Combien de temps",
+        "i1": "<b>Démos brutes</b>, récupérées ou envoyées : supprimées du serveur environ <b>{days, plural, one {# jour} other {# jours}}</b> après l'analyse, parfois plus tôt. Seule exception : celles du corpus de recherche (case 2).",
+        "i1Parsed": "<b>Démos brutes</b>, récupérées ou envoyées : supprimées du serveur une fois analysées. Seule exception : celles du corpus de recherche (case 2).",
+        "i1Kept": "<b>Démos brutes</b>, récupérées ou envoyées : conservées sur le serveur, sans durée fixée, aussi longtemps que leur match ; celles que tu envoies peuvent être supprimées plus tôt.",
+        "i2": "<b>Matchs, statistiques, sessions, priorités, avis, ELO</b> : conservés tant que ton compte existe. Ce qui reste ensuite est dit au § 6.",
+        "i3": "<b>Notifications envoyées</b> : leur trace est effacée après 30 jours.",
+        "i4": "<b>Sauvegardes</b> : ce que tu supprimes y reste encore quelque temps. Celles de la base s'effacent d'elles-mêmes, en 4 semaines environ avec les réglages d'origine. Pour les autres copies que nous pourrions garder, écris à {email}."
+      },
+      "s6": {
+        "title": "6. Arrêter, supprimer, tes droits",
+        "lead": "Tu peux à tout moment, sans te justifier :",
+        "i1": "<b>Retirer ton accord</b> (dans les Réglages). Nous arrêtons de récupérer tes matchs, tu ne peux plus en envoyer, et les matchs FACEIT envoyés par d'autres joueurs quittent ton compte, avec les rapports qui les contiennent. <b>Le reste de tes données est gardé</b>, et tes statistiques comptent encore dans les références tant que tu ne les en sors pas. Un match Premier récupéré pour un autre joueur inscrit peut encore s'ajouter aux tiens.",
+        "i2": "<b>Supprimer ton compte</b> (dans les Réglages). Il est fermé tout de suite, puis le serveur supprime tes codes, tes sessions, tes priorités, tes avis, tes réglages, ton ELO, et les matchs qui ne comptent pour aucun autre joueur inscrit. C'est <b>définitif</b>.",
+        "i3": "<b>Ce qui reste après la suppression</b> : les matchs qui comptent aussi pour un autre joueur inscrit. Tu y figures comme un joueur non inscrit, avec ton pseudo dans la démo, et tu sors des références. Si aucun match ne reste, nous gardons seulement ton identifiant Steam, pour que tu ne reviennes pas dans ces références.",
+        "i4": "<b>Couper l'accès à ton historique Steam</b> : génère un nouveau code d'authentification dans Steam, l'ancien ne marche plus. Ce code ne donne que la liste de tes matchs ; il ne permet pas de se connecter à ton compte.",
+        "i5": "<b>Demander</b> l'accès à tes données, leur copie dans un format réutilisable, leur correction ou leur suppression : écris à {email}. Nous répondons sous un mois au plus.",
+        "after": "Si tu estimes que tes droits ne sont pas respectés, tu peux saisir l'autorité de protection des données de ton pays (en France, la CNIL, www.cnil.fr)."
+      },
+      "s7": {
+        "title": "7. C'est une bêta",
+        "body": "On s'y inscrit librement ou sur invitation, selon le site. L'outil est en test : il peut contenir des erreurs, dans les statistiques comme dans les conseils, et des données peuvent être perdues. Les conseils sont des pistes d'entraînement, pas des vérités. La bêta est gratuite et peut s'arrêter à tout moment. Si ce texte change, le site te redemande ton accord."
+      },
+      "agree": "8. Ton accord",
+      "box1": "<b>1. (obligatoire pour participer)</b> J'accepte que mes matchs soient analysés comme décrit ci-dessus : ceux que Valve fournit, ceux que j'envoie, et les matchs FACEIT confirmés qu'un autre joueur envoie. J'accepte que les matchs FACEIT confirmés que j'envoie comptent aussi pour les autres joueurs inscrits qui y ont joué, et que mes statistiques entrent dans les références anonymes par niveau, dont je peux les sortir dans les Réglages.",
+      "box2": "<b>2. (facultatif)</b> J'accepte que les démos des matchs qui comptent pour moi, y compris ceux que j'envoie, soient gardées dans le corpus de recherche privé au-delà de la durée ci-dessus, pour calibrer l'outil et construire le modèle de rating. Je peux changer d'avis dans les Réglages ; une démo y reste si un autre joueur pour qui le match compte a aussi accepté.",
+      "version": "Version 3 du texte, 23/12/2026 : ajoute FACEIT et les notifications, et dit exactement ce qui reste quand tu arrêtes.",
+      "news": {
+        "i1": "<b>FACEIT</b> : un match confirmé par FACEIT peut compter pour tous les joueurs inscrits qui l'ont joué et qui acceptent ce texte, quel que soit celui qui l'envoie (§ 2).",
+        "i2": "<b>L'ELO</b> : nous demandons à FACEIT les statistiques de ces matchs et l'ELO de leurs dix joueurs (§ 2).",
+        "i3": "<b>Notifications</b> : si tu les actives, elles passent par ton navigateur ou par Discord (§ 4).",
+        "i4": "<b>Quand tu arrêtes</b> : retirer ton accord n'efface ni ton compte ni tes propres matchs ; supprimer ton compte efface tes données, sauf les matchs partagés avec d'autres joueurs inscrits (§ 6)."
+      }
     }
   },
   "welcome": {
@@ -1220,6 +1301,9 @@
     "stepCodes": "Tes codes",
     "consentLead": "Lis ce texte avant de commencer : il dit ce que nous faisons de tes données.",
     "outdated": "Le texte a changé depuis ton accord : lis la nouvelle version et donne ton accord à nouveau.",
+    "changes": "Ce qui change",
+    "changesRefuse": "Si tu n'es pas d'accord, tu peux <link>retirer ton accord dans les Réglages</link>. Pour effacer tes données, supprime ton compte, en bas de la même page. Sans réponse de ta part, l'ancien accord continue, et l'accueil te ramène ici.",
+    "box2Again": "Tu avais coché cette case pour l'ancien texte. Coche-la à nouveau si tu es toujours d'accord ; sinon, ton accord pour le corpus s'arrête.",
     "withdrawn": "Tu as retiré ton accord : nous ne suivons plus tes matchs. Tu peux le redonner ici.",
     "unknownText": "Ce site ne connaît pas le texte de consentement « {version} ». Préviens l'opérateur à {email}.",
     "agreeButton": "J'accepte et je continue",

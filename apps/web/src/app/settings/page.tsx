@@ -21,7 +21,7 @@ import { Choice } from "@/components/choice";
 import { CodesForm } from "@/components/codes-form";
 import { codesLabels } from "@/components/codes-labels";
 import { ConfirmSubmit } from "@/components/confirm-submit";
-import { ConsentText } from "@/components/consent-text";
+import { ConsentText, knowsConsentText } from "@/components/consent-text";
 import { ExtensionPanel } from "@/components/extension/extension-panel";
 import { NotificationsPanel } from "@/components/notifications/notifications-panel";
 import { InstallSetting } from "@/components/pwa/install-setting";
@@ -366,7 +366,11 @@ async function ConsentPanel({
   const locale = (await getLocale()) as "en" | "fr";
   const timeZone = await getTimeZone();
   const { consent } = me;
-  const current = consent?.analysis && consent.text_version === me.consent_version;
+  const given = consent?.analysis ? consent : null;
+  const current = given?.text_version === me.consent_version;
+  // The text they agreed to stays readable, and their consent can be withdrawn, whether or not
+  // they agree to the newer one.
+  const readable = given !== null && (await knowsConsentText(given.text_version));
   const status = !consent
     ? t("consentNone")
     : !consent.analysis
@@ -383,28 +387,29 @@ async function ConsentPanel({
     <Panel title={<span id="consent">{t("consentTitle")}</span>} flush>
       <div className="flex flex-col gap-3 px-3.5 py-3">
         <p className="text-sm text-muted-foreground">{status}</p>
-        {!current ? (
+        {!current && (
           <Link href="/welcome" className={cn(buttonVariants(), "w-fit")}>
-            {consent && !consent.analysis ? t("giveAgain") : t("readText")}
+            {t(given ? "readNew" : consent ? "giveAgain" : "readText")}
           </Link>
-        ) : (
+        )}
+        {readable && (
           <details className="group rounded-md border border-border">
             <summary className="cursor-pointer rounded-md px-3 py-2 text-sm font-medium group-open:rounded-b-none hover:bg-muted">
-              {t("readText")}
+              {current ? t("readText") : t("readAccepted", { version: given.text_version })}
             </summary>
             <div className="border-t border-line-soft p-4">
-              <ConsentText version={consent.text_version} level={3} />
+              <ConsentText version={given.text_version} level={3} />
             </div>
           </details>
         )}
       </div>
-      {current && (
+      {given && current && (
         <>
           <form
             action={giveConsent}
             className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3"
           >
-            <input type="hidden" name="text_version" value={consent.text_version} />
+            <input type="hidden" name="text_version" value={given.text_version} />
             <input type="hidden" name="analysis" value="on" />
             <input type="hidden" name="next" value="/settings" />
             <div className="min-w-0">
@@ -419,7 +424,7 @@ async function ConsentPanel({
                   type="submit"
                   name="research_corpus"
                   value={value}
-                  aria-pressed={consent.research_corpus === (value === "on")}
+                  aria-pressed={given.research_corpus === (value === "on")}
                   className={segment}
                 >
                   {t(value === "on" ? "yes" : "no")}
@@ -463,13 +468,13 @@ async function ConsentPanel({
           </fieldset>
         </form>
       )}
-      {current && (
+      {given && (
         <>
           <form
             action={withdrawConsent}
             className="flex flex-col items-start gap-2.5 border-t border-line-soft px-3.5 py-3"
           >
-            <input type="hidden" name="text_version" value={me.consent_version} />
+            <input type="hidden" name="text_version" value={given.text_version} />
             <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
               {t("withdrawHint")}
               {teamsOf(me).length > 0 && <> {t("withdrawTeams")}</>}

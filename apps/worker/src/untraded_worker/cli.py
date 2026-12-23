@@ -114,7 +114,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     demo_parser = actions.add_parser("import-demo", help="load the demo account's matches")
     demo_parser.add_argument("directory", type=Path, help="written by `untraded demo build`")
     demo_parser.add_argument("--name", default="Demo")
-    demo_parser.add_argument("--consent-version", default="2", help="the site's consent text")
+    demo_parser.add_argument("--consent-version", default="3", help="the site's consent text")
     demo_parser.add_argument(
         "--team", type=Path, help="and the demo's team (written by `untraded demo team`)"
     )

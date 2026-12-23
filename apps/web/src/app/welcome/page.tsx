@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import type { ReactNode } from "react";
 import { choosePlay, giveConsent } from "@/app/actions";
 import { CodesForm } from "@/components/codes-form";
 import { codesLabels } from "@/components/codes-labels";
@@ -15,6 +16,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { findExtension, findUploads, getMe, type Me } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { agreedToAnother } from "@/lib/consent";
 import { onboardingStep, readPlay } from "@/lib/onboarding";
 import { operator } from "@/lib/site";
 import { findArrivals } from "@/lib/start";
@@ -249,25 +251,47 @@ async function ConsentStep({
       </p>
     );
   }
-  const box = (name: string, required: boolean, path: string, checked: boolean) => (
+  const bold = { b: (chunks: ReactNode) => <strong className="font-semibold">{chunks}</strong> };
+  // What changed since the text they had agreed to, in a few lines. Box 2 is never ticked for
+  // them: they agreed to it for another text.
+  const hadCorpus = me.consent?.research_corpus === true;
+  const news =
+    agreedToAnother(me) && text.has(`v${version}.news`)
+      ? Object.keys(text.raw(`v${version}.news`) as Record<string, string>)
+      : [];
+  const box = (name: string, required: boolean, path: string, hintId?: string) => (
     <label className="flex max-w-[70ch] cursor-pointer gap-3 rounded-md border border-border bg-background p-3 text-[0.9375rem] has-checked:border-foreground">
       <input
         type="checkbox"
         name={name}
         required={required}
-        defaultChecked={checked}
+        aria-describedby={hintId}
         className="mt-1 size-4 shrink-0 accent-primary"
       />
-      <span>
-        {text.rich(`v${version}.${path}`, {
-          b: (chunks) => <strong className="font-semibold">{chunks}</strong>,
-        })}
-      </span>
+      <span>{text.rich(`v${version}.${path}`, bold)}</span>
     </label>
   );
   return (
     <div className="flex flex-col gap-3.5">
       <p className="max-w-prose text-muted-foreground">{notice}</p>
+      {news.length > 0 && (
+        <Panel title={t("changes")} bodyClassName="flex flex-col gap-3 sm:px-5 sm:py-4">
+          <ul className="flex max-w-[70ch] list-disc flex-col gap-1.5 pl-5 text-[0.9375rem] marker:text-muted-foreground">
+            {news.map((item) => (
+              <li key={item}>{text.rich(`v${version}.news.${item}`, bold)}</li>
+            ))}
+          </ul>
+          <p className="max-w-[70ch] text-sm text-muted-foreground">
+            {t.rich("changesRefuse", {
+              link: (chunks) => (
+                <Link href="/settings#consent" className={LINK}>
+                  {chunks}
+                </Link>
+              ),
+            })}
+          </p>
+        </Panel>
+      )}
       {/* The text in two panels, in its own order: its title in the first band, its last section
           ("8. Your consent", the two boxes) in the second. */}
       <Panel title={text(`v${version}.title`)} bodyClassName="sm:px-5 sm:py-4">
@@ -278,8 +302,13 @@ async function ConsentStep({
         <form action={giveConsent} className="flex flex-col gap-3">
           <input type="hidden" name="text_version" value={version} />
           <input type="hidden" name="next" value={next} />
-          {box("analysis", true, "box1", false)}
-          {box("research_corpus", false, "box2", me.consent?.research_corpus ?? false)}
+          {box("analysis", true, "box1")}
+          {box("research_corpus", false, "box2", hadCorpus ? "box2-again" : undefined)}
+          {hadCorpus && (
+            <p id="box2-again" className="max-w-[70ch] text-sm text-muted-foreground">
+              {t("box2Again")}
+            </p>
+          )}
           {error && (
             <p role="alert" className="max-w-prose text-sm text-destructive">
               {t(error === "version" ? "errorVersion" : "errorFailed")}

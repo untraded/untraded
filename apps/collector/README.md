@@ -104,8 +104,8 @@ the site, players agree themselves (to the text `UNTRADED_CONSENT_VERSION` of th
 and cannot give their codes before box 1.
 
 ```bash
-pnpm start add-source --steam-id 7656119... --name p1 --share-code CSGO-... --text-version 1 --corpus
-pnpm start consent --steam-id 7656119... --text-version 2            # box 1 only
+pnpm start add-source --steam-id 7656119... --name p1 --share-code CSGO-... --text-version 3 --corpus
+pnpm start consent --steam-id 7656119... --text-version 3            # box 1 only
 pnpm start consent --steam-id 7656119... --withdraw                  # then remove-source
 ```
 

@@ -1262,7 +1262,7 @@ def library_sessions() -> list[dict[str, Any]]:
 
 
 # Onboarding and admin, as in `apps/api` (`onboarding.py`, `admin.py`).
-CONSENT_VERSION = "2"
+CONSENT_VERSION = "3"
 AUTH_CODE = re.compile(r"(?<![A-Z0-9-])[A-Z0-9]{4}-[A-Z0-9]{5}-[A-Z0-9]{4}(?![A-Z0-9-])")
 SHARE_CODE = re.compile(r"CSGO(?:-[A-Za-z0-9]{5}){5}(?![A-Za-z0-9-])")
 
@@ -1308,7 +1308,7 @@ STATES: dict[str, dict[str, Any]] = {
     "error": {"consent": consent(), "source": source(error="403")},
     "unreadable": {"consent": consent(), "source": source(error="unreadable")},
     "withdrawn": {"consent": consent(analysis=False), "source": source(enabled=False)},
-    "outdated": {"consent": consent(version="0"), "source": source()},
+    "outdated": {"consent": consent(corpus=True, version="2"), "source": source()},
     "nokey": {"consent": consent(), "source": None, "can_add_source": False},
     "player": {"consent": consent(corpus=True), "source": source(), "admin": False},
 }

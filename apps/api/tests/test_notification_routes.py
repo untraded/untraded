@@ -44,7 +44,7 @@ def settings_of(**changes: Any) -> Settings:
         "public_url": "http://testserver",
         "web_url": "http://web",
         "cookie_secure": False,
-        "consent_version": "2",
+        "consent_version": "3",
         "secret_key": bytes(range(32)),
         "vapid_public_key": VAPID.public_key,
         "discord_oauth": APP,

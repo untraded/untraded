@@ -68,7 +68,7 @@ def test_anyone_opens_the_demo_read_only(db: psycopg.Connection[Any], tmp_path: 
         assert client.get("/matches").status_code == 200
         # Every write is refused, whatever the route.
         refused = [
-            client.post("/me/consent", json={"text_version": "2", "analysis": False}),
+            client.post("/me/consent", json={"text_version": "3", "analysis": False}),
             client.put("/me/source", json={"auth_code": "x", "share_code": "y"}),
             client.post("/me/erase", json={"confirm": True}),
             client.post("/uploads?name=a.dem&mode=faceit&played_at=2026-10-01T00:00:00Z"),

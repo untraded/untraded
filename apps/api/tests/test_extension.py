@@ -36,7 +36,7 @@ pytestmark = [
     pytest.mark.skipif(not URL, reason="UNTRADED_TEST_DATABASE_URL is not set"),
 ]
 PLAYER, OTHER, DEMO_STEAM = 76561198000000003, 76561198000000004, 76561190000100001
-CONSENT = {"text_version": "2", "analysis": True, "research_corpus": False}
+CONSENT = {"text_version": "3", "analysis": True, "research_corpus": False}
 ZSTD = b"\x28\xb5\x2f\xfd" + bytes(1000)
 SECRET = "X-Amz-Signature=topsecret"
 

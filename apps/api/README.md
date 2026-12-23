@@ -35,7 +35,7 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `UNTRADED_VAPID_PUBLIC_KEY` | unset | the key browsers subscribe to the app notifications with; unset, that channel is off |
 | `UNTRADED_DISCORD_CLIENT_ID`, `UNTRADED_DISCORD_CLIENT_SECRET` | unset | the Discord application a player links their account with; unset, that channel is off |
 | `UNTRADED_DISCORD_URL` | unset | the instance's Discord server, which a player joins so that the bot may write to them |
-| `UNTRADED_CONSENT_VERSION` | `2` | the version of the consent text the site shows: a player agrees to this one, and again when it changes |
+| `UNTRADED_CONSENT_VERSION` | `3` | the version of the consent text the site shows: a player agrees to this one, and again when it changes |
 | `UNTRADED_SECRET_KEY` | unset | the collector's key (32 bytes, base64): encrypts the authentication code a player gives on the site, and the address of a team's Discord webhook. Unset, players cannot give their codes (503), and teams cannot link a channel |
 | `STEAM_WEB_API_KEY` | unset | checks a player's codes with Steam before keeping them; unset, they are kept unchecked |
 | `UNTRADED_BACKUPS_DIR` | unset | the `backup` service's dumps, read only, for `/admin/health` |
