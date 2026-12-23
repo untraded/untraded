@@ -29,16 +29,19 @@ export interface FilterField {
 /**
  * The filters of a list as one compact form of selects: a choice changes the address at once, and
  * the page with it. Without script the form is sent with its button, to the same address. On a
- * phone the fields fold behind a button that says how many are set.
+ * phone the fields fold behind a button that says how many are set. `keep` is what else the address
+ * carries, which no field sets.
  */
 export function RoundFilters({
   action,
   fields,
+  keep = {},
   active,
   labels,
 }: {
   action: string;
   fields: FilterField[];
+  keep?: Record<string, string>;
   active: number;
   labels: { form: string; toggle: string; apply: string };
 }) {
@@ -58,7 +61,7 @@ export function RoundFilters({
   function change(index: number, value: string) {
     const next = values.map((v, i) => (i === index ? value : v));
     setValues(next);
-    const query = new URLSearchParams();
+    const query = new URLSearchParams(keep);
     fields.forEach((f, i) => {
       const chosen = next[i] ?? "";
       if (chosen && chosen !== f.fallback) query.set(f.name, chosen);
@@ -130,6 +133,9 @@ export function RoundFilters({
           </div>
         ))}
       </div>
+      {Object.entries(keep).map(([name, value]) => (
+        <input key={name} type="hidden" name={name} value={value} />
+      ))}
       <noscript>
         <button
           type="submit"

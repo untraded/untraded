@@ -26,9 +26,17 @@ const EXTRA = {
   tag: "tag",
 } as const satisfies Record<string, keyof RoundFilters>;
 
+/** How the page shows the rounds: one by one, or laid over each other on the radar. */
+export type RoundsView = "list" | "radar";
+
 export type RoundsQuery = StatsQuery & {
   [name in keyof typeof EXTRA]?: string;
-} & { offset?: string };
+} & { offset?: string; view?: string };
+
+/** The view of the address: the list, unless it asks for the radar. */
+export function viewOf(query: RoundsQuery): RoundsView {
+  return query.view === "radar" ? "radar" : "list";
+}
 
 function one<T extends string>(choices: readonly T[], value: unknown): T | null {
   return choices.find((c) => c === value) ?? null;
@@ -54,8 +62,23 @@ export function roundFiltersOf(query: RoundsQuery): RoundFilters {
   };
 }
 
+/** The filters as the API takes them, the same for the list and the overlay. */
+export function apiFilters(filters: RoundFilters): URLSearchParams {
+  const query = new URLSearchParams({ days: String(filters.days), type: filters.type });
+  if (filters.map) query.set("map", filters.map);
+  for (const [name, key] of Object.entries(EXTRA)) {
+    const value = filters[key];
+    if (value) query.set(name, String(value));
+  }
+  return query;
+}
+
 /** The address of the page with these filters, the defaults left out. */
-export function roundsHref(slug: string, filters: Partial<RoundFilters>): string {
+export function roundsHref(
+  slug: string,
+  filters: Partial<RoundFilters>,
+  view: RoundsView = "list",
+): string {
   const query = new URLSearchParams();
   if (filters.map) query.set("map", filters.map);
   if (filters.days && filters.days !== DEFAULT_DAYS) query.set("days", String(filters.days));
@@ -64,6 +87,7 @@ export function roundsHref(slug: string, filters: Partial<RoundFilters>): string
     const value = filters[key];
     if (value) query.set(name, String(value));
   }
+  if (view !== "list") query.set("view", view);
   const rest = query.toString();
   return `${teamHref(slug, "rounds")}${rest ? `?${rest}` : ""}`;
 }

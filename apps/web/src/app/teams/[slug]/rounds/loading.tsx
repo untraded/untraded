@@ -9,15 +9,17 @@ import {
   SkeletonLine,
   slots,
 } from "@/components/skeleton";
-import { TeamTitle } from "@/components/teams/team-skeletons";
 
-/** A team's rounds while they load: the title and its lead, the filters (a button on a phone),
+/** A team's rounds while they load: the title with the choice of view, the lead, the filters (a button on a phone),
  * the summary, then the list, as the page. */
 export default async function TeamRoundsLoading() {
   const t = await getTranslations("teamRounds");
   return (
     <>
-      <TeamTitle title={t("title")} />
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h1 className="text-2xl font-semibold break-words md:text-[1.75rem]">{t("title")}</h1>
+        <Skeleton className="h-9 w-34 rounded-sm md:h-8" />
+      </div>
       <section className="flex flex-col gap-4" aria-label={t("title")}>
         <p className="max-w-prose text-sm text-muted-foreground">{t("lead")}</p>
         <Loading className="flex flex-col gap-4">

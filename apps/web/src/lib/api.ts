@@ -27,6 +27,7 @@ import {
   readTeamDiscord,
   type TeamDiscord,
 } from "@/lib/team-discord";
+import { apiFilters } from "@/lib/team-rounds";
 
 export const SESSION_COOKIE = "untraded_session";
 
@@ -1455,25 +1456,11 @@ export async function getTeamRounds(
   slug: string,
   filters: RoundFilters,
   offset = 0,
+  limit = TEAM_ROUND_PAGE,
 ): Promise<TeamRoundList | null> {
-  const query = new URLSearchParams({
-    days: String(filters.days),
-    type: filters.type,
-    limit: String(TEAM_ROUND_PAGE),
-    offset: String(offset),
-  });
-  const asked = {
-    map: filters.map,
-    side: filters.side,
-    buy: filters.buy,
-    enemy_buy: filters.enemyBuy,
-    plant: filters.plant,
-    situation: filters.situation,
-    opening: filters.opening,
-    result: filters.result,
-    tag: filters.tag,
-  };
-  for (const [name, value] of Object.entries(asked)) if (value) query.set(name, value);
+  const query = apiFilters(filters);
+  query.set("limit", String(limit));
+  query.set("offset", String(offset));
   const [list, texts] = await Promise.all([
     apiGet<TeamRoundList>(`/teams/${encodeURIComponent(slug)}/rounds?${query}`),
     reviewTexts(slug),

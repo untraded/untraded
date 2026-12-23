@@ -2424,6 +2424,88 @@
     "openPlaylist": "Ouvrir la playlist",
     "playlistFull": "Une playlist a 100 rounds au plus, et ceux-ci n'y tiennent pas tous. Aucun n'a été ajouté."
   },
+  "teamOverlay": {
+    "view": "Façon de voir les rounds",
+    "list": "Liste",
+    "radar": "Radar",
+    "lead": "Les rounds filtrés d'une carte, tous au même instant. Clique un point ou choisis un round pour le faire ressortir, puis ouvre-le en 2D.",
+    "chooseMap": "Choisis une carte pour superposer ses rounds.",
+    "maps": "Cartes",
+    "noRadar": "Pas encore de radar pour cette carte.",
+    "loading": {
+      "one": "Chargement de {count} round…",
+      "other": "Chargement de {count} rounds…"
+    },
+    "failed": "Les rounds n'ont pas pu être chargés.",
+    "busy": "Le serveur prépare déjà d'autres rounds. Réessaie dans quelques secondes : ce qui est prêt est gardé.",
+    "retry": "Réessayer",
+    "noGraphics": "Ce navigateur ne peut pas afficher le radar : il lui faut WebGL. La liste des rounds marche quand même.",
+    "camp": "Positions affichées",
+    "camps": {
+      "us": "Nous",
+      "them": "Eux",
+      "both": "Les deux"
+    },
+    "level": "Étage",
+    "upper": "Haut",
+    "lower": "Bas",
+    "levelCount": {
+      "one": "{count} joueur",
+      "other": "{count} joueurs"
+    },
+    "anchor": "Depuis",
+    "anchors": {
+      "start": "Début du round",
+      "plant": "La pose"
+    },
+    "noPlants": "Aucun de ces rounds n'a de pose.",
+    "after": {
+      "start": "{time} après le début du round",
+      "plant": "{time} après la pose"
+    },
+    "clock": "{time} au chrono",
+    "bombClock": "bombe : {time}",
+    "play": "Lecture à 4×",
+    "pause": "Pause",
+    "timeline": "Instant affiché",
+    "underWay": "Encore en cours : {count} sur {total}",
+    "summary": "Positions affichées, {when} : {players} dans {rounds}. La liste des rounds suit.",
+    "players": {
+      "one": "{count} joueur",
+      "other": "{count} joueurs"
+    },
+    "rounds": {
+      "one": "{count} round",
+      "other": "{count} rounds"
+    },
+    "legend": {
+      "us": "plein : nous",
+      "them": "creux : eux",
+      "trail": "trait : les 5 dernières secondes"
+    },
+    "keys": "Espace : lecture ou pause. Flèches : ±1 s, avec Maj : ±5 s. Échap : plus aucun round choisi.",
+    "capped": "Les {limit} rounds les plus récents sur {total}. Ajoute un filtre pour voir les autres.",
+    "unavailable": {
+      "one": "{count} round n'a pas de vue 2D et n'est pas dessiné.",
+      "other": "{count} rounds n'ont pas de vue 2D et ne sont pas dessinés."
+    },
+    "noneDrawn": "Aucun de ces rounds n'a de vue 2D : il n'y a rien à superposer. Ils restent dans la liste.",
+    "withoutPlant": {
+      "one": "{count} round sans pose n'est pas dessiné.",
+      "other": "{count} rounds sans pose ne sont pas dessinés."
+    },
+    "bothSides": "Nos rounds CT et T sont mêlés. Ne garder que :",
+    "roundList": "Rounds",
+    "listKeys": "↑ ↓ pour parcourir",
+    "chosen": "Round choisi",
+    "none": "Clique un point du radar, ou un round de la liste.",
+    "facts": "score au début {score}, {side}, {result}",
+    "over": "Ce round est déjà fini à cet instant.",
+    "noPlant": "Ce round n'a pas de pose : il n'est pas dessiné ici.",
+    "openMoment": "Ouvrir ce moment",
+    "openRound": "Ouvrir le round",
+    "clear": "Ne plus choisir ce round"
+  },
   "install": {
     "menu": "Installer l'app",
     "manifestDescription": "Analyse et coaching CS2 ouverts : tes priorités après chaque session, prouvées par tes rounds.",

@@ -5,7 +5,7 @@
 // grenades in flight, deaths, the bomb and the players. Loaded on the client only, from the viewer:
 // it is only ever imported lazily, so PixiJS, imported here, comes in the same chunk, at once.
 
-import { Application, Assets, Container, Graphics, Sprite, Text, type Texture } from "pixi.js";
+import { Container, Graphics, Text } from "pixi.js";
 import {
   angleBetween,
   between,
@@ -18,27 +18,14 @@ import {
   type Level,
   levelOf,
   nearest,
-  RADAR_MAPS,
   type Replay,
   type ReplayPlayer,
-  radarSrc,
   SMOKE_RADIUS,
   sampleAt,
   sidesById,
-  TWO_LEVELS,
 } from "@/lib/replay";
-
-/** The theme's colours, as the page resolves them (see `readColors`). */
-export interface SceneColors {
-  radar: string;
-  foreground: string;
-  muted: string;
-  card: string;
-  ct: string;
-  t: string;
-  highlight: string;
-  loss: string;
-}
+import type { SceneColors } from "./colors";
+import { createCanvas, createRadar } from "./radar-layer";
 
 export interface SceneState {
   tick: number;
@@ -54,8 +41,6 @@ export interface Scene {
   destroy: () => void;
 }
 
-const LEVELS: readonly Level[] = ["upper", "lower"];
-
 /** Draws a round in `host`, a square `size` pixels wide. Rejects when WebGL is not available. */
 export async function createScene(
   host: HTMLElement,
@@ -63,55 +48,19 @@ export async function createScene(
   size: number,
   initial: SceneColors,
 ): Promise<Scene> {
-  const app = new Application();
-  await app.init({
-    width: size,
-    height: size,
-    backgroundAlpha: 0,
-    antialias: true,
-    autoDensity: true,
-    resolution: window.devicePixelRatio || 1,
-    preference: "webgl",
-  });
-  app.ticker.stop();
-  app.canvas.setAttribute("aria-hidden", "true");
-  app.canvas.style.display = "block";
-  app.canvas.style.width = "100%";
-  app.canvas.style.height = "100%";
-  host.appendChild(app.canvas);
+  const app = await createCanvas(host, size);
 
   let colors = initial;
   let scale = size / 1024;
   const frame: Frame = frameOf(replay);
   const two = hasLevels(replay);
 
-  // The radars: ours, white shapes tinted to the theme, one per level.
-  const radars: Partial<Record<Level, Sprite>> = {};
-  if (frame.radar && RADAR_MAPS.has(replay.map)) {
-    const load = async (level: Level) => {
-      const src = radarSrc(replay.map, level);
-      try {
-        const texture: Texture = await Assets.load({ src, data: { resolution: 2 } });
-        const sprite = new Sprite(texture);
-        sprite.width = 1024;
-        sprite.height = 1024;
-        radars[level] = sprite;
-      } catch {
-        // No radar: the round is drawn on the plain background.
-      }
-    };
-    await Promise.all([
-      load("upper"),
-      ...(two && TWO_LEVELS.has(replay.map) ? [load("lower")] : []),
-    ]);
-  }
-  const ground = new Container();
-  for (const sprite of Object.values(radars)) if (sprite) ground.addChild(sprite);
+  const radar = await createRadar(frame.radar ? replay.map : null, two);
   const zones = new Graphics();
   const marks = new Graphics();
   const bodies = new Graphics();
   const labels = new Container();
-  app.stage.addChild(ground, zones, marks, bodies, labels);
+  app.stage.addChild(radar.view, zones, marks, bodies, labels);
 
   const names = new Map<string, Text>();
   for (const player of replay.players) {
@@ -142,14 +91,7 @@ export async function createScene(
   let orderFocus: string | null = null;
 
   function draw({ tick, focus, level }: SceneState) {
-    ground.scale.set(scale);
-    for (const key of LEVELS) {
-      const sprite = radars[key];
-      if (!sprite) continue;
-      // Only the level shown: when its radar is missing, no radar rather than the other level's.
-      sprite.visible = !two || key === level;
-      sprite.tint = colors.radar;
-    }
+    radar.show({ scale, level, tint: colors.radar });
     const sample = sampleAt(replay.ticks, tick);
     const unit = frame.scale * scale;
     // What stands on the other level is drawn faded, as its players are (hollow).

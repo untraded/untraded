@@ -37,7 +37,7 @@ pnpm --filter @untraded/web dev    # http://localhost:3000, with the API on http
 | `/upload` | sending a demo (FACEIT, ESEA, a scrim, or a Premier match the bot missed), with what became of those of the last 30 days |
 | `/formulas`, `/formulas/{id}` | every metric's formula, from `docs/metrics/` (read at run time, shipped in the image), with the player's last value |
 | `/settings` | tone (coach or analyst), language, theme (system, light, dark), notifications (the app's on each device, the Discord bot's messages; `?discord=` how linking went), consent (read the text, change box 2, withdraw), codes (again when the collector fails), the browser extension's link, the level references (opt out), the habits' level, and erasure of the account |
-| `/teams/{slug}` | a team's space: its home, `/matches` (read from the team's side), `/stats`, `/rounds` (filtered by situation), `/review` (comments, tags, playlists), `/stratbook`, `/members`, `/roles`, `/upload` |
+| `/teams/{slug}` | a team's space: its home, `/matches` (read from the team's side), `/stats`, `/rounds` (filtered by situation: a list, or with `?view=radar` the rounds of one map laid over each other on its radar, at one instant), `/review` (comments, tags, playlists), `/stratbook`, `/members`, `/roles`, `/upload` |
 | `/join/{token}` | a team's invitation link |
 | `/admin`, `/admin/teams`, `/admin/health` | admins only: the teams (create, delete), every player, from invited to followed (invite, withdraw an invitation, pause, resume or remove a source, erase), and how the server is doing (database, jobs and the last failed ones, collection, backups, disk) |
 
@@ -50,7 +50,7 @@ pnpm --filter @untraded/web dev    # http://localhost:3000, with the API on http
 - **One origin.** The web relays `/api/*` to the API (`app/api/[...path]/route.ts`), redirects,
   cookies and streamed bodies included: the API's session cookie is the web's, and a reverse
   proxy only has to reach the web. The browser itself calls `/api` for the sign-in, the upload
-  (`POST /api/uploads`) and the round replays. Run the API with `UNTRADED_PUBLIC_URL=<site>/api`
+  (`POST /api/uploads`), the round replays and a team's rounds on the radar. Run the API with `UNTRADED_PUBLIC_URL=<site>/api`
   and `UNTRADED_WEB_URL=<site>` (locally `http://localhost:3000/api` and
   `http://localhost:3000`). Behind a proxy, send `/api/uploads` to the API directly: see
   `docs/self-hosting.md`.
@@ -100,6 +100,11 @@ Uploads: `/api/mock/uploads/<refusal>` sets why a new demo would be refused (`of
 `consent`, `quota`, `busy`, or `none`). A demo sent is processed for 20 seconds, then its file
 name decides what became of it: `notademo`, `corrupt`, `compet` (Competitive), `notme` (the
 player is not in it) or `broken` (parsing failed); any other name becomes a match.
+
+A team's rounds on the radar: `/api/mock/overlay/<state>` sets what comes back: `on` (each round as the
+viewer replays it), `varied` (no two rounds alike), `many` (over 100 on a map), `partial` (some without
+a replay), `none`, `slow`, `busy` or `failed`. The mock only has Cache's positions, so every map but Nuke is
+drawn on Cache's radar.
 
 `pnpm test` covers the formatting, the language choice, onboarding, uploads, the notifications, the replay and
 win-probability helpers; `pnpm build` checks every page.

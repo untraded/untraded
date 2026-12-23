@@ -22,6 +22,7 @@ import type { OpenedMoment } from "@/lib/proof-nav";
 export type RoundQuery = {
   t?: string;
   e?: string;
+  at?: string;
   player?: string;
   p?: string;
   s?: string;
@@ -37,12 +38,13 @@ export function roundNumber(raw: string): number | null {
   return Number.isInteger(number) && number >= 0 ? number : null;
 }
 
+const tickParam = (raw: string | undefined) =>
+  raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : null;
+
 /** The moment to review the address names (`?t=`, `?e=`), or `null` for a round opened as such. */
 export function openedMoment(query: RoundQuery): Omit<OpenedMoment, "matchId" | "round"> | null {
-  const tick = (raw: string | undefined) =>
-    raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : null;
-  const start = tick(query.t);
-  return start === null ? null : { tick: start, event: tick(query.e) };
+  const start = tickParam(query.t);
+  return start === null ? null : { tick: start, event: tickParam(query.e) };
 }
 
 /** The rule of the finding the moment is evidence for (`?p=`), or `null` when it cannot be one. */
@@ -81,7 +83,8 @@ export interface ProofNav {
 /**
  * One round, replayed from above (`?t=` the tick it opens on, `?player=` the player highlighted,
  * by default the signed-in one). The rounds to review of a report open it 5 s before their event,
- * with `?e=` the event's tick and `?p=` the rule of the priority they are evidence for. With
+ * with `?e=` the event's tick and `?p=` the rule of the priority they are evidence for. `?at=` only
+ * opens it at a tick, as from a team's radar: nothing there is a moment to review. With
  * `proof`, the bar says which proof of the priority this is and leads to the others.
  *
  * The context bar says the round (its number, its result, its match) and leads to the rounds
@@ -140,6 +143,7 @@ export async function RoundView({
   const opened = openedMoment(query);
   const start = opened?.tick ?? null;
   const event = opened?.event ?? null;
+  const at = opened ? null : tickParam(query.at);
   const focus = query.player && STEAM_ID.test(query.player) ? query.player : me.steam_id;
   const focusName =
     match.players.find((p) => p.steam_id === focus)?.name ??
@@ -335,12 +339,13 @@ export async function RoundView({
         )}
         <ReplayViewer
           // Two proofs may be in the same round: each opens afresh, on its own moment.
-          key={`${match.id}-${number}-${start}-${event}`}
+          key={`${match.id}-${number}-${start}-${event}-${at}`}
           matchId={match.id}
           round={number}
           map={match.map}
           start={start}
           moment={event}
+          at={at}
           focus={focus}
           watch={watch}
           proof={proof !== null}

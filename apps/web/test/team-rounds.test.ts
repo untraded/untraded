@@ -5,6 +5,7 @@ import type { BuyRow, BuyType, RoundFilters, TeamRoundList } from "@/lib/api";
 import { shownText, translateRounds } from "@/lib/demo-review";
 import {
   activeFilters,
+  apiFilters,
   BUYS,
   countedIn,
   crossedBuys,
@@ -13,6 +14,7 @@ import {
   roundOfKey,
   roundsHref,
   SITUATIONS,
+  viewOf,
   without,
 } from "@/lib/team-rounds";
 
@@ -77,6 +79,22 @@ describe("team rounds filters", () => {
     // An address with a name twice gives an array.
     const twice = { side: ["T", "CT"], tag: ["a", "b"] } as unknown as { side: string };
     expect(roundFiltersOf(twice)).toEqual(NONE);
+  });
+
+  it("keeps the view beside the filters, the list left out", () => {
+    expect(roundsHref("north-wind", NONE, "list")).toBe("/teams/north-wind/rounds");
+    const href = roundsHref("north-wind", without(EVERY, "side"), "radar");
+    const query = Object.fromEntries(new URL(href, "http://x").searchParams);
+    expect(viewOf(query)).toBe("radar");
+    expect(roundFiltersOf(query)).toEqual({ ...EVERY, side: null });
+    for (const view of [undefined, "", "list", "RADAR", ["radar", "radar"]]) {
+      expect(viewOf({ view } as { view?: string })).toBe("list");
+    }
+  });
+
+  it("asks the API for every filter, the period and the type always", () => {
+    expect(apiFilters(NONE).toString()).toBe("days=30&type=all");
+    expect(roundFiltersOf(Object.fromEntries(apiFilters(EVERY)))).toEqual(EVERY);
   });
 
   it("takes one filter off, the period staying", () => {

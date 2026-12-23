@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { getLocale, getTranslations } from "next-intl/server";
+import { getLocale, getMessages, getTimeZone, getTranslations } from "next-intl/server";
 import { Pager } from "@/components/pager";
 import {
   type FilterField,
@@ -12,7 +12,9 @@ import {
   RoundFilters,
 } from "@/components/teams/round-filters";
 import { RoundHeads, RoundRow } from "@/components/teams/round-list";
+import { type OverlayLabels, RoundOverlay } from "@/components/teams/round-overlay";
 import { RoundSelection } from "@/components/teams/round-selection";
+import { buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
 import {
@@ -23,21 +25,27 @@ import {
   getTeam,
   getTeamRounds,
   TEAM_ROUND_PAGE,
+  type TeamRoundList,
 } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { mapName, number } from "@/lib/format";
 import { offsetParam } from "@/lib/paging";
+import { RADAR_MAPS } from "@/lib/replay";
 import { REVIEW_ERRORS, type ReviewError } from "@/lib/review";
+import { openingAnchor, overlayPath } from "@/lib/team-overlay";
 import {
   activeFilters,
   BUYS,
   OUTCOMES,
   PLANTS,
   type RoundsQuery,
+  type RoundsView,
   roundFiltersOf,
   roundKey,
   roundsHref,
   SIDES,
   SITUATIONS,
+  viewOf,
   without,
 } from "@/lib/team-rounds";
 import { DEFAULT_DAYS, PERIODS, TYPES } from "@/lib/team-stats";
@@ -58,7 +66,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 /**
  * The team's rounds over its matches: the ones a coach looks for, by situation, to replay in 2D
  * and gather in a playlist. The filters are the page's address, so a search can be shared, and
- * every number of the Stats page that counts rounds opens on its own. A role that does not read
+ * every number of the Stats page that counts rounds opens on its own. The rounds are listed, or
+ * those of one map laid over each other on its radar (`view=radar`, same filters). A role that does not read
  * the team's matches gets the 404 page; ticking rounds is for those who manage the review.
  */
 export default async function TeamRoundsPage({ params, searchParams }: Params) {
@@ -66,21 +75,25 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
   if (!validTeamParam(slug)) notFound();
   const query = await searchParams;
   const filters = roundFiltersOf(query);
-  const offset = Math.min(offsetParam(query.offset), MAX_OFFSET);
+  const view = viewOf(query);
+  const radar = view === "radar";
+  const offset = radar ? 0 : Math.min(offsetParam(query.offset), MAX_OFFSET);
   const [me, team] = await Promise.all([getMe(), getTeam(slug)]);
   if (!me || !team) redirect("/");
   if (!readsMatches(team.my_role.permissions)) notFound();
-  const [list, tags, t, stats, review, locale] = await Promise.all([
-    getTeamRounds(team.slug, filters, offset),
+  const [list, tags, t, overlay, stats, review, locale] = await Promise.all([
+    // The radar asks for its rounds itself: only the totals are read here.
+    getTeamRounds(team.slug, filters, offset, radar ? 1 : TEAM_ROUND_PAGE),
     findTagChoices(team.slug),
     getTranslations("teamRounds"),
+    getTranslations("teamOverlay"),
     getTranslations("teamStats"),
     getTranslations("teamReview"),
     getLocale() as Promise<Locale>,
   ]);
   if (!list) redirect("/");
   const manager = me.demo !== true && list.permissions.manage;
-  const manage = manager && list.items.length > 0;
+  const manage = manager && !radar && list.items.length > 0;
   const playlists = manage ? ((await getPlaylists(team.slug)) ?? []) : [];
 
   const buys = BUYS.map((b) => ({ value: b, label: stats(`buys.${b}`) }));
@@ -180,13 +193,35 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
   );
   return (
     <>
-      <h1 className="mb-5 text-2xl font-semibold break-words md:text-[1.75rem]">{t("title")}</h1>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h1 className="text-2xl font-semibold break-words md:text-[1.75rem]">{t("title")}</h1>
+        <nav
+          aria-label={overlay("view")}
+          className="inline-flex shrink-0 overflow-hidden rounded-sm border border-border bg-card"
+        >
+          {(["list", "radar"] as const).map((v) => (
+            <Link
+              key={v}
+              href={roundsHref(team.slug, filters, v)}
+              scroll={false}
+              aria-current={v === view ? "page" : undefined}
+              className={cn(
+                "flex h-9 items-center border-l border-border px-3.5 text-sm first:border-l-0 hover:bg-muted focus-visible:outline-offset-[-2px] md:h-8",
+                v === view && "bg-highlight-soft font-semibold hover:bg-highlight-soft",
+              )}
+            >
+              {overlay(v)}
+            </Link>
+          ))}
+        </nav>
+      </div>
       <section className="flex flex-col gap-4" aria-label={t("title")}>
         <p className="max-w-prose text-sm text-muted-foreground">
-          {manager ? t("leadManage") : t("lead")}
+          {radar ? overlay("lead") : manager ? t("leadManage") : t("lead")}
         </p>
         <RoundFilters
           action={teamHref(team.slug, "rounds")}
+          keep={radar ? { view } : undefined}
           fields={[
             fields.days,
             fields.type,
@@ -216,7 +251,7 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
               return (
                 <li key={key}>
                   <Link
-                    href={roundsHref(team.slug, without(filters, key))}
+                    href={roundsHref(team.slug, without(filters, key), view)}
                     scroll={false}
                     aria-label={t("removeFilter", { label, value: chosen })}
                     className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-highlight bg-highlight-soft px-2.5 text-[0.8125rem] hover:border-foreground"
@@ -231,7 +266,7 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
             {active.length > 1 && (
               <li>
                 <Link
-                  href={roundsHref(team.slug, { days: filters.days })}
+                  href={roundsHref(team.slug, { days: filters.days }, view)}
                   scroll={false}
                   className="px-1 text-[0.8125rem] text-link underline underline-offset-3"
                 >
@@ -262,6 +297,8 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
           <p className="max-w-prose rounded-lg border border-dashed border-border px-3.5 py-3 text-sm text-muted-foreground">
             {list.total > 0 ? t("beyond") : active.length > 0 ? t("emptyFilters") : stats("empty")}
           </p>
+        ) : radar ? (
+          <RadarView slug={team.slug} filters={filters} list={list} />
         ) : (
           <Panel
             title={t("title")}
@@ -312,23 +349,98 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
             )}
           </Panel>
         )}
-        <Pager
-          page={{
-            items: list.items,
-            more: to < list.total,
-            range: list.items.length > 0 ? { from, to } : null,
-            beyond: offset > 0 && list.items.length === 0,
-          }}
-          base={base}
-          offset={offset}
-          size={TEAM_ROUND_PAGE}
-          label={t("pages")}
-          newer={t("previousPage")}
-          older={t("nextPage")}
-          range={list.items.length > 0 ? t("range", { from, to, total: list.total }) : null}
-        />
+        {!radar && (
+          <Pager
+            page={{
+              items: list.items,
+              more: to < list.total,
+              range: list.items.length > 0 ? { from, to } : null,
+              beyond: offset > 0 && list.items.length === 0,
+            }}
+            base={base}
+            offset={offset}
+            size={TEAM_ROUND_PAGE}
+            label={t("pages")}
+            newer={t("previousPage")}
+            older={t("nextPage")}
+            range={list.items.length > 0 ? t("range", { from, to, total: list.total }) : null}
+          />
+        )}
       </section>
     </>
+  );
+}
+
+/** The most rounds the API lays over each other. */
+const MAX_OVERLAY = 100;
+
+/** The rounds on their map's radar. The positions only make sense on one map: without one in the
+ * filters, the team's only map, else a map to choose. */
+async function RadarView({
+  slug,
+  filters,
+  list,
+}: {
+  slug: string;
+  filters: Filters;
+  list: TeamRoundList;
+}) {
+  const [t, rounds, s, messages, locale, timeZone] = await Promise.all([
+    getTranslations("teamOverlay"),
+    getTranslations("teamRounds"),
+    getTranslations("sessions"),
+    getMessages(),
+    getLocale() as Promise<Locale>,
+    getTimeZone(),
+  ]);
+  const view: RoundsView = "radar";
+  const map = filters.map ?? (list.maps.length === 1 ? (list.maps[0] ?? null) : null);
+  const drawn = list.maps.filter((m) => RADAR_MAPS.has(m));
+  if (map === null && drawn.length > 0) {
+    return (
+      <Panel title={t("chooseMap")}>
+        <ul aria-label={t("maps")} className="flex flex-wrap gap-2">
+          {drawn.map((m) => (
+            <li key={m}>
+              <Link
+                href={roundsHref(slug, { ...filters, map: m }, view)}
+                scroll={false}
+                className={cn(buttonVariants({ variant: "outline" }))}
+              >
+                {mapName(m)}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    );
+  }
+  if (map === null || !RADAR_MAPS.has(map)) {
+    return (
+      <p className="max-w-prose rounded-lg border border-dashed border-border px-3.5 py-3 text-sm text-muted-foreground">
+        {t("noRadar")}
+      </p>
+    );
+  }
+  const side = (value: "CT" | "T") => roundsHref(slug, { ...filters, side: value }, view);
+  return (
+    <RoundOverlay
+      slug={slug}
+      map={map}
+      path={overlayPath(slug, map, filters)}
+      expected={Math.min(list.total, MAX_OVERLAY)}
+      opens={openingAnchor(filters)}
+      sides={filters.side === null ? { CT: side("CT"), T: side("T") } : null}
+      labels={messages.teamOverlay as OverlayLabels}
+      words={{
+        won: { letter: s("resultShort.win"), name: rounds("results.won") },
+        lost: { letter: s("resultShort.loss"), name: rounds("results.lost") },
+        round: rounds("round"),
+        scoreAtStart: rounds("scoreAtStart"),
+      }}
+      locale={locale}
+      timeZone={timeZone}
+    />
   );
 }
 
