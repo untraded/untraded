@@ -101,7 +101,11 @@ export function bandEnds(low: number, high: number, locale: Locale): { low: stri
   return { low: number(low, locale, 0), high: number(Math.max(low, high - 1), locale, 0) };
 }
 
-/** A habit's value (or its band's median) as its unit reads: a share in whole %, a sum in $. */
+/** A unit of the game is an inch. */
+const METRES_PER_UNIT = 0.0254;
+
+/** A habit's value (or its band's median) as its unit reads: a share in whole %, a sum in $, a
+ * distance in metres. */
 export function habitValue(value: number | null, unit: Habit["unit"], locale: Locale): string {
   if (value === null || !Number.isFinite(value)) return number(null, locale);
   switch (unit) {
@@ -115,6 +119,8 @@ export function habitValue(value: number | null, unit: Habit["unit"], locale: Lo
       return `${number(value, locale, 1)} s`;
     case "dollars":
       return `${number(value, locale, 0)} $`;
+    case "units":
+      return `${number(value * METRES_PER_UNIT, locale, 1)} m`;
     default:
       return number(value, locale, 0);
   }

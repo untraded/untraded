@@ -38,7 +38,7 @@ const fill = (template: string, values: Record<string, string>) =>
   template.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? "");
 
 /** The drawing's height, in px; its width follows the timeline above it. */
-const HEIGHT = 96;
+const HEIGHT = 80;
 
 /** A tick's place along the drawing, in % of the round. */
 const shareOf = (replay: Replay, t: number) =>

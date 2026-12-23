@@ -146,14 +146,16 @@ export function roundHref(
 }
 
 /** The 2D viewer on a moment to review: opened at `tick` (before the event), the event at `event`,
- * and the priority's `rule`, which the round's banner names. */
+ * and the priority's `rule`, which the round's banner names. `session`: the report it comes from,
+ * whose other proofs the viewer then leads to; without it, the viewer looks for the match's. */
 export function momentHref(
   matchId: string,
   round: number,
-  moment: { tick: number; event: number; rule: string },
+  moment: { tick: number; event: number; rule: string; session?: string | null },
 ): string {
   const query = `t=${moment.tick}&e=${moment.event}&p=${encodeURIComponent(moment.rule)}`;
-  return `${roundHref(matchId, round)}?${query}`;
+  const session = moment.session ? `&s=${encodeURIComponent(moment.session)}` : "";
+  return `${roundHref(matchId, round)}?${query}${session}`;
 }
 
 /** An address, without the punctuation that may close it (`url: …`, `'url'`, `(url)`). */

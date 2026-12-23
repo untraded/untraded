@@ -407,19 +407,32 @@ export function killStory(
   if (kill.attacker !== null && kill.attacker === kill.victim) {
     return { kind: "suicide", grenade: /grenade|inferno|molotov/.test(kill.weapon) };
   }
-  const bomb = kill.weapon === "planted_c4" || weaponKind(kill.weapon) === "c4";
+  const bomb = weaponKind(kill.weapon) === "c4";
   if (kill.attacker === null || kill.weapon === "world" || bomb) {
     return { kind: "dies", cause: bomb ? "bomb" : "world" };
   }
   return { kind: kill.attacker === focus ? "kills" : "killed" };
 }
 
-/** A weapon as the viewer names it: every knife is a knife, the bomb is C4. */
-export function weaponKind(name: string | null | undefined): "knife" | "c4" | null {
+/** The weapons the viewer names in the player's language; the guns keep their own name. */
+export type WeaponKind = "knife" | "c4" | GrenadeType;
+
+const WEAPON_KINDS: [RegExp, WeaponKind][] = [
+  [/knife|bayonet|karambit|dagger/i, "knife"],
+  [/^c4|c4 explosive|planted_c4/i, "c4"],
+  [/^flashbang/i, "flash"],
+  [/^smoke/i, "smoke"],
+  [/^high explosive|^hegrenade/i, "he"],
+  [/^inc(endiary |)grenade/i, "incendiary"],
+  // A fire's kills are the game's "inferno", whoever threw it.
+  [/^molotov|^inferno/i, "molotov"],
+  [/^decoy/i, "decoy"],
+];
+
+/** A weapon in hand (`Smoke Grenade`) or of a kill (`hegrenade`), when it is not a gun. */
+export function weaponKind(name: string | null | undefined): WeaponKind | null {
   if (!name) return null;
-  if (/knife|bayonet|karambit|dagger/i.test(name)) return "knife";
-  if (/^c4|c4 explosive/i.test(name)) return "c4";
-  return null;
+  return WEAPON_KINDS.find(([pattern]) => pattern.test(name))?.[1] ?? null;
 }
 
 /** Kill weapons come with their internal names (`ak47`): the usual ones, as players say them. */
@@ -458,13 +471,16 @@ const KILL_WEAPONS: Record<string, string> = {
   negev: "Negev",
   g3sg1: "G3SG1",
   scar20: "SCAR-20",
-  hegrenade: "HE",
-  inferno: "Molotov",
   taser: "Zeus x27",
 };
 
-/** A kill's weapon, readable; `null` for a knife (the viewer says "knife" in the user's language). */
-export function killWeapon(name: string): string | null {
-  if (weaponKind(name) === "knife") return null;
-  return KILL_WEAPONS[name] ?? name;
+/** A weapon as the viewer writes it, in hand or of a kill; `null` for none, or for the map's own
+ * kills (a fall). */
+export function weaponName(
+  name: string | null | undefined,
+  labels: Record<WeaponKind, string>,
+): string | null {
+  if (!name || name === "world") return null;
+  const kind = weaponKind(name);
+  return kind ? labels[kind] : (KILL_WEAPONS[name] ?? name);
 }

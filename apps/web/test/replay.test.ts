@@ -20,6 +20,7 @@ import {
   sidesById,
   startTick,
   weaponKind,
+  weaponName,
 } from "../src/lib/replay";
 
 const NUKE = { pos_x: -3453, pos_y: 2887, scale: 7, lower_below: -495 };
@@ -114,6 +115,32 @@ describe("replay", () => {
     expect(weaponKind("knife_t")).toBe("knife");
     expect(weaponKind("C4 Explosive")).toBe("c4");
     expect(weaponKind("AK-47")).toBeNull();
+  });
+
+  it("names a weapon the same in hand and of a kill, a gun by its own name", () => {
+    const labels = {
+      knife: "Couteau",
+      c4: "C4",
+      flash: "Flash",
+      smoke: "Smoke",
+      he: "HE",
+      molotov: "Molotov",
+      incendiary: "Incendiaire",
+      decoy: "Leurre",
+    };
+    const names = (...raw: (string | null)[]) => raw.map((name) => weaponName(name, labels));
+    expect(names("knife", "Karambit")).toEqual(["Couteau", "Couteau"]);
+    expect(names("High Explosive Grenade", "hegrenade")).toEqual(["HE", "HE"]);
+    expect(names("Molotov", "molotov", "inferno")).toEqual(["Molotov", "Molotov", "Molotov"]);
+    expect(names("Incendiary Grenade", "incgrenade")).toEqual(["Incendiaire", "Incendiaire"]);
+    expect(names("Flashbang", "Smoke Grenade", "Decoy Grenade")).toEqual([
+      "Flash",
+      "Smoke",
+      "Leurre",
+    ]);
+    expect(names("C4 Explosive", "planted_c4")).toEqual(["C4", "C4"]);
+    expect(names("AK-47", "ak47", "new_gun")).toEqual(["AK-47", "AK-47", "new_gun"]);
+    expect(names(null, "", "world")).toEqual([null, null, null]);
   });
 
   it("finds the level a player stands on, from their last known height", () => {

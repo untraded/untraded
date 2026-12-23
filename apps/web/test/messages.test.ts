@@ -23,6 +23,16 @@ describe("messages", () => {
   const en = flatten(english);
   const fr = flatten(french);
 
+  it("give every advice rule its question to watch a moment with", () => {
+    const rules = (found: Map<string, string[]>, path: RegExp) =>
+      [...found.keys()].flatMap((key) => path.exec(key)?.[1] ?? []).sort();
+    for (const messages of [en, fr]) {
+      const known = rules(messages, /^advice\.rules\.(.+)\.label$/);
+      expect(known.length).toBeGreaterThan(0);
+      expect(rules(messages, /^viewer\.watch\.rules\.(.+)$/)).toEqual(known);
+    }
+  });
+
   it("have the same keys in both languages", () => {
     expect([...fr.keys()].sort()).toEqual([...en.keys()].sort());
   });

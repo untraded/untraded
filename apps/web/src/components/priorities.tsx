@@ -194,6 +194,7 @@ async function Priority({
                 events={events}
                 match={matches.get(matchId)}
                 rule={item.rule_id}
+                sessionId={sessionId}
               />
             ))}
           </div>
@@ -244,11 +245,14 @@ async function Evidence({
   events,
   match,
   rule,
+  sessionId,
 }: {
   events: AdviceEvent[];
   match: MatchDetail | undefined;
   /** The priority's rule: the viewer says what the moment is evidence for. */
   rule: string;
+  /** The report's session: the viewer leads from one of its proofs to the next. */
+  sessionId: string;
 }) {
   const t = await getTranslations("advice");
   // A rule can flag several moments in one round (two teammates untraded, two team flashes):
@@ -262,7 +266,12 @@ async function Evidence({
   // The 2D viewer opens on the moment (5 s before the event), when the match can be loaded.
   const viewer = (event: AdviceEvent, round: number) =>
     match
-      ? momentHref(event.match_id, round, { tick: event.goto_tick, event: event.tick, rule })
+      ? momentHref(event.match_id, round, {
+          tick: event.goto_tick,
+          event: event.tick,
+          rule,
+          session: sessionId,
+        })
       : undefined;
   const mark = (moments: AdviceEvent[], round: number, side: string, won: boolean | null) => ({
     label:

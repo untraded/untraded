@@ -212,6 +212,12 @@
       scroll-padding-top: 5rem;
     }
   }
+  /* Nor may the viewer's controls, glued above a phone's tabs. */
+  @media (width < 48rem) {
+    html:has([data-playback]) {
+      scroll-padding-bottom: 14rem;
+    }
+  }
   /* The skip link's target takes focus without drawing a ring around the whole page. */
   #content:focus {
     outline: none;

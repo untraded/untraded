@@ -24,7 +24,6 @@ import {
   clockText,
   hasLevels,
   killStory,
-  killWeapon,
   type Level,
   levelAt,
   momentKill,
@@ -38,8 +37,10 @@ import {
   sampleAt,
   startTick,
   TWO_LEVELS,
-  weaponKind,
+  type WeaponKind,
+  weaponName,
 } from "@/lib/replay";
+import { VIEWER_COLUMNS } from "./layout";
 import type { ViewerComment, ViewerReview } from "./review-panel";
 import type { Scene, SceneColors } from "./scene";
 import { WinProbChart, type WinProbLabels } from "./winprob-chart";
@@ -68,8 +69,9 @@ export interface ViewerLabels {
   noKills: string;
   headshot: string;
   world: string;
-  knife: string;
-  c4: string;
+  weapons: Record<WeaponKind, string>;
+  /** Over the question the moment is to be watched with. */
+  watch: string;
   keys: string;
   legendKill: string;
   legendBomb: string;
@@ -238,7 +240,7 @@ const SpeedButtons = memo(function SpeedButtons({
 }) {
   const format = useMemo(() => new Intl.NumberFormat(locale), [locale]);
   return (
-    <fieldset className="col-start-2 row-start-1 m-0 inline-flex justify-self-end rounded-md border border-border bg-card p-0.5 sm:col-start-3">
+    <fieldset className="m-0 inline-flex rounded-md border border-border bg-card p-0.5">
       <legend className="sr-only">{label}</legend>
       {SPEEDS.map((value) => (
         <button
@@ -257,7 +259,9 @@ const SpeedButtons = memo(function SpeedButtons({
 
 /**
  * Replays a round from above: the radar, the players, grenades and bomb, with a timeline, speeds,
- * levels, the teams and the kill feed. Opens on `start` (a tick) with `focus` highlighted. On a
+ * levels, the kill feed and the teams. Opens on `start` (a tick) with `focus` highlighted; `watch`
+ * is the question to watch a moment to review with. As one of a finding's proofs (`proof`), the
+ * page's main action is the next one: the viewer's own buttons are then quiet. On a
  * team's pages, `review` adds the team's comments: marks under the timeline, a panel beside the
  * map, and the form to comment at the current instant.
  */
@@ -270,6 +274,8 @@ export function ReplayViewer({
   focus,
   labels,
   locale,
+  watch = null,
+  proof = false,
   review = null,
 }: {
   matchId: string;
@@ -282,6 +288,8 @@ export function ReplayViewer({
   focus: string | null;
   labels: ViewerLabels;
   locale: string;
+  watch?: string | null;
+  proof?: boolean;
   review?: ViewerReview | null;
 }) {
   const [replay, setReplay] = useState<Replay | null>(null);
@@ -300,6 +308,7 @@ export function ReplayViewer({
   const viewRef = useRef<{ focus: string | null; level: Level }>({ focus, level: "upper" });
   const headRef = useRef<HTMLSpanElement>(null);
   const doneRef = useRef<HTMLSpanElement>(null);
+  const feedRef = useRef<HTMLDivElement>(null);
   /** Where "Play the moment" pauses: a little after the moment, so it is seen, then still. */
   const stopRef = useRef<number | null>(null);
   /** Asks the scene for a frame: a redraw when paused, the loop's start when playing. */
@@ -527,6 +536,13 @@ export function ReplayViewer({
     setPlaying(true);
   }
 
+  // The kills so far, the last one in view: the list scrolls when a round has many.
+  const killed = replay?.kills.filter((kill) => kill.tick <= tick) ?? [];
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new kill is what scrolls the list
+  useEffect(() => {
+    if (feedRef.current) feedRef.current.scrollTop = feedRef.current.scrollHeight;
+  }, [killed.length]);
+
   if (problem) {
     const alert = (
       <p role="alert" className="rounded-lg border border-border bg-card px-4 py-3 text-sm">
@@ -544,18 +560,15 @@ export function ReplayViewer({
   }
 
   const now = replay ? clock(replay, tick) : null;
-  const weapon = (index: number | null) => {
-    const name = index === null ? null : (replay?.weapons[index] ?? null);
-    const kind = weaponKind(name);
-    return kind === "knife" ? labels.knife : kind === "c4" ? labels.c4 : (name ?? "–");
-  };
+  const weapon = (index: number | null) =>
+    weaponName(index === null ? null : replay?.weapons[index], labels.weapons) ?? "–";
   /** A kill in words: who killed whom with what, or how the player died. */
   const killText = (kill: NonNullable<typeof focusKill>) => {
     const story = killStory(kill, focus);
     const values = {
       attacker: name(kill.attacker),
       victim: name(kill.victim),
-      weapon: killWeapon(kill.weapon) ?? labels.knife,
+      weapon: weaponName(kill.weapon, labels.weapons) ?? "–",
     };
     if (story.kind === "dies")
       return fill(labels.momentDies, {
@@ -606,146 +619,167 @@ export function ReplayViewer({
     seek(replay.start_tick + share * (replay.end_tick - replay.start_tick));
   }
 
+  // The map, what plays it and the curve stand in one card, the round told beside it. On a phone
+  // they come apart: what plays the round stays glued above the tabs, whatever is on screen.
   return (
-    // On a computer the map is as tall as the window allows, so the controls stay in view.
-    <div className="grid gap-3.5 lg:grid-cols-[minmax(0,calc(100dvh-12rem))_18.5rem] lg:items-start">
+    // On a computer the map is as tall as leaves the controls and the curve in view under it.
+    <div className={VIEWER_COLUMNS}>
       <span ref={probe} aria-hidden="true" className="hidden" />
       <section
         aria-label={labels.canvas}
         onKeyDown={onKey}
-        className="overflow-hidden rounded-lg border border-border bg-card"
+        className="contents md:block md:overflow-hidden md:rounded-lg md:border md:border-border md:bg-card"
       >
-        <div className="relative aspect-square w-full bg-muted">
-          <div ref={host} className="absolute inset-0" role="img" aria-label={labels.canvas} />
-          {!replay && (
-            <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">
-              {labels.loading}
-            </p>
-          )}
-          {replay && now && (
-            <p
-              aria-live="off"
-              className={cn(
-                "absolute top-2.5 left-2.5 rounded-md border border-border bg-card px-2.5 py-0.5 font-mono text-sm font-semibold tabular-nums",
-                now.kind === "bomb" && "text-loss",
-              )}
-            >
-              {clockText(now.seconds)}
-              {now.kind !== "round" && (
-                <span className="ml-1.5 font-sans text-xs font-medium text-muted-foreground">
-                  {now.kind === "bomb" ? labels.bomb : labels.freeze}
-                </span>
-              )}
-            </p>
-          )}
-          {replay && hasLevels(replay) && (
-            <fieldset className="absolute top-2.5 right-2.5 m-0 inline-flex rounded-md border border-border bg-card p-0.5">
-              <legend className="sr-only">{labels.level}</legend>
-              {(["upper", "lower"] as const).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={level === value}
-                  onClick={() => setChosenLevel(value)}
-                  className="h-6 rounded-sm px-2.5 text-xs text-muted-foreground aria-pressed:bg-highlight-soft aria-pressed:font-semibold aria-pressed:text-foreground"
-                >
-                  {labels[value]}
-                </button>
-              ))}
-            </fieldset>
-          )}
-          {replay && !replay.radar && (
-            <p className="absolute bottom-2 left-2.5 text-xs text-muted-foreground">
-              {labels.noRadar}
-            </p>
-          )}
+        <div className="bg-muted max-md:order-1 max-md:overflow-hidden max-md:rounded-lg max-md:border max-md:border-border">
+          <div className="relative mx-auto aspect-square w-full md:max-lg:max-w-(--map)">
+            <div ref={host} className="absolute inset-0" role="img" aria-label={labels.canvas} />
+            {!replay && (
+              <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">
+                {labels.loading}
+              </p>
+            )}
+            {replay && now && (
+              <p
+                aria-live="off"
+                className={cn(
+                  "absolute top-2.5 left-2.5 rounded-md border border-border bg-card px-2.5 py-0.5 font-mono text-sm font-semibold tabular-nums",
+                  now.kind === "bomb" && "text-loss",
+                )}
+              >
+                {clockText(now.seconds)}
+                {now.kind !== "round" && (
+                  <span className="ml-1.5 font-sans text-xs font-medium text-muted-foreground">
+                    {now.kind === "bomb" ? labels.bomb : labels.freeze}
+                  </span>
+                )}
+              </p>
+            )}
+            {replay && hasLevels(replay) && (
+              <fieldset className="absolute top-2.5 right-2.5 m-0 inline-flex rounded-md border border-border bg-card p-0.5">
+                <legend className="sr-only">{labels.level}</legend>
+                {(["upper", "lower"] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={level === value}
+                    onClick={() => setChosenLevel(value)}
+                    className="h-6 rounded-sm px-2.5 text-xs text-muted-foreground aria-pressed:bg-highlight-soft aria-pressed:font-semibold aria-pressed:text-foreground"
+                  >
+                    {labels[value]}
+                  </button>
+                ))}
+              </fieldset>
+            )}
+            {replay && !replay.radar && (
+              <p className="absolute bottom-2 left-2.5 text-xs text-muted-foreground">
+                {labels.noRadar}
+              </p>
+            )}
+          </div>
         </div>
         {replay && (
           <>
-            {momentText && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border bg-highlight-soft px-3 py-2 text-sm">
-                <Button size="sm" className="gap-1.5" onClick={playMoment}>
-                  <Play aria-hidden="true" />
-                  {labels.playMoment}
-                </Button>
-                <span className="inline-flex items-center gap-2">
-                  <i aria-hidden="true" className="size-2 shrink-0 rounded-full bg-highlight" />
-                  <span className="tabular-nums">{momentText}</span>
-                </span>
+            <div
+              data-playback
+              className="border-t border-border bg-card max-md:sticky max-md:bottom-[calc(3.1875rem+env(safe-area-inset-bottom))] max-md:z-[5] max-md:order-last max-md:-mx-4 max-md:group-has-[[data-install-strip]]/shell:bottom-[calc(6.75rem+env(safe-area-inset-bottom))]"
+            >
+              {momentText && (
+                <div className="flex items-center gap-x-3 border-b border-border bg-highlight-soft px-3 py-1.5 text-[0.8125rem] sm:text-sm">
+                  <Button
+                    size="sm"
+                    variant={proof ? "outline" : "default"}
+                    className="gap-1.5"
+                    onClick={playMoment}
+                  >
+                    <Play aria-hidden="true" />
+                    {labels.playMoment}
+                  </Button>
+                  <span className="inline-flex min-w-0 items-center gap-2 leading-tight">
+                    <i aria-hidden="true" className="size-2 shrink-0 rounded-full bg-highlight" />
+                    <span className="tabular-nums">{momentText}</span>
+                  </span>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-3 px-3 pt-2">
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label={labels.back}
+                    title={labels.back}
+                    onClick={() => seek(tickRef.current - 5 * replay.tickrate)}
+                  >
+                    <RotateCcw aria-hidden="true" />
+                  </Button>
+                  <Button
+                    size="icon-sm"
+                    variant={proof ? "outline" : "default"}
+                    aria-label={playing ? labels.pause : labels.play}
+                    title={playing ? labels.pause : labels.play}
+                    onClick={toggle}
+                  >
+                    {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label={labels.forward}
+                    title={labels.forward}
+                    onClick={() => seek(tickRef.current + 5 * replay.tickrate)}
+                  >
+                    <RotateCw aria-hidden="true" />
+                  </Button>
+                </div>
+                <SpeedButtons
+                  speed={speed}
+                  onSpeed={setSpeed}
+                  locale={locale}
+                  label={labels.speed}
+                />
               </div>
-            )}
-            <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2 border-t border-border px-3 py-2.5 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
-              <div className="flex items-center gap-1.5">
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  aria-label={labels.back}
-                  title={labels.back}
-                  onClick={() => seek(tickRef.current - 5 * replay.tickrate)}
+              <div className="px-3 pt-1 pb-0.5">
+                <div
+                  role="slider"
+                  tabIndex={0}
+                  aria-label={labels.timeline}
+                  aria-valuemin={replay.start_tick}
+                  aria-valuemax={replay.end_tick}
+                  aria-valuenow={Math.round(tick)}
+                  aria-valuetext={roundTime(tick)}
+                  onPointerDown={(event) => {
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    onTrack(event);
+                  }}
+                  onPointerMove={(event) => {
+                    if (event.currentTarget.hasPointerCapture(event.pointerId)) onTrack(event);
+                  }}
+                  className="relative h-8 cursor-pointer touch-none rounded-sm outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
                 >
-                  <RotateCcw aria-hidden="true" />
-                </Button>
-                <Button
-                  size="icon-sm"
-                  aria-label={playing ? labels.pause : labels.play}
-                  title={playing ? labels.pause : labels.play}
-                  onClick={toggle}
-                >
-                  {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
-                </Button>
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  aria-label={labels.forward}
-                  title={labels.forward}
-                  onClick={() => seek(tickRef.current + 5 * replay.tickrate)}
-                >
-                  <RotateCw aria-hidden="true" />
-                </Button>
-              </div>
-              <div
-                role="slider"
-                tabIndex={0}
-                aria-label={labels.timeline}
-                aria-valuemin={replay.start_tick}
-                aria-valuemax={replay.end_tick}
-                aria-valuenow={Math.round(tick)}
-                aria-valuetext={roundTime(tick)}
-                onPointerDown={(event) => {
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                  onTrack(event);
-                }}
-                onPointerMove={(event) => {
-                  if (event.currentTarget.hasPointerCapture(event.pointerId)) onTrack(event);
-                }}
-                className="relative col-span-2 h-8 cursor-pointer touch-none rounded-sm outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring sm:col-span-1"
-              >
-                <span className="absolute inset-x-0 top-[14px] h-1 rounded-full bg-muted" />
-                <span
-                  className="absolute top-[14px] left-0 h-1 rounded-l-full bg-border"
-                  style={{ width: `${share(replay.freeze_end_tick)}%` }}
-                />
-                <span
-                  ref={doneRef}
-                  className="absolute top-[14px] left-0 h-1 rounded-full bg-foreground/55"
-                  style={{ width: `${share(tick)}%` }}
-                />
-                <TimelineMarks
-                  replay={replay}
-                  focusTick={focusTick}
-                  name={name}
-                  roundTime={roundTime}
-                  labels={labels}
-                />
+                  <span className="absolute inset-x-0 top-[14px] h-1 rounded-full bg-muted" />
+                  <span
+                    className="absolute top-[14px] left-0 h-1 rounded-l-full bg-border"
+                    style={{ width: `${share(replay.freeze_end_tick)}%` }}
+                  />
+                  <span
+                    ref={doneRef}
+                    className="absolute top-[14px] left-0 h-1 rounded-full bg-foreground/55"
+                    style={{ width: `${share(tick)}%` }}
+                  />
+                  <TimelineMarks
+                    replay={replay}
+                    focusTick={focusTick}
+                    name={name}
+                    roundTime={roundTime}
+                    labels={labels}
+                  />
 
-                <span
-                  ref={headRef}
-                  className="absolute top-[9px] h-3.5 w-1 -translate-x-1/2 rounded-full bg-foreground"
-                  style={{ left: `${share(tick)}%` }}
-                />
-              </div>
-              {review?.comments.some((c) => c.tick !== null) && (
-                <div className="col-span-2 -mt-2 sm:col-span-1 sm:col-start-2">
+                  <span
+                    ref={headRef}
+                    className="absolute top-[9px] h-3.5 w-1 -translate-x-1/2 rounded-full bg-foreground"
+                    style={{ left: `${share(tick)}%` }}
+                  />
+                </div>
+                {review?.comments.some((c) => c.tick !== null) && (
                   <CommentMarks
                     comments={review.comments}
                     from={replay.start_tick}
@@ -755,154 +789,184 @@ export function ReplayViewer({
                     roundTime={roundTime}
                     labels={review.labels}
                   />
-                </div>
-              )}
-              {/* Under the timeline and at its scale: the same column. */}
-              <div className="col-span-2 sm:col-span-1 sm:col-start-2">
-                {replay.winprob ? (
-                  <WinProbChart
-                    replay={replay}
-                    winprob={replay.winprob}
-                    tick={tick}
-                    onSeek={seek}
-                    roundTime={roundTime}
-                    name={name}
-                    labels={labels.winprob}
-                    method={WINPROB_METHOD}
-                  />
-                ) : (
-                  <p className="text-xs text-muted-foreground">{labels.noWinprob}</p>
                 )}
               </div>
-              <SpeedButtons speed={speed} onSpeed={setSpeed} locale={locale} label={labels.speed} />
             </div>
-            <p className="flex flex-wrap gap-x-3.5 gap-y-1 px-3 pb-2.5 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <i aria-hidden="true" className="size-2 rounded-full bg-side-ct" />
-                CT
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <i aria-hidden="true" className="size-2 rounded-full bg-side-t" />T
-              </span>
-              <span>{labels.legendKill}</span>
-              <span>{labels.legendBomb}</span>
-              {focusTick !== null && (
-                <span className="inline-flex items-center gap-1.5">
-                  <i aria-hidden="true" className="size-2 rounded-full bg-highlight" />
-                  {labels.legendFocus}
-                </span>
+            {/* Under the timeline and at its scale: the same width. */}
+            <div className="flex flex-col gap-2.5 px-3 pb-2.5 max-md:order-3 max-md:rounded-lg max-md:border max-md:border-border max-md:bg-card max-md:pt-2.5">
+              {replay.winprob ? (
+                <WinProbChart
+                  replay={replay}
+                  winprob={replay.winprob}
+                  tick={tick}
+                  onSeek={seek}
+                  roundTime={roundTime}
+                  name={name}
+                  labels={labels.winprob}
+                  method={WINPROB_METHOD}
+                />
+              ) : (
+                <p className="text-xs text-muted-foreground">{labels.noWinprob}</p>
               )}
-              {review?.comments.some((c) => c.tick !== null) && <span>{review.labels.legend}</span>}
-              <span className="hidden sm:inline">{labels.keys}</span>
-            </p>
+              <p className="flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <i aria-hidden="true" className="size-2 rounded-full bg-side-ct" />
+                  CT
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <i aria-hidden="true" className="size-2 rounded-full bg-side-t" />T
+                </span>
+                <span>{labels.legendKill}</span>
+                <span>{labels.legendBomb}</span>
+                {focusTick !== null && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <i aria-hidden="true" className="size-2 rounded-full bg-highlight" />
+                    {labels.legendFocus}
+                  </span>
+                )}
+                {review?.comments.some((c) => c.tick !== null) && (
+                  <span>{review.labels.legend}</span>
+                )}
+                <span className="hidden sm:inline">{labels.keys}</span>
+              </p>
+            </div>
           </>
         )}
       </section>
-      {replay && sample && (
-        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-1 lg:gap-3">
-          {review && (
-            <ReviewPanel
-              review={review}
-              tick={tick}
-              roundTime={roundTime}
-              chosen={chosen}
-              onChoose={choose}
-            />
-          )}
-          {(["CT", "T"] as const).map((side) => {
-            const players = bySide[side];
-            const alive = players.filter((p) => nearest(p.alive, sample)).length;
-            return (
-              <Panel
-                key={side}
-                title={
-                  <span className="inline-flex items-center gap-1.5">
-                    <i
-                      aria-hidden="true"
-                      className={cn(
-                        "size-2 rounded-full",
-                        side === "CT" ? "bg-side-ct" : "bg-side-t",
-                      )}
-                    />
-                    {side}
-                  </span>
-                }
-                aside={fill(labels.alive, { count: String(alive) })}
-                flush
-              >
-                <ul>
-                  {players.map((p) => {
-                    const up = Boolean(nearest(p.alive, sample));
-                    const hp = up ? (nearest(p.hp, sample) ?? 0) : 0;
-                    return (
-                      <li
-                        key={p.steamid}
-                        className={cn(
-                          "grid grid-cols-[minmax(0,1fr)] gap-x-2.5 gap-y-0.5 border-t border-line-soft px-3 py-1.5 text-[0.8125rem] first:border-t-0 lg:grid-cols-[minmax(0,1fr)_4rem]",
-                          p.steamid === focus && "bg-highlight-soft",
-                          !up && "text-muted-foreground",
-                        )}
-                      >
-                        <span className={cn("truncate font-semibold", !up && "line-through")}>
-                          {p.name}
-                        </span>
-                        <span className="truncate text-xs text-muted-foreground lg:col-start-1">
-                          {up ? weapon(nearest(p.weapon, sample)) : "–"}
-                        </span>
-                        <span className="flex items-center gap-1.5 text-xs font-semibold lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:flex-col lg:items-end lg:justify-center lg:gap-1">
-                          <span className="tabular-nums">{up ? hp : labels.dead}</span>
-                          <span
-                            aria-hidden="true"
-                            className="h-1 w-full min-w-10 overflow-hidden rounded-full bg-muted lg:w-16"
-                          >
-                            <span
-                              className="block h-full bg-foreground/70"
-                              style={{ width: `${hp}%` }}
-                            />
-                          </span>
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </Panel>
-            );
-          })}
-          <Panel title={labels.kills} flush className="col-span-2 lg:col-span-1">
-            {replay.kills.some((kill) => kill.tick <= tick) ? (
-              <ol className="max-h-56 overflow-auto py-1">
-                {replay.kills
-                  .filter((kill) => kill.tick <= tick)
-                  .map((kill) => (
-                    <li
-                      key={`${kill.tick}-${kill.victim}`}
-                      className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-2 px-3 py-1 text-[0.8125rem]"
-                    >
-                      <time className="font-mono text-xs text-muted-foreground">
-                        {roundTime(kill.tick)}
-                      </time>
-                      <span>
-                        <span className={cn("font-semibold", sideClass(kill.attacker))}>
-                          {name(kill.attacker)}
-                        </span>{" "}
-                        <span className="text-xs text-muted-foreground">
-                          {killWeapon(kill.weapon) ?? labels.knife}
-                          {kill.headshot ? `, ${labels.headshot}` : ""}
-                        </span>{" "}
-                        <span aria-hidden="true">→</span>{" "}
-                        <span className={cn("font-semibold", sideClass(kill.victim))}>
-                          {name(kill.victim)}
-                        </span>
-                      </span>
-                    </li>
-                  ))}
-              </ol>
-            ) : (
-              <p className="px-3 py-2 text-[0.8125rem] text-muted-foreground">{labels.noKills}</p>
-            )}
+      <div className="@container flex min-w-0 flex-col gap-3 max-md:order-2">
+        {review && replay && (
+          <ReviewPanel
+            review={review}
+            tick={tick}
+            roundTime={roundTime}
+            chosen={chosen}
+            onChoose={choose}
+          />
+        )}
+        {watch && (
+          <Panel title={labels.watch}>
+            <p className="text-base leading-snug font-semibold text-pretty">{watch}</p>
           </Panel>
-        </div>
-      )}
+        )}
+        {replay && sample && (
+          <>
+            <Panel title={labels.kills} flush>
+              {/* One height all along the round: the teams under it do not move as kills come. */}
+              <div
+                ref={feedRef}
+                className="overflow-auto py-1"
+                style={{
+                  height: `min(9.5rem, ${Math.max(1, replay.kills.length) * 1.75 + 0.5}rem)`,
+                }}
+              >
+                {killed.length > 0 ? (
+                  <ol>
+                    {killed.map((kill) => {
+                      const how = [
+                        weaponName(kill.weapon, labels.weapons),
+                        kill.headshot ? labels.headshot : null,
+                      ].filter(Boolean);
+                      return (
+                        <li
+                          key={`${kill.tick}-${kill.victim}`}
+                          className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-2 px-3 py-1 text-[0.8125rem]"
+                        >
+                          <time className="font-mono text-xs text-muted-foreground">
+                            {roundTime(kill.tick)}
+                          </time>
+                          <span>
+                            <span className={cn("font-semibold", sideClass(kill.attacker))}>
+                              {name(kill.attacker)}
+                            </span>{" "}
+                            {how.length > 0 && (
+                              <span className="text-xs text-muted-foreground">
+                                {how.join(", ")}{" "}
+                              </span>
+                            )}
+                            <span aria-hidden="true">→</span>{" "}
+                            <span className={cn("font-semibold", sideClass(kill.victim))}>
+                              {name(kill.victim)}
+                            </span>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                ) : (
+                  <p className="px-3 py-1 text-[0.8125rem] text-muted-foreground">
+                    {labels.noKills}
+                  </p>
+                )}
+              </div>
+            </Panel>
+            <div className="grid gap-3 @2xl:grid-cols-2">
+              {(["CT", "T"] as const).map((side) => {
+                const players = bySide[side];
+                const alive = players.filter((p) => nearest(p.alive, sample)).length;
+                return (
+                  <Panel
+                    key={side}
+                    title={
+                      <span className="inline-flex items-center gap-1.5">
+                        <i
+                          aria-hidden="true"
+                          className={cn(
+                            "size-2 rounded-full",
+                            side === "CT" ? "bg-side-ct" : "bg-side-t",
+                          )}
+                        />
+                        {side}
+                      </span>
+                    }
+                    aside={fill(labels.alive, { count: String(alive) })}
+                    flush
+                  >
+                    <ul>
+                      {players.map((p) => {
+                        const up = Boolean(nearest(p.alive, sample));
+                        const hp = up ? (nearest(p.hp, sample) ?? 0) : 0;
+                        return (
+                          <li
+                            key={p.steamid}
+                            className={cn(
+                              "grid grid-cols-[minmax(0,1fr)_minmax(0,6.5rem)_4.25rem] items-center gap-x-2.5 border-t border-line-soft px-3 py-1 text-[0.8125rem] first:border-t-0",
+                              p.steamid === focus && "bg-highlight-soft",
+                              !up && "text-muted-foreground",
+                            )}
+                          >
+                            <span className={cn("truncate font-semibold", !up && "line-through")}>
+                              {p.name}
+                            </span>
+                            <span className="truncate text-xs text-muted-foreground">
+                              {up ? weapon(nearest(p.weapon, sample)) : "–"}
+                            </span>
+                            <span className="flex items-center justify-end gap-1.5 text-xs font-semibold">
+                              {up && (
+                                <span
+                                  aria-hidden="true"
+                                  className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
+                                >
+                                  <span
+                                    className="block h-full bg-foreground/70"
+                                    style={{ width: `${hp}%` }}
+                                  />
+                                </span>
+                              )}
+                              <span className="min-w-6 text-right tabular-nums">
+                                {up ? hp : labels.dead}
+                              </span>
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </Panel>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }
