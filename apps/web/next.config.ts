@@ -2,11 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
+import en from "./messages/en.json";
+import fr from "./messages/fr.json";
 
 const config: NextConfig = {
   // A self-contained server for the container image (deployment PR).
   output: "standalone",
   poweredByHeader: false,
+  // The words of the error pages (`components/site-down.tsx`), written into their script at build
+  // time: they must show when nothing answers, and importing the messages there would send every
+  // text of the site, in both languages, to every browser.
+  env: { SITE_DOWN_TEXTS: JSON.stringify({ en: en.siteDown, fr: fr.siteDown }) },
   experimental: {
     // The browser keeps a visited dynamic page for 2 minutes, so going back and forth between
     // pages does not ask the server (and the API) again each time. Every server action that
