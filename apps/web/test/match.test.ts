@@ -98,6 +98,9 @@ describe("match", () => {
     expect(roundHref("m1", 7, { team: "north", tick: 0 })).toBe(
       "/teams/north/matches/m1/rounds/7?t=0",
     );
+    expect(roundHref("m1", 7, { team: "north", at: 640 })).toBe(
+      "/teams/north/matches/m1/rounds/7?at=640",
+    );
     expect(roundHref("m1", 7, { team: "north", tick: null })).toBe(
       "/teams/north/matches/m1/rounds/7",
     );

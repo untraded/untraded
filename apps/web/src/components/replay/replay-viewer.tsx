@@ -40,9 +40,10 @@ import {
   type WeaponKind,
   weaponName,
 } from "@/lib/replay";
+import { readColors, watchTheme } from "./colors";
 import { VIEWER_COLUMNS } from "./layout";
 import type { ViewerComment, ViewerReview } from "./review-panel";
-import type { Scene, SceneColors } from "./scene";
+import type { Scene } from "./scene";
 import { WinProbChart, type WinProbLabels } from "./winprob-chart";
 
 export interface ViewerLabels {
@@ -105,24 +106,6 @@ const WINPROB_METHOD = "https://github.com/untraded/untraded/blob/main/docs/winp
 const SPEEDS = [0.5, 1, 2, 4] as const;
 /** How often the panel (teams, feed, clock) follows the playback, in ms. */
 const PANEL_EVERY = 100;
-
-/** The theme's colours, resolved by the browser (the tokens are `light-dark()` pairs). */
-function readColors(probe: HTMLElement): SceneColors {
-  const read = (token: string) => {
-    probe.style.color = `var(${token})`;
-    return getComputedStyle(probe).color;
-  };
-  return {
-    radar: read("--foreground"),
-    foreground: read("--foreground"),
-    muted: read("--muted-foreground"),
-    card: read("--card"),
-    ct: read("--ct"),
-    t: read("--t"),
-    highlight: read("--highlight"),
-    loss: read("--loss"),
-  };
-}
 
 /** Moves the timeline's head while playing, without a React render each frame. */
 function placeHead(
@@ -271,6 +254,7 @@ export function ReplayViewer({
   map,
   start,
   moment,
+  at = null,
   focus,
   labels,
   locale,
@@ -285,6 +269,8 @@ export function ReplayViewer({
   start: number | null;
   /** The moment to review's event, when the link has it; else 5 s after `start`. */
   moment: number | null;
+  /** Without a moment to review, the tick it opens on. */
+  at?: number | null;
   focus: string | null;
   labels: ViewerLabels;
   locale: string;
@@ -328,7 +314,7 @@ export function ReplayViewer({
   }, []);
 
   // Where the playback opens: the tick asked for, else the instant of the comment the link names.
-  const openTick = start ?? review?.comments.find((c) => c.id === review.open)?.tick ?? null;
+  const openTick = start ?? at ?? review?.comments.find((c) => c.id === review.open)?.tick ?? null;
 
   // The replay, from the API (cached by the browser, revalidated after a day). The format version
   // is in the address, so a new viewer never reads a replay cached for the old one.
@@ -428,15 +414,10 @@ export function ReplayViewer({
       draw();
     });
     resize.observe(box);
-    // A theme change (the user's choice, `data-theme` on `<html>`, or the system's): new colours.
-    const recolor = () => {
+    const unwatch = watchTheme(() => {
       if (probe.current) scene.current?.setColors(readColors(probe.current));
       draw();
-    };
-    const themes = new MutationObserver(recolor);
-    themes.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    const dark = window.matchMedia("(prefers-color-scheme: dark)");
-    dark.addEventListener("change", recolor);
+    });
     // A hidden tab gets no frames: back in view, the playback goes on from where it was.
     const visibility = () => {
       last = null;
@@ -447,8 +428,7 @@ export function ReplayViewer({
       cancelAnimationFrame(frame);
       wakeRef.current = () => {};
       resize.disconnect();
-      themes.disconnect();
-      dark.removeEventListener("change", recolor);
+      unwatch();
       document.removeEventListener("visibilitychange", visibility);
       scene.current?.destroy();
       scene.current = null;

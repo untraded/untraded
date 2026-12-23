@@ -116,10 +116,11 @@ export function minutes(start: string | null, end: string | null): number | null
 }
 
 /**
- * The 2D viewer on a round, opened at `tick` when given. In the player's own space, or in a team's
- * when `team` is its slug: the team's viewer keeps the rail on the team, and its breadcrumb and
- * previous and next rounds on the team's pages. On a team's viewer only, `playlist` is the playlist
- * it was opened from (its previous and next rounds are then the playlist's) and `comment` a
+ * The 2D viewer on a round, opened at `tick` when given: 5 s before a moment to review, which the
+ * viewer then announces; or `at` a tick, with nothing to announce. In the player's own space, or in
+ * a team's when `team` is its slug: the team's viewer keeps the rail on the team, and its breadcrumb
+ * and previous and next rounds on the team's pages. On a team's viewer only, `playlist` is the
+ * playlist it was opened from (its previous and next rounds are then the playlist's) and `comment` a
  * comment of the team's review to open on. Every link to a round goes through here.
  */
 export function roundHref(
@@ -128,6 +129,7 @@ export function roundHref(
   where: {
     team?: string | null;
     tick?: number | null;
+    at?: number | null;
     playlist?: string | null;
     comment?: string | null;
   } = {},
@@ -137,8 +139,12 @@ export function roundHref(
     : `/matches/${encodeURIComponent(matchId)}`;
   const base = `${match}/rounds/${round}`;
   const query = new URLSearchParams();
-  const tick = where.tick;
-  if (typeof tick === "number" && Number.isInteger(tick) && tick >= 0) query.set("t", String(tick));
+  for (const [key, tick] of [
+    ["t", where.tick],
+    ["at", where.at],
+  ] as const) {
+    if (typeof tick === "number" && Number.isInteger(tick) && tick >= 0) query.set(key, `${tick}`);
+  }
   if (where.team && where.playlist) query.set("playlist", where.playlist);
   if (where.team && where.comment) query.set("c", where.comment);
   const search = query.toString();

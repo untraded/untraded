@@ -2424,6 +2424,88 @@
     "openPlaylist": "Open the playlist",
     "playlistFull": "A playlist holds 100 rounds at most, and these do not all fit. None was added."
   },
+  "teamOverlay": {
+    "view": "How to see the rounds",
+    "list": "List",
+    "radar": "Radar",
+    "lead": "The filtered rounds of one map, all at the same moment. Click a dot or choose a round to make it stand out, then open it in 2D.",
+    "chooseMap": "Choose a map to lay its rounds over each other.",
+    "maps": "Maps",
+    "noRadar": "No radar for this map yet.",
+    "loading": {
+      "one": "Loading {count} round…",
+      "other": "Loading {count} rounds…"
+    },
+    "failed": "The rounds could not be loaded.",
+    "busy": "The server is already preparing other rounds. Try again in a few seconds: what is ready is kept.",
+    "retry": "Try again",
+    "noGraphics": "This browser cannot show the radar: it needs WebGL. The list of rounds still works.",
+    "camp": "Positions shown",
+    "camps": {
+      "us": "Us",
+      "them": "Them",
+      "both": "Both"
+    },
+    "level": "Level",
+    "upper": "Upper",
+    "lower": "Lower",
+    "levelCount": {
+      "one": "{count} player",
+      "other": "{count} players"
+    },
+    "anchor": "From",
+    "anchors": {
+      "start": "Round start",
+      "plant": "The plant"
+    },
+    "noPlants": "None of these rounds has a plant.",
+    "after": {
+      "start": "{time} after the round starts",
+      "plant": "{time} after the plant"
+    },
+    "clock": "{time} on the clock",
+    "bombClock": "bomb: {time}",
+    "play": "Play at 4×",
+    "pause": "Pause",
+    "timeline": "Moment shown",
+    "underWay": "Still under way: {count} of {total}",
+    "summary": "Positions shown, {when}: {players} in {rounds}. The list of rounds follows.",
+    "players": {
+      "one": "{count} player",
+      "other": "{count} players"
+    },
+    "rounds": {
+      "one": "{count} round",
+      "other": "{count} rounds"
+    },
+    "legend": {
+      "us": "full: us",
+      "them": "hollow: them",
+      "trail": "line: the last 5 seconds"
+    },
+    "keys": "Space: play or pause. Arrows: ±1 s, with Shift: ±5 s. Escape: no round chosen.",
+    "capped": "The {limit} most recent rounds of {total}. Add a filter to see the others.",
+    "unavailable": {
+      "one": "{count} round has no 2D view and is not drawn.",
+      "other": "{count} rounds have no 2D view and are not drawn."
+    },
+    "noneDrawn": "None of these rounds has a 2D view: there is nothing to lay over each other. They are still in the list.",
+    "withoutPlant": {
+      "one": "{count} round without a plant is not drawn.",
+      "other": "{count} rounds without a plant are not drawn."
+    },
+    "bothSides": "Our CT and T rounds are mixed. Keep only:",
+    "roundList": "Rounds",
+    "listKeys": "↑ ↓ to browse",
+    "chosen": "Round chosen",
+    "none": "Click a dot on the radar, or a round in the list.",
+    "facts": "score at the start {score}, {side}, {result}",
+    "over": "This round is already over at this moment.",
+    "noPlant": "This round has no plant: it is not drawn here.",
+    "openMoment": "Open this moment",
+    "openRound": "Open the round",
+    "clear": "Unselect this round"
+  },
   "install": {
     "menu": "Install the app",
     "manifestDescription": "Open CS2 analysis and coaching: your priorities after every session, proven by your rounds.",

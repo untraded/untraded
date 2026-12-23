@@ -39,6 +39,7 @@ the first steps and the home page. A new FACEIT player: `/api/mock/state/joined`
 that every team screen shows) or `off` (as a new instance: no team created or joined, existing
 teams readable).
 `/api/mock/discord/<state>` switches a team's Discord channel (see `DISCORD_STATES`).
+`/api/mock/overlay/<state>` switches a team's rounds on the radar (see `OVERLAY_STATES`).
 `/api/mock/habits/<state>` switches the habits page (see `HABIT_STATES`).
 `/api/mock/notifications/<state>` switches the player's notifications (see `NOTIFY_STATES`).
 `/api/mock/matches/<state>` switches the player's match list: `mixed` (the default), `single` (one
@@ -1839,6 +1840,8 @@ def our_result(match: dict[str, Any], ours: str | None) -> str | None:
 
 def team_matches(team: dict[str, Any]) -> list[dict[str, Any]]:
     indexes, shared_every = TEAM_MATCH_PAGES.get(team["_n"], (range(0), 0))
+    if team["_n"] == 1 and OVERLAY["state"] == "many":
+        indexes, shared_every = range(60), 0
     roster = [m for m in team["_members"] if m["roster"]][:5]
     found = []
     for k, i in enumerate(indexes):
@@ -1935,6 +1938,8 @@ def team_matches_get(
         return handler.reply(*team_findings(team, query))
     if page == "rounds" and rest is None:
         return handler.reply(*team_rounds(team, query))
+    if page == "rounds" and rest == "overlay":
+        return handler.reply(*team_overlay(team, query))
     if page != "matches":
         return refused(handler, 404, "team_not_found")
     items = team_matches(team)
@@ -2217,6 +2222,121 @@ def team_rounds(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]:
         "pending": len(pending),
         "maps": maps,
         "permissions": review_permissions(team),
+    }
+
+
+# A team's rounds laid over the radar (`GET /teams/{slug}/rounds/overlay`): the API's own summary
+# (`uv run`) of the replays the viewer opens, each match a few pixels off the others, as the fixture
+# only has five rounds. So the positions are Cache's and the answer says so (`map: "de_cache"`),
+# but for Nuke (its transform, two levels) and Anubis (no radar: nothing to draw).
+# `/mock/overlay/<state>` switches it.
+OVERLAY_STATES = {
+    "on": "each round as the viewer replays it",
+    "varied": "players and rounds mixed, so that no two rounds look alike, as with real ones; the "
+    "viewer then shows another round",
+    "many": "as `varied`, with every match of the player: over 100 rounds on a map",
+    "partial": "as `varied`, one round in six without a replay",
+    "none": "no replay at all (an instance without `UNTRADED_STORE_DIR`)",
+    "slow": "as `varied`, after 4 seconds",
+    "busy": "503, too many requests are reading replays",
+    "failed": "500",
+}
+OVERLAY = {"state": "on"}
+OVERLAY_LIMIT = 100
+
+
+@functools.lru_cache
+def fixture_summary(map_: str, n: int) -> dict[str, Any] | None:
+    """The summary of the nth replay of the fixture, as a match on `map_` gets it."""
+    from untraded_api.team_overlay import summarize
+
+    found = replay({"id": "", "map": map_}, n)
+    return found and summarize(found)
+
+
+def moved(track: dict[str, Any], dx: int, dy: int, wait: int, seconds: float) -> dict[str, Any]:
+    """A track a few pixels away, its player `wait` seconds late, cut at the round's end."""
+    kept = max(1, int(seconds) + 1 - track["from"])
+    p = (track["p"][:2] * wait + track["p"])[: 2 * kept]
+    out = {"from": track["from"], "p": [v + (dy if i % 2 else dx) for i, v in enumerate(p)]}
+    if "low" in track:
+        out["low"] = (track["low"][:1] * wait + track["low"])[:kept]
+    return out
+
+
+def drawn_overlay(r: dict[str, Any], varied: bool) -> dict[str, Any] | None:
+    """What a round of the list looks like, without what the list says of it."""
+    kinds = {None: [1, 3], "A": [5], "B": [2, 4]}  # the fixture's rounds, by where they plant
+    planted = r["plant"] != "none"
+    n = r["round"]
+    rng = random.Random(f"{r['match_id']}:{n if varied else 0}")
+    if varied:
+        n = rng.choice(kinds.get(r["plant"] if planted else None, [2, 4, 5]))
+    base = fixture_summary(r["map"], n)
+    if base is None:
+        return None
+    seconds, plant, tracks = base["seconds"], base["plant"], base["tracks"]
+    if planted and plant is None:  # the list draws its plants on its own: one is made up
+        plant = {"t": round(seconds * 0.6, 1), "at": None}
+    off = lambda: (rng.randint(-7, 7), rng.randint(-7, 7))  # noqa: E731
+    if varied:
+        others = [fixture_summary(r["map"], k) or base for k in range(1, 6)]
+        tracks = {
+            side: [
+                moved(
+                    rng.choice(others)["tracks"][side][i] if rng.random() < 0.35 else track,
+                    *off(),
+                    rng.randint(0, 5),
+                    seconds,
+                )
+                for i, track in enumerate(found)
+            ]
+            for side, found in tracks.items()
+        }
+    else:
+        dx, dy = off()
+        tracks = {s: [moved(track, dx, dy, 0, seconds) for track in f] for s, f in tracks.items()}
+    # Grenades and kills as they were: no screen draws them yet.
+    return base | {"plant": plant if planted else None, "tracks": tracks}
+
+
+def team_overlay(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]:
+    state = OVERLAY["state"]
+    if state == "slow":
+        time.sleep(4)
+    if state == "busy":
+        return 503, {"detail": "busy"}
+    if state == "failed":
+        return 500, {"detail": "internal error"}
+    args = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}
+    if "map" not in args:
+        return 422, {"detail": "map is required"}
+    code, listed = team_rounds(team, f"{query}&limit={OVERLAY_LIMIT}&offset=0")
+    if code != 200:
+        return code, listed
+    rounds: list[dict[str, Any]] = []
+    scale, levels = None, False
+    for i, r in enumerate(listed["items"]):
+        if state == "none" or (state == "partial" and i % 6 == 2):
+            continue
+        try:
+            found = drawn_overlay(r, varied=state != "on")
+        except ImportError:  # without `uv run`: no replay either
+            found = None
+        if found is None:
+            continue
+        found = dict(found)
+        scale, levels = found.pop("scale"), found.pop("levels")
+        ours = ("match_id", "round", "played_at", "side", "won", "score_us", "score_them")
+        rounds.append({k: r[k] for k in ours} | found)
+    return 200, {
+        "map": args["map"] if args["map"] in ("de_nuke", "de_anubis") else "de_cache",
+        "scale": scale,
+        "levels": levels,
+        "limit": OVERLAY_LIMIT,
+        **{k: listed[k] for k in ("total", "won", "matches", "pending")},
+        "unavailable": len(listed["items"]) - len(rounds),
+        "rounds": rounds,
     }
 
 
@@ -4122,6 +4242,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(404, {"detail": f"states: {', '.join(TEAM_STATES)}"})
             reset_teams(found[1])
             return self.reply(303, headers={"location": f"{WEB}/"})
+        if found := re.fullmatch(r"/mock/overlay/(\w+)", path):
+            if found[1] not in OVERLAY_STATES:
+                return self.reply(404, {"detail": f"states: {', '.join(OVERLAY_STATES)}"})
+            OVERLAY["state"] = found[1]
+            back = f"{WEB}/teams/northwind/rounds?view=radar"
+            return self.reply(303, headers={"location": back})
         if found := re.fullmatch(r"/mock/clips/(on|off)", path):
             CLIPS_STATE["off"] = found[1] == "off"
             return self.reply(303, headers={"location": f"{WEB}/teams/northwind/stratbook"})
