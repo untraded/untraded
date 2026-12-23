@@ -289,6 +289,14 @@ describe("collect", () => {
     expect(store.done).toEqual(["412: fresh code needed"]);
   });
 
+  it.each([403, 412])("stores Steam's %s first, which the API tells the player", async (status) => {
+    // `last_error_code` (apps/api/src/untraded_api/auth.py) reads what comes before the colon.
+    const end: NextCodeResult = { kind: "fatal", status, reason: "why: for the operator" };
+    const { store, deps } = setup({ chain: [0], end });
+    await collect(deps, limits(20));
+    expect(store.done.map((error) => error?.split(":")[0])).toEqual([String(status)]);
+  });
+
   it("needs a known share code", async () => {
     const { source, deps } = setup({ chain: [0] });
     source.knownShareCode = undefined;

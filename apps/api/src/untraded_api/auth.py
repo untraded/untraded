@@ -29,11 +29,12 @@ import secrets
 import time
 import urllib.parse
 import uuid
+from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel
 
 from untraded_api import steam
 from untraded_api.db import Database
@@ -85,10 +86,27 @@ class Consent(BaseModel):
     recorded_at: dt.datetime
 
 
+STEAM_REFUSALS = frozenset({"403", "412"})
+
+
+def last_error_code(stored: str | None) -> str | None:
+    """What stopped the collector, as the site knows how to say it. The collector stores Steam's
+    refusals with their reason, for the operator (`403: invalid auth code (steamidkey)`): only
+    their code goes out. Anything else is given as it is stored (`unreadable`)."""
+    code = (stored or "").partition(":")[0]
+    return code if code in STEAM_REFUSALS else stored
+
+
+LastError = Annotated[str | None, AfterValidator(last_error_code)]
+"""`ingest_source.last_error` in an answer: `403`, the player changed their authentication code;
+`412`, the known share code is more than a month old; `unreadable`, `UNTRADED_SECRET_KEY` does not
+open their code. The player fixes each by giving their codes again."""
+
+
 class Source(BaseModel):
     enabled: bool
     last_success_at: dt.datetime | None
-    last_error: str | None
+    last_error: LastError
 
 
 class WorkspaceRef(BaseModel):

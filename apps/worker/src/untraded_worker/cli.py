@@ -22,7 +22,9 @@ and its team (`untraded demo team`).
 (and those refused for the reasons given) against FACEIT's statistics, and read the ELOs
 (FACEIT_API_KEY), at once; the worker otherwise does it when idle.
 `untraded-worker vapid-keys <subject>`: print a new pair of VAPID keys for the app notifications
-(`UNTRADED_VAPID_*`); nothing is stored."""
+(`UNTRADED_VAPID_*`); nothing is stored.
+`untraded-worker change-secret-key [--dry-run]`: with the services stopped, re-encrypt what the
+former key (UNTRADED_SECRET_KEY_FORMER) protects with the new one (UNTRADED_SECRET_KEY)."""
 
 from __future__ import annotations
 
@@ -53,6 +55,7 @@ from untraded_worker import (
     replays,
     retention,
     retry,
+    secret_key,
     spread,
     store_dir,
     swings,
@@ -136,6 +139,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="how push services reach you: mailto:you@example.org, or your site's origin "
         "(https://example.org, no path)",
     )
+    key_parser = actions.add_parser(
+        "change-secret-key",
+        help=f"re-encrypt the database's secrets with a new key: {secret_key.NEW} (the former one "
+        f"in {secret_key.FORMER}); stop the api, the collector and the worker first",
+    )
+    key_parser.add_argument(
+        "--dry-run", action="store_true", help="only count what would change, write nothing"
+    )
     args = parser.parse_args(argv)
 
     if args.action == "vapid-keys":
@@ -148,6 +159,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"UNTRADED_VAPID_SUBJECT={keys.subject}")
         return 0
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if args.action == "change-secret-key":
+        return _change_secret_key(dry_run=args.dry_run)
     store = LocalStore(Path(store_dir()))
     if args.action == "replays":
         with psycopg.connect(conninfo(), autocommit=True) as conn:
@@ -273,6 +286,52 @@ def main(argv: Sequence[str] | None = None) -> int:
         logging.info("temporary files of interrupted parses deleted")
     processed = worker.run(once=args.once)
     logging.info("stopped after %s job(s)", processed)
+    return 0
+
+
+def _change_secret_key(*, dry_run: bool) -> int:
+    try:
+        former, new = secret_key.keys()
+        with psycopg.connect(conninfo(), autocommit=True) as conn:
+            found = secret_key.change(conn, former, new, dry_run=dry_run)
+    except secret_key.ChangeError as error:
+        logging.error("%s", error)
+        return 1
+    except psycopg.Error as error:
+        # Only its type: a badly written address comes back in the message, password included.
+        logging.error(
+            "nothing was changed: no connection to the database (%s), check UNTRADED_DATABASE_URL",
+            type(error).__name__,
+        )
+        return 1
+    for what, n in found.items():
+        logging.info(
+            "%s: %s %s, %s already with the new key, %s unreadable",
+            what,
+            n.changed,
+            "to re-encrypt" if dry_run else "re-encrypted",
+            n.current,
+            n.unreadable,
+        )
+    unreadable = sum(n.unreadable for n in found.values())
+    if unreadable and not any(n.changed or n.current for n in found.values()):
+        logging.error(
+            "nothing was changed: neither key opens anything, %s is not the former key",
+            secret_key.FORMER,
+        )
+        return 1
+    if not any(n.changed for n in found.values()):
+        logging.info(
+            "nothing to re-encrypt: what can be read already opens with %s", secret_key.NEW
+        )
+    if unreadable:
+        logging.warning(
+            "%s value(s) that neither key opens are left as they are. More than expected? Check "
+            "%s and run this again",
+            unreadable,
+            secret_key.FORMER,
+        )
+    logging.info("dry run: nothing was written" if dry_run else "done")
     return 0
 
 

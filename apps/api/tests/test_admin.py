@@ -169,6 +169,38 @@ def test_codes_given_again_replace_a_code_the_key_no_longer_opens(
     assert decrypt(KEY, bytes(again[0][1]), str(row[0])) == AUTH_CODE
 
 
+@pytest.mark.parametrize(
+    ("stored", "given"),
+    [
+        # As `apps/collector/src/collect.ts` writes Steam's refusals.
+        ("403: invalid auth code (steamidkey)", "403"),
+        ("412: known share code invalid or older than one month", "412"),
+        ("403", "403"),
+        ("unreadable", "unreadable"),
+        (
+            "no known share code: add one to the source",
+            "no known share code: add one to the source",
+        ),
+        (None, None),
+    ],
+)
+def test_the_player_and_the_admin_read_why_steam_refused(
+    db: psycopg.Connection[Any], tmp_path: Path, stored: str | None, given: str | None
+) -> None:
+    with app(tmp_path) as client:
+        admin, player = add_user(db, ADMIN), add_user(db, PLAYER)
+        db.execute(
+            "INSERT INTO ingest_source (user_id, kind, config, secret, last_error) "
+            "SELECT id, 'valve_bot', '{}', 'x', %s FROM app_user WHERE steam_id = %s",
+            (stored, PLAYER),
+        )
+        client.cookies.set(COOKIE, player)
+        assert client.get("/me").json()["source"]["last_error"] == given
+        client.cookies.set(COOKIE, admin)
+        listed = {p["steam_id"]: p for p in client.get("/admin/players").json()["items"]}
+        assert listed[str(PLAYER)]["source"]["last_error"] == given
+
+
 def test_a_withdrawal_stops_the_source(db: psycopg.Connection[Any], tmp_path: Path) -> None:
     with app(tmp_path) as client:
         client.cookies.set(COOKIE, add_user(db, PLAYER))

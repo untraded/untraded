@@ -227,8 +227,9 @@ export class PgStore implements Store {
         sources.length === 0
           ? `NO PLAYER IS FOLLOWED: UNTRADED_SECRET_KEY opens none of the ${unreadable.length} ` +
               "authentication code(s) in the database. It is probably not the key they were " +
-              "stored with: put that key back and they work again. After a change of key, " +
-              'players give their codes again (docs/self-hosting.md, "Changing the secret key")'
+              "stored with: put that key back and they work again, or, after a change of key, move " +
+              "them to the new one with `untraded-worker change-secret-key` " +
+              '(docs/self-hosting.md, "Changing the secret key")'
           : `${unreadable.length} source(s) skipped, their authentication code cannot be read ` +
               `with UNTRADED_SECRET_KEY: ${unreadable.join(", ")}`,
       );
