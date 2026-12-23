@@ -11,7 +11,7 @@ requires-python = ">=3.14"
 dependencies = [
     "untraded",
     "untraded-db",
-    "psycopg[binary]==3.3.9",
+    "psycopg[binary]==3.3.10",
     # The team clips (stratbook): local or SFTP store.
     "untraded-store",
 ]
