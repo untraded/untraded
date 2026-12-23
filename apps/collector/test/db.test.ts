@@ -11,13 +11,16 @@ import {
   connectionString,
   type FoundMatch,
   PgStore,
+  type Source,
   SourceChangedError,
+  UNREADABLE,
   type WaitingMatch,
 } from "../src/db.js";
 
 const url = process.env.UNTRADED_TEST_DATABASE_URL;
 const pool = url ? new pg.Pool({ connectionString: connectionString(url) }) : undefined;
-const store = pool ? new PgStore(pool, randomBytes(32)) : undefined;
+const key = randomBytes(32);
+const store = pool ? new PgStore(pool, key) : undefined;
 
 describe.skipIf(!pool)("PgStore", () => {
   const db = pool as pg.Pool;
@@ -536,6 +539,154 @@ describe.skipIf(!pool)("PgStore", () => {
     expect(kept.rows).toEqual([{ source_id: null }]);
     await expect(s.removeSource(id)).rejects.toThrow(/no such source/);
     await expect(s.findSource({ id })).rejects.toThrow(/no such source/);
+  });
+
+  describe("a code UNTRADED_SECRET_KEY does not open", () => {
+    const logs: string[] = [];
+    /** The collector restarted with another key. */
+    const changed = new PgStore(db, randomBytes(32), (line) => logs.push(line));
+    const same = new PgStore(db, key, (line) => logs.push(line));
+    const authCode = (n: number) => `AAAA-1111${n}-BBBB`;
+    let ids: string[];
+
+    beforeEach(async () => {
+      logs.length = 0;
+      ids = [];
+      for (const n of [1, 2, 3]) {
+        const steamId = `7656119800000000${n}`;
+        ids.push(
+          await s.addSource({
+            steamId,
+            name: `p${n}`,
+            authCode: authCode(n),
+            shareCode: `CSGO-${n}`,
+          }),
+        );
+      }
+    });
+    const errors = async () =>
+      (await db.query("SELECT last_error FROM ingest_source ORDER BY created_at")).rows.map(
+        (row) => row.last_error,
+      );
+    const secrets = async () =>
+      (await db.query("SELECT secret FROM ingest_source ORDER BY created_at")).rows.map((row) =>
+        row.secret.toString("hex"),
+      );
+    const damage = (id: string | undefined) =>
+      db.query(
+        "UPDATE ingest_source SET secret = set_byte(secret, 14, 255 - get_byte(secret, 14)) WHERE id = $1",
+        [id],
+      );
+    const read = (sources: Source[]) => sources.map((source) => source.authCode);
+    /** No code, share code or Steam ID in the logs. */
+    const discreet = () => expect(logs.join()).not.toMatch(/AAAA|CSGO|7656119/);
+
+    it("is skipped, and the other players are still followed", async () => {
+      await damage(ids[1]);
+      expect(read(await same.sources())).toEqual([authCode(1), authCode(3)]);
+      expect(await errors()).toEqual([null, UNREADABLE, null]);
+      expect(logs).toEqual([expect.stringMatching(/^1 source\(s\) skipped/)]);
+      expect(logs[0]).toContain(ids[1]);
+      discreet();
+      // Never hurried between two rounds: it would use up the new players' share.
+      expect((await same.startCodes()).map((start) => start.id)).toEqual([ids[0], ids[2]]);
+      // The others' rounds do not touch it.
+      for (const source of await same.sources()) await same.sourceDone(source, undefined);
+      expect(await errors()).toEqual([null, UNREADABLE, null]);
+    });
+
+    it("works again once its player gives their codes again", async () => {
+      expect(await changed.sources()).toEqual([]);
+      await changed.updateSource(ids[1] as string, {
+        shareCode: "CSGO-z",
+        authCode: "CCCC-22222-DDDD",
+      });
+      expect(await errors()).toEqual([UNREADABLE, null, UNREADABLE]);
+      expect(await changed.startCodes()).toEqual([{ id: ids[1], code: "CSGO-z", fresh: true }]);
+      const sources = await changed.sources();
+      expect(read(sources)).toEqual(["CCCC-22222-DDDD"]);
+      const [source] = sources;
+      if (!source) throw new Error("no source");
+      await changed.recordMatch(source, {
+        shareCode: "CSGO-y",
+        matchId: "3000000000000000001",
+        url: "http://replay/730/1.dem.bz2",
+        playedAt: undefined,
+        endedAt: undefined,
+      });
+      await changed.sourceDone(source, undefined);
+      expect(await errors()).toEqual([UNREADABLE, null, UNREADABLE]);
+    });
+
+    it("says once a round that the key is wrong when it opens none, and changes no code", async () => {
+      const before = await secrets();
+      expect(await changed.sources()).toEqual([]);
+      expect(logs).toEqual([expect.stringMatching(/opens none of the 3 .*probably not the key/)]);
+      discreet();
+      await changed.sources();
+      expect(logs).toHaveLength(2);
+      expect(await errors()).toEqual([UNREADABLE, UNREADABLE, UNREADABLE]);
+      expect(await secrets()).toEqual(before);
+    });
+
+    it("works again by itself with the former key, on a paused source too", async () => {
+      await changed.sources();
+      await db.query("UPDATE ingest_source SET enabled = false WHERE id = $1", [ids[2]]);
+      logs.length = 0;
+      expect(read(await same.sources())).toEqual([authCode(1), authCode(2)]);
+      expect(await errors()).toEqual([null, null, null]);
+      expect(logs).toEqual([]);
+    });
+
+    it("leaves Steam's own errors alone", async () => {
+      await db.query("UPDATE ingest_source SET last_error = '403' WHERE id = $1", [ids[0]]);
+      await same.sources();
+      expect(await errors()).toEqual(["403", null, null]);
+    });
+
+    it("does not mark a player who gives their codes meanwhile", async () => {
+      let given = false;
+      const racing = {
+        query: async (text: string, values: unknown[]) => {
+          const result = await db.query(text, values);
+          if (!given) {
+            given = true;
+            await changed.updateSource(ids[0] as string, { authCode: "CCCC-22222-DDDD" });
+          }
+          return result;
+        },
+      } as unknown as pg.Pool;
+      const late = new PgStore(racing, randomBytes(32), () => {});
+      expect(await late.sources()).toEqual([]);
+      expect(await errors()).toEqual([null, UNREADABLE, UNREADABLE]);
+    });
+
+    it("does not hold back the demos asked for again, and is asked for with the former key", async () => {
+      const [first, second] = await s.sources();
+      if (!first || !second) throw new Error("no source");
+      const match = (n: number, days: number): FoundMatch => ({
+        shareCode: `CSGO-m${n}`,
+        matchId: `${n}`,
+        url: undefined,
+        playedAt: new Date(Date.now() - days * 86_400_000),
+        endedAt: undefined,
+      });
+      await s.recordMatch(first, match(1, 1)); // the last played: it would go first
+      await s.recordMatch(second, match(2, 2));
+      await db.query("UPDATE demo_request SET next_ask_at = now() - interval '1 minute'");
+      await db.query(
+        "UPDATE demo_request SET sealed_code = set_byte(sealed_code, 14, 255 - get_byte(sealed_code, 14)) WHERE source_id = $1",
+        [first.id],
+      );
+      expect((await same.demosToAsk(1)).map((w) => w.shareCode)).toEqual(["CSGO-m2"]);
+      expect(logs).toEqual([expect.stringMatching(/^1 match\(es\) not asked for again/)]);
+      discreet();
+      expect(await changed.demosToAsk(5)).toEqual([]);
+      expect((await same.demosToAsk(5)).map((w) => w.shareCode)).toEqual(["CSGO-m2"]);
+      // Given up like the others when its time is over.
+      await db.query("UPDATE demo_request SET found_at = now() - interval '73 hours'");
+      expect(await changed.settleDemos()).toBe(2);
+    });
   });
 
   it("records consent with the source, then each change as a new row", async () => {

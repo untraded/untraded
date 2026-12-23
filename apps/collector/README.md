@@ -69,6 +69,14 @@ A match another followed player already brought is not asked again. A failure on
 the known code before it, so the next round retries it. A broken chain (412: code older than a
 month, 403: wrong authentication code) is recorded in `ingest_source.last_error`.
 
+A player whose stored code `UNTRADED_SECRET_KEY` does not open (the key changed, or the row is
+damaged) is skipped, and the others go on. `last_error` is then `unreadable`, and the site asks them
+for their codes again. When the key opens no code at all, the round logs that it is probably the
+wrong key. The codes are left as they are: with the former key back, the error goes at the next
+round, and the players have nothing to do. A match waiting for its demo whose share code cannot be
+read is left out the same way. See "Changing the secret key" in
+[`docs/self-hosting.md`](../../docs/self-hosting.md#changing-the-secret-key).
+
 The chain also holds Competitive and Wingman matches: their mode is only known from the demo,
 so the worker checks it and sets them aside.
 
@@ -118,7 +126,7 @@ pnpm start remove-source --steam-id 7656119... --yes
 
 `sources` never prints authentication codes. A new share code or authentication code clears the
 source's last error, so the next round tries it: that is the fix for a broken chain (412: the
-known code is more than a month old; 403: the player changed their authentication code).
+known code is more than a month old; 403: the player changed their authentication code; `unreadable`: give `--auth-code` again).
 `remove-source` deletes the source and its encrypted code; the player's matches, user and access
 to the site stay. Admins can also pause, resume and remove a source from the site's admin page.
 

@@ -90,7 +90,7 @@ stack variables.
 | Variable | Required | Role |
 |---|---|---|
 | `UNTRADED_DB_PASSWORD` | yes | PostgreSQL password (letters and digits: it goes into a URL) |
-| `UNTRADED_SECRET_KEY` | yes | 32 random bytes, base64 (`openssl rand -base64 32`): encrypts the authentication codes in the database, those of `add-source` (collector) and those players give on the site (API), the share codes of the matches whose demo is still asked for, and the address of a team's Discord webhook (API, worker). Losing it means adding the sources, and linking the channels, again |
+| `UNTRADED_SECRET_KEY` | yes | 32 random bytes, base64 (`openssl rand -base64 32`): encrypts the authentication codes in the database, those of `add-source` (collector) and those players give on the site (API), the share codes of the matches whose demo is still asked for, and the address of a team's Discord webhook (API, worker). Losing or changing it means players giving their codes, and teams linking their channels, again: see [Changing the secret key](#changing-the-secret-key) |
 | `STEAM_WEB_API_KEY` | yes | Steam Web API key: the collector walks the share-code chains with it, and the API checks the codes players give |
 | `BOT_ACCOUNT_NAME` | yes | the bot's account name |
 | `BOT_REFRESH_TOKEN` | first start | the bot's refresh token, if you have one (see below) |
@@ -508,7 +508,8 @@ With team mode on:
   - The webhook's address lets anyone write in the channel: it is stored sealed with
     `UNTRADED_SECRET_KEY`, never shown again, and never logged. Without that key (the API
     started outside Compose, for one), the panel says the feature is off and nothing is sent.
-    After a change of key, the teams give their address again.
+    After a change of key, the teams give their address again
+    ([Changing the secret key](#changing-the-secret-key)).
   - Removing the link, or deleting the team, makes the worker delete the messages it
     published (while the webhook still exists). So does giving another webhook's address,
     for the former channel's messages.
@@ -631,8 +632,51 @@ docker compose exec db pg_restore -U untraded -d untraded --no-owner --exit-on-e
 docker compose up -d
 ```
 
-Keep `UNTRADED_SECRET_KEY` with your backups: without it, the authentication codes in the dump
-cannot be decrypted, and every source has to be added again.
+Keep `UNTRADED_SECRET_KEY` as long as your backups, but apart from them (a password manager, for
+one): whoever has both can read the codes. Without it, the authentication codes in the dump
+cannot be decrypted, and every player has to give their codes again (next section).
+
+## Changing the secret key
+
+There is one key at a time: what the former `UNTRADED_SECRET_KEY` encrypted cannot be read with the
+new one. Accounts, matches, reports, sign-ins and notification settings do not depend on it. These
+do:
+
+| Encrypted with the key | After the change | What to do |
+|---|---|---|
+| The players' authentication codes | nobody is followed until they give their codes again; the home page and the settings ask them to | each player gives their two codes in their settings. The authentication code may be the same. Following starts again at the share code: that of the oldest match missing from the site (less than a month old) leaves none out. For a player you added yourself, `update-source --steam-id ... --auth-code` goes on from where it stopped ([collector](../apps/collector/README.md#managing-the-followed-players)) |
+| The address of a team's Discord webhook | nothing more is published; the team's page asks for the channel again, from the first match or test message that fails | a member with `discord.manage` pastes the webhook's address again (the same one works). Matches played before that are not published |
+| The share codes of the matches whose demo Valve did not give yet | they are not asked for again, and become `unavailable` 72 hours after they were found | nothing, or send the demo from the upload page |
+| The address of a channel removed or replaced, while its messages are being deleted | the messages left stay in the channel | delete them in Discord. To replace a channel after the change, paste its former address first, then the new one: its messages can then be deleted |
+
+To change it:
+
+1. Keep the former key where you keep your secrets, apart from the backups: the dumps made until
+   now need it.
+2. Stop the three services that use the key, so that none of them works with the former one while
+   another has the new one: `docker compose stop api collector worker`.
+3. Generate a key (`openssl rand -base64 32`) and put it in `.env` as `UNTRADED_SECRET_KEY`, or in
+   your orchestrator's stack variables.
+4. `docker compose up -d` recreates the three with the new key (`restart` would keep the former
+   one). Their order does not matter.
+5. `docker compose logs collector` says that the key opens none of the codes: expected here. Tell
+   your players and teams to give their codes and addresses again. Each player is followed again
+   within minutes, or at the next round at the latest, whatever the others do.
+
+If you change the key because it leaked, whoever has it and a dump can read what is in the table
+above. Ask players to create a new authentication code at Steam before they give their codes. Ask
+teams to delete the former webhook in Discord and to paste a new one's address: a new webhook alone
+leaves the former address working.
+
+**The wrong key by mistake**: the collector logs `NO PLAYER IS FOLLOWED: UNTRADED_SECRET_KEY opens
+none of the ... authentication code(s)` at each round. The stored codes are left as they are. Put the
+former key back and run `docker compose up -d`: the players are followed again at the first round,
+and the message asking for their codes goes by itself. What does not come back by itself:
+
+- codes and addresses given in between: they have to be given again;
+- a team's channel marked as broken: a member sends a test message from its page to resume;
+- the messages of a channel removed in between: they stay in Discord;
+- matches still waiting for their demo 72 hours after they were found: they are given up.
 
 ## Updating
 

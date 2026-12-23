@@ -19,7 +19,7 @@ from helpers import add_user
 
 from untraded_api.app import COOKIE, create_app
 from untraded_api.deps import token_hash
-from untraded_api.secrets_box import decrypt
+from untraded_api.secrets_box import decrypt, encrypt
 from untraded_api.settings import Settings
 
 URL = os.environ.get("UNTRADED_TEST_DATABASE_URL", "").replace(
@@ -142,6 +142,31 @@ def test_steam_refusing_the_codes_names_the_field(
                 "/me/source", json={"auth_code": AUTH_CODE, "share_code": SHARE_CODE}
             )
             assert (answer.status_code, answer.json()["detail"]) == (422, {"field": field})
+
+
+def test_codes_given_again_replace_a_code_the_key_no_longer_opens(
+    db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    codes = {"auth_code": AUTH_CODE, "share_code": SHARE_CODE}
+    with app(tmp_path) as client:
+        client.cookies.set(COOKIE, add_user(db, PLAYER))
+        client.post(
+            "/me/consent", json={"text_version": "2", "analysis": True, "research_corpus": False}
+        )
+        client.put("/me/source", json=codes)
+        # Stored with a former key, and marked by the collector (`PgStore.sources`).
+        row = db.execute("SELECT id FROM ingest_source").fetchone()
+        assert row is not None
+        db.execute(
+            "UPDATE ingest_source SET secret = %s, last_error = 'unreadable'",
+            (encrypt(bytes(32), AUTH_CODE, str(row[0])),),
+        )
+        assert client.get("/me").json()["source"]["last_error"] == "unreadable"
+        assert client.put("/me/source", json=codes).status_code == 204
+        assert client.get("/me").json()["source"]["last_error"] is None
+    again = db.execute("SELECT id, secret, enabled FROM ingest_source").fetchall()
+    assert [(r[0], r[2]) for r in again] == [(row[0], True)]
+    assert decrypt(KEY, bytes(again[0][1]), str(row[0])) == AUTH_CODE
 
 
 def test_a_withdrawal_stops_the_source(db: psycopg.Connection[Any], tmp_path: Path) -> None:

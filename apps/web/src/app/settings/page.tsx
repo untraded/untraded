@@ -529,7 +529,9 @@ async function FollowPanel({ me }: { me: Me }) {
               ? t("error403")
               : error === "412"
                 ? t("error412")
-                : t("errorOther", { error })}
+                : error === "unreadable"
+                  ? t("errorUnreadable")
+                  : t("errorOther", { error })}
           </p>
           <h3 className="text-sm font-semibold">{t("codesAgain")}</h3>
           <CodesForm labels={await codesLabels()} next="/settings" />

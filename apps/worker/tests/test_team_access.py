@@ -49,10 +49,12 @@ def _user(db: psycopg.Connection[Any], steam_id: int, *, consents: bool = True) 
     return uuid.UUID(str(row[0]))
 
 
-def _team(db: psycopg.Connection[Any], owner: int, roster: list[int]) -> uuid.UUID:
+def _team(
+    db: psycopg.Connection[Any], owner: int, roster: list[int], *, slug: str = "team"
+) -> uuid.UUID:
     """A team as `create_team` makes it, with `roster` (registered players) on its roster since
     2020."""
-    row = db.execute("SELECT create_team('Team', 'team', %s)", (owner,)).fetchone()
+    row = db.execute("SELECT create_team('Team', %s, %s)", (slug, owner)).fetchone()
     assert row is not None
     team = uuid.UUID(str(row[0]))
     for steam_id in roster:

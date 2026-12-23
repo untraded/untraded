@@ -17,8 +17,9 @@ run to the next. It answers like `apps/api` (same JSON shapes, see `apps/web/src
 - round replays for the 2D viewer, from the `premier-half` fixture (see `fixture_replays`).
 
 The signed-in player starts followed and admin. `/api/mock/state/<state>` switches them, to see
-each screen: `joined`, `consented`, `followed`, `error` (Valve refuses their code), `withdrawn`,
-`outdated` (a newer consent text), `nokey` (the server cannot keep codes), `player` (not admin).
+each screen: `joined`, `consented`, `followed`, `error` (Valve refuses their code),
+`unreadable` (their code no longer opens with the site's key), `withdrawn`, `outdated` (a newer
+consent text), `nokey` (the server cannot keep codes), `player` (not admin).
 Codes that answer like Steam would: the auth code `XXXX-XXXXX-XXXX` is refused (Steam's 403,
 a 422 on `auth_code`), the share code `CSGO-00000-00000-00000-00000-00000` too (Steam's 412),
 and `STEA-MDOWN-0503` stands for Steam not answering (503). As in the API, codes are found in
@@ -1298,6 +1299,7 @@ STATES: dict[str, dict[str, Any]] = {
     "consented": {"consent": consent(), "source": None},
     "followed": {"consent": consent(corpus=True), "source": source()},
     "error": {"consent": consent(), "source": source(error="403")},
+    "unreadable": {"consent": consent(), "source": source(error="unreadable")},
     "withdrawn": {"consent": consent(analysis=False), "source": source(enabled=False)},
     "outdated": {"consent": consent(version="0"), "source": source()},
     "nokey": {"consent": consent(), "source": None, "can_add_source": False},
@@ -1398,6 +1400,7 @@ PLAYERS: list[dict[str, Any]] = [
     player(6, "Quill", "joined"),
     player(7, "Marlow", "withdrawn", matches=5),
     player(8, "Juno", "invited"),
+    player(9, "Sorrel", "followed", error="unreadable", matches=6),
     demo_account(76561190000100001, "Demo", 30),
     demo_account(76561190000150001, "Corvo", 30),
     demo_account(76561190000150002, "Lumen", 28),
