@@ -21,6 +21,11 @@ env:
   REGISTRY: ghcr.io/untraded
   IMAGES: worker collector api web
 
+# GHCR can answer "not found" for a few seconds after a push. The steps that read what was just
+# pushed go through `retry`: 6 tries, 60 s of waiting at most per command, then a failure. The
+# function is repeated in each of them (merge, smoke, promote: keep them the same), as two of
+# these jobs do not check out the repository.
+
 jobs:
   build:
     # Forks have no right to publish here.
@@ -98,6 +103,16 @@ jobs:
         env:
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
         run: |
+          retry() {
+            for wait in 2 4 8 16 30; do
+              "$@" && return
+              echo "Failed, see the error above. Next try in $wait s, in case GHCR is only late."
+              sleep "$wait"
+            done
+            "$@" && return
+            echo "::error::Still failing after 6 tries, see the errors in the log: $*"
+            return 1
+          }
           tag="sha-${GITHUB_SHA::7}"
           for image in $IMAGES; do
             digests=""
@@ -107,12 +122,12 @@ jobs:
               digests="$digests $REGISTRY/$image@sha256:$(ls "$dir")"
             done
             # shellcheck disable=SC2086 # one argument per digest
-            docker buildx imagetools create --tag "$REGISTRY/$image:$tag" \
+            retry docker buildx imagetools create --tag "$REGISTRY/$image:$tag" \
               --annotation "index:org.opencontainers.image.source=$SOURCE" \
               --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA" \
               --annotation "index:org.opencontainers.image.licenses=AGPL-3.0-only" \
               $digests
-            docker buildx imagetools inspect "$REGISTRY/$image:$tag"
+            retry docker buildx imagetools inspect "$REGISTRY/$image:$tag"
           done
 
   # The published images start, on the production's architecture: the same checks as ci.yml.
@@ -139,7 +154,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - run: echo "UNTRADED_IMAGE_TAG=sha-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
-      - run: docker compose pull --quiet migrate worker collector api web
+      - name: Pull sha-<commit>
+        run: |
+          retry() {
+            for wait in 2 4 8 16 30; do
+              "$@" && return
+              echo "Failed, see the error above. Next try in $wait s, in case GHCR is only late."
+              sleep "$wait"
+            done
+            "$@" && return
+            echo "::error::Still failing after 6 tries, see the errors in the log: $*"
+            return 1
+          }
+          retry docker compose pull --quiet migrate worker collector api web
       - run: sh .github/scripts/stack-smoke.sh
       - run: docker compose logs migrate worker api web
         if: always()
@@ -180,8 +207,18 @@ jobs:
       - name: Tag main
         if: steps.head.outputs.head == 'true'
         run: |
+          retry() {
+            for wait in 2 4 8 16 30; do
+              "$@" && return
+              echo "Failed, see the error above. Next try in $wait s, in case GHCR is only late."
+              sleep "$wait"
+            done
+            "$@" && return
+            echo "::error::Still failing after 6 tries, see the errors in the log: $*"
+            return 1
+          }
           for image in $IMAGES; do
-            docker buildx imagetools create --tag "$REGISTRY/$image:main" "$REGISTRY/$image:sha-${GITHUB_SHA::7}"
+            retry docker buildx imagetools create --tag "$REGISTRY/$image:main" "$REGISTRY/$image:sha-${GITHUB_SHA::7}"
           done
 
   # The production stack (Portainer) pulls `main` again and redeploys, through its webhook. No
