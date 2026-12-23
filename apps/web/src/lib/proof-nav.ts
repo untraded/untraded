@@ -41,15 +41,20 @@ export function sessionParam(raw: unknown): string | null {
   return typeof raw === "string" && /^[0-9a-f-]{1,64}$/i.test(raw) ? raw : null;
 }
 
+/** A session's matches that can be opened (ready), in the order they were played. */
+export function playedMatches(matches: SessionReport["match_list"]): SessionReport["match_list"] {
+  const at = (match: { played_at: string | null }) =>
+    match.played_at ? Date.parse(match.played_at) : Number.MAX_VALUE;
+  return matches.filter((match) => match.status === "ready").sort((a, b) => at(a) - at(b));
+}
+
 /**
  * The finding's proofs, in the order they were played. Events on the same instant (one flash on
  * two teammates) are one proof: the viewer would open twice on the same picture. A match that
  * cannot be opened (not ready, or not in the session any more) is left out.
  */
-function proofsOf(evidence: AdviceEvent[], matches: SessionReport["match_list"]): Proof[] {
-  const at = (match: { played_at: string | null }) =>
-    match.played_at ? Date.parse(match.played_at) : Number.MAX_VALUE;
-  const played = matches.filter((match) => match.status === "ready").sort((a, b) => at(a) - at(b));
+export function proofsOf(evidence: AdviceEvent[], matches: SessionReport["match_list"]): Proof[] {
+  const played = playedMatches(matches);
   const order = new Map(played.map((match, i) => [match.id, { i, map: match.map }]));
   const seen = new Set<string>();
   return evidence

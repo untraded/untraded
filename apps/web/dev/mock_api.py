@@ -651,10 +651,17 @@ def headline(value: dict[str, Any], n: int, enough: bool) -> dict[str, Any]:
 QUIET = {2}
 
 
+# A session whose first priority rests on every one of its matches: three rounds in each.
+SPREAD = {4}
+
+
 def session_advice(n: int, session: dict[str, Any]) -> list[dict[str, Any]]:
     if session["_kind"] == "none" or n in QUIET:
         return []
-    return advice(n, session["_matches"][0])
+    found = advice(n, session["_matches"][0])
+    if n in SPREAD:
+        found[0]["evidence"] = [e for match in session["_matches"] for e in evidence(match, 3)]
+    return found
 
 
 def session_others(n: int, session: dict[str, Any]) -> list[dict[str, Any]]:

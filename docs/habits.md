@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 # Habits
 
-A session report compares an evening with the player's own 30 days before it (`docs/advice.md`). Measured on the testers' sessions, that comparison finds few real gaps: a session looks like its player's habits. The habits page shows those habits themselves: what the player **always** does over their last 30 days, against the players of a level. The session report recalls the costliest one above its priorities.
+A session report compares an evening with the player's own 30 days before it (`docs/advice.md`). Measured on the testers' sessions, that comparison finds few real gaps: a session looks like its player's habits. The habits page shows those habits themselves: what the player **always** does over their last 30 days, against the players of a level. The session report recalls the costliest one under its priorities.
 
 Computed when read, by the API (`untraded_api.habit_rules`, the rules; `untraded_api.habits`, the routes), from what the database holds: the player's own matches and the level references. Nothing is stored but the player's settings. ADR 0013 gives the reasons; ADR 0014 adds FACEIT.
 

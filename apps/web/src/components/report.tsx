@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-import { Info, Scale } from "lucide-react";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
@@ -9,8 +8,8 @@ import { HabitBanner } from "@/components/habits";
 import { type GapRow, MetricGaps } from "@/components/metric-gaps";
 import { NotificationsOffer } from "@/components/notifications/notifications-offer";
 import { PositionRuler, RulerLegend } from "@/components/position-ruler";
-import { Priorities } from "@/components/priorities";
-import { describeReference, sessionModes } from "@/components/reference";
+import { FOLLOW_UP_ID, METRICS_ID, Priorities } from "@/components/priorities";
+import { describeReference, ReferenceLine, sessionModes } from "@/components/reference";
 import { ResultBadge } from "@/components/result-badge";
 import { SESSION_MATCHES_ID } from "@/components/session-context";
 import { Panel } from "@/components/ui/panel";
@@ -45,9 +44,9 @@ const FAMILIES = ["base", "rating", "duel", "trade", "clutch", "util", "eco", "p
 const STANDOUT = 5;
 
 /**
- * A session report: the priorities first with the context beside them (key figures against the
- * reference, follow-up of the previous priorities, matches), then every metric as its gap to the
- * reference. `back` adds the link to the session list.
+ * A session report: the priorities first, right under a short heading, with the context beside
+ * them (key figures against the reference, follow-up of the previous priorities, matches), then
+ * every metric as its gap to the reference. `back` adds the link to the session list.
  */
 export async function Report({
   report,
@@ -76,11 +75,11 @@ export async function Report({
   const named = await describeReference(reference, locale, report.modes);
   const modes = await sessionModes(report.modes, locale);
   const mixed = (report.modes?.length ?? 0) > 1;
+  const record = { wins: report.wins, losses: report.losses, ties: report.ties };
 
   // The matches the evidence comes from, to draw their rounds. One that fails to load leaves its
   // evidence as a plain list of rounds rather than breaking the report.
-  const others = report.other_findings ?? [];
-  const findings = [...report.advice, ...others];
+  const findings = [...report.advice, ...(report.other_findings ?? [])];
   const ids = [...new Set(findings.flatMap((a) => a.evidence.map((e) => e.match_id)))];
   const matches = new Map<string, MatchDetail>();
   for (const match of await Promise.all(ids.map((id) => findMatch(id)))) {
@@ -188,60 +187,48 @@ export async function Report({
     : null;
 
   return (
-    <article className="flex flex-col gap-7">
-      <header className="flex flex-col gap-2.5">
+    <article className="flex flex-col gap-5">
+      <header className="flex flex-col gap-1.5">
         {back && (
           <Link href="/sessions" className="text-sm text-muted-foreground hover:text-foreground">
             ← {t("back")}
           </Link>
         )}
-        <h1 className="text-2xl leading-tight font-semibold text-balance sm:text-[1.75rem]">
-          {t("titleOf", { date: shortDay(report.started_at, locale, timeZone) })}
-        </h1>
-        <p className="flex flex-wrap gap-x-4 gap-y-1 text-[0.9375rem] text-muted-foreground">
-          <span>{dateRange(report.started_at, report.ended_at, locale, timeZone)}</span>
-          <span>{t("count", { matches: report.matches, rounds: report.rounds })}</span>
-          {modes && <span>{modes}</span>}
-          <span className="font-semibold text-foreground">
-            {t("recordLong", { wins: report.wins, losses: report.losses, ties: report.ties })}
-          </span>
-        </p>
-        {named.short ? (
-          <p className="flex max-w-[78ch] gap-2.5 text-sm text-muted-foreground">
-            <Scale aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            <span>
-              <span className="font-semibold text-foreground">
-                {t("referenceLabel", { reference: named.short })}
-              </span>{" "}
-              {named.sentence}
+        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+          <h1 className="text-2xl leading-tight font-semibold text-balance sm:text-[1.75rem]">
+            {t("titleOf", { date: shortDay(report.started_at, locale, timeZone) })}
+          </h1>
+          <p className="flex flex-wrap gap-x-4 text-sm text-muted-foreground sm:text-[0.9375rem]">
+            <span>{dateRange(report.started_at, report.ended_at, locale, timeZone)}</span>
+            <span>{t("count", { matches: report.matches, rounds: report.rounds })}</span>
+            {modes && <span>{modes}</span>}
+            {/* The context bar says it, except on a phone, which has no bar here. */}
+            <span className="font-semibold text-foreground sm:hidden">
+              <span aria-hidden="true">{t("record", record)}</span>
+              <span className="sr-only">{t("recordLong", record)}</span>
             </span>
           </p>
-        ) : (
-          <div className="flex max-w-[78ch] gap-3 rounded-lg border border-border bg-card px-3.5 py-3 text-sm">
-            <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            <div>
-              <p className="font-semibold">{t("noReferenceTitle")}</p>
-              <p className="text-muted-foreground">{named.sentence}</p>
-            </div>
-          </div>
-        )}
+        </div>
+        <ReferenceLine named={named} />
       </header>
-
-      {report.top_habit && <HabitBanner habit={report.top_habit} tone={tone} locale={locale} />}
 
       <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_18.75rem]">
         <div className="flex min-w-0 flex-col gap-3.5">
           <Priorities
-            advice={report.advice}
-            others={others}
-            sessionId={report.id}
+            report={report}
             locale={locale}
             tone={tone}
-            hasReference={reference.enough}
             matches={matches}
             readOnly={readOnly}
           />
-          {notifications && <Offer notifications={notifications} locale={locale} />}
+          {report.top_habit && <HabitBanner habit={report.top_habit} tone={tone} locale={locale} />}
+          {notifications && (
+            <Offer
+              notifications={notifications}
+              locale={locale}
+              leading={report.advice.length === 0}
+            />
+          )}
         </div>
         <aside className="flex flex-col gap-3.5">
           <Panel title={t("keyFigures")}>
@@ -283,9 +270,11 @@ export async function Report({
             </ul>
           </Panel>
           {report.follow_up.length > 0 && (
-            <Panel title={advice("followTitle")}>
-              <FollowUpList items={report.follow_up} locale={locale} />
-            </Panel>
+            <div id={FOLLOW_UP_ID} className="scroll-mt-4">
+              <Panel title={advice("followTitle")}>
+                <FollowUpList items={report.follow_up} locale={locale} />
+              </Panel>
+            </div>
           )}
           <div id={SESSION_MATCHES_ID} className="scroll-mt-4">
             <Panel title={t("sessionMatches")}>
@@ -321,50 +310,60 @@ export async function Report({
         </aside>
       </div>
 
-      <Panel title={t("allMetrics")} bodyClassName="flex flex-col gap-3">
-        <div>
-          <p className="text-sm text-muted-foreground">
-            {named.short && reference.enough
-              ? `${t("metricsLead", { count: rows.length, reference: named.short })} ${t("metricsRule", { min: MIN_CASES })}`
-              : t("metricsLeadNone", { count: rows.length })}
-          </p>
-          {rulerMissing && <p className="mt-1 text-sm text-muted-foreground">{rulerMissing}</p>}
-        </div>
-        {rows.some((row) => row.ruler) && named.short && (
-          <RulerLegend
-            title={t("rulerLegend")}
-            dot={t("rulerDot")}
-            median={t("rulerMedian")}
-            band={t("rulerBand")}
-            note={t("rulerNote", { reference: named.short })}
+      <div id={METRICS_ID} className="mt-2 scroll-mt-4">
+        <Panel title={t("allMetrics")} bodyClassName="flex flex-col gap-3">
+          <div>
+            <p className="text-sm text-muted-foreground">
+              {named.short && reference.enough
+                ? `${t("metricsLead", { count: rows.length, reference: named.short })} ${t("metricsRule", { min: MIN_CASES })}`
+                : t("metricsLeadNone", { count: rows.length })}
+            </p>
+            {rulerMissing && <p className="mt-1 text-sm text-muted-foreground">{rulerMissing}</p>}
+          </div>
+          {rows.some((row) => row.ruler) && named.short && (
+            <RulerLegend
+              title={t("rulerLegend")}
+              dot={t("rulerDot")}
+              median={t("rulerMedian")}
+              band={t("rulerBand")}
+              note={t("rulerNote", { reference: named.short })}
+            />
+          )}
+          <MetricGaps
+            families={groups}
+            standout={standout}
+            labels={{
+              standout: t("standout"),
+              worseThan: t("worseThan"),
+              betterThan: t("betterThan"),
+              families: t("families"),
+              metric: t("metric"),
+              session: t("session"),
+              delta: t("delta"),
+              worse: t("gapWorse"),
+              better: t("gapBetter"),
+              neutral: t("neutral"),
+              noReference: t("noReference"),
+              rare: t("rare"),
+              standoutEmpty: t("standoutEmpty"),
+            }}
           />
-        )}
-        <MetricGaps
-          families={groups}
-          standout={standout}
-          labels={{
-            standout: t("standout"),
-            worseThan: t("worseThan"),
-            betterThan: t("betterThan"),
-            families: t("families"),
-            metric: t("metric"),
-            session: t("session"),
-            delta: t("delta"),
-            worse: t("gapWorse"),
-            better: t("gapBetter"),
-            neutral: t("neutral"),
-            noReference: t("noReference"),
-            rare: t("rare"),
-            standoutEmpty: t("standoutEmpty"),
-          }}
-        />
-      </Panel>
+        </Panel>
+      </div>
     </article>
   );
 }
 
 /** The offer to receive the next report, for the channels this instance has. */
-async function Offer({ notifications, locale }: { notifications: Notifications; locale: Locale }) {
+async function Offer({
+  notifications,
+  locale,
+  leading,
+}: {
+  notifications: Notifications;
+  locale: Locale;
+  leading: boolean;
+}) {
   const { push, discord } = notifications;
   const t = await getTranslations("notifications");
   return (
@@ -373,6 +372,7 @@ async function Offer({ notifications, locale }: { notifications: Notifications; 
       publicKey={push.available ? push.public_key : null}
       discordHref={discord.available ? discordLinkHref(locale) : null}
       locale={locale}
+      leading={leading}
       labels={{
         title: t("offer.title"),
         lead: t("offer.lead"),

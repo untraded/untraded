@@ -937,7 +937,7 @@ export interface SessionReport extends SessionSummary {
   };
   match_list: MatchSummary[];
   metrics: Comparison[];
-  /** The player's costliest habit now (`GET /me/habits`, their stored reference), recalled above
+  /** The player's costliest habit now (`GET /me/habits`, their stored reference), recalled under
    * the priorities; null without one. Absent from an API that predates the habits. */
   top_habit?: Habit | null;
 }

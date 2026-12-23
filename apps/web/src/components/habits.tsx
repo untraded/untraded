@@ -167,7 +167,7 @@ export async function HabitItem({
 }
 
 /**
- * The session report's reminder of the player's costliest habit over 30 days, above the
+ * The session report's reminder of the player's costliest habit over 30 days, quietly under the
  * priorities: not a priority of the session, a pointer to the habits page.
  */
 export async function HabitBanner({
@@ -183,27 +183,23 @@ export async function HabitBanner({
   return (
     <aside
       aria-labelledby="top-habit"
-      className="flex flex-col gap-2 rounded-lg border border-border bg-card px-3.5 py-3 sm:flex-row sm:items-center sm:gap-4"
+      className="flex gap-2.5 px-4 py-1 text-sm text-muted-foreground sm:px-5"
     >
-      <Repeat
-        aria-hidden="true"
-        className="hidden size-4 shrink-0 text-muted-foreground sm:block"
-      />
-      <div className="min-w-0 flex-1">
-        <p id="top-habit" className="text-[0.8125rem] text-muted-foreground">
+      <Repeat aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <p className="max-w-prose text-pretty">
+        <span id="top-habit" className="font-medium">
           {t("banner.label")}
-        </p>
-        <p className="leading-snug font-semibold text-pretty">
-          {habitSentence(t, habit, tone, locale, t("atThis"))}
-        </p>
-      </div>
-      <Link
-        href="/habits"
-        className="inline-flex shrink-0 items-center gap-1 text-sm font-medium underline decoration-dotted underline-offset-4 hover:text-foreground"
-      >
-        {t("banner.link")}
-        <ArrowRight aria-hidden="true" className="size-3.5" />
-      </Link>
+        </span>
+        <br />
+        {habitSentence(t, habit, tone, locale, t("atThis"))}{" "}
+        <Link
+          href="/habits"
+          className="inline-flex items-center gap-1 whitespace-nowrap underline decoration-dotted underline-offset-4 hover:text-foreground"
+        >
+          {t("banner.link")}
+          <ArrowRight aria-hidden="true" className="size-3.5" />
+        </Link>
+      </p>
     </aside>
   );
 }
