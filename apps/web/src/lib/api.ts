@@ -16,6 +16,7 @@ import {
   translateReview,
   translateSummary,
 } from "@/lib/demo-review";
+import { filterParams, type MatchFilters, type MatchMode } from "@/lib/match-filters";
 import type { Notifications } from "@/lib/notifications";
 import { previousMatches } from "@/lib/self-norm";
 import {
@@ -250,7 +251,17 @@ export interface MatchSummary {
   my_line: PlayerLine | null;
 }
 
-export interface MatchList {
+/** What a list of matches says beside its page (`GET /matches`, `GET /teams/{slug}/matches`). */
+export interface FilteredList {
+  /** The matches that pass the filters, over all the pages. */
+  total: number;
+  /** The modes of the whole list, whatever the filters. */
+  modes: MatchMode[];
+  /** The maps of the matches of the mode asked (of all of them without one). */
+  maps: string[];
+}
+
+export interface MatchList extends FilteredList {
   items: MatchSummary[];
   limit: number;
   offset: number;
@@ -318,7 +329,7 @@ export interface TeamMatchSummary {
   team_players: TeamPlayerRef[];
 }
 
-export interface TeamMatchList {
+export interface TeamMatchList extends FilteredList {
   items: TeamMatchSummary[];
   limit: number;
   offset: number;
@@ -958,8 +969,15 @@ export const getMe = () => apiGet<Me>("/me");
 export const MATCH_LIST_PAGE = 30;
 /** The sessions list's page size, read the same way. */
 export const SESSION_LIST_PAGE = 20;
-export const getMatches = (offset = 0) =>
-  apiGet<MatchList>(`/matches?limit=${MATCH_LIST_PAGE + 1}&offset=${offset}`);
+export const getMatches = (offset: number, filters: MatchFilters) =>
+  apiGet<MatchList>(`/matches?${pageQuery(MATCH_LIST_PAGE, offset, filters)}`);
+/** The query of a page of `size` matches, plus one, with the list's filters. */
+const pageQuery = (size: number, offset: number, filters: MatchFilters) =>
+  new URLSearchParams({
+    limit: String(size + 1),
+    offset: String(offset),
+    ...filterParams(filters),
+  });
 export const getSessions = (offset = 0) =>
   apiGet<SessionList>(`/sessions?limit=${SESSION_LIST_PAGE + 1}&offset=${offset}`);
 export const getSession = (id: string) =>
@@ -1276,9 +1294,9 @@ export const findTeamTags = (slug: string) =>
 /** Matches on a team's pages, read in pages of `TEAM_MATCH_PAGE` (plus one, to know whether an
  * older page exists). */
 export const TEAM_MATCH_PAGE = 20;
-export const getTeamMatches = (slug: string, offset = 0) =>
+export const getTeamMatches = (slug: string, offset: number, filters: MatchFilters) =>
   apiGet<TeamMatchList>(
-    `/teams/${encodeURIComponent(slug)}/matches?limit=${TEAM_MATCH_PAGE + 1}&offset=${offset}`,
+    `/teams/${encodeURIComponent(slug)}/matches?${pageQuery(TEAM_MATCH_PAGE, offset, filters)}`,
   );
 export const getTeamMatch = (slug: string, id: string) =>
   apiGet<TeamMatchDetail>(`/teams/${encodeURIComponent(slug)}/matches/${encodeURIComponent(id)}`);

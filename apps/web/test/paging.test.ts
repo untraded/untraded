@@ -41,7 +41,7 @@ describe("offsetParam", () => {
   });
 
   it("falls back to the first page on anything else", () => {
-    for (const raw of [undefined, "", "-20", "abc", "1e400", "Infinity"]) {
+    for (const raw of [["30", "60"], undefined, "", "-20", "abc", "1e400", "Infinity"]) {
       expect(offsetParam(raw)).toBe(0);
     }
   });

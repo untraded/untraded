@@ -516,6 +516,21 @@
     "pages": "Pages de matchs",
     "emptyFaceit": "Importer mes matchs FACEIT"
   },
+  "matchFilters": {
+    "context": "Filtres des matchs",
+    "mode": "Mode",
+    "map": "Carte",
+    "allModes": "Tous",
+    "allMaps": "Toutes",
+    "count": "{count, plural, one {# match} other {# matchs}}",
+    "countMode": "{count, plural, one {# match} other {# matchs}} {mode}",
+    "countMap": "{count, plural, one {# match} other {# matchs}} sur {map}",
+    "countBoth": "{count, plural, one {# match} other {# matchs}} {mode} sur {map}",
+    "noneMode": "Aucun match {mode}",
+    "noneMap": "Aucun match sur {map}",
+    "noneBoth": "Aucun match {mode} sur {map}",
+    "clear": "Effacer les filtres"
+  },
   "result": {
     "win": "Victoire",
     "loss": "Défaite",
@@ -544,7 +559,8 @@
       "premier": "Premier",
       "faceit": "FACEIT",
       "esea": "ESEA",
-      "scrim": "Scrim"
+      "scrim": "Scrim",
+      "pro": "Pro"
     },
     "duration": "Durée : {minutes} min",
     "rounds": "Rounds",

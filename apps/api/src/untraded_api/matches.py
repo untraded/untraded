@@ -23,6 +23,7 @@ from fastapi import APIRouter, Header, HTTPException, Path, Query, Response, sta
 from pydantic import BaseModel
 
 from untraded_api.deps import ConnDep, SettingsDep, UserDep
+from untraded_api.match_filters import Filtered, MapFilter, ModeFilter, filtered_page
 
 router = APIRouter(prefix="/matches", tags=["matches"])
 
@@ -63,7 +64,7 @@ class MatchSummary(BaseModel):
     my_line: PlayerLine | None
 
 
-class MatchList(BaseModel):
+class MatchList(Filtered):
     items: list[MatchSummary]
     limit: int
     offset: int
@@ -164,7 +165,7 @@ LEFT JOIN LATERAL ({wide_line("m.id", "mp.steam_id")}) w ON true
 """
 
 
-# Every match, to filter with WHERE (a match page); the list and the sessions cut their
+# Every match, to filter with WHERE (a match page, a page of the list); the sessions cut their
 # matches first (`summary_query` over a subquery).
 SUMMARY = summary_query("match")
 
@@ -243,27 +244,31 @@ def list_matches(
     user: UserDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
+    mode: ModeFilter = None,
+    map_: MapFilter = None,
 ) -> MatchList:
-    """The user's own matches (their personal workspace's, reason `own`), most recent first.
+    """The user's own matches (their personal workspace's, reason `own`), most recent first, of one
+    `mode` and one `map` when asked (`match_filters`).
     A team's matches, which row-level security also lets its members read, are not listed here:
     they belong to the team's space."""
+    own = """FROM match m
+             WHERE EXISTS (
+                 SELECT 1 FROM workspace_match wm
+                 JOIN workspace w ON w.id = wm.workspace_id
+                 WHERE wm.match_id = m.id AND wm.reason = 'own'
+                   AND w.kind = 'personal' AND w.created_by = %(user)s)"""
     # The page is cut first, so that the lines are only read for the matches it shows.
-    # The order is total (the id breaks ties), so the page is the same as when it was cut
-    # after the joins.
-    page = """(SELECT m.* FROM match m
-               WHERE EXISTS (
-                   SELECT 1 FROM workspace_match wm
-                   JOIN workspace w ON w.id = wm.workspace_id
-                   WHERE wm.match_id = m.id AND wm.reason = 'own'
-                     AND w.kind = 'personal' AND w.created_by = %(user)s)
-               ORDER BY m.played_at DESC NULLS LAST, m.created_at DESC, m.id
-               LIMIT %(limit)s OFFSET %(offset)s)"""
+    ids, choices = filtered_page(conn, own, {"user": user}, limit, offset, mode, map_)
     rows = conn.execute(
-        f"{summary_query(page)} ORDER BY m.played_at DESC NULLS LAST, m.created_at DESC, m.id",
-        {"user": user, "limit": limit, "offset": offset},
+        f"""{SUMMARY} WHERE m.id = ANY(%(ids)s)
+            ORDER BY m.played_at DESC NULLS LAST, m.created_at DESC, m.id""",
+        {"user": user, "ids": ids},
     ).fetchall()
     return MatchList(
-        items=[MatchSummary(**summary_fields(row)) for row in rows], limit=limit, offset=offset
+        items=[MatchSummary(**summary_fields(row)) for row in rows],
+        limit=limit,
+        offset=offset,
+        **dict(choices),
     )
 
 
