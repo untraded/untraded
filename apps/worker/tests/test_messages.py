@@ -46,6 +46,13 @@ def test_every_rule_speaks_in_both_tones(lang: str) -> None:
 
 
 @pytest.mark.parametrize("lang", LANGUAGES)
+def test_every_rule_has_its_question_in_the_viewer(lang: str) -> None:
+    messages = load(lang)
+    for rule in RULES.values():
+        assert at(messages, f"viewer.watch.rules.{rule.id}").endswith("?"), rule.id
+
+
+@pytest.mark.parametrize("lang", LANGUAGES)
 def test_every_action_is_in_the_catalog(lang: str) -> None:
     messages = load(lang)
     for rule in RULES.values():

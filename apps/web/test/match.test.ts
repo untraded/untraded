@@ -117,6 +117,11 @@ describe("match", () => {
     expect(momentHref("m1", 3, { tick: 0, event: 120, rule: "util.team_flash" })).toBe(
       "/matches/m1/rounds/3?t=0&e=120&p=util.team_flash",
     );
+    const moment = { tick: 0, event: 120, rule: "util.team_flash" };
+    expect(momentHref("m1", 3, { ...moment, session: "s-1" })).toBe(
+      "/matches/m1/rounds/3?t=0&e=120&p=util.team_flash&s=s-1",
+    );
+    expect(momentHref("m1", 3, { ...moment, session: null })).toBe(momentHref("m1", 3, moment));
   });
 
   it("reads sides and results from the player's team", () => {

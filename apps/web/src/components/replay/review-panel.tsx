@@ -168,7 +168,6 @@ export function ReviewPanel({
       title={labels.title}
       aside={<span className="tabular-nums">{review.comments.length}</span>}
       flush
-      className="col-span-2 lg:col-span-1"
     >
       {review.comments.length === 0 ? (
         <p className="px-3.5 py-2.5 text-[0.8125rem] text-muted-foreground">{labels.none}</p>

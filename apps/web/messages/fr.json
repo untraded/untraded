@@ -1513,6 +1513,62 @@
       "legend": "bulle : commentaire de l'équipe",
       "manage": "Modifier ou supprimer sur la page du match",
       "readOnly": "Ton rôle dans l'équipe permet de lire la review, pas de commenter."
+    },
+    "proof": {
+      "place": "preuve {place} sur {total}",
+      "title": "{label}, preuve {place} sur {total}",
+      "unknown": "Moment à revoir",
+      "previous": "Preuve précédente",
+      "next": "Preuve suivante",
+      "previousShort": "Précédente",
+      "nextShort": "Suivante",
+      "previousLabel": "Preuve précédente : round {round}, {map}",
+      "nextLabel": "Preuve suivante : round {round}, {map}",
+      "report": "Retour au rapport",
+      "crumb": "Rapport",
+      "won": "Round {round}, gagné",
+      "lost": "Round {round}, perdu"
+    },
+    "watch": {
+      "title": "À regarder",
+      "rules": {
+        "trade": {
+          "untraded_deaths": "Où est ton coéquipier le plus proche quand tu meurs ?",
+          "isolated_deaths": "Pourquoi n'y a-t-il personne près de toi, et qui aurait pu te suivre ?",
+          "missed_trades": "Quand ton coéquipier meurt, qu'est-ce qui t'empêche de sortir sur le tueur ?",
+          "slow_trades": "Que fais-tu entre la mort de ton coéquipier et ton kill ?"
+        },
+        "duel": {
+          "opening_deaths": "Quelle info ou quel utilitaire avais-tu avant ce premier duel ?",
+          "openings_lost": "Après ton kill, ton équipe se regroupe-t-elle ou part-elle chasser ?"
+        },
+        "clutch": {
+          "clutches_lost": "Combien de temps reste-t-il, et combien d'adversaires peuvent te voir à la fois ?"
+        },
+        "combat": {
+          "duels_without_damage": "Vers où regardes-tu quand ton adversaire apparaît ?",
+          "rounds_without_impact": "Où es-tu pendant que ton équipe se bat ?"
+        },
+        "util": {
+          "wasted_utility": "À quel moment aurais-tu pu lancer ta flash avant de peek ?",
+          "team_flashes": "Quels coéquipiers regardent ta flash quand elle éclate ?",
+          "self_flashes": "Vers où regardes-tu quand ta flash éclate ?",
+          "empty_flashes": "Où sont les adversaires quand ta flash éclate ?",
+          "he_team_hits": "Où sont tes coéquipiers quand ta HE explose ?",
+          "unused_grenades": "À quel moment de ce round une de tes grenades aurait-elle servi ?"
+        },
+        "pos": {
+          "recurring_death_spot": "Par où l'adversaire t'attaque-t-il à cet endroit ?"
+        }
+      }
+    },
+    "grenades": {
+      "flash": "Flash",
+      "smoke": "Smoke",
+      "he": "HE",
+      "molotov": "Molotov",
+      "incendiary": "Incendiaire",
+      "decoy": "Leurre"
     }
   },
   "demo": {
@@ -2573,8 +2629,8 @@
         },
         "nearest_teammate_at_death": {
           "label": "Loin de l'équipe",
-          "coach": "Quand tu meurs, ton coéquipier le plus proche est à {value} unités en moyenne, contre {median} {level}. Resserre-toi.",
-          "analyst": "Distance au coéquipier le plus proche à ta mort : {value} unités, contre {median} {level}, sur {cases} morts."
+          "coach": "Quand tu meurs, ton coéquipier le plus proche est à {value} en moyenne, contre {median} {level}. Resserre-toi.",
+          "analyst": "Distance au coéquipier le plus proche à ta mort : {value}, contre {median} {level}, sur {cases} morts."
         },
         "opening_success_pct": {
           "label": "Ouvre souvent et perd",

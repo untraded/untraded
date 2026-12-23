@@ -1513,6 +1513,62 @@
       "legend": "bubble: the team's comment",
       "manage": "Edit or delete on the match page",
       "readOnly": "Your role in the team lets you read the review, not comment."
+    },
+    "proof": {
+      "place": "proof {place} of {total}",
+      "title": "{label}, proof {place} of {total}",
+      "unknown": "Moment to review",
+      "previous": "Previous proof",
+      "next": "Next proof",
+      "previousShort": "Previous",
+      "nextShort": "Next",
+      "previousLabel": "Previous proof: round {round}, {map}",
+      "nextLabel": "Next proof: round {round}, {map}",
+      "report": "Back to the report",
+      "crumb": "Report",
+      "won": "Round {round}, won",
+      "lost": "Round {round}, lost"
+    },
+    "watch": {
+      "title": "What to watch",
+      "rules": {
+        "trade": {
+          "untraded_deaths": "Where is your closest teammate when you die?",
+          "isolated_deaths": "Why is nobody near you, and who could have come with you?",
+          "missed_trades": "When your teammate dies, what keeps you from swinging at the killer?",
+          "slow_trades": "What do you do between your teammate's death and your kill?"
+        },
+        "duel": {
+          "opening_deaths": "What information or utility did you have before this first fight?",
+          "openings_lost": "After your kill, does your team group up or go hunting?"
+        },
+        "clutch": {
+          "clutches_lost": "How much time is left, and how many enemies can see you at once?"
+        },
+        "combat": {
+          "duels_without_damage": "Which way are you looking when your opponent appears?",
+          "rounds_without_impact": "Where are you while your team is fighting?"
+        },
+        "util": {
+          "wasted_utility": "When could you have thrown your flash before peeking?",
+          "team_flashes": "Which teammates are looking at your flash when it pops?",
+          "self_flashes": "Which way are you looking when your flash pops?",
+          "empty_flashes": "Where are the enemies when your flash pops?",
+          "he_team_hits": "Where are your teammates when your HE goes off?",
+          "unused_grenades": "When in this round would one of your grenades have helped?"
+        },
+        "pos": {
+          "recurring_death_spot": "Where does the enemy come at you from in this spot?"
+        }
+      }
+    },
+    "grenades": {
+      "flash": "Flash",
+      "smoke": "Smoke",
+      "he": "HE",
+      "molotov": "Molotov",
+      "incendiary": "Incendiary",
+      "decoy": "Decoy"
     }
   },
   "demo": {
@@ -2573,8 +2629,8 @@
         },
         "nearest_teammate_at_death": {
           "label": "Far from the team",
-          "coach": "When you die, your nearest teammate is {value} units away on average, against {median} {level}. Tighten up.",
-          "analyst": "Distance to the nearest teammate at your death: {value} units, against {median} {level}, over {cases} deaths."
+          "coach": "When you die, your nearest teammate is {value} away on average, against {median} {level}. Tighten up.",
+          "analyst": "Distance to the nearest teammate at your death: {value}, against {median} {level}, over {cases} deaths."
         },
         "opening_success_pct": {
           "label": "Opens often and loses",

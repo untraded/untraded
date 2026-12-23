@@ -1,0 +1,134 @@
+// SPDX-FileCopyrightText: 2026 The Untraded Authors
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// From one proof of a finding to the next in the 2D viewer: which moments the session's report
+// gives as evidence, and where the one on screen stands among them. Pure, tested without a browser.
+
+import type { AdviceEvent, SessionReport } from "./api";
+
+/** A moment a finding rests on, as the viewer opens it. */
+export interface Proof {
+  matchId: string;
+  map: string | null;
+  round: number;
+  /** Where the viewer opens, a few seconds before the event, and the event itself. */
+  tick: number;
+  event: number;
+}
+
+/** Where a proof stands among its finding's (from 1), and its neighbours. */
+export interface ProofPlace {
+  place: number;
+  total: number;
+  previous: Proof | null;
+  next: Proof | null;
+}
+
+/** The moment the viewer was opened on, from its address. */
+export interface OpenedMoment {
+  matchId: string;
+  round: number;
+  /** `?t=`, and `?e=` (absent from the oldest links). */
+  tick: number;
+  event: number | null;
+}
+
+/** What the proofs are read from in a session's report. */
+export type ReportProofs = Pick<SessionReport, "advice" | "other_findings" | "match_list">;
+
+/** The session named in the address (`?s=`), or `null` when it cannot be one. */
+export function sessionParam(raw: unknown): string | null {
+  return typeof raw === "string" && /^[0-9a-f-]{1,64}$/i.test(raw) ? raw : null;
+}
+
+/**
+ * The finding's proofs, in the order they were played. Events on the same instant (one flash on
+ * two teammates) are one proof: the viewer would open twice on the same picture. A match that
+ * cannot be opened (not ready, or not in the session any more) is left out.
+ */
+function proofsOf(evidence: AdviceEvent[], matches: SessionReport["match_list"]): Proof[] {
+  const at = (match: { played_at: string | null }) =>
+    match.played_at ? Date.parse(match.played_at) : Number.MAX_VALUE;
+  const played = matches.filter((match) => match.status === "ready").sort((a, b) => at(a) - at(b));
+  const order = new Map(played.map((match, i) => [match.id, { i, map: match.map }]));
+  const seen = new Set<string>();
+  return evidence
+    .filter((event) => {
+      const key = `${event.match_id} ${event.round} ${event.tick}`;
+      if (!order.has(event.match_id) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .map((event) => ({
+      matchId: event.match_id,
+      map: order.get(event.match_id)?.map ?? null,
+      round: event.round,
+      tick: event.goto_tick,
+      event: event.tick,
+    }))
+    .sort(
+      (a, b) =>
+        (order.get(a.matchId)?.i ?? 0) - (order.get(b.matchId)?.i ?? 0) ||
+        a.round - b.round ||
+        a.event - b.event,
+    );
+}
+
+/**
+ * Where the opened moment stands among the proofs of the finding of `rule`, a priority or not.
+ * `null` when the report does not hold this very moment (another player's link, a report
+ * recomputed since): a neighbouring moment would be counted as the wrong proof.
+ */
+export function proofPlace(
+  report: ReportProofs,
+  rule: string,
+  opened: OpenedMoment,
+): ProofPlace | null {
+  for (const finding of [...report.advice, ...(report.other_findings ?? [])]) {
+    if (finding.rule_id !== rule) continue;
+    const proofs = proofsOf(finding.evidence, report.match_list);
+    const index = proofs.findIndex(
+      (proof) =>
+        proof.matchId === opened.matchId &&
+        proof.round === opened.round &&
+        (opened.event === null ? proof.tick === opened.tick : proof.event === opened.event),
+    );
+    if (index < 0) continue;
+    return {
+      place: index + 1,
+      total: proofs.length,
+      previous: proofs[index - 1] ?? null,
+      next: proofs[index + 1] ?? null,
+    };
+  }
+  return null;
+}
+
+/** The reports the proofs are read from: each `null` when there is none, never a failure. */
+export interface Reports {
+  report: (session: string) => Promise<ReportProofs | null>;
+  /** The session the opened match belongs to. */
+  sessionOfMatch: () => Promise<string | null>;
+}
+
+/**
+ * The session whose report holds the opened moment, and its place there: the session named in the
+ * link, else the match's own (a link without one, another player's, or one whose session was
+ * replaced by a new analysis). `null` when neither does.
+ */
+export async function findProof(
+  rule: string,
+  opened: OpenedMoment,
+  named: string | null,
+  reports: Reports,
+): Promise<{ session: string; place: ProofPlace } | null> {
+  const placeIn = async (session: string) => {
+    const report = await reports.report(session);
+    const place = report && proofPlace(report, rule, opened);
+    return place ? { session, place } : null;
+  };
+  const found = named ? await placeIn(named) : null;
+  if (found) return found;
+  const own = await reports.sessionOfMatch();
+  return own && own !== named ? placeIn(own) : null;
+}
