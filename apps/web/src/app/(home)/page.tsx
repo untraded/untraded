@@ -4,6 +4,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import { CountVisit } from "@/components/count-visit";
 import { Dashboard } from "@/components/dashboard";
 import { Landing } from "@/components/landing";
 import { buttonVariants } from "@/components/ui/button";
@@ -91,5 +92,11 @@ export default async function Home({
       )}
     </>
   );
-  return <Landing status={status} discord={discord} demo={demoEnabled()} signup={signup} />;
+  return (
+    <>
+      <Landing status={status} discord={discord} demo={demoEnabled()} signup={signup} />
+      {/* Back from Steam, from a request or from an erasure is the same visit going on. */}
+      {signup.counted && !signin && !erased && <CountVisit />}
+    </>
+  );
 }

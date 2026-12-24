@@ -1146,6 +1146,7 @@ export const getAdminPlayers = (demo = false) =>
     max_users?: number | null;
   }>(demo ? "/admin/players?demo=true" : "/admin/players");
 export const getAdminHealth = () => apiGet<Health>("/admin/health");
+export const getAdminFunnel = (days: number) => apiGet<Funnel>(`/admin/funnel?days=${days}`);
 export const getInvitationRequests = () =>
   apiGet<{ items: InvitationRequest[] }>("/admin/invitation-requests");
 /** A match the page can do without: `null` when it is missing or the API fails. */
@@ -1536,16 +1537,67 @@ export const findInvitation = cache(async function findInvitation(
   return (await response.json()) as InvitationPreview;
 });
 
+/** A step of the way in (`GET /admin/funnel`), and its share of the step before. */
+export interface FunnelStep {
+  key:
+    | "landing"
+    | "demo"
+    | "steam"
+    | "back"
+    | "account"
+    | "consent"
+    | "source"
+    | "match"
+    | "report";
+  /** Null when visits are not counted, and none was in the period. */
+  count: number | null;
+  /** `reached` out of `of`; both null without a step before to compare with. */
+  reached: number | null;
+  of: number | null;
+}
+
+/** Where players stop, from the landing page to coming back: numbers only. */
+export interface Funnel {
+  days: number;
+  /** The first day of the period (UTC), today being the last. */
+  since: string;
+  /** Whether visits are counted on this instance (`UNTRADED_SIGNUP_COUNTS`). */
+  counting: boolean;
+  /** The first day with a visit counted, ever. */
+  counted_since: string | null;
+  /** Days of the period when a step reached `daily_limit`. */
+  full_days: number;
+  daily_limit: number;
+  steps: FunnelStep[];
+  /** Of the returns from Steam, those to an account that existed. */
+  known: number;
+  /** The invitation requests of the period still waiting. */
+  requests: number;
+  /** The accounts old enough to have come back, made from `since` to `until`; null when sign-in
+   * sessions are too short to tell. */
+  returned: {
+    since: string;
+    until: string;
+    accounts: number;
+    /** Seen a day or more after they were made. */
+    seen_again: number;
+    /** Of those, the ones certainly seen within 7 days. */
+    first_week: number;
+  } | null;
+}
+
 /** How a new account gets into this instance (`GET /signup`, `UNTRADED_SIGNUP`). */
 export interface Signup {
   /** `open`: signing in with Steam creates an account; `invite`: it needs an invitation. */
   mode: "open" | "invite";
   /** In `open` mode, the beta reached its cap (`UNTRADED_MAX_USERS`): newcomers ask for a place. */
   full: boolean;
+  /** Whether the landing page says it was shown (`CountVisit`). */
+  counted: boolean;
 }
 
 /** The invitation wording, when the API cannot say (an older API, or no answer). */
-const INVITE_ONLY: Signup = { mode: "invite", full: false };
+const INVITE_ONLY: Signup = { mode: "invite", full: false, counted: false };
 
 /** How a new account gets in, for the texts of the landing page and the demo: never throws. */
 export const getSignup = cache(async function getSignup(): Promise<Signup> {
@@ -1554,7 +1606,10 @@ export const getSignup = cache(async function getSignup(): Promise<Signup> {
     const response = await fetch(`${internalApiUrl()}/signup`, { next: { revalidate: 30 } });
     if (!response.ok) return INVITE_ONLY;
     const body = (await response.json()) as Partial<Signup>;
-    return body.mode === "open" ? { mode: "open", full: body.full === true } : INVITE_ONLY;
+    const counted = body.counted === true;
+    return body.mode === "open"
+      ? { mode: "open", full: body.full === true, counted }
+      : { ...INVITE_ONLY, counted };
   } catch {
     return INVITE_ONLY;
   }

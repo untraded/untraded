@@ -41,7 +41,7 @@ pnpm --filter @untraded/web dev    # http://localhost:3000, with the API on http
 | `/teams/{slug}` | a team's space: its home, `/matches` (read from the team's side), `/stats`, `/rounds` (filtered by situation: a list, or with `?view=radar` the rounds of one map laid over each other on its radar, at one instant), `/review` (comments, tags, playlists), `/stratbook`, `/members`, `/roles`, `/upload` |
 | `/join/{token}` | a team's invitation link |
 | `/from-noesis` | for players who leave Noesis, which announced it would close on 31 December 2026: what to save (the text changes by itself once the day is over), what they find here today, what is missing. Public, no link leads to it, and 404 unless `UNTRADED_NOESIS_PAGE=on` |
-| `/admin`, `/admin/teams`, `/admin/health` | admins only: the teams (create, delete), every player, from invited to followed (invite, withdraw an invitation, pause, resume or remove a source, erase), and how the server is doing (database, jobs and the last failed ones, collection, backups, disk) |
+| `/admin`, `/admin/teams`, `/admin/funnel`, `/admin/health` | admins only: the teams (create, delete), every player, from invited to followed (invite, withdraw an invitation, pause, resume or remove a source, erase), where players stop from the landing page to coming back (totals, nobody named), and how the server is doing (database, jobs and the last failed ones, collection, backups, disk) |
 
 ## How it works
 

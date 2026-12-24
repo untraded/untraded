@@ -1600,7 +1600,52 @@
     "teamDeleteFailed": "Deleting did not work. Try again in a moment.",
     "teamDemo": "Demo",
     "teamDemoHint": "The public demo's team is removed with untraded-worker remove-demo-team.",
-    "teamFacts": "{members, plural, one {# member} other {# members}} · {sent, plural, one {# match} other {# matches}} sent · created {date}"
+    "teamFacts": "{members, plural, one {# member} other {# members}} · {sent, plural, one {# match} other {# matches}} sent · created {date}",
+    "funnel": {
+      "tab": "Sign-ups",
+      "period": "Period",
+      "days": "{days} days",
+      "visitsTitle": "Before the account",
+      "visitsNote": "Visits, not people",
+      "visitsLead": "Totals per day (UTC). Nothing is kept about who comes, so the same person counts again when they reload the page or sign in again. Robots that say what they are do not count.",
+      "countedSince": "The first visit was counted on {date}: nothing is known from before, nor from the days when counting was turned off.",
+      "countedPart": "The first visit was counted on {date}: only part of this period is covered, and nothing is known from before, nor from the days when counting was turned off.",
+      "countedNone": "Visits are counted from the day the counting goes online, not before: none so far.",
+      "countingOff": "Visits are not counted on this site (UNTRADED_SIGNUP_COUNTS=off).",
+      "countingStopped": "Visits are no longer counted on this site (UNTRADED_SIGNUP_COUNTS=off): these numbers are from before it was turned off.",
+      "fullDays": "{count, plural, one {# day of this period} other {# days of this period}} reached the limit of {limit} per step: past it nothing is counted, and it is often a robot or a flood. Do not trust these numbers.",
+      "share": "{reached} of {of}",
+      "few": "too few to conclude",
+      "steps": {
+        "landing": "Landing page seen",
+        "demo": "Demo opened",
+        "steam": "Sent to Steam",
+        "back": "Back from Steam",
+        "account": "Account created",
+        "consent": "Consent given",
+        "source": "Matches on their way",
+        "match": "First match analysed",
+        "report": "First report ready"
+      },
+      "notes": {
+        "demo": "A detour: compared with the landing page",
+        "steam": "“Sign in with Steam”, compared with the landing page",
+        "back": "{count, plural, one {# already had an account} other {# already had an account}}",
+        "requests": "{count, plural, one {# invitation request still waiting} other {# invitation requests still waiting}}",
+        "source": "Steam codes, FACEIT linked, a demo sent, or a match someone else imported"
+      },
+      "accountsTitle": "From the account on",
+      "accountsNote": "Accounts made since {date}",
+      "accountsLead": "Read from the accounts as they are today: an erased account leaves every number. A step counts the accounts that also took the steps before it.",
+      "accountsCompared": "The first step is compared with the returns from Steam without an account, on the days with visits counted except the first. This is approximate: a day when counting was turned off or on is only counted in part, and an account added from the command line never came through Steam.",
+      "returnedTitle": "Coming back",
+      "returnedNote": "Accounts made from {since} to {until}",
+      "returnedWhat": "Seen again a day or more after the account was made.",
+      "returnedWeek": "{sure} of {seen} certainly came back within 7 days. For the others, when they first came back is not known: a sign-in only keeps when it was last used.",
+      "returnedRule": "Only accounts made more than 7 days ago count: the others still have time. The oldest are left out, since a sign-in is deleted when it expires. Someone who signed out since does not show as back.",
+      "returnedNone": "No account of this period is old enough.",
+      "returnedOff": "Sign-ins are too short on this site to tell who came back (UNTRADED_SESSION_DAYS)."
+    }
   },
   "viewer": {
     "title": "Round {round}",

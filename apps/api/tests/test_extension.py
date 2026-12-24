@@ -181,7 +181,7 @@ def test_the_token_opens_its_routes_only(settings: Settings, start: Any) -> None
     # Routes that answer without signing in, whoever asks.
     public = {
         "/health", "/signup", "/auth/steam", "/auth/demo", "/auth/steam/callback", "/auth/logout",
-        "/auth/invitation-request",
+        "/auth/invitation-request", "/signup/landing",
     }  # fmt: skip
     checked = 0
     for path, operations in me.ext.app.openapi()["paths"].items():

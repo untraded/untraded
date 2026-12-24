@@ -8,7 +8,7 @@ import type { Locale, Theme } from "@/i18n/locale";
 import type { Signup } from "@/lib/api";
 
 /** The note under the ways in: the demo (when there is one), then how the beta lets people in. */
-export function betaNote(signup: Signup, demo: boolean) {
+export function betaNote(signup: Pick<Signup, "mode" | "full">, demo: boolean) {
   if (signup.mode === "open") {
     if (signup.full) return demo ? "betaFullNote" : "betaFull";
     return demo ? "betaOpenNote" : "betaOpen";

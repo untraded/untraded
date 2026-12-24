@@ -94,7 +94,7 @@ def test_invite_mode_lets_no_one_in_without_an_invitation(
     db: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with app(open_signup=False) as client:
-        assert client.get("/signup").json() == {"mode": "invite", "full": False}
+        assert client.get("/signup").json() == {"mode": "invite", "full": False, "counted": False}
         refused = sign_in(client, monkeypatch, FIRST)
         assert outcome(refused) == "?signin=not_invited"
         assert COOKIE not in refused.cookies
@@ -107,7 +107,7 @@ def test_open_mode_creates_the_account_which_must_consent_first(
 ) -> None:
     db.execute("INSERT INTO invitation_request (steam_id) VALUES (%s)", (FIRST,))
     with app(open_signup=True) as client:
-        assert client.get("/signup").json() == {"mode": "open", "full": False}
+        assert client.get("/signup").json() == {"mode": "open", "full": False, "counted": False}
         joined = sign_in(client, monkeypatch, FIRST)
         assert outcome(joined) == ""
         assert COOKIE in joined.cookies
@@ -142,7 +142,7 @@ def test_the_cap_turns_newcomers_to_the_request_but_lets_invitations_in(
     consent(db, ADMIN)
     with app(open_signup=True, max_users=2) as client:
         assert outcome(sign_in(client, monkeypatch, FIRST)) == ""
-        assert client.get("/signup").json() == {"mode": "open", "full": True}
+        assert client.get("/signup").json() == {"mode": "open", "full": True, "counted": False}
         full = sign_in(client, monkeypatch, SECOND)
         assert outcome(full) == "?signin=full"
         assert COOKIE not in full.cookies

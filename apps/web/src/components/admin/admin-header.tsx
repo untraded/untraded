@@ -14,7 +14,7 @@ export async function AdminHeader({
   current,
   children,
 }: {
-  current: "players" | "teams" | "health";
+  current: "players" | "teams" | "funnel" | "health";
   /** The page's summary, at the right of the bar. */
   children?: ReactNode;
 }) {
@@ -22,6 +22,7 @@ export async function AdminHeader({
   const tabs = [
     { key: "players", href: "/admin", label: t("players") },
     { key: "teams", href: "/admin/teams", label: t("teams") },
+    { key: "funnel", href: "/admin/funnel", label: t("funnel.tab") },
     { key: "health", href: "/admin/health", label: t("health") },
   ] as const;
   return (

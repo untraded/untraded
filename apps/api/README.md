@@ -35,6 +35,7 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `UNTRADED_VAPID_PUBLIC_KEY` | unset | the key browsers subscribe to the app notifications with; unset, that channel is off |
 | `UNTRADED_DISCORD_CLIENT_ID`, `UNTRADED_DISCORD_CLIENT_SECRET` | unset | the Discord application a player links their account with; unset, that channel is off |
 | `UNTRADED_DISCORD_URL` | unset | the instance's Discord server, which a player joins so that the bot may write to them |
+| `UNTRADED_SIGNUP_COUNTS` | `on` | the visits that reach each step before an account are counted, as totals per day (`signup_steps.py`); `off` counts nothing |
 | `UNTRADED_CONSENT_VERSION` | `3` | the version of the consent text the site shows: a player agrees to this one, and again when it changes |
 | `UNTRADED_SECRET_KEY` | unset | the collector's key (32 bytes, base64): encrypts the authentication code a player gives on the site, and the address of a team's Discord webhook. Unset, players cannot give their codes (503), and teams cannot link a channel |
 | `STEAM_WEB_API_KEY` | unset | checks a player's codes with Steam before keeping them; unset, they are kept unchecked |
@@ -55,9 +56,10 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `GET /auth/steam` | redirects to Steam |
 | `GET /auth/demo` | opens a 2-hour session on the demo account for anyone, without Steam, and redirects to the web (a visitor already signed in keeps their session); 404 without `UNTRADED_DEMO_STEAM_ID` or before the import. The demo account reads only: every request of it other than a read or `POST /auth/logout` gets 403 `demo` (one check on the whole app), and it is never an admin |
 | `GET /auth/steam/callback` | checks that the sign-in started in this browser (the `state` of the `__Host-untraded_signin` cookie (`untraded_signin` over plain http), set by `/auth/steam` for 10 minutes: no login CSRF), checks Steam's answer with Steam (`check_authentication`), opens a session for a registered or invited account, or for any account with `UNTRADED_SIGNUP=open` (the account is created at its first sign-in), sets the cookie, redirects to the web (`?signin=not_invited`, `?signin=full` or `?signin=failed` otherwise) |
-| `GET /signup` | how a new account gets in here (`invite` or `open`), and whether the cap is reached; public |
+| `GET /signup` | how a new account gets in here (`invite` or `open`), whether the cap is reached, and whether the landing page says it was shown (`counted`); public |
 | `POST /auth/invitation-request` | a visitor whose sign-in was refused asks for an invitation (the web's form): the callback gave them a signed cookie, valid 30 minutes, naming the Steam account it proved; the request is recorded with the public Steam name when `STEAM_WEB_API_KEY` is set. Back to the web with `?signin=requested` (or `request_expired`) |
 | `POST /auth/logout` | ends the session |
+| `POST /signup/landing` | the landing page was shown: one more in the day's total, with nothing about the visitor. The answer does not say whether it counted (robots, a flood, counting turned off) |
 | `GET /me` | the signed-in user: admin or not, their current consent and the current text's version, their source (followed, last success, last error), whether codes can be kept here, and their workspaces, teams included (401 otherwise) |
 | `POST /me/consent` | records the player's consent (`text_version`, `analysis` for box 1, `research_corpus` for box 2); 409 unless it names the current text. `analysis: false` withdraws it and pauses their sources |
 | `PUT /me/source` | keeps the player's two codes (`auth_code`, `share_code`, found in what was pasted, put back in place if swapped) once Steam accepted them; the authentication code is stored encrypted. 409 without consent, 422 names the refused field, 503 when Steam does not answer or no key is set |
@@ -101,6 +103,7 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `DELETE /admin/players/{steam_id}` | erases a player as `POST /me/erase` does, invitation included (409 for the admin themself) |
 | `POST /admin/sources/{id}/pause`, `POST /admin/sources/{id}/resume` | stops or resumes following a player |
 | `DELETE /admin/sources/{id}` | stops following a player and deletes their encrypted code; their matches, account and access to the site stay |
+| `GET /admin/funnel?days=` | where players stop, over the last 7, 30 (the default) or 90 days: the totals of the steps before an account, how far the accounts made in the period have come, and who came back among those old enough. Numbers only (`funnel.py`) |
 | `GET /admin/health` | database size, jobs by status and the last failed ones, matches of the last 7 days by status, sources (total, paused, erroring), the newest dump and the off-site copy's `offsite.json` if any, free disk |
 | `GET /health` | liveness |
 

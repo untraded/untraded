@@ -88,6 +88,10 @@ class Settings:
     """`UNTRADED_MAX_USERS`, in open sign-up: past this many accounts (`signup_accounts()`), a
     new account asks for an invitation instead. Unset or 0: no cap. Invitations ignore it."""
 
+    signup_counts: bool = False
+    """`UNTRADED_SIGNUP_COUNTS`, `on` unless set to `off`: the visits that reach each step before an
+    account are counted, as totals per day (`signup_steps`), for the admin's page (`funnel`)."""
+
     faceit_links: bool = False
     """`UNTRADED_FACEIT_LINKS=on`: players may send the link of a FACEIT demo with the browser
     extension, and the API downloads it. `off`, the default, refuses new tokens and links at
@@ -139,6 +143,7 @@ class Settings:
             signup_open=signup_mode(os.environ.get("UNTRADED_SIGNUP")) == "open",
             max_users=max_users(os.environ.get("UNTRADED_MAX_USERS")),
             teams=teams_mode(os.environ.get("UNTRADED_TEAMS")) == "on",
+            signup_counts=on_off("UNTRADED_SIGNUP_COUNTS", default="on"),
             faceit_links=on_off("UNTRADED_FACEIT_LINKS"),
             extension_firefox_url=https_url("UNTRADED_EXTENSION_FIREFOX_URL"),
             extension_chrome_url=https_url("UNTRADED_EXTENSION_CHROME_URL"),
@@ -220,9 +225,9 @@ def teams_mode(value: str | None) -> str:
     return mode
 
 
-def on_off(variable: str) -> bool:
-    """A switch, `off` when unset; anything else than `on` or `off` is refused at start."""
-    value = os.environ.get(variable, "").strip().lower() or "off"
+def on_off(variable: str, default: str = "off") -> bool:
+    """A switch, `default` when unset; anything else than `on` or `off` is refused at start."""
+    value = os.environ.get(variable, "").strip().lower() or default
     if value not in ("off", "on"):
         raise ValueError(f"{variable} must be `off` or `on`")
     return value == "on"

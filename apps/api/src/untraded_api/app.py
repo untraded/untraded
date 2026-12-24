@@ -3,7 +3,8 @@
 """The HTTP API: Steam sign-in (`auth`), the matches the user may see (`matches`), their play
 sessions with their report (`sessions`), the report sent to them (`notifications`), what an
 invited player gives on the site (`onboarding`), the demos they send (`uploads`, `extension`),
-their teams (`teams`), and the admin's routes (`admin`).
+their teams (`teams`), the count of the steps before an account (`signup_steps`), and the admin's
+routes (`admin`, `funnel`).
 
 Every route that reads data runs in one transaction as `untraded_api`, seen as the signed-in
 user (`deps.as_user`): row-level security (ADR 0011) decides what it returns. The admin's
@@ -24,11 +25,13 @@ from untraded_api import (
     clips,
     extension,
     feedback,
+    funnel,
     habits,
     matches,
     notifications,
     onboarding,
     sessions,
+    signup_steps,
     team_discord,
     team_findings,
     team_matches,
@@ -79,6 +82,7 @@ def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) 
     app.state.steam_client = client
     app.state.faceit_downloads = downloads
     app.state.round_summaries = team_overlay.Summaries()
+    app.state.signup_rate = signup_steps.Rate()
     app.state.discord = discord.https  # how a team's Discord webhook is called; tests replace it
     app.state.discord_user = discord_user.https  # a player's Discord link; tests replace it
 
@@ -94,6 +98,8 @@ def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) 
     app.include_router(feedback.router)
     app.include_router(onboarding.router)
     app.include_router(admin.router)
+    app.include_router(funnel.router)
+    app.include_router(signup_steps.router)
     app.include_router(uploads.router)
     app.include_router(uploads.team_router)
     app.include_router(extension.router)
