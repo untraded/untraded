@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 import os
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -33,9 +34,9 @@ from untraded.demofile import (
     demo_suffix,
     digest,
 )
-from untraded.parsing.header import read_header
 from untraded_worker import queue
 from untraded_worker.disk import DiskGuard
+from untraded_worker.isolated import ParseError, server_name
 from untraded_worker.queue import Job
 from untraded_worker.store import LocalStore
 
@@ -71,6 +72,8 @@ class IngestUploadJob:
     max_bytes: int = 1_500_000_000
     space: DiskGuard | None = None
     """Checked before the copy to the store. None: no guard."""
+    server: Callable[[Path], str] = server_name
+    """The name of the server in a demo's header, read in a child process."""
 
     def file(self, job: Job) -> Path:
         name = str(job.payload["file"])
@@ -103,8 +106,8 @@ class IngestUploadJob:
             path.unlink()
             return
         try:
-            server = read_header(path).server_name
-        except Exception:  # the parse will tell; the player's mode stands meanwhile
+            server = self.server(path)
+        except ParseError:  # the parse will tell; the player's mode stands meanwhile
             log.exception("header of upload %s unreadable", match_id)
             server = ""
         if server.startswith(VALVE_SERVER):

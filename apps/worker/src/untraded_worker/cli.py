@@ -285,6 +285,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         worker.name = args.name
     if min_free <= 0:
         logging.warning("no free space guard (%s=0): a full disk stops the database", disk.VARIABLE)
+    isolated.hide_environment()
     if isolated.sweep_leftovers():
         logging.info("temporary files of interrupted parses deleted")
     processed = worker.run(once=args.once)

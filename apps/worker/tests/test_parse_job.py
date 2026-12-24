@@ -18,6 +18,7 @@ import pytest
 from untraded.parsing import CanonicalMatch, UnsupportedModeError
 from untraded_worker import queue, reanalyze, replays, swings, team_stats
 from untraded_worker.analysis import Analysis
+from untraded_worker.isolated import ParseError, ParseTimeoutError
 from untraded_worker.jobs import ON_DEAD, JobError, ParseJob
 from untraded_worker.load import load_match, refresh_access, sql_frames
 from untraded_worker.runner import Worker
@@ -339,6 +340,41 @@ def test_a_dead_parse_marks_the_match_failed(
     assert row is not None
     assert row[0] == "failed"
     assert row[1].startswith(JobError.__name__)
+
+
+@pytest.mark.parametrize(
+    ("kind", "error", "attempts"),
+    [
+        ("upload", ParseTimeoutError("the parse took over 600 s: stopped"), 1),
+        ("valve_bot", ParseTimeoutError("the parse took over 600 s: stopped"), 1),
+        ("upload", ParseError("the parse died"), 2),
+        ("valve_bot", ParseError("the parse died"), 5),
+    ],
+)
+def test_a_parser_that_dies_does_not_hold_the_queue(
+    db: psycopg.Connection[Any], tmp_path: Path, kind: str, error: ParseError, attempts: int
+) -> None:
+    def failing(path: Path, **_: Any) -> CanonicalMatch:
+        raise error
+
+    match_id = _match(db)
+    db.execute(
+        "INSERT INTO match_source (match_id, kind, external_id) VALUES (%s, %s, 'x')",
+        (match_id, kind),
+    )
+    queue.enqueue(db, "parse", {"match_id": str(match_id)})
+    worker = Worker("", {"parse": ParseJob(LocalStore(tmp_path), failing)}, on_dead=ON_DEAD)
+    ran = 0
+    while worker.step(db):
+        ran += 1
+        db.execute("UPDATE job SET run_at = now()")
+    assert ran == attempts
+    # Dead, not done: `untraded-worker retry-failed` finds it once the parser is fixed.
+    assert db.execute("SELECT status::text, attempts FROM job").fetchall() == [("dead", attempts)]
+    row = db.execute("SELECT status::text, error FROM match WHERE id = %s", (match_id,)).fetchone()
+    assert row is not None
+    assert row[0] == "failed"
+    assert str(error) in row[1]
 
 
 def test_a_match_of_another_mode_is_set_aside(db: psycopg.Connection[Any], tmp_path: Path) -> None:

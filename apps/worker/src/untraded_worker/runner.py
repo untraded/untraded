@@ -24,7 +24,7 @@ import socket
 import time
 import traceback
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import psycopg
@@ -49,6 +49,11 @@ class Postponed(Exception):  # noqa: N818 (an outcome, not a failure)
     def __init__(self, reason: str, delay: dt.timedelta) -> None:
         super().__init__(reason)
         self.delay = delay
+
+
+class GivenUp(Exception):  # noqa: N818 (an outcome too)
+    """The job failed, and trying again would only take as long to fail as well: it is dead now,
+    whatever attempts it has left."""
 
 
 @dataclass
@@ -187,6 +192,8 @@ class Worker:
             return True
         except BaseException as error:  # a Rust panic (demoparser2) is a BaseException
             description = _describe(error)
+            if isinstance(error, GivenUp):
+                job = replace(job, max_attempts=job.attempts)
             with conn.transaction():
                 dead = queue.fail(conn, job, description)
                 if dead and job.kind in self.on_dead:
