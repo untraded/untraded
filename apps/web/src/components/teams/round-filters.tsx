@@ -3,7 +3,7 @@
 "use client";
 
 import { SlidersHorizontal } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useOptimistic, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { useAddress } from "./use-address";
@@ -48,24 +48,21 @@ export function RoundFilters({
   const id = useId();
   const [open, setOpen] = useState(false);
   const { pending, ask } = useAddress();
-  const given = fields.map((f) => f.value).join("\n");
-  const [seen, setSeen] = useState(given);
-  const [values, setValues] = useState(() => fields.map((f) => f.value));
-  // The address changed elsewhere (a filter taken off, a link): the fields follow it.
-  if (seen !== given) {
-    setSeen(given);
-    setValues(fields.map((f) => f.value));
-  }
+  // The address's own, and at once those just chosen: they go if their page is given up.
+  const [values, choose] = useOptimistic(
+    fields.map((f) => f.value),
+    (shown, { index, value }: { index: number; value: string }) =>
+      shown.map((v, i) => (i === index ? value : v)),
+  );
 
   function change(index: number, value: string) {
-    const next = values.map((v, i) => (i === index ? value : v));
-    setValues(next);
-    const params: Record<string, string | null> = { offset: null };
-    fields.forEach((f, i) => {
-      const chosen = next[i] ?? "";
-      params[f.name] = chosen && chosen !== f.fallback ? chosen : null;
-    });
-    ask(params);
+    const field = fields[index];
+    if (!field) return;
+    // This one only: the others may show what a link just asked to take off.
+    ask(
+      { [field.name]: value && value !== field.fallback ? value : null, offset: null },
+      { meanwhile: () => choose({ index, value }) },
+    );
   }
 
   return (

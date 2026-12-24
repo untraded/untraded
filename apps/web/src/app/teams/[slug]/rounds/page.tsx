@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { X } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getLocale, getMessages, getTimeZone, getTranslations } from "next-intl/server";
-import { Pager } from "@/components/pager";
+import { type PageLinkProps, Pager } from "@/components/pager";
+import { AddressLink } from "@/components/teams/address-link";
 import {
   type FilterField,
   type FilterOption,
@@ -14,6 +14,7 @@ import {
 import { RoundHeads, RoundRow } from "@/components/teams/round-list";
 import { type OverlayLabels, RoundOverlay } from "@/components/teams/round-overlay";
 import { RoundSelection } from "@/components/teams/round-selection";
+import { AddressProvider } from "@/components/teams/use-address";
 import { buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
@@ -36,6 +37,7 @@ import { openingAnchor, overlayPath } from "@/lib/team-overlay";
 import {
   activeFilters,
   BUYS,
+  NO_FILTERS,
   OUTCOMES,
   PLANTS,
   type RadarShow,
@@ -50,6 +52,7 @@ import {
   viewOf,
   viewParams,
   without,
+  withoutParams,
 } from "@/lib/team-rounds";
 import { DEFAULT_DAYS, PERIODS, TYPES } from "@/lib/team-stats";
 import { readsMatches, teamHref, validTeamParam } from "@/lib/teams";
@@ -197,7 +200,7 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
     </div>
   );
   return (
-    <>
+    <AddressProvider>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h1 className="text-2xl font-semibold break-words md:text-[1.75rem]">{t("title")}</h1>
         <nav
@@ -205,10 +208,13 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
           className="inline-flex shrink-0 overflow-hidden rounded-sm border border-border bg-card"
         >
           {(["list", "radar"] as const).map((v) => (
-            <Link
+            <AddressLink
               key={v}
               href={roundsHref(team.slug, filters, v, show)}
-              scroll={false}
+              // The list has nothing of what the radar shows.
+              params={
+                v === "list" ? { view: null, show: null, offset: null } : { view: v, offset: null }
+              }
               aria-current={v === view ? "page" : undefined}
               className={cn(
                 "flex h-9 items-center border-l border-border px-3.5 text-sm first:border-l-0 hover:bg-muted focus-visible:outline-offset-[-2px] md:h-8",
@@ -216,7 +222,7 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
               )}
             >
               {overlay(v)}
-            </Link>
+            </AddressLink>
           ))}
         </nav>
       </div>
@@ -255,28 +261,28 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
               const chosen = every.find((o) => o.value === value)?.label ?? value;
               return (
                 <li key={key}>
-                  <Link
+                  <AddressLink
                     href={roundsHref(team.slug, without(filters, key), view, show)}
-                    scroll={false}
+                    params={withoutParams(key)}
                     aria-label={t("removeFilter", { label, value: chosen })}
                     className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-highlight bg-highlight-soft px-2.5 text-[0.8125rem] hover:border-foreground"
                   >
                     <span className="text-muted-foreground">{label}</span>
                     <span className="font-semibold">{chosen}</span>
                     <X aria-hidden="true" className="size-3.5" />
-                  </Link>
+                  </AddressLink>
                 </li>
               );
             })}
             {active.length > 1 && (
               <li>
-                <Link
+                <AddressLink
                   href={roundsHref(team.slug, { days: filters.days }, view, show)}
-                  scroll={false}
+                  params={NO_FILTERS}
                   className="px-1 text-[0.8125rem] text-link underline underline-offset-3"
                 >
                   {t("clearFilters")}
-                </Link>
+                </AddressLink>
               </li>
             )}
           </ul>
@@ -369,11 +375,17 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
             newer={t("previousPage")}
             older={t("nextPage")}
             range={list.items.length > 0 ? t("range", { from, to, total: list.total }) : null}
+            link={RoundsPageLink}
           />
         )}
       </section>
-    </>
+    </AddressProvider>
   );
+}
+
+/** Another page of the list, with the filters just asked for. */
+function RoundsPageLink({ offset, ...link }: PageLinkProps) {
+  return <AddressLink {...link} scroll params={{ offset: offset > 0 ? String(offset) : null }} />;
 }
 
 /** The most rounds the API lays over each other. */
@@ -409,13 +421,13 @@ async function RadarView({
         <ul aria-label={t("maps")} className="flex flex-wrap gap-2">
           {drawn.map((m) => (
             <li key={m}>
-              <Link
+              <AddressLink
                 href={roundsHref(slug, { ...filters, map: m }, view, show)}
-                scroll={false}
+                params={{ map: m }}
                 className={cn(buttonVariants({ variant: "outline" }))}
               >
                 {mapName(m)}
-              </Link>
+              </AddressLink>
             </li>
           ))}
         </ul>

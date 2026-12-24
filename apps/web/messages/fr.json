@@ -2567,7 +2567,10 @@
       "never": "{none}{camp} dans ces rounds.",
       "sincePlant": "{none}{camp} après la pose dans ces rounds.",
       "yet": "{none}{camp} dans ces rounds avant cet instant.",
-      "level": "{none}{camp} sur cet étage à cet instant."
+      "level": "{none}{camp} sur cet étage jusqu'à cet instant.",
+      "neverPlanted": "{none}{camp} dans les rounds avec une pose.",
+      "yetSincePlant": "{none}{camp} entre la pose et cet instant.",
+      "levelSincePlant": "{none}{camp} sur cet étage entre la pose et cet instant."
     },
     "noneOf": {
       "smoke": "Aucun fumigène",

@@ -24,6 +24,7 @@ import {
   type OverlayTrack,
   openingAnchor,
   openingLevel,
+  openingMemory,
   opensAt,
   overlayPath,
   pick,
@@ -33,8 +34,11 @@ import {
   spotsAt,
   standing,
   stepEvent,
+  type Told,
+  tellRound,
   tickAt,
   trailOf,
+  turnTo,
   WINDOWS,
 } from "@/lib/team-overlay";
 import en from "../messages/en.json";
@@ -363,6 +367,7 @@ describe("from what the rounds are lined up on to an instant", () => {
     const why = (all: Mark[], anchor: "start" | "plant", time: number) => {
       const upTo = marksUpTo(all, anchor, time);
       return emptyReason(
+        anchor,
         all,
         upTo,
         upTo.filter((m) => !m.low),
@@ -375,6 +380,17 @@ describe("from what the rounds are lined up on to an instant", () => {
     const all = marksOf(rounds, "kills", { anchor: "start", camp: "us" });
     expect(why([], "start", 115)).toBe("never");
     expect(why(early, "plant", 40)).toBe("sincePlant");
+    // Lined up on the plant, there may be some before it, or in the rounds without one.
+    expect(why([], "plant", 40)).toBe("neverPlanted");
+    const late = early.map((m) => ({ ...m, since: 10 }));
+    expect(why([...early, ...late], "plant", 5)).toBe("yetSincePlant");
+    expect(
+      why(
+        late.map((m) => ({ ...m, low: true })),
+        "plant",
+        40,
+      ),
+    ).toBe("levelSincePlant");
     expect(why(all, "start", 5)).toBe("yet");
     expect(
       why(
@@ -384,6 +400,70 @@ describe("from what the rounds are lined up on to an instant", () => {
       ),
     ).toBe("level");
     expect(why(all, "start", 115)).toBeNull();
+  });
+});
+
+describe("what is told of the round chosen", () => {
+  const paused: Told = { text: "2 kills", steps: 0, reached: null };
+  const now = { text: "3 kills", event: null as string | null, steps: 0, playing: true };
+  const stepped = { text: "one dies", event: "a", steps: 1, playing: true };
+
+  it("is nothing while playing, and right again when paused", () => {
+    const quiet = tellRound(paused, now);
+    expect(quiet.text).toBe("");
+    // The same object: nothing to tell, nothing to render.
+    expect(tellRound(quiet, { ...now, text: "4 kills" })).toBe(quiet);
+    expect(tellRound(quiet, { ...now, event: "a", text: "one kills" }).text).toBe("");
+    expect(tellRound(quiet, { ...now, text: "5 kills", playing: false }).text).toBe("5 kills");
+  });
+
+  it("is what was just reached while playing, until another is chosen", () => {
+    const reached = tellRound(tellRound(paused, now), stepped);
+    expect(reached.text).toBe("one dies");
+    // Its place in the round changes as others come: not told again.
+    expect(tellRound(reached, { ...stepped, text: "one dies, 1 of 5" })).toBe(reached);
+    expect(tellRound(reached, { ...stepped, event: "b", text: "other" }).text).toBe("");
+    expect(tellRound(reached, { ...stepped, event: null, text: "" }).text).toBe("");
+  });
+
+  it("is not told again when the playback starts after it", () => {
+    const reached = tellRound(paused, { ...stepped, playing: false });
+    expect(reached.text).toBe("one dies");
+    expect(tellRound(reached, stepped).text).toBe("");
+  });
+});
+
+describe("another view", () => {
+  const start = (time: number) => ({ anchor: "start", time }) as const;
+
+  it("opens at the end, and the positions where they were left", () => {
+    const kills = turnTo(openingMemory("positions"), "kills", start(20));
+    expect(kills?.time).toBe(115);
+    // The way back, as the button.
+    const back = kills && turnTo(kills.memory, "positions", start(115));
+    expect(back?.time).toBe(20);
+    expect(back && turnTo(back.memory, "kills", start(20))?.time).toBe(115);
+  });
+
+  it("is set once, whoever asked for it", () => {
+    const kills = turnTo(openingMemory("positions"), "kills", start(20));
+    expect(kills && turnTo(kills.memory, "kills", start(60))).toBeNull();
+  });
+
+  it("keeps the time between the kills and the grenades, and the kind last shown", () => {
+    const flash = turnTo(openingMemory("kills"), "flash", start(42));
+    expect(flash?.time).toBe(42);
+    const kills = flash && turnTo(flash.memory, "kills", start(42));
+    expect(kills?.memory.kind).toBe("flash");
+    expect(openingMemory("fire").kind).toBe("fire");
+    expect(openingMemory("positions").kind).toBe("smoke");
+  });
+
+  it("opens the positions afresh when never left, or lined up on something else", () => {
+    expect(turnTo(openingMemory("kills"), "positions", start(115))?.time).toBe(20);
+    const kills = turnTo(openingMemory("positions"), "kills", start(33));
+    const planted = { anchor: "plant", time: 40 } as const;
+    expect(kills && turnTo(kills.memory, "positions", planted)?.time).toBe(5);
   });
 });
 

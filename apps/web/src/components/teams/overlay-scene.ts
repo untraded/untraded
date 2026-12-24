@@ -39,6 +39,7 @@ export interface OverlayScene {
   resize: (size: number) => void;
   setColors: (colors: SceneColors) => void;
   destroy: () => void;
+  canvas: HTMLCanvasElement;
 }
 
 /** How strong the way is, by its age in whole seconds: the oldest is nearly gone. */
@@ -459,5 +460,6 @@ export async function createOverlayScene(
       app.destroy({ removeView: true }, { children: true });
       shapes.destroy();
     },
+    canvas: app.canvas,
   };
 }

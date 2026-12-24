@@ -2567,7 +2567,10 @@
       "never": "{none}{camp} in these rounds.",
       "sincePlant": "{none}{camp} after the plant in these rounds.",
       "yet": "{none}{camp} in these rounds before this moment.",
-      "level": "{none}{camp} on this level at this moment."
+      "level": "{none}{camp} on this level up to this moment.",
+      "neverPlanted": "{none}{camp} in the rounds with a plant.",
+      "yetSincePlant": "{none}{camp} between the plant and this moment.",
+      "levelSincePlant": "{none}{camp} on this level between the plant and this moment."
     },
     "noneOf": {
       "smoke": "No smoke",

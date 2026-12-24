@@ -110,8 +110,49 @@ export function roundsHref(
   return `${teamHref(slug, "rounds")}${rest ? `?${rest}` : ""}`;
 }
 
+/** Parts of the address to change, by their name in it: a value, or null to take one off. */
+export type Params = Record<string, string | null>;
+
+/** What takes one filter off. The list starts again from its first page. */
+export function withoutParams(key: keyof RoundFilters): Params {
+  const name = Object.entries(EXTRA).find(([, filter]) => filter === key)?.[0] ?? key;
+  return { [name]: null, offset: null };
+}
+
+/** What takes every filter off, the ones just asked for too. The period stays, and the view. */
+export const NO_FILTERS: Params = Object.fromEntries(
+  ["map", "type", ...Object.keys(EXTRA), "offset"].map((name) => [name, null]),
+);
+
+/** An address asked for, whose page is not there yet. */
+export interface Asked {
+  /** The address shown when it was asked for. */
+  from: string;
+  href: string;
+  /** It leaves the page shown in the history. */
+  push: boolean;
+}
+
+/** The address to ask for: these parts changed in the one still `pending`, else in the one `shown`.
+ * A page that never came had no place in the history: what replaces it takes the one it asked for.
+ * What was asked for from another address, left since with the browser's own buttons, is given up. */
+export function askNext(
+  pending: Asked | null,
+  shown: string,
+  params: Params,
+  push: boolean,
+): Asked {
+  const last = pending?.from === shown ? pending : null;
+  const [path = "", query = ""] = (last?.href ?? shown).split("?");
+  return {
+    from: shown,
+    href: `${path}${withParams(query, params)}`,
+    push: push || (last?.push ?? false),
+  };
+}
+
 /** A query with some of its values changed, or taken off (null): `?a=1&b=2`, or nothing at all. */
-export function withParams(query: string, params: Record<string, string | null>): string {
+export function withParams(query: string, params: Params): string {
   const next = new URLSearchParams(query);
   for (const [name, value] of Object.entries(params)) {
     if (value === null) next.delete(name);

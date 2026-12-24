@@ -124,6 +124,38 @@ export function opensAt(anchor: Anchor, show: RadarShow): number {
   return show === "positions" ? WINDOWS[anchor].opens : WINDOWS[anchor].length;
 }
 
+/** The view shown, and what the others are found again with: where the positions were left, and the
+ * kind of grenades last shown. */
+export interface ViewMemory {
+  show: RadarShow;
+  left: { anchor: Anchor; time: number } | null;
+  kind: GrenadeKind;
+}
+
+export function openingMemory(show: RadarShow): ViewMemory {
+  return { show, left: null, kind: show === "positions" || show === "kills" ? "smoke" : show };
+}
+
+/** Turns to another view: the time it opens at, and what to remember from then on. The positions
+ * open where they were left; the kills and the grenades at the end, or at the same time as each
+ * other. `null` when it is the one shown already. */
+export function turnTo(
+  memory: ViewMemory,
+  show: RadarShow,
+  { anchor, time }: Pick<Moment, "anchor" | "time">,
+): { time: number; memory: ViewMemory } | null {
+  if (show === memory.show) return null;
+  const kind = show === "positions" || show === "kills" ? memory.kind : show;
+  if (show === "positions") {
+    const { left } = memory;
+    const back = left?.anchor === anchor ? left.time : opensAt(anchor, show);
+    return { time: back, memory: { ...memory, show } };
+  }
+  return memory.show === "positions"
+    ? { time: opensAt(anchor, show), memory: { show, kind, left: { anchor, time } } }
+    : { time, memory: { ...memory, show, kind } };
+}
+
 /** The plant when the filters keep planted rounds only, else the start of the round. */
 export function openingAnchor(filters: Pick<RoundFilters, "plant" | "situation">): Anchor {
   const planted = filters.plant !== null && filters.plant !== "none";
@@ -368,17 +400,30 @@ export function marksBefore(marks: readonly Mark[]): Mark[] {
   return marks.filter(({ since }) => since < 0);
 }
 
-/** Why there is no mark to see on the level shown, `null` when there is one: none at all, none
- * after the plant, none yet, or only on the other level. */
+/** Why there is no mark to see on the level shown, `null` when there is one: none at all, none yet,
+ * or only on the other level; lined up on the plant, only the rounds with one are spoken for, and
+ * only from it on. */
+export type EmptyReason =
+  | "never"
+  | "yet"
+  | "level"
+  | "neverPlanted"
+  | "sincePlant"
+  | "yetSincePlant"
+  | "levelSincePlant";
+
 export function emptyReason(
+  anchor: Anchor,
   all: readonly Mark[],
   upTo: readonly Mark[],
   shown: readonly Mark[],
-): "never" | "sincePlant" | "yet" | "level" | null {
+): EmptyReason | null {
+  const planted = anchor === "plant";
   if (shown.length > 0) return null;
-  if (upTo.length > 0) return "level";
-  if (all.length === 0) return "never";
-  return all.every(({ since }) => since < 0) ? "sincePlant" : "yet";
+  if (upTo.length > 0) return planted ? "levelSincePlant" : "level";
+  if (all.length === 0) return planted ? "neverPlanted" : "never";
+  if (!planted) return "yet";
+  return all.every(({ since }) => since < 0) ? "sincePlant" : "yetSincePlant";
 }
 
 /** The kills or the grenades of one round among these marks, in the order they come, one mark
@@ -389,6 +434,32 @@ export function eventsOf(marks: readonly Mark[], round: number): Mark[] {
     if (mark.round === round && !found.has(mark.event)) found.set(mark.event, mark);
   }
   return [...found.values()].sort((a, b) => a.t - b.t);
+}
+
+/** What screen readers are told of the round chosen. */
+export interface Told {
+  text: string;
+  /** How many times "previous" or "next" had been used. */
+  steps: number;
+  /** The event reached with them while playing: told until another one is chosen. */
+  reached: string | null;
+}
+
+/** What to tell of the round chosen, after what was `told`: `text` when paused; while playing,
+ * its kills go by too fast, so nothing but the one "previous" or "next" was just used for. The same
+ * object when nothing changes. */
+export function tellRound(
+  told: Told,
+  now: { text: string; event: string | null; steps: number; playing: boolean },
+): Told {
+  const stepped = now.steps !== told.steps;
+  const reached =
+    now.playing && now.event !== null && (stepped || told.reached === now.event) ? now.event : null;
+  const kept = reached === null ? "" : told.text;
+  const text = !now.playing || (stepped && reached !== null) ? now.text : kept;
+  return text === told.text && !stepped && reached === told.reached
+    ? told
+    : { text, steps: now.steps, reached };
 }
 
 /** The event after the one chosen, or before it (`by` -1), around the round's; the first or the
