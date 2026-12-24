@@ -23,6 +23,14 @@ it("leaves the page as it is while the API is down", async () => {
   expect(await refreshes(async () => ({ status: 200 }))).toBe(1); // and asks again
 });
 
+it("leaves a page whose subject is gone, asking about it", async () => {
+  expect(await refreshes(async () => ({ status: 404 }))).toBe(0);
+  const asked = vi.fn(async () => ({ status: 200 }));
+  vi.stubGlobal("fetch", asked);
+  await refreshWhenUp({ refresh: vi.fn() }, "/sessions/a");
+  expect(asked).toHaveBeenCalledWith("/api/sessions/a", expect.anything());
+});
+
 it("asks one question at a time", async () => {
   let answer = (_: { status: number }) => {};
   const asked = vi.fn(

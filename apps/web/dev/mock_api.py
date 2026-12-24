@@ -1220,6 +1220,7 @@ LIBRARIES: dict[str, dict[str, int]] = {
     "importing": {"parsing": 3, "fetching": 1},
     "failed": {"failed": 2},
     "few": {"ready": 3},  # a first session, with no reference yet
+    "leveling": {"ready": 1},  # the same, which FACEIT is confirming: its level may come
     "fewimporting": {"ready": 3, "parsing": 1},
     "enough": {"ready": 6},  # enough for the next session, not for the latest
 }
@@ -1272,7 +1273,11 @@ def first_session() -> dict[str, Any] | None:
         "follow_up": [],
         "top_habit": None,
         "reference": found["reference"]
-        | {"matches": len(before), "rounds": sum(m["rounds_played"] for m in before)},
+        | {
+            "matches": len(before),
+            "rounds": sum(m["rounds_played"] for m in before),
+            "level_pending": LIBRARY["state"] == "leveling",
+        },
     }
 
 

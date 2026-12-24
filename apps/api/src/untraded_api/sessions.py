@@ -137,6 +137,9 @@ class Reference(BaseModel):
     enough: bool
     min_matches: int
     min_rounds: int
+    level_pending: bool = False
+    """No reference yet, but one by FACEIT level may come within minutes: FACEIT has not confirmed
+    the session's match, or the report is being computed again (`_level_pending`)."""
 
 
 class Advice(BaseModel):
@@ -432,8 +435,9 @@ def get_session(
         )
         for a in advice
     ]
+    found = _summary(row, comparisons, _extras(conn, [session_id]))
     return SessionReport(
-        **_summary(row, comparisons, _extras(conn, [session_id])),
+        **found,
         reference=Reference(
             kind=window[5],
             # A level reference written before the modes were noted was Premier's.
@@ -447,6 +451,10 @@ def get_session(
             enough=row[5],
             min_matches=int(params.get("min_matches", 0)),
             min_rounds=int(params.get("min_rounds", 0)),
+            level_pending=window[5] == "none"
+            and found["modes"] == ["faceit"]
+            and bool(settings.faceit_api_key)
+            and _level_pending(conn, user, session_id),
         ),
         match_list=[MatchSummary(**summary_fields(m)) for m in matches],
         metrics=comparisons,
@@ -455,6 +463,41 @@ def get_session(
         follow_up=_follow_up(conn, session_id, window[8], window[9]),
         top_habit=top_habit(conn, user, faceit_available=bool(settings.faceit_api_key)),
     )
+
+
+LEVEL_WAIT = dt.timedelta(hours=1)
+"""A FACEIT match is confirmed within minutes: past this (FACEIT down, a long queue), the report no
+longer says that its reference is about to come."""
+
+LEVEL_PENDING = """
+SELECT EXISTS (
+    SELECT 1 FROM play_session s
+    JOIN play_session_match sm ON sm.session_id = s.id
+    JOIN match m ON m.id = sm.match_id
+    JOIN consent_current cc ON cc.user_id = %(user)s AND cc.analysis
+    CROSS JOIN (SELECT my_faceit_elo() AS elo) mine
+    LEFT JOIN faceit_match_check c ON c.match_id = m.id
+    WHERE s.id = %(session)s AND CASE
+        WHEN c.match_id IS NULL THEN m.created_at > now() - %(wait)s
+            AND EXISTS (SELECT 1 FROM level_reference l WHERE l.mode = 'faceit'
+                        AND (mine.elo IS NULL OR mine.elo >= l.band_low AND mine.elo < l.band_high))
+        ELSE c.verified AND c.checked_at > now() - %(wait)s AND s.computed_at <= c.checked_at
+            AND EXISTS (SELECT 1 FROM level_reference l WHERE l.mode = 'faceit'
+                        AND l.computed_at <= c.checked_at
+                        AND mine.elo >= l.band_low AND mine.elo < l.band_high)
+        END)
+"""
+
+
+def _level_pending(conn: ConnDep, user: uuid.UUID, session_id: uuid.UUID) -> bool:
+    """Whether a FACEIT session without a reference may soon have its level's: the worker checks
+    its matches with FACEIT, which gives the players' ELO, then computes the report again, once,
+    when their band is published at that moment (`faceit_check.queue_leveled`). A player whose ELO
+    is known already and has no band waits for nothing."""
+    row = conn.execute(
+        LEVEL_PENDING, {"user": user, "session": session_id, "wait": LEVEL_WAIT}
+    ).fetchone()
+    return bool(row and row[0])
 
 
 HISTORY = 5

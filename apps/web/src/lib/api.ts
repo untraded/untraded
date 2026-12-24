@@ -991,6 +991,9 @@ export interface SessionReport extends SessionSummary {
     enough: boolean;
     min_matches: number;
     min_rounds: number;
+    /** No reference yet, but one by FACEIT level may come within minutes: FACEIT is confirming the
+     * session's match. Absent from an API that predates it. */
+    level_pending?: boolean;
   };
   match_list: MatchSummary[];
   metrics: Comparison[];

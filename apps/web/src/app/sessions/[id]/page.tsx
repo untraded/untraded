@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { Report } from "@/components/report";
 import { SessionContext } from "@/components/session-context";
+import { RefreshWhile } from "@/components/upload/refresh-while";
 import { findNotifications, getMe, getSession } from "@/lib/api";
 
 type Params = { params: Promise<{ id: string }> };
@@ -23,6 +24,14 @@ export default async function SessionPage({ params }: Params) {
   return (
     <>
       <SessionContext report={report} />
+      {/* The report is computed again once its FACEIT level is known: its priorities then show. A
+          match that joins the session may give it another address: the page then stays as it is. */}
+      <RefreshWhile
+        active={report.reference.level_pending === true}
+        seconds={20}
+        minutes={60}
+        path={`/sessions/${report.id}`}
+      />
       <Report
         report={report}
         back
