@@ -22,7 +22,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from round_factory import add_rounds
 from test_team_matches import VIEWER, add_match, setup_team
-from test_team_overlay import tiny, write
+from test_team_overlay import PATIENCE, no_deadline, tiny, write
 from test_team_review import ONE, THIRD, TWO, detail, team_two
 from test_team_rounds import FIXTURES, ROSTER, current, numbers, one_round, rounds
 from test_team_routes import LATECOMER, MEMBER, OTHER, OWNER, URL, People
@@ -36,7 +36,7 @@ from untraded_worker.load import load_match
 from untraded_worker.replays import write_replays
 from untraded_worker.store import LocalStore
 
-db, people = matches.db, matches.people
+db, people, no_deadline = matches.db, matches.people, no_deadline
 
 pytestmark = [
     pytest.mark.db,
@@ -311,7 +311,7 @@ def test_decoding_holds_neither_a_connection_nor_the_other_routes(
 
     def slow(text: bytes) -> team_overlay.Summary | None:
         decoding.set()
-        assert go_on.wait(20)
+        assert go_on.wait(PATIENCE)
         return read_summary(text)
 
     monkeypatch.setattr(team_overlay, "read_summary", slow)
@@ -319,7 +319,7 @@ def test_decoding_holds_neither_a_connection_nor_the_other_routes(
     request = threading.Thread(target=lambda: answers.append(call(people, map="de_train")))
     request.start()
     try:
-        assert decoding.wait(20)
+        assert decoding.wait(PATIENCE)
         found = pool.get_stats()
         assert found["pool_available"] == found["pool_size"]
         # The event loop answers, and so does a route that reads the database.
@@ -330,7 +330,7 @@ def test_decoding_holds_neither_a_connection_nor_the_other_routes(
         assert detail(call(people, OWNER, map="de_train")) == (503, "busy")
     finally:
         go_on.set()
-        request.join(20)
+        request.join(PATIENCE)
     assert [a.status_code for a in answers] == [200]
     assert len(answers[0].json()["rounds"]) == 1
     assert len(overlay(people)["rounds"]) == 1
