@@ -6,6 +6,7 @@
 # No `from __future__ import annotations`: FastAPI reads the dependencies from the annotations.
 
 import hashlib
+import sys
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -18,6 +19,13 @@ from untraded_api.db import Database
 from untraded_api.settings import Settings
 
 COOKIE = "untraded_session"
+
+BODY_MAX = 1_000_000
+"""The largest body of a request, in bytes, for the whole app: FastAPI reads a JSON body in memory
+before it knows who sends it. The longest text a team can save is about half of that."""
+STREAMED = sys.maxsize
+"""`max_body_size` of the routes that receive a file: they take its body only from a signed-in
+player who may send it, piece by piece, and count it themselves against the instance's limit."""
 
 CLEAR_CACHE = {"Clear-Site-Data": '"cache"'}
 """Sent when a session ends (sign-out, erasure): a browser that receives it drops what it cached of
@@ -107,11 +115,19 @@ def refuse_demo_writes(
 
 
 def is_demo(db: Database, settings: Settings, user: uuid.UUID) -> bool:
-    """Whether `user` is the public demo account."""
+    """Whether `user` is the public demo account. A route that already has a connection asks
+    `is_demo_seen` with it."""
     if settings.demo_steam_id is None:
         return False
     with db.transaction(user) as conn:
-        row = conn.execute("SELECT steam_id FROM app_user WHERE id = %s", (user,)).fetchone()
+        return is_demo_seen(conn, settings, user)
+
+
+def is_demo_seen(conn: psycopg.Connection[Any], settings: Settings, user: uuid.UUID) -> bool:
+    """`is_demo`, in a transaction the caller has open as `user`."""
+    if settings.demo_steam_id is None:
+        return False
+    row = conn.execute("SELECT steam_id FROM app_user WHERE id = %s", (user,)).fetchone()
     return row is not None and row[0] == settings.demo_steam_id
 
 

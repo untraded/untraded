@@ -284,7 +284,11 @@ export async function giveCodes(_: CodesState, formData: FormData): Promise<Code
       return { fields: { [field]: "refused" }, error: null, ...typed };
     }
     const error =
-      result.status === 409 ? "consent" : result.status === 503 ? "unavailable" : "failed";
+      result.status === 409
+        ? "consent"
+        : result.status === 503 || result.status === 429 // too many checks: later, as well
+          ? "unavailable"
+          : "failed";
     return { fields: {}, error, ...typed };
   }
   revalidatePath("/", "layout");

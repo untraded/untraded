@@ -46,6 +46,7 @@ from untraded_api import faceit, transfers
 from untraded_api.db import Database
 from untraded_api.deps import (
     REFUSAL,
+    STREAMED,
     ConnDep,
     DatabaseDep,
     SettingsDep,
@@ -245,7 +246,7 @@ def faceit_date(
     return FaceitDate(played_at=faceit.started_at(client, settings.faceit_api_key, found))
 
 
-@router.post("", status_code=status.HTTP_202_ACCEPTED)
+@router.post("", status_code=status.HTTP_202_ACCEPTED, max_body_size=STREAMED)
 async def send_demo(
     request: Request,
     db: DatabaseDep,

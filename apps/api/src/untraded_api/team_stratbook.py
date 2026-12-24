@@ -33,7 +33,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from untraded_api.deps import ConnDep, DatabaseDep, SettingsDep, UserDep, is_demo, refusals
+from untraded_api.deps import ConnDep, SettingsDep, UserDep, is_demo_seen, refusals
 from untraded_api.team_matches import readable_team
 from untraded_api.teams import Slug
 
@@ -358,9 +358,7 @@ def _one(
 
 
 @router.get(BASE)
-def stratbook(
-    slug: Slug, conn: ConnDep, db: DatabaseDep, user: UserDep, settings: SettingsDep
-) -> Stratbook:
+def stratbook(slug: Slug, conn: ConnDep, user: UserDep, settings: SettingsDep) -> Stratbook:
     """What the team's stratbook holds per map, whether the user may write it, and the roster's
     players, for a member with `matches.read`. 404 `team_not_found`, 403 `forbidden`."""
     team = readable_team(conn, slug)
@@ -388,7 +386,7 @@ def stratbook(
         (team,),
     ).fetchall()
     # The demo account reads only (`refuse_demo_writes`).
-    can_edit = bool(allowed and allowed[0]) and not is_demo(db, settings, user)
+    can_edit = bool(allowed and allowed[0]) and not is_demo_seen(conn, settings, user)
     return Stratbook(
         can_edit=can_edit,
         maps=[MapCount(map=m[0], lineups=m[1], strats=m[2], execs=m[3]) for m in maps],

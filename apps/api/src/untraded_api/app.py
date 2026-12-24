@@ -41,7 +41,7 @@ from untraded_api import (
     uploads,
 )
 from untraded_api.db import Database
-from untraded_api.deps import COOKIE, refuse_demo_writes
+from untraded_api.deps import BODY_MAX, COOKIE, refuse_demo_writes
 from untraded_api.faceit_fetch import Downloads
 from untraded_api.settings import Settings
 from untraded_store import discord, discord_user
@@ -68,6 +68,10 @@ def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) 
         title="Untraded API",
         version="0.0.0",
         lifespan=lifespan,
+        # Their pages load a script from another site, on the address players sign in at.
+        docs_url=None,
+        redoc_url=None,
+        max_body_size=BODY_MAX,
         dependencies=[Depends(refuse_demo_writes)],
     )
     app.state.db = db
