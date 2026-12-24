@@ -29,13 +29,23 @@ const EXTRA = {
 /** How the page shows the rounds: one by one, or laid over each other on the radar. */
 export type RoundsView = "list" | "radar";
 
+/** What the radar shows, one at a time: where everyone is, the grenades of one kind, or the kills
+ * and the deaths. */
+export const RADAR_SHOWS = ["positions", "smoke", "flash", "he", "fire", "kills"] as const;
+export type RadarShow = (typeof RADAR_SHOWS)[number];
+
 export type RoundsQuery = StatsQuery & {
   [name in keyof typeof EXTRA]?: string;
-} & { offset?: string; view?: string };
+} & { offset?: string; view?: string; show?: string };
 
 /** The view of the address: the list, unless it asks for the radar. */
 export function viewOf(query: RoundsQuery): RoundsView {
   return query.view === "radar" ? "radar" : "list";
+}
+
+/** What the address asks the radar to show: the positions, unless it says otherwise. */
+export function showOf(query: RoundsQuery): RadarShow {
+  return one(RADAR_SHOWS, query.show) ?? "positions";
 }
 
 function one<T extends string>(choices: readonly T[], value: unknown): T | null {
@@ -73,11 +83,19 @@ export function apiFilters(filters: RoundFilters): URLSearchParams {
   return query;
 }
 
+/** What the address says beside the filters: the view, and what its radar shows. The defaults are
+ * left out. */
+export function viewParams(view: RoundsView, show: RadarShow): Record<string, string> {
+  if (view === "list") return {};
+  return show === "positions" ? { view } : { view, show };
+}
+
 /** The address of the page with these filters, the defaults left out. */
 export function roundsHref(
   slug: string,
   filters: Partial<RoundFilters>,
   view: RoundsView = "list",
+  show: RadarShow = "positions",
 ): string {
   const query = new URLSearchParams();
   if (filters.map) query.set("map", filters.map);
@@ -87,9 +105,20 @@ export function roundsHref(
     const value = filters[key];
     if (value) query.set(name, String(value));
   }
-  if (view !== "list") query.set("view", view);
+  for (const [name, value] of Object.entries(viewParams(view, show))) query.set(name, value);
   const rest = query.toString();
   return `${teamHref(slug, "rounds")}${rest ? `?${rest}` : ""}`;
+}
+
+/** A query with some of its values changed, or taken off (null): `?a=1&b=2`, or nothing at all. */
+export function withParams(query: string, params: Record<string, string | null>): string {
+  const next = new URLSearchParams(query);
+  for (const [name, value] of Object.entries(params)) {
+    if (value === null) next.delete(name);
+    else next.set(name, value);
+  }
+  const rest = next.toString();
+  return rest ? `?${rest}` : "";
 }
 
 /** The filters set, but for the period (always one): what the page offers to take off. */

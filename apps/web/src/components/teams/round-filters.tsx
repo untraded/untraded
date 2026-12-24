@@ -3,10 +3,10 @@
 "use client";
 
 import { SlidersHorizontal } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useId, useState, useTransition } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { useAddress } from "./use-address";
 
 export interface FilterOption {
   value: string;
@@ -30,7 +30,7 @@ export interface FilterField {
  * The filters of a list as one compact form of selects: a choice changes the address at once, and
  * the page with it. Without script the form is sent with its button, to the same address. On a
  * phone the fields fold behind a button that says how many are set. `keep` is what else the address
- * carries, which no field sets.
+ * carries, which no field sets: the form sent without script needs it.
  */
 export function RoundFilters({
   action,
@@ -45,10 +45,9 @@ export function RoundFilters({
   active: number;
   labels: { form: string; toggle: string; apply: string };
 }) {
-  const router = useRouter();
   const id = useId();
   const [open, setOpen] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const { pending, ask } = useAddress();
   const given = fields.map((f) => f.value).join("\n");
   const [seen, setSeen] = useState(given);
   const [values, setValues] = useState(() => fields.map((f) => f.value));
@@ -61,15 +60,12 @@ export function RoundFilters({
   function change(index: number, value: string) {
     const next = values.map((v, i) => (i === index ? value : v));
     setValues(next);
-    const query = new URLSearchParams(keep);
+    const params: Record<string, string | null> = { offset: null };
     fields.forEach((f, i) => {
       const chosen = next[i] ?? "";
-      if (chosen && chosen !== f.fallback) query.set(f.name, chosen);
+      params[f.name] = chosen && chosen !== f.fallback ? chosen : null;
     });
-    const search = query.toString();
-    startTransition(() =>
-      router.replace(search ? `${action}?${search}` : action, { scroll: false }),
-    );
+    ask(params);
   }
 
   return (

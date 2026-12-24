@@ -38,6 +38,7 @@ import {
   BUYS,
   OUTCOMES,
   PLANTS,
+  type RadarShow,
   type RoundsQuery,
   type RoundsView,
   roundFiltersOf,
@@ -45,7 +46,9 @@ import {
   roundsHref,
   SIDES,
   SITUATIONS,
+  showOf,
   viewOf,
+  viewParams,
   without,
 } from "@/lib/team-rounds";
 import { DEFAULT_DAYS, PERIODS, TYPES } from "@/lib/team-stats";
@@ -67,8 +70,9 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
  * The team's rounds over its matches: the ones a coach looks for, by situation, to replay in 2D
  * and gather in a playlist. The filters are the page's address, so a search can be shared, and
  * every number of the Stats page that counts rounds opens on its own. The rounds are listed, or
- * those of one map laid over each other on its radar (`view=radar`, same filters). A role that does not read
- * the team's matches gets the 404 page; ticking rounds is for those who manage the review.
+ * those of one map laid over each other on its radar (`view=radar`, same filters, `show` what it
+ * shows). A role that does not read the team's matches gets the 404 page; ticking rounds is for
+ * those who manage the review.
  */
 export default async function TeamRoundsPage({ params, searchParams }: Params) {
   const { slug } = await params;
@@ -77,6 +81,7 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
   const filters = roundFiltersOf(query);
   const view = viewOf(query);
   const radar = view === "radar";
+  const show = showOf(query);
   const offset = radar ? 0 : Math.min(offsetParam(query.offset), MAX_OFFSET);
   const [me, team] = await Promise.all([getMe(), getTeam(slug)]);
   if (!me || !team) redirect("/");
@@ -202,7 +207,7 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
           {(["list", "radar"] as const).map((v) => (
             <Link
               key={v}
-              href={roundsHref(team.slug, filters, v)}
+              href={roundsHref(team.slug, filters, v, show)}
               scroll={false}
               aria-current={v === view ? "page" : undefined}
               className={cn(
@@ -221,7 +226,7 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
         </p>
         <RoundFilters
           action={teamHref(team.slug, "rounds")}
-          keep={radar ? { view } : undefined}
+          keep={viewParams(view, show)}
           fields={[
             fields.days,
             fields.type,
@@ -251,7 +256,7 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
               return (
                 <li key={key}>
                   <Link
-                    href={roundsHref(team.slug, without(filters, key), view)}
+                    href={roundsHref(team.slug, without(filters, key), view, show)}
                     scroll={false}
                     aria-label={t("removeFilter", { label, value: chosen })}
                     className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-highlight bg-highlight-soft px-2.5 text-[0.8125rem] hover:border-foreground"
@@ -266,7 +271,7 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
             {active.length > 1 && (
               <li>
                 <Link
-                  href={roundsHref(team.slug, { days: filters.days }, view)}
+                  href={roundsHref(team.slug, { days: filters.days }, view, show)}
                   scroll={false}
                   className="px-1 text-[0.8125rem] text-link underline underline-offset-3"
                 >
@@ -298,7 +303,7 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
             {list.total > 0 ? t("beyond") : active.length > 0 ? t("emptyFilters") : stats("empty")}
           </p>
         ) : radar ? (
-          <RadarView slug={team.slug} filters={filters} list={list} />
+          <RadarView slug={team.slug} filters={filters} show={show} list={list} />
         ) : (
           <Panel
             title={t("title")}
@@ -379,10 +384,12 @@ const MAX_OVERLAY = 100;
 async function RadarView({
   slug,
   filters,
+  show,
   list,
 }: {
   slug: string;
   filters: Filters;
+  show: RadarShow;
   list: TeamRoundList;
 }) {
   const [t, rounds, s, messages, locale, timeZone] = await Promise.all([
@@ -403,7 +410,7 @@ async function RadarView({
           {drawn.map((m) => (
             <li key={m}>
               <Link
-                href={roundsHref(slug, { ...filters, map: m }, view)}
+                href={roundsHref(slug, { ...filters, map: m }, view, show)}
                 scroll={false}
                 className={cn(buttonVariants({ variant: "outline" }))}
               >
@@ -422,7 +429,7 @@ async function RadarView({
       </p>
     );
   }
-  const side = (value: "CT" | "T") => roundsHref(slug, { ...filters, side: value }, view);
+  const side = (value: "CT" | "T") => roundsHref(slug, { ...filters, side: value }, view, show);
   return (
     <RoundOverlay
       slug={slug}
@@ -430,6 +437,7 @@ async function RadarView({
       path={overlayPath(slug, map, filters)}
       expected={Math.min(list.total, MAX_OVERLAY)}
       opens={openingAnchor(filters)}
+      show={show}
       sides={filters.side === null ? { CT: side("CT"), T: side("T") } : null}
       labels={messages.teamOverlay as OverlayLabels}
       words={{

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 "use client";
 
-import { ArrowRight, Pause, Play, X } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play, X } from "lucide-react";
 import Link from "next/link";
 import {
   type KeyboardEvent,
@@ -12,6 +12,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useOptimistic,
   useRef,
   useState,
 } from "react";
@@ -34,28 +35,46 @@ import {
 } from "@/lib/replay";
 import {
   type Anchor,
-  busiestLevel,
   type Camp,
+  type Events,
   elapsedText,
+  emptyReason,
+  eventsOf,
+  type GrenadeKind,
+  handlesOf,
+  leadTick,
+  type Mark,
+  marksBefore,
+  marksOf,
+  marksUpTo,
+  nearest,
   type OverlayRound,
   onLevel,
-  pickRound,
+  openingLevel,
+  opensAt,
+  type Place,
+  pick,
   playedTo,
   readOverlay,
-  roundsNear,
   spotsAt,
   standing,
+  stepEvent,
   type TeamRoundOverlay,
   tickAt,
   WINDOWS,
 } from "@/lib/team-overlay";
-import { roundKey } from "@/lib/team-rounds";
+import { type RadarShow, roundKey } from "@/lib/team-rounds";
 import { OverlayRounds, type RowWords } from "./overlay-rounds";
 import type { OverlayScene } from "./overlay-scene";
+import { useAddress } from "./use-address";
 
 /** The `teamOverlay` messages, as written: this component fills in their numbers. */
 export type OverlayLabels = typeof import("../../../messages/en.json")["teamOverlay"];
 
+/** The three views of the radar; the grenades are then shown one kind at a time. */
+const GROUPS = ["positions", "grenades", "kills"] as const;
+const KINDS: readonly GrenadeKind[] = ["smoke", "flash", "he", "fire"];
+const NO_MARKS: readonly Mark[] = [];
 const CAMPS: readonly Camp[] = ["us", "them", "both"];
 const ANCHORS: readonly Anchor[] = ["start", "plant"];
 const LEVELS: readonly Level[] = ["upper", "lower"];
@@ -80,7 +99,7 @@ function Choices<T extends string>({
   onChange,
 }: {
   legend: string;
-  options: { value: T; label: ReactNode; disabled?: boolean }[];
+  options: readonly { value: T; label: ReactNode; disabled?: boolean }[];
   value: T;
   onChange: (value: T) => void;
 }) {
@@ -94,7 +113,7 @@ function Choices<T extends string>({
           aria-pressed={value === option.value}
           disabled={option.disabled}
           onClick={() => onChange(option.value)}
-          className="h-8 rounded-sm px-2.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums hover:text-foreground disabled:pointer-events-none disabled:opacity-50 aria-pressed:bg-highlight-soft aria-pressed:font-semibold aria-pressed:text-foreground md:h-6"
+          className="h-9 rounded-sm px-2.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums hover:text-foreground disabled:pointer-events-none disabled:opacity-50 aria-pressed:bg-highlight-soft aria-pressed:font-semibold aria-pressed:text-foreground md:h-6"
         >
           {option.label}
         </button>
@@ -104,10 +123,13 @@ function Choices<T extends string>({
 }
 
 /**
- * A team's filtered rounds of one map, all at the same instant on its radar: a dot per player
- * alive, with the last seconds of their way. Lined up on the start of the rounds or on the plant
- * (`opens`), a slider moves them together. A click on a dot, or the list beside, chooses a round,
- * which stands out; its link opens it in the 2D viewer at this instant. Nobody is named.
+ * A team's filtered rounds of one map laid over each other on its radar, lined up on the start of
+ * the rounds or on the plant (`opens`). One view at a time (`show`, kept in the address): the
+ * positions, a dot per player alive with the last seconds of their way, all at the instant of the
+ * slider; or the grenades of one kind, or the kills and the deaths, from what the rounds are lined
+ * up on to that instant. A click on the radar, or the list beside, chooses a round, which stands
+ * out; its link opens it in the 2D viewer at this instant, or a little before the kill or the
+ * grenade chosen. Nobody is named.
  */
 export function RoundOverlay({
   slug,
@@ -115,6 +137,7 @@ export function RoundOverlay({
   path,
   expected,
   opens,
+  show: asked,
   sides,
   labels,
   words,
@@ -129,6 +152,8 @@ export function RoundOverlay({
   expected: number;
   /** What the rounds are lined up on at first (`openingAnchor`). */
   opens: Anchor;
+  /** What the address asks to show. */
+  show: RadarShow;
   /** The same page on one of our sides, when the filters keep both. */
   sides: { CT: string; T: string } | null;
   labels: OverlayLabels;
@@ -136,6 +161,9 @@ export function RoundOverlay({
   locale: Locale;
   timeZone: string;
 }) {
+  const { ask } = useAddress();
+  // Shown at once; the address, and the filters' links with it, follow.
+  const [show, setShow] = useOptimistic(asked);
   const [answer, setAnswer] = useState<{
     path: string;
     found: TeamRoundOverlay | "busy" | "failed";
@@ -143,13 +171,15 @@ export function RoundOverlay({
   const [attempt, setAttempt] = useState(0);
   const [noGraphics, setNoGraphics] = useState(false);
   const [anchor, setAnchor] = useState<Anchor>(opens);
-  const [time, setTime] = useState(WINDOWS[opens].opens);
+  const [time, setTime] = useState(opensAt(opens, asked));
   const [playing, setPlaying] = useState(false);
   const [camp, setCamp] = useState<Camp>("us");
   const [level, setLevel] = useState<Level>("upper");
   const [chosenKey, setChosenKey] = useState<string | null>(null);
   /** The round with the keyboard's focus in the list: it stands out before it is chosen. */
   const [focusKey, setFocusKey] = useState<string | null>(null);
+  /** The kill or the grenade chosen in the round chosen (`Mark.event`). */
+  const [eventKey, setEventKey] = useState<string | null>(null);
 
   const host = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
@@ -165,6 +195,13 @@ export function RoundOverlay({
   const pressedWith = useRef<"mouse" | "touch">("mouse");
   /** What the time and the level shown were set for: the player's own choice stays after that. */
   const openedFor = useRef<{ anchor: Anchor; map: string } | null>(null);
+  /** The level was chosen by hand: it stays, whatever is shown. */
+  const levelPicked = useRef(false);
+  /** The kind of grenades last shown, and where the positions were left: they open there again. */
+  const lastKind = useRef<GrenadeKind>(
+    asked === "positions" || asked === "kills" ? "smoke" : asked,
+  );
+  const leftAt = useRef<{ anchor: Anchor; time: number } | null>(null);
   /** Asks for a frame: a redraw when paused, the loop's start when playing. */
   const wake = useRef<() => void>(() => {});
 
@@ -175,6 +212,8 @@ export function RoundOverlay({
   // The answer's own map: the positions are in its pixels.
   const shownMap = data?.map ?? map;
   const { length } = WINDOWS[anchor];
+  const leveled = <P extends Place>(places: readonly P[]) =>
+    data?.levels ? places.filter((place) => onLevel(place, level)) : places;
 
   // The radar and the drawing's code, fetched while the rounds are.
   preload(radarSrc(map, "upper"), { as: "fetch", crossOrigin: "anonymous" });
@@ -187,8 +226,41 @@ export function RoundOverlay({
   const chosenAt = chosenKey === null ? null : (indexOf.get(chosenKey) ?? null);
   const focusAt = focusKey === null ? null : (indexOf.get(focusKey) ?? null);
   const chosen = chosenAt === null ? null : (rounds[chosenAt] ?? null);
-  const view = useRef({ rounds, anchor, camp, level, chosen: focusAt ?? chosenAt });
-  view.current = { rounds, anchor, camp, level, chosen: focusAt ?? chosenAt };
+  // Every kill or grenade to show, at any time; then those up to the instant shown.
+  const marks = useMemo(
+    () => (show === "positions" ? NO_MARKS : marksOf(rounds, show, { anchor, camp })),
+    [rounds, show, anchor, camp],
+  );
+  const upTo = useMemo(() => marksUpTo(marks, anchor, time), [marks, anchor, time]);
+  const events = useMemo(
+    () => (chosenAt === null ? NO_MARKS : eventsOf(upTo, chosenAt)),
+    [upTo, chosenAt],
+  );
+  // Before its time, or on a side no longer shown, the event chosen is let go; it may come back.
+  const event = events.find((mark) => mark.event === eventKey) ?? null;
+  const eventId = event?.event ?? null;
+  // The kill chosen is drawn whole, its killer and its victim, whichever side is shown.
+  const eventMarks = useMemo(
+    () =>
+      eventId === null || show === "positions"
+        ? NO_MARKS
+        : marksOf(rounds, show, { anchor, camp: "both" }).filter((mark) => mark.event === eventId),
+    [rounds, show, anchor, eventId],
+  );
+  const now = {
+    rounds,
+    anchor,
+    camp,
+    level,
+    show,
+    marks,
+    chosen: focusAt ?? chosenAt,
+    // Another round has the keyboard's focus: that one stands out.
+    event: focusAt === null || focusAt === chosenAt ? eventMarks : NO_MARKS,
+    unit: data?.scale ?? null,
+  };
+  const view = useRef(now);
+  view.current = now;
   playRef.current = playing;
 
   /** Moves the slider's head, without a React render each frame. */
@@ -215,10 +287,16 @@ export function RoundOverlay({
       setPlaying(false);
       // Before the next render: the slider's head is placed at once, on the new window.
       view.current = { ...view.current, anchor: next };
-      seek(WINDOWS[next].opens);
+      seek(opensAt(next, view.current.show));
     },
     [seek],
   );
+
+  /** Chooses a round, or lets it go, with none of its kills or grenades. */
+  const chooseRound = useCallback((key: string | null) => {
+    setChosenKey(key);
+    setEventKey(null);
+  }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` asks for the rounds again
   useEffect(() => {
@@ -241,8 +319,10 @@ export function RoundOverlay({
           const line = wanted === "plant" && !planted ? "start" : wanted;
           if (line !== view.current.anchor || before?.anchor !== opens) lineUp(line);
           if (before?.map !== next.map) {
-            const now = { anchor: line, time: timeRef.current, camp: view.current.camp };
-            setLevel(next.levels ? busiestLevel(spotsAt(next.rounds, now)) : "upper");
+            const { show, camp } = view.current;
+            const moment = { anchor: line, time: timeRef.current, camp };
+            levelPicked.current = false;
+            setLevel(next.levels ? openingLevel(next.rounds, show, moment) : "upper");
           }
           openedFor.current = { anchor: opens, map: next.map };
         }
@@ -266,9 +346,25 @@ export function RoundOverlay({
     let told = 0;
     const draw = () => {
       if (!scene.current) return;
-      const { rounds, anchor, camp, level, chosen } = view.current;
-      const spots = spotsAt(rounds, { anchor, time: timeRef.current, camp }, true);
-      scene.current.draw({ spots, level, chosen, rounds: rounds.length });
+      const { rounds, anchor, camp, level, show, marks, event, unit, chosen } = view.current;
+      const time = timeRef.current;
+      const positions = show === "positions";
+      try {
+        scene.current.draw({
+          spots: positions ? spotsAt(rounds, { anchor, time, camp }, true) : [],
+          marks: marksUpTo(marks, anchor, time),
+          events: positions ? null : show,
+          event,
+          unit,
+          level,
+          chosen,
+          rounds: rounds.length,
+        });
+      } catch (error) {
+        // The graphics gave up: said in words, and the page stays.
+        console.error(error);
+        setNoGraphics(true);
+      }
     };
     const step = (now: number) => {
       frame = 0;
@@ -341,7 +437,38 @@ export function RoundOverlay({
   // biome-ignore lint/correctness/useExhaustiveDependencies: they are what triggers it, read through `view` and `playRef`
   useEffect(() => {
     wake.current();
-  }, [rounds, anchor, camp, level, chosenAt, focusAt, playing]);
+  }, [rounds, marks, eventMarks, anchor, camp, level, chosenAt, focusAt, playing]);
+
+  /** Shows something else, and says so in the address. */
+  function showNext(next: RadarShow) {
+    if (next === show) return;
+    const from = show;
+    ask({ show: next === "positions" ? null : next }, () => setShow(next));
+    setPlaying(false);
+    setEventKey(null);
+    clicked.current = null;
+    if (from === "positions") leftAt.current = { anchor, time: timeRef.current };
+    let to = timeRef.current;
+    if (next === "positions") {
+      const left = leftAt.current;
+      to = left?.anchor === anchor ? left.time : opensAt(anchor, next);
+    } else {
+      if (from === "positions") to = opensAt(anchor, next);
+      if (next !== "kills") lastKind.current = next;
+    }
+    seek(to);
+    if (data?.levels && !levelPicked.current) {
+      setLevel(openingLevel(rounds, next, { anchor, time: to, camp }));
+    }
+  }
+
+  /** Chooses the next kill or grenade of the round chosen, or the one before, on its level. */
+  function goToEvent(by: 1 | -1) {
+    const next = stepEvent(events, eventId, by);
+    if (!next) return;
+    setEventKey(next.event);
+    if (data?.levels) setLevel(next.low ? "lower" : "upper");
+  }
 
   function toggle() {
     if (!data) return;
@@ -359,7 +486,7 @@ export function RoundOverlay({
     else if (event.key === "ArrowRight") seek(timeRef.current + step);
     else if (event.key === "ArrowLeft") seek(timeRef.current - step);
     else if (event.key === "Escape" && (chosenKey ?? focusKey) !== null) {
-      setChosenKey(null);
+      chooseRound(null);
       setFocusKey(null);
     } else if (event.key === "Home" && event.target === slider.current) seek(0);
     else if (event.key === "End" && event.target === slider.current) seek(length);
@@ -372,7 +499,8 @@ export function RoundOverlay({
     seek(((event.clientX - box.left) / box.width) * length);
   }
 
-  /** The round of the dot under the pointer; again at the same place, the next one there. */
+  /** The round of the dot under the pointer, or the kill or the grenade there with its round; again
+   * at the same place, the next one there. */
   function onRadar(event: MouseEvent<HTMLDivElement>) {
     if (!data || noGraphics) return;
     const box = event.currentTarget.getBoundingClientRect();
@@ -386,15 +514,29 @@ export function RoundOverlay({
     // of the rounds around it would leave some out.
     const at = again ? before : here;
     clicked.current = at;
-    const spots = spotsAt(rounds, { anchor, time: timeRef.current, camp });
-    const near = roundsNear(
-      data.levels ? spots.filter((spot) => onLevel(spot, level)) : spots,
-      { x: at.x * unit, y: at.y * unit },
-      REACH[pressedWith.current] * unit,
-    );
-    const picked = pickRound(near, chosenAt, again);
-    const round = picked === null ? undefined : rounds[picked];
-    setChosenKey(round ? roundKey(round) : null);
+    const point = { x: at.x * unit, y: at.y * unit };
+    const reach = REACH[pressedWith.current] * unit;
+    const time = timeRef.current;
+    if (show === "positions") {
+      const spots = leveled(spotsAt(rounds, { anchor, time, camp }));
+      const picked = pick(
+        nearest(spots, point, reach, (spot) => spot.round),
+        chosenAt,
+        again,
+      );
+      const round = picked === null ? undefined : rounds[picked];
+      chooseRound(round ? roundKey(round) : null);
+    } else {
+      const shown = marksUpTo(marks, anchor, time);
+      const picked = pick(
+        nearest(leveled(handlesOf(shown)), point, reach, (handle) => handle.event),
+        eventId,
+        again,
+      );
+      const round = rounds[shown.find((mark) => mark.event === picked)?.round ?? -1];
+      setChosenKey(round ? roundKey(round) : null);
+      setEventKey(picked);
+    }
     // The keys that move the time work from here on.
     slider.current?.focus({ preventScroll: true });
   }
@@ -414,13 +556,31 @@ export function RoundOverlay({
     );
   }
 
-  const spots = spotsAt(rounds, { anchor, time, camp });
-  const shown = data?.levels ? spots.filter((spot) => onLevel(spot, level)) : spots;
+  const positions = show === "positions";
+  const spots = positions ? spotsAt(rounds, { anchor, time, camp }) : [];
+  const shown = leveled(spots);
+  const shownMarks = leveled(upTo);
+  /** What some marks are, counted in words. */
+  const told = (some: readonly Mark[]) => {
+    const count = (shape: Mark["shape"]) => some.filter((mark) => mark.shape === shape).length;
+    if (show === "positions") return many(labels.players, some.length);
+    return show === "kills"
+      ? `${many(labels.counts.kill, count("kill"))}, ${many(labels.counts.death, count("death"))}`
+      : many(labels.counts[show], count("landing"));
+  };
+  const inRounds = (some: readonly { round: number }[]) =>
+    many(labels.rounds, new Set(some.map(({ round }) => round)).size);
   const standings = rounds.map((round) => standing(round, anchor, time).state);
   const underWay = standings.filter((state) => state === "live").length;
   const unplanted = standings.filter((state) => state === "noPlant").length;
   const planted = !data || rounds.some((round) => round.plant);
-  const when = fill(labels.after[anchor], { time: elapsedText(time) });
+  // The grenades and the kills are those up to the instant: the whole round at the end.
+  const ended = !positions && time >= length;
+  const when = ended
+    ? labels.whole[anchor]
+    : fill(labels[positions ? "after" : "until"][anchor], { time: elapsedText(time) });
+  const before = marksBefore(marks);
+  const reason = data && !positions ? emptyReason(marks, upTo, shownMarks) : null;
   const clock =
     anchor === "start"
       ? fill(labels.clock, { time: clockText(ROUND_SECONDS - time) })
@@ -432,6 +592,7 @@ export function RoundOverlay({
         data.unavailable > 0 && many(labels.unavailable, data.unavailable),
         !planted && labels.noPlants,
         unplanted > 0 && many(labels.withoutPlant, unplanted),
+        before.length > 0 && fill(labels.beforePlant, { what: told(before) }),
       ].filter((note) => note !== false)
     : [];
   const share = `${(time / length) * 100}%`;
@@ -442,42 +603,65 @@ export function RoundOverlay({
     <section
       aria-label={labels.radar}
       onKeyDown={onKey}
-      className="flex flex-col gap-3.5 [--map:clamp(20rem,calc(100dvh-15rem),44rem)] lg:grid lg:[--map:clamp(20rem,min(calc(100dvh-15rem),calc(100cqw-23rem)),44rem)] lg:grid-cols-[minmax(0,var(--map))_minmax(0,1fr)]"
+      className="flex flex-col gap-3.5 [--map:clamp(20rem,calc(100dvh-17rem),44rem)] lg:grid lg:[--map:clamp(20rem,min(calc(100dvh-17rem),calc(100cqw-23rem)),44rem)] lg:grid-cols-[minmax(0,var(--map))_minmax(0,1fr)]"
     >
       <span ref={probe} aria-hidden="true" className="hidden" />
       <Panel
         title={labels.radar}
         aside={
-          <span className="flex flex-wrap items-center gap-2">
-            <Choices
-              legend={labels.camp}
-              value={camp}
-              onChange={setCamp}
-              options={CAMPS.map((value) => ({ value, label: labels.camps[value] }))}
-            />
-            {data?.levels && (
-              <Choices
-                legend={labels.level}
-                value={level}
-                onChange={setLevel}
-                options={LEVELS.map((value) => {
-                  const count = spots.filter((spot) => onLevel(spot, value)).length;
-                  return {
-                    value,
-                    label: (
-                      <>
-                        {labels[value]} <span aria-hidden="true">{count}</span>
-                        <span className="sr-only">, {many(labels.levelCount, count)}</span>
-                      </>
-                    ),
-                  };
-                })}
-              />
-            )}
-          </span>
+          <Choices
+            legend={labels.show}
+            value={positions || show === "kills" ? show : "grenades"}
+            onChange={(group) => showNext(group === "grenades" ? lastKind.current : group)}
+            options={GROUPS.map((value) => ({ value, label: labels.shows[value] }))}
+          />
         }
         flush
       >
+        <div className="flex flex-wrap items-center gap-2 border-b border-border px-3.5 py-2">
+          {!positions && show !== "kills" && (
+            <Choices
+              legend={labels.kind}
+              value={show}
+              onChange={showNext}
+              options={KINDS.map((value) => ({ value, label: labels.kinds[value] }))}
+            />
+          )}
+          <Choices
+            legend={labels.camp}
+            value={camp}
+            onChange={setCamp}
+            options={CAMPS.map((value) => ({ value, label: labels.camps[value] }))}
+          />
+          {data?.levels && (
+            <Choices
+              legend={labels.level}
+              value={level}
+              onChange={(next) => {
+                levelPicked.current = true;
+                setLevel(next);
+              }}
+              options={LEVELS.map((value) => {
+                const places: readonly Place[] = positions ? spots : upTo;
+                const count = places.filter((place) => onLevel(place, value)).length;
+                return {
+                  value,
+                  label: (
+                    <>
+                      {labels[value]} <span aria-hidden="true">{count}</span>
+                      <span className="sr-only">
+                        ,{" "}
+                        {positions
+                          ? many(labels.levelCount, count)
+                          : fill(labels.onLevel, { count: String(count) })}
+                      </span>
+                    </>
+                  ),
+                };
+              })}
+            />
+          )}
+        </div>
         <div className="bg-muted">
           {/* The list beside chooses a round without a pointer: the drawing is hidden from
               assistive technologies, which get the sentence under it. */}
@@ -519,6 +703,17 @@ export function RoundOverlay({
                 )}
               </div>
             )}
+            {reason && !noGraphics && show !== "positions" && (
+              // Under the pointer's way: a click still reaches the radar.
+              <div className="pointer-events-none absolute inset-x-0 top-0 grid place-items-center p-3">
+                <Notice>
+                  {fill(labels.empty[reason], {
+                    none: labels.noneOf[show],
+                    camp: labels.ofCamp[camp],
+                  })}
+                </Notice>
+              </div>
+            )}
           </div>
         </div>
         <div className="flex flex-col gap-1 border-t border-border px-3.5 py-2.5">
@@ -537,8 +732,8 @@ export function RoundOverlay({
               />
             </span>
             <p className="text-sm tabular-nums">
-              <span className="font-semibold">{when}</span>{" "}
-              <span className="text-xs text-muted-foreground">({clock})</span>
+              <span className="font-semibold">{when}</span>
+              {!ended && <span className="text-xs text-muted-foreground"> ({clock})</span>}
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -557,7 +752,7 @@ export function RoundOverlay({
               ref={slider}
               role="slider"
               tabIndex={0}
-              aria-label={labels.timeline}
+              aria-label={positions ? labels.timeline : labels.timelineUntil}
               aria-valuemin={0}
               aria-valuemax={length}
               aria-valuenow={Math.floor(time)}
@@ -587,10 +782,12 @@ export function RoundOverlay({
           <p className="flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-muted-foreground">
             {data && (
               <span className="font-medium text-foreground tabular-nums">
-                {fill(labels.underWay, {
-                  count: String(underWay),
-                  total: String(rounds.length - unplanted),
-                })}
+                {positions
+                  ? fill(labels.underWay, {
+                      count: String(underWay),
+                      total: String(rounds.length - unplanted),
+                    })
+                  : fill(labels.countIn, { what: told(shownMarks), rounds: inRounds(shownMarks) })}
               </span>
             )}
             <span className="inline-flex items-center gap-1.5">
@@ -601,17 +798,31 @@ export function RoundOverlay({
               <i aria-hidden="true" className="size-2 rounded-full bg-side-t" />T
             </span>
             {camp !== "them" && <span>{labels.legend.us}</span>}
-            {camp !== "us" && <span>{labels.legend.them}</span>}
-            <span>{labels.legend.trail}</span>
+            {(camp !== "us" || eventMarks.some((mark) => !mark.ours)) && (
+              <span>{labels.legend.them}</span>
+            )}
+            {positions ? (
+              <span>{labels.legend.trail}</span>
+            ) : (
+              <Legend show={show} labels={labels} />
+            )}
             <span className="hidden md:inline">{labels.keys}</span>
           </p>
           {data && (
             <p className="sr-only">
-              {fill(labels.summary, {
-                when,
-                players: many(labels.players, shown.length),
-                rounds: many(labels.rounds, new Set(shown.map((spot) => spot.round)).size),
-              })}
+              {positions
+                ? fill(labels.summary, {
+                    when,
+                    players: many(labels.players, shown.length),
+                    rounds: inRounds(shown),
+                  })
+                : fill(labels.summaryUntil, {
+                    period: when,
+                    what: fill(labels.countIn, {
+                      what: told(shownMarks),
+                      rounds: inRounds(shownMarks),
+                    }),
+                  })}
             </p>
           )}
           {(notes.length > 0 || sides) && (
@@ -647,8 +858,19 @@ export function RoundOverlay({
             day={chosen ? dayOf(chosen) : ""}
             labels={labels}
             words={words}
+            events={
+              positions
+                ? null
+                : {
+                    all: events,
+                    chosen: event,
+                    told: told(upTo.filter((mark) => mark.round === chosenAt)),
+                    name: event && eventName(event, show, labels),
+                    onStep: goToEvent,
+                  }
+            }
             onClear={() => {
-              setChosenKey(null);
+              chooseRound(null);
               // The button goes away with the round: the focus stays among the controls.
               slider.current?.focus({ preventScroll: true });
             }}
@@ -665,7 +887,7 @@ export function RoundOverlay({
               <OverlayRounds
                 rounds={rounds}
                 chosen={chosenKey}
-                onChoose={setChosenKey}
+                onChoose={chooseRound}
                 onFocus={setFocusKey}
                 dayOf={dayOf}
                 words={words}
@@ -690,7 +912,51 @@ function Notice({ alert = false, children }: { alert?: boolean; children: ReactN
   );
 }
 
-/** The round chosen, and its link to the 2D viewer at the instant shown. */
+/** What the marks of the kills or the grenades mean: never the colour alone. */
+function Legend({ show, labels }: { show: Events; labels: OverlayLabels }) {
+  const { legend } = labels;
+  const item = (mark: ReactNode, text: string) => (
+    <span className="inline-flex items-center gap-1.5">
+      <svg aria-hidden="true" viewBox="0 0 10 10" className="size-2.5 fill-current stroke-current">
+        {mark}
+      </svg>
+      {text}
+    </span>
+  );
+  const disc = <circle cx="5" cy="5" r="4" stroke="none" />;
+  return show === "kills" ? (
+    <>
+      {item(disc, legend.kill)}
+      {item(<path d="M1.5 1.5l7 7m0-7l-7 7" fill="none" strokeWidth="2" />, legend.death)}
+      <span>{legend.untilKilled}</span>
+    </>
+  ) : (
+    <>
+      {item(<circle cx="5" cy="5" r="1.75" stroke="none" />, legend.thrown)}
+      {item(disc, legend.lands)}
+      {(show === "smoke" || show === "fire") && <span>{legend.area}</span>}
+      <span>{legend.untilThrown}</span>
+    </>
+  );
+}
+
+/** A kill or a grenade in words, and when: nobody is named. */
+function eventName(
+  mark: Mark,
+  show: Events,
+  labels: OverlayLabels,
+): { what: string; when: string } {
+  const when = fill(labels.after.start, { time: elapsedText(mark.t) });
+  if (show === "kills") return { what: labels.stories[mark.story], when };
+  return {
+    what: fill(labels.stories[mark.story], { what: labels.one[show] }),
+    when: fill(labels.thrownAt, { when }),
+  };
+}
+
+/** The round chosen, and its link to the 2D viewer at the instant shown. With kills or grenades
+ * shown (`events`), those of the round one after the other, the link then opening a little before
+ * the one chosen: what a click on the radar does, for the keyboard and screen readers too. */
 function ChosenRound({
   slug,
   round,
@@ -698,6 +964,7 @@ function ChosenRound({
   day,
   labels,
   words,
+  events,
   onClear,
 }: {
   slug: string;
@@ -706,13 +973,26 @@ function ChosenRound({
   day: string;
   labels: OverlayLabels;
   words: RowWords;
+  events: {
+    all: readonly Mark[];
+    chosen: Mark | null;
+    /** What the round has to show, counted. */
+    told: string;
+    name: { what: string; when: string } | null;
+    onStep: (by: 1 | -1) => void;
+  } | null;
   onClear: () => void;
 }) {
-  const tick = round && at?.state === "live" ? tickAt(round, at.second) : null;
+  const event = events?.chosen ?? null;
+  let tick: number | null = null;
+  if (round && event) tick = leadTick(round, event.t);
+  else if (round && !events && at?.state === "live") tick = tickAt(round, at.second);
+  // The grenades and the kills of a round already over are still there.
+  const gone = at && (events ? at.state === "noPlant" : at.state !== "live");
   return (
     <Panel title={labels.chosen} className="shrink-0">
       {!round || !at ? (
-        <p className="text-sm text-muted-foreground">{labels.none}</p>
+        <p className="text-sm text-muted-foreground">{events ? labels.noneEvent : labels.none}</p>
       ) : (
         <div className="flex flex-col gap-2.5">
           <div className="flex items-start justify-between gap-2">
@@ -727,7 +1007,7 @@ function ChosenRound({
                   result: words[round.won ? "won" : "lost"].name.toLowerCase(),
                 })}
               </span>
-              {at.state !== "live" && (
+              {gone && (
                 <span className="mt-1 block text-xs">
                   {at.state === "over" ? labels.over : labels.noPlant}
                 </span>
@@ -744,14 +1024,62 @@ function ChosenRound({
               <X aria-hidden="true" />
             </Button>
           </div>
-          <Link
-            href={roundHref(round.match_id, round.round, { team: slug, at: tick })}
-            prefetch={false}
-            className={cn(buttonVariants(), "self-start")}
-          >
-            {tick === null ? labels.openRound : labels.openMoment}
-            <ArrowRight aria-hidden="true" />
-          </Link>
+          {events && !gone && (
+            <div className="flex items-center justify-between gap-2 border-t border-line-soft pt-2">
+              <p role="status" className="min-w-0 text-sm tabular-nums">
+                {events.name ? (
+                  <>
+                    <span className="font-medium">{events.name.what}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {events.name.when} ·{" "}
+                      {fill(labels.place, {
+                        place: String(
+                          events.all.findIndex((one) => one.event === event?.event) + 1,
+                        ),
+                        total: String(events.all.length),
+                      })}
+                    </span>
+                  </>
+                ) : events.all.length > 0 ? (
+                  fill(labels.inRound, { what: events.told })
+                ) : (
+                  labels.nothingInRound
+                )}
+              </p>
+              {events.all.length > 0 && (
+                <span className="flex shrink-0 gap-1">
+                  {([-1, 1] as const).map((by) => (
+                    <Button
+                      key={by}
+                      variant="outline"
+                      size="icon-sm"
+                      className="max-md:size-9"
+                      aria-label={by < 0 ? labels.previous : labels.next}
+                      title={by < 0 ? labels.previous : labels.next}
+                      onClick={() => events.onStep(by)}
+                    >
+                      {by < 0 ? (
+                        <ChevronLeft aria-hidden="true" />
+                      ) : (
+                        <ChevronRight aria-hidden="true" />
+                      )}
+                    </Button>
+                  ))}
+                </span>
+              )}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <Link
+              href={roundHref(round.match_id, round.round, { team: slug, at: tick })}
+              prefetch={false}
+              className={buttonVariants()}
+            >
+              {tick === null ? labels.openRound : labels.openMoment}
+              <ArrowRight aria-hidden="true" />
+            </Link>
+            {event && <span className="text-xs text-muted-foreground">{labels.opensBefore}</span>}
+          </div>
         </div>
       )}
     </Panel>

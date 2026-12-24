@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 // A team's filtered rounds of one map laid over each other (`GET /teams/{slug}/rounds/overlay`),
-// and what the radar shows of them at one instant: where everyone is, the way that led there, the
-// round a click points at. Pure, tested without a browser. The answer names nobody: a track is one
-// player alive without a break, not a player (someone who comes back has two).
+// and what the radar shows of them at one instant: where everyone is and the way that led there, or
+// the grenades or the kills up to then; and what a click points at. Pure, tested without a browser.
+// The answer names nobody: a track is one player alive without a break, not a player (someone who
+// comes back has two).
 
 import type { RoundFilters } from "./api";
 import { BOMB_SECONDS, type Level, MAX_STEP_MS, ROUND_SECONDS, type Side } from "./replay";
-import { apiFilters } from "./team-rounds";
+import { apiFilters, type RadarShow } from "./team-rounds";
 
 /** In pixels of the 1024-pixel radar; a third number, 1, on the lower level. */
 export type OverlayPoint = [number, number] | [number, number, 1];
@@ -20,6 +21,32 @@ export interface OverlayTrack {
   p: number[];
   /** Per position, 1 on the lower level; absent on a map with one level. */
   low?: (0 | 1)[];
+}
+
+/** What the radar shows besides the positions: the kills, or the grenades of one kind. */
+export type Events = Exclude<RadarShow, "positions">;
+export type GrenadeKind = Exclude<Events, "kills">;
+
+/** A grenade that went off before the round's end. */
+export interface OverlayGrenade {
+  /** When it is thrown: when it goes off is not in the answer. */
+  t: number;
+  side: Side;
+  type: GrenadeKind;
+  /** x0, y0, x1, y1…: six points at most, from the throw to where it goes off. */
+  p: number[];
+  low?: (0 | 1)[];
+}
+
+export interface OverlayKill {
+  t: number;
+  /** Null for the map, the bomb or a suicide. */
+  killer: Side | null;
+  /** Null for a bot nobody controls. */
+  victim: Side | null;
+  /** The killer's place, then the victim's. */
+  from: OverlayPoint | null;
+  at: OverlayPoint | null;
 }
 
 export interface OverlayRound {
@@ -39,11 +66,14 @@ export interface OverlayRound {
   seconds: number;
   plant: { t: number; at: OverlayPoint | null } | null;
   tracks: Record<Side, OverlayTrack[]>;
+  grenades: OverlayGrenade[];
+  kills: OverlayKill[];
 }
 
-/** The API's answer, without what no view draws yet (grenades, kills, the map's scale). */
 export interface TeamRoundOverlay {
   map: string;
+  /** World units per pixel of the radar: a smoke's real size. Null without a round. */
+  scale: number | null;
   /** The map has a lower level. */
   levels: boolean;
   /** The most rounds laid over each other: the first of the list. */
@@ -87,6 +117,12 @@ export const WINDOWS: Record<Anchor, { length: number; opens: number }> = {
 export const TRAIL_SECONDS = 5;
 /** The one speed the overlay plays at. */
 export const PLAY_SPEED = 4;
+
+/** Where the time opens. For the grenades and the kills it means "up to then": at the end, all of
+ * them are in view at once. */
+export function opensAt(anchor: Anchor, show: RadarShow): number {
+  return show === "positions" ? WINDOWS[anchor].opens : WINDOWS[anchor].length;
+}
 
 /** The plant when the filters keep planted rounds only, else the start of the round. */
 export function openingAnchor(filters: Pick<RoundFilters, "plant" | "situation">): Anchor {
@@ -219,34 +255,203 @@ export function onLevel(place: Place, level: Level): boolean {
   return place.low === (level === "lower");
 }
 
-/** The level with the most players: where a map with two of them opens. */
-export function busiestLevel(spots: readonly Place[]): Level {
-  const low = spots.filter((spot) => spot.low).length;
-  return low > spots.length - low ? "lower" : "upper";
+/** The level with the most players, or the most kills or grenades. */
+export function busiestLevel(places: readonly Place[]): Level {
+  const low = places.filter((place) => place.low).length;
+  return low > places.length - low ? "lower" : "upper";
 }
 
-/** The rounds with a player within `radius` of a point, the nearest first, each once. */
-export function roundsNear(
-  spots: readonly Spot[],
+/** A kill or a grenade told from our side, whichever side is shown: theirs on one of ours is our
+ * death. */
+export type EventStory = "ourKill" | "ourDeath" | "theirKill" | "theirDeath" | "ours" | "theirs";
+
+/** What a kill or a grenade puts on the radar: where one of a side kills, where one dies, where a
+ * grenade goes off. */
+export interface Mark extends Place {
+  /** Their round, by its place in `rounds`. */
+  round: number;
+  /** Which kill or grenade of the answer it is: a kill may put two marks. */
+  event: string;
+  story: EventStory;
+  /** Its second of the round. */
+  t: number;
+  /** Seconds after what the rounds are lined up on; negative before it. */
+  since: number;
+  shape: "kill" | "death" | "landing";
+  side: Side;
+  ours: boolean;
+  /** A grenade's flight from the throw, or from the killer to the victim when both are known. */
+  way: Place[];
+}
+
+const placeOf = (point: OverlayPoint): Place => ({
+  x: point[0],
+  y: point[1],
+  low: point[2] === 1,
+});
+
+/** The side a kill counts for. Shooting a teammate is not a kill: only a death, as a suicide. */
+const killerOf = (kill: OverlayKill): Side | null =>
+  kill.killer === kill.victim ? null : kill.killer;
+
+function killStory(kill: OverlayKill, ours: Side): EventStory {
+  if (kill.victim === ours) return "ourDeath";
+  if (kill.killer === ours) return "ourKill";
+  return kill.victim === null ? "theirKill" : "theirDeath";
+}
+
+/** Every mark of a side or both, at any time, on both levels. A round without a plant has none when
+ * they are lined up on it; nor has a kill whose place is not known. */
+export function marksOf(
+  rounds: readonly OverlayRound[],
+  events: Events,
+  { anchor, camp }: Pick<Moment, "anchor" | "camp">,
+): Mark[] {
+  const marks: Mark[] = [];
+  rounds.forEach((round, index) => {
+    if (anchor === "plant" && !round.plant) return;
+    const zero = anchor === "plant" && round.plant ? round.plant.t : 0;
+    const add = (
+      event: Pick<Mark, "event" | "story" | "t" | "way">,
+      shape: Mark["shape"],
+      side: Side | null,
+      at: Place | undefined,
+    ) => {
+      if (side === null || !at) return;
+      const ours = side === round.side;
+      if (camp !== "both" && ours !== (camp === "us")) return;
+      // Tenths of a second: their difference is one too.
+      const since = Math.round((event.t - zero) * 10) / 10;
+      marks.push({ ...at, ...event, round: index, since, shape, side, ours });
+    };
+    const key = (i: number) => `${round.match_id}:${round.round}:${events}:${i}`;
+    if (events === "kills") {
+      round.kills.forEach((kill, i) => {
+        const killer = killerOf(kill);
+        const from = killer !== null && kill.from ? placeOf(kill.from) : undefined;
+        const at = kill.at ? placeOf(kill.at) : undefined;
+        const event = {
+          event: key(i),
+          story: killStory(kill, round.side),
+          t: kill.t,
+          way: from && at ? [from, at] : [],
+        };
+        add(event, "kill", killer, from);
+        add(event, "death", kill.victim, at);
+      });
+      return;
+    }
+    round.grenades.forEach(({ type, side, t, p, low }, i) => {
+      if (type !== events) return;
+      const way: Place[] = [];
+      for (let k = 0; 2 * k + 1 < p.length; k++) {
+        way.push({ x: p[2 * k] ?? 0, y: p[2 * k + 1] ?? 0, low: low?.[k] === 1 });
+      }
+      const story = side === round.side ? "ours" : "theirs";
+      add({ event: key(i), story, t, way }, "landing", side, way.at(-1));
+    });
+  });
+  return marks;
+}
+
+/** The marks from what the rounds are lined up on to the instant shown. The window's end stands for
+ * the round's: a round with a plant lasts longer than the 1:55 of the slider, and nothing of it may
+ * go missing in silence. */
+export function marksUpTo(marks: readonly Mark[], anchor: Anchor, time: number): Mark[] {
+  // A sum of tenths may fall a hair short of the one it stands for.
+  const until = time >= WINDOWS[anchor].length ? Number.POSITIVE_INFINITY : time + 1e-6;
+  return marks.filter(({ since }) => since >= 0 && since <= until);
+}
+
+/** The marks from before what the rounds are lined up on: no instant shows them. */
+export function marksBefore(marks: readonly Mark[]): Mark[] {
+  return marks.filter(({ since }) => since < 0);
+}
+
+/** Why there is no mark to see on the level shown, `null` when there is one: none at all, none
+ * after the plant, none yet, or only on the other level. */
+export function emptyReason(
+  all: readonly Mark[],
+  upTo: readonly Mark[],
+  shown: readonly Mark[],
+): "never" | "sincePlant" | "yet" | "level" | null {
+  if (shown.length > 0) return null;
+  if (upTo.length > 0) return "level";
+  if (all.length === 0) return "never";
+  return all.every(({ since }) => since < 0) ? "sincePlant" : "yet";
+}
+
+/** The kills or the grenades of one round among these marks, in the order they come, one mark
+ * each. */
+export function eventsOf(marks: readonly Mark[], round: number): Mark[] {
+  const found = new Map<string, Mark>();
+  for (const mark of marks) {
+    if (mark.round === round && !found.has(mark.event)) found.set(mark.event, mark);
+  }
+  return [...found.values()].sort((a, b) => a.t - b.t);
+}
+
+/** The event after the one chosen, or before it (`by` -1), around the round's; the first or the
+ * last when none is chosen. */
+export function stepEvent(events: readonly Mark[], chosen: string | null, by: 1 | -1): Mark | null {
+  const at = events.findIndex(({ event }) => event === chosen);
+  const next = at < 0 ? (by > 0 ? 0 : -1) : at + by;
+  return events.at(next % Math.max(1, events.length)) ?? null;
+}
+
+/** The level a map with two of them opens on: the busiest for what is shown. */
+export function openingLevel(
+  rounds: readonly OverlayRound[],
+  show: RadarShow,
+  moment: Moment,
+): Level {
+  return busiestLevel(
+    show === "positions"
+      ? spotsAt(rounds, moment)
+      : marksUpTo(marksOf(rounds, show, moment), moment.anchor, moment.time),
+  );
+}
+
+/** What a click may point at: a mark, and where its grenade was thrown from. */
+export function handlesOf(marks: readonly Mark[]): (Place & { event: string })[] {
+  return marks.flatMap((mark) => {
+    const thrown = mark.shape === "landing" ? mark.way[0] : undefined;
+    const { event } = mark;
+    return [{ ...mark, event }, ...(thrown ? [{ ...thrown, event }] : [])];
+  });
+}
+
+/** What is within `radius` of a point, the nearest first, each once: the rounds of players, or
+ * events (`of`: which one a place stands for). */
+export function nearest<P extends Place, K>(
+  places: readonly P[],
   point: { x: number; y: number },
   radius: number,
-): number[] {
-  const near = spots
-    .map((spot) => ({ round: spot.round, far: Math.hypot(spot.x - point.x, spot.y - point.y) }))
+  of: (place: P) => K,
+): K[] {
+  const near = places
+    .map((place) => ({ what: of(place), far: Math.hypot(place.x - point.x, place.y - point.y) }))
     .filter(({ far }) => far <= radius)
     .sort((a, b) => a.far - b.far);
-  return [...new Set(near.map(({ round }) => round))];
+  return [...new Set(near.map(({ what }) => what))];
 }
 
-/** The round a click chooses among those `near` it: the nearest; `again`, at the same place, the
- * one after the round chosen, back to the nearest after the last. None near: no round. */
-export function pickRound(
-  near: readonly number[],
-  chosen: number | null,
-  again: boolean,
-): number | null {
+/** What a click chooses among those `near` it: the nearest; `again`, at the same place, the one
+ * after the one chosen, back to the nearest after the last. None near: nothing. */
+export function pick<K>(near: readonly K[], chosen: K | null, again: boolean): K | null {
   const at = again && chosen !== null ? near.indexOf(chosen) : -1;
   return near[(at + 1) % Math.max(1, near.length)] ?? null;
+}
+
+/** How long before a kill or a grenade the 2D viewer opens, in seconds. */
+const LEAD_SECONDS = 5;
+
+/** The tick the 2D viewer opens on to show an event coming. */
+export function leadTick(
+  round: Pick<OverlayRound, "freeze_end_tick" | "tickrate">,
+  second: number,
+): number {
+  return Math.max(0, tickAt(round, second - LEAD_SECONDS));
 }
 
 /** The tick of a round's replay at one of its seconds: what the 2D viewer opens on. */

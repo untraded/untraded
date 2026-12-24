@@ -9,13 +9,18 @@ import {
   BUYS,
   countedIn,
   crossedBuys,
+  RADAR_SHOWS,
+  type RadarShow,
   roundFiltersOf,
   roundKey,
   roundOfKey,
   roundsHref,
   SITUATIONS,
+  showOf,
   viewOf,
+  viewParams,
   without,
+  withParams,
 } from "@/lib/team-rounds";
 
 const NONE: RoundFilters = {
@@ -90,6 +95,38 @@ describe("team rounds filters", () => {
     for (const view of [undefined, "", "list", "RADAR", ["radar", "radar"]]) {
       expect(viewOf({ view } as { view?: string })).toBe("list");
     }
+  });
+
+  it("keeps what the radar shows, the positions left out", () => {
+    const shown = (show: RadarShow, view: "list" | "radar" = "radar") =>
+      roundsHref("nw", { map: "de_nuke" }, view, show);
+    expect(shown("positions")).toBe("/teams/nw/rounds?map=de_nuke&view=radar");
+    expect(shown("flash")).toBe("/teams/nw/rounds?map=de_nuke&view=radar&show=flash");
+    // The list has nothing of it.
+    expect(shown("flash", "list")).toBe("/teams/nw/rounds?map=de_nuke");
+    for (const show of RADAR_SHOWS) {
+      const { searchParams } = new URL(shown(show), "http://x");
+      expect(showOf(Object.fromEntries(searchParams))).toBe(show);
+      // As the form of filters carries it.
+      expect(showOf(viewParams("radar", show))).toBe(show);
+    }
+    for (const show of [undefined, "", "KILLS", "grenades", ["kills", "kills"]]) {
+      expect(showOf({ show } as { show?: string })).toBe("positions");
+    }
+    expect(viewParams("list", "kills")).toEqual({});
+  });
+
+  it("changes one part and keeps the others", () => {
+    const at = "?map=de_nuke&view=radar&show=flash&offset=50";
+    expect(withParams(at, { side: "CT", offset: null })).toBe(
+      "?map=de_nuke&view=radar&show=flash&side=CT",
+    );
+    // What is asked next starts from there: the filter is not lost.
+    expect(withParams(withParams("?map=de_nuke", { side: "T" }), { show: "kills" })).toBe(
+      "?map=de_nuke&side=T&show=kills",
+    );
+    expect(withParams("?show=kills", { show: null, side: null })).toBe("");
+    expect(withParams("", { tag: "a b&c" })).toBe("?tag=a+b%26c");
   });
 
   it("asks the API for every filter, the period and the type always", () => {
