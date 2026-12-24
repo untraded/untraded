@@ -3085,5 +3085,48 @@
       "coach": "Habitude relevée : {value}, contre {median} {level}.",
       "analyst": "Habitude relevée : {value}, contre {median} {level}, sur {cases} cas."
     }
+  },
+  "comingFrom": {
+    "title": "Tu viens de Noesis ?",
+    "description": "Ce qu'il faut garder de tes démos et de tes notes, et ce qu'Untraded sait faire aujourd'hui.",
+    "lead": "Noesis ferme le 31 décembre 2026. Son équipe a beaucoup apporté à la review sur CS. Voici ce qu'il faut sauver d'ici là, et ce qu'Untraded sait faire aujourd'hui.",
+    "leadAfter": "Noesis avait annoncé sa fermeture pour le 31 décembre 2026. Son équipe a beaucoup apporté à la review sur CS. Voici ce qu'il faut garder, et ce qu'Untraded sait faire aujourd'hui.",
+    "save": {
+      "title": "Avant le 31 décembre",
+      "titleAfter": "À garder chez toi",
+      "demos": "Rassemble tes fichiers .dem",
+      "demosText": "Depuis FACEIT, ESEA ou ton serveur de scrim. Commence par les plus anciens : un site ne garde pas toujours ses démos.",
+      "notes": "Recopie tes notes et tes stratégies",
+      "notesText": "Dans un document à toi : Untraded ne sait pas les importer.",
+      "notesAfter": "Garde tes notes et tes stratégies",
+      "notesAfterText": "Si tu les as recopiées, garde-les dans un document à toi : Untraded ne sait pas les importer.",
+      "data": "Demande tes données à Noesis",
+      "dataText": "Sa <link>page de confidentialité</link> dit à quelle adresse écrire pour y avoir accès."
+    },
+    "have": {
+      "title": "Ce que tu trouves ici",
+      "now": "Sur ton compte",
+      "viewer": "Le replay 2D de tes rounds, avec la probabilité de gagner à chaque instant.",
+      "priorities": "Après chaque session, jusqu'à trois priorités, avec les rounds qui les prouvent.",
+      "formulas": "Une <link>formule publique</link> pour chaque métrique.",
+      "code": "Un <link>code ouvert</link>, que tu peux héberger toi-même.",
+      "team": "En équipe : pas encore ouvert",
+      "rounds": "Les rounds de plusieurs matchs, filtrés par carte, côté, achat ou situation.",
+      "overlay": "Les positions des joueurs dans ces rounds, superposées sur le radar.",
+      "comments": "Les commentaires à l'instant près, et les playlists de rounds.",
+      "stratbook": "Un stratbook : lineups, strats et execs, avec des clips.",
+      "teamNote": "Ces outils existent, mais on ne peut pas encore créer d'équipe ici. Quand les espaces d'équipe ouvriront, ce sera d'abord pour quelques équipes."
+    },
+    "missing": {
+      "title": "Ce qu'Untraded n'a pas",
+      "board": "Le tableau de dessin et les heatmaps.",
+      "opponents": "Les démos d'adversaires ou de pros : toi ou ton équipe devez avoir joué le match.",
+      "csgo": "Les démos de CS:GO : seules celles de CS2 passent.",
+      "share": "Le partage d'un match par un lien public.",
+      "overlay": "Les grenades et les kills de plusieurs rounds, superposés sur le radar."
+    },
+    "discord": "Ton équipe cherche une suite ? <link>Écris-nous sur Discord</link> : ta carte la plus jouée, et comment tu fais tes reviews.",
+    "home": "Découvrir Untraded",
+    "notAffiliated": "Untraded n'est pas lié à Noesis."
   }
 }
