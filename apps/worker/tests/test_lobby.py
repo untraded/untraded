@@ -599,6 +599,27 @@ def test_a_match_that_takes_faceits_date_moves_its_sessions(
     assert played.sessions(SENDER) == [moved, alone]
 
 
+def test_a_match_leaves_one_job_for_each_session_behind(
+    db: psycopg.Connection[Any], played: Lobby
+) -> None:
+    sender = user(db, SENDER)
+    # An evening held together by its fourth match, of 40 minutes each.
+    first, second, third, link, last = (
+        played.match(sender, days=days) for days in (1, 0.98, 0.96, 0.9, 0.84)
+    )
+    played.work()
+    assert db.execute("SELECT matches FROM play_session").fetchall() == [(5,)]
+    with db.transaction():
+        db.execute("SELECT 1 FROM match WHERE id = %s FOR UPDATE", (link,))
+        assert move_match(db, link, dt.datetime.now(dt.UTC) - dt.timedelta(days=4))
+    queued = db.execute("SELECT payload ->> 'match_id' FROM job WHERE kind = 'session'").fetchall()
+    assert sorted(row[0] for row in queued) == sorted(map(str, (link, first, last)))
+    played.work()
+    held = "SELECT matches FROM play_session ORDER BY started_at"
+    assert db.execute(held).fetchall() == [(1,), (3,), (1,)]
+    assert {second, third} <= set(played.sessions(SENDER))
+
+
 def test_an_erased_player_gets_nothing_back(
     db: psycopg.Connection[Any], played: Lobby, store: LocalStore
 ) -> None:

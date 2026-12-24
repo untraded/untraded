@@ -334,6 +334,8 @@ def test_reanalysis_withdraws_the_sessions_written_before_the_rule(
         "INSERT INTO match_source (match_id, kind, external_id) VALUES (%s, 'valve_bot', 'v1')",
         (real,),
     )
+    # As any match of a session is; one that is not has no session to compute again.
+    db.execute("UPDATE match SET status = 'ready' WHERE id = %s", (real,))
     _stale_session(db, NAMED, [sent, real])
     _stale_session(db, SENDER, [sent])
     db.execute("DELETE FROM job")

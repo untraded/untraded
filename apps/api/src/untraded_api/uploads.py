@@ -79,6 +79,8 @@ LIMIT_STATUS = {
 RECEIVING = transfers.Places(16, 2)
 """Files being received now: 16 at once, 2 per player (for a team too). Those received, the database
 counts (`limits`)."""
+CS2_OUT = dt.datetime(2023, 3, 22, tzinfo=dt.UTC)
+"""The first CS2 matches (the limited test): no demo we read is older."""
 KEPT_DAYS = 30
 """How far back `GET /uploads` looks."""
 
@@ -265,7 +267,8 @@ async def send_demo(
     suffix = next((s for s in MAGIC if name.lower().endswith(s)), None)
     if suffix is None:
         raise Refused(status.HTTP_422_UNPROCESSABLE_CONTENT, "not_a_demo")
-    if played_at.tzinfo is None or played_at > dt.datetime.now(dt.UTC) + dt.timedelta(days=1):
+    latest = dt.datetime.now(dt.UTC) + dt.timedelta(days=1)
+    if played_at.tzinfo is None or not CS2_OUT <= played_at <= latest:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {"field": "played_at"})
     declared = request.headers.get("content-length")
     size = settings.upload_max_bytes

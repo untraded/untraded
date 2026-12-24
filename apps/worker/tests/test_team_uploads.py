@@ -232,6 +232,63 @@ def test_a_teams_date_gives_way_to_a_players_own_copy(
     assert _access(db, sent) == {("team", "team"), ("u-1", "own")}
 
 
+@pytest.mark.parametrize("kind", ["valve_bot", "upload"])
+def test_valves_date_replaces_a_players(
+    db: psycopg.Connection[Any], tmp_path: Path, fake: FakeParser, kind: str
+) -> None:
+    """A player sends a match before the collector finds it: it counts for the others at the date
+    Valve gives. Only Valve's copy changes the date."""
+    store = _store(tmp_path, "a.dem", "b.dem")
+    said = dt.datetime(2025, 10, 5, 20, tzinfo=dt.UTC)
+    valve = dt.datetime(2026, 10, 5, 20, tzinfo=dt.UTC)
+    found = []
+    copies = ((1, "upload", said, "a.dem"), (2, kind, valve, "b.dem"))
+    for steam_id, source_kind, played_at, demo in copies:
+        source = db.execute(
+            "INSERT INTO ingest_source (user_id, kind) VALUES (%s, %s) RETURNING id",
+            (_user(db, steam_id), source_kind),
+        ).fetchone()
+        match = db.execute(
+            "INSERT INTO match (mode, played_at, demo_key, status) "
+            "VALUES ('premier', %s, %s, 'parsing') RETURNING id",
+            (played_at, f"demos/{demo}"),
+        ).fetchone()
+        assert source is not None
+        assert match is not None
+        db.execute(
+            "INSERT INTO match_source (match_id, kind, external_id, source_id) "
+            "VALUES (%s, %s, %s, %s)",
+            (match[0], source_kind, demo, source[0]),
+        )
+        found.append(match[0])
+    first, second = found
+    _parse(db, store, fake, first)
+    # The report of the first player, at the date they gave.
+    db.execute(
+        "WITH s AS (INSERT INTO play_session (steam_id, started_at, ended_at, matches, rounds, "
+        "reference_from, reference_to, reference_matches, reference_rounds, enough, params, "
+        "reference_kind) VALUES (1, %s, %s, 1, 20, current_date, current_date, 0, 0, false, "
+        "'{}', 'none') RETURNING id) "
+        "INSERT INTO play_session_match (session_id, match_id) SELECT id, %s FROM s",
+        (said, said + dt.timedelta(hours=1), first),
+    )
+    before = db.execute("SELECT count(*) FROM job WHERE kind = 'session'").fetchone()
+    _parse(db, store, fake, second)
+
+    assert db.execute("SELECT id FROM match").fetchall() == [(first,)]
+    row = db.execute(
+        "SELECT played_at, ended_at > played_at, ended_at - played_at < interval '3 hours' "
+        "FROM match WHERE id = %s",
+        (first,),
+    ).fetchone()
+    assert row == (valve if kind == "valve_bot" else said, True, True)
+    assert _access(db, first) == {("u-1", "own"), ("u-2", "own")}
+    # Each player's session is computed once more, no more often than without a new date.
+    after = db.execute("SELECT count(*) FROM job WHERE kind = 'session'").fetchone()
+    assert before == (1,)
+    assert after == (3,)
+
+
 def test_the_roster_on_the_date_of_the_match_and_consenting(
     db: psycopg.Connection[Any], tmp_path: Path, fake: FakeParser
 ) -> None:

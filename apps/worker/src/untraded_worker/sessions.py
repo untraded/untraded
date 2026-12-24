@@ -225,10 +225,10 @@ def withdraw_sessions(
 
 
 def move_match(conn: psycopg.Connection[Any], match_id: uuid.UUID, started: dt.datetime) -> bool:
-    """Gives the match its true start (FACEIT's, `faceit_check`), when the one its sender gave is
-    more than a minute away; returns whether it did. Who sees it is read again (a roster's players
-    are those of its date), and so are the sessions it leaves, those whose reference held it, and
-    the one it joins. The caller holds the match's row."""
+    """Gives the match its true start (FACEIT's, `faceit_check`, or Valve's, `jobs`), when the one
+    its sender gave is more than a minute away; returns whether it did. Who sees it is read again
+    (a roster's players are those of its date), and so are the sessions it leaves, those whose
+    reference held it, and the one it joins. The caller holds the match's row."""
     moved = conn.execute(
         "SELECT 1 FROM match WHERE id = %(id)s AND (played_at IS NULL "
         "OR abs(extract(epoch FROM played_at - %(started)s)) > 60)",
@@ -258,6 +258,28 @@ def move_match(conn: psycopg.Connection[Any], match_id: uuid.UUID, started: dt.d
     return True
 
 
+def _one_a_session(
+    conn: psycopg.Connection[Any], match_ids: Sequence[uuid.UUID]
+) -> list[uuid.UUID]:
+    """One match of each session these make by themselves (`GAP`): its job recomputes the session
+    whole."""
+    rows = conn.execute(
+        "SELECT id, played_at, coalesce(ended_at, played_at) FROM match "
+        "WHERE id = ANY(%s) AND status = 'ready' AND played_at IS NOT NULL "
+        "ORDER BY played_at, id",
+        (list(match_ids),),
+    ).fetchall()
+    chosen: list[uuid.UUID] = []
+    end: dt.datetime | None = None
+    for match_id, started_at, ended_at in rows:
+        if end is None or started_at - end > GAP:
+            chosen.append(match_id)
+            end = ended_at
+        else:
+            end = max(end, ended_at)
+    return chosen
+
+
 def _queue_without(
     conn: psycopg.Connection[Any], left: Sequence[tuple[int, dt.datetime, list[uuid.UUID]]]
 ) -> None:
@@ -279,7 +301,7 @@ def _queue_without(
         for (match_id,) in later:
             if match_id is not None:
                 again.setdefault((steam_id, match_id), BACKFILL)
-        for match_id in others:
+        for match_id in _one_a_session(conn, others):
             again[steam_id, match_id] = 0
     for (steam_id, match_id), priority in again.items():
         queue.enqueue(
