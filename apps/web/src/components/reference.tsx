@@ -90,15 +90,16 @@ export async function describeReference(
           sentence: t("levelReference", { low, high, matches }),
         };
   }
+  const missing = t("notEnough", {
+    minMatches: reference.min_matches,
+    minRounds: reference.min_rounds,
+    matches: reference.matches,
+    rounds: reference.rounds,
+  });
   return {
     short: null,
     line: null,
-    sentence: t("notEnough", {
-      minMatches: reference.min_matches,
-      minRounds: reference.min_rounds,
-      matches: reference.matches,
-      rounds: reference.rounds,
-    }),
+    sentence: reference.level_pending ? `${t("levelPending")} ${missing}` : missing,
   };
 }
 

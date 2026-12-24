@@ -769,6 +769,7 @@
     "record": "{wins} W – {losses} L{ties, plural, =0 {} other { – # T}}",
     "reference": "Compared with your {matches, plural, one {# match} other {# matches}} ({rounds} rounds) from {since} to {until}.",
     "notEnough": "Not enough history for a reference yet: it needs {minMatches} matches and {minRounds} rounds in the 30 days before the session ({matches} and {rounds} so far).",
+    "levelPending": "FACEIT is confirming your match: this session may be compared with players of your ELO within a few minutes.",
     "allMetrics": "Every metric",
     "matches": "Matches",
     "metric": "Metric",
@@ -890,6 +891,8 @@
     "noneFollowLink": "See where it stands",
     "waiting": "Your priorities come with your reference",
     "waitingLead": "In the 30 days before this session: {matches, plural, one {# match} other {# matches}} (it takes {minMatches}) and {rounds, plural, one {# round} other {# rounds}} (it takes {minRounds}). This session's matches will count for the sessions of the 30 days after it.",
+    "waitingLevel": "FACEIT is confirming your match",
+    "waitingLevelLead": "Then this session can be compared with players of your ELO, usually within a few minutes. If that is not possible, it takes at least {minMatches} matches of your own and {minRounds} rounds, played before it.",
     "matchesLink": "Go over the session's matches",
     "metricsLink": "See every metric",
     "others": "Other points ({count})",
@@ -1015,6 +1018,7 @@
     "copied": "Copied",
     "helpful": "Does this priority help you?",
     "noReference": "Priorities arrive once you have a reference.",
+    "levelPending": "FACEIT is confirming your match: your priorities may arrive within a few minutes.",
     "roundLabelSide": "Round {round}, {side}",
     "roundCommandMany": "{map}, round {round}, {side}: {count} moments to review. In CS2, open the demo, then",
     "moment": "Moment {index} of {count}",
@@ -1421,6 +1425,8 @@
     "firstReached": "You have enough matches: your next session can have its priorities",
     "firstLead": "Priorities compare a session with your own matches of the 30 days before it: at least {need} matches and {needRounds} rounds. Matches from those days that you import later count too.",
     "firstReachedLead": "A session is compared with your matches of the days before it, so the ones you have now count from the next day you play.",
+    "levelPending": "FACEIT is confirming your match",
+    "levelPendingLead": "Then your session can be compared with players of your ELO, usually within a few minutes: this page updates by itself. If that is not possible, your priorities come with at least {need} matches of your own and {needRounds} rounds.",
     "toImport": {
       "one": "{count} FACEIT match to import",
       "other": "{count} FACEIT matches to import"

@@ -769,6 +769,7 @@
     "record": "{wins} V – {losses} D{ties, plural, =0 {} other { – # N}}",
     "reference": "Comparé à tes {matches, plural, one {# match} other {# matchs}} ({rounds} rounds) du {since} au {until}.",
     "notEnough": "Pas encore assez d'historique pour une référence : il faut {minMatches} matchs et {minRounds} rounds dans les 30 jours avant la session ({matches} et {rounds} pour l'instant).",
+    "levelPending": "FACEIT confirme ton match : cette session pourra peut-être se comparer aux joueurs de ton ELO d'ici quelques minutes.",
     "allMetrics": "Toutes les métriques",
     "matches": "Matchs",
     "metric": "Métrique",
@@ -890,6 +891,8 @@
     "noneFollowLink": "Voir où elle en est",
     "waiting": "Tes priorités arrivent avec ta référence",
     "waitingLead": "Dans les 30 jours avant cette session : {matches, plural, one {# match} other {# matchs}} (il en faut {minMatches}) et {rounds, plural, one {# round} other {# rounds}} (il en faut {minRounds}). Les matchs de cette session compteront pour celles des 30 jours suivants.",
+    "waitingLevel": "FACEIT confirme ton match",
+    "waitingLevelLead": "Ensuite, cette session peut se comparer aux joueurs de ton ELO, en général en quelques minutes. Si ce n'est pas possible, il te faudra au moins {minMatches} matchs à toi et {minRounds} rounds, joués avant elle.",
     "matchesLink": "Revoir les matchs de la session",
     "metricsLink": "Voir toutes les métriques",
     "others": "Autres points relevés ({count})",
@@ -1015,6 +1018,7 @@
     "copied": "Copié",
     "helpful": "Cette priorité t'aide ?",
     "noReference": "Les priorités arrivent dès que tu as une référence.",
+    "levelPending": "FACEIT confirme ton match : tes priorités peuvent arriver d'ici quelques minutes.",
     "roundLabelSide": "Round {round}, {side}",
     "roundCommandMany": "{map}, round {round}, {side} : {count} moments à revoir. Dans CS2, ouvre la démo, puis",
     "moment": "Moment {index} sur {count}",
@@ -1421,6 +1425,8 @@
     "firstReached": "Tu as assez de matchs : ta prochaine session pourra avoir ses priorités",
     "firstLead": "Les priorités comparent une session à tes propres matchs des 30 jours d'avant : au moins {need} matchs et {needRounds} rounds. Les matchs de cette période que tu importes après coup comptent aussi.",
     "firstReachedLead": "Une session se compare à tes matchs des jours d'avant : ceux que tu as maintenant comptent dès le prochain jour où tu joues.",
+    "levelPending": "FACEIT confirme ton match",
+    "levelPendingLead": "Ensuite, ta session peut se comparer aux joueurs de ton ELO, en général en quelques minutes : cette page se met à jour toute seule. Si ce n'est pas possible, tes priorités viendront avec au moins {need} matchs à toi et {needRounds} rounds.",
     "toImport": {
       "one": "{count} match FACEIT à importer",
       "other": "{count} matchs FACEIT à importer"

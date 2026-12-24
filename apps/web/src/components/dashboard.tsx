@@ -249,12 +249,14 @@ async function Sessions({ me, tone, start }: { me: Me; tone: Tone; start: Start 
     starting && (me.source?.enabled === true || (extension?.enabled && extension.linked_at));
   // Analysed, and not in a session yet: the first report is being put together.
   const analysed = !report && justAnalysed(uploads?.items ?? [], new Date());
+  const levelPending = report?.reference.level_pending === true;
   const refresh = (
     <RefreshWhile
-      active={coming > 0 || analysed || Boolean(expecting)}
+      active={coming > 0 || analysed || Boolean(expecting) || levelPending}
       seconds={20}
-      // An import of a month of matches is long; a wait for a match may last days.
-      minutes={coming > 0 ? 120 : 30}
+      // An import of a month of matches is long, a level comes within the hour; a wait for a match
+      // may last days.
+      minutes={coming > 0 ? 120 : levelPending ? 60 : 30}
     />
   );
 
@@ -293,6 +295,7 @@ async function Sessions({ me, tone, start }: { me: Me; tone: Tone; start: Start 
       {left && (
         <FirstPriorities
           countdown={left}
+          levelPending={report.reference.level_pending === true}
           established={report.advice.length > 0 || sessions.items.some((s) => s.enough)}
           action={await moreMatches(left.mode, extension)}
         />
@@ -531,7 +534,9 @@ async function Latest({ report, tone }: { report: SessionReport; tone: Tone }) {
       </div>
       {report.advice.length === 0 ? (
         <p className="mt-3 border-t border-line-soft pt-3 text-sm text-muted-foreground md:mt-4">
-          {report.reference.enough ? advice("none") : advice("noReference")}
+          {report.reference.enough
+            ? advice("none")
+            : advice(report.reference.level_pending ? "levelPending" : "noReference")}
         </p>
       ) : (
         <ol className="mt-3 md:mt-4">

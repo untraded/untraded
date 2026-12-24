@@ -116,18 +116,23 @@ async function NoPriority({ report }: { report: SessionReport }) {
     <div className="flex flex-col gap-2 p-4 sm:px-5">
       <p className="text-base leading-snug font-semibold text-pretty sm:text-[1.0625rem]">
         {!reference.enough
-          ? t("waiting")
+          ? t(reference.level_pending ? "waitingLevel" : "waiting")
           : t(reference.kind === "self" ? "noneChance" : "noneLevel")}
       </p>
       <p className="max-w-prose text-sm text-muted-foreground">
         {reference.enough
           ? t("noneLead")
-          : t("waitingLead", {
-              matches: reference.matches,
-              minMatches: reference.min_matches,
-              rounds: reference.rounds,
-              minRounds: reference.min_rounds,
-            })}
+          : reference.level_pending
+            ? t("waitingLevelLead", {
+                minMatches: reference.min_matches,
+                minRounds: reference.min_rounds,
+              })
+            : t("waitingLead", {
+                matches: reference.matches,
+                minMatches: reference.min_matches,
+                rounds: reference.rounds,
+                minRounds: reference.min_rounds,
+              })}
       </p>
       {keep && (
         <p className="text-sm">

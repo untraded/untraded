@@ -10,6 +10,7 @@ import datetime as dt
 import os
 import uuid
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import psycopg
@@ -39,6 +40,7 @@ START = dt.datetime(2026, 10, 19, 20, tzinfo=dt.UTC)
 COMPARED = (*HEADLINES, "base.kills", "base.deaths", "base.kd_diff", "trade.traded_death_pct")
 TOTALS = ("base.kills", "base.deaths", "base.kd_diff", "trade.untraded_deaths")
 TOKENS: dict[int, str] = {}
+FACEIT_ID = "1-00000000-0000-4000-8000-000000000001"
 
 
 @pytest.fixture(scope="module")
@@ -181,12 +183,21 @@ def session_id() -> uuid.UUID:
     return uuid.UUID(str(found[ME]))
 
 
+SETTINGS = Settings(
+    database_url=URL, public_url="http://testserver", web_url="http://web", cookie_secure=False
+)
+
+
 @pytest.fixture
 def client(session_id: uuid.UUID) -> Iterator[TestClient]:
-    settings = Settings(
-        database_url=URL, public_url="http://testserver", web_url="http://web", cookie_secure=False
-    )
-    with TestClient(create_app(settings)) as client:
+    with TestClient(create_app(SETTINGS)) as client:
+        yield client
+
+
+@pytest.fixture
+def faceit_client(session_id: uuid.UUID) -> Iterator[TestClient]:
+    """An instance that checks FACEIT matches."""
+    with TestClient(create_app(replace(SETTINGS, faceit_api_key="key"))) as client:
         yield client
 
 
@@ -256,6 +267,7 @@ def test_session_report(client: TestClient, session_id: uuid.UUID) -> None:
         "enough": True,
         "min_matches": 5,
         "min_rounds": 0,
+        "level_pending": False,
     }
     assert [m["map"] for m in report["match_list"]] == ["de_cache"]
     assert report["modes"] == ["premier"]
@@ -303,6 +315,117 @@ def test_the_reference_names_its_modes(
         finally:
             conn.execute(change, ("self", None, session_id))
     assert (report["reference"]["kind"], report["reference"]["modes"]) == (kind, modes)
+
+
+def test_a_first_faceit_report_says_that_its_level_may_come(
+    client: TestClient, faceit_client: TestClient, session_id: uuid.UUID
+) -> None:
+    """Without a reference: pending while FACEIT has not confirmed the match, or just did and the
+    report is about to be computed again; never once refused, too old, computed again, or with
+    nobody published at the player's level."""
+
+    def pending(of: TestClient = faceit_client) -> bool:
+        report = as_player(of, ME).get(f"/sessions/{session_id}").json()
+        found: bool = report["reference"]["level_pending"]
+        return found
+
+    with psycopg.connect(URL, autocommit=True) as conn:
+        row = conn.execute(
+            "SELECT match_id FROM play_session_match WHERE session_id = %s", (session_id,)
+        ).fetchone()
+        assert row is not None
+        match_id = row[0]
+        band = REGISTRY["base.adr"]
+
+        def check(verified: bool, age: str = "0 min") -> None:
+            conn.execute("DELETE FROM faceit_match_check WHERE match_id = %s", (match_id,))
+            conn.execute(
+                "INSERT INTO faceit_match_check (match_id, faceit_id, verified, reason, "
+                "checked_at) VALUES (%s, %s, %s, %s, now() - %s::interval)",
+                (match_id, FACEIT_ID, verified, None if verified else "score", age),
+            )
+
+        def level(low: int, age: str = "30 min") -> None:
+            conn.execute("DELETE FROM level_reference WHERE mode = 'faceit'")
+            conn.execute(
+                "INSERT INTO level_reference (mode, band_low, band_high, used_low, used_high, "
+                "metric_id, version, basis, value, player_matches, players, rounds, computed_at) "
+                "VALUES ('faceit', %(low)s, %(low)s + 250, %(low)s, %(low)s + 250, 'base.adr', "
+                "%(version)s, 'value', 80, 400, 200, 8000, now() - %(age)s::interval)",
+                {"low": low, "version": band.version, "age": age},
+            )
+
+        kept = conn.execute(
+            "SELECT reference_kind, enough FROM play_session WHERE id = %s", (session_id,)
+        ).fetchone()
+        assert kept is not None
+        try:
+            conn.execute("UPDATE match SET mode = 'faceit' WHERE id = %s", (match_id,))
+            assert not pending()  # it has a reference
+            conn.execute(
+                "UPDATE play_session SET reference_kind = 'none', enough = false WHERE id = %s",
+                (session_id,),
+            )
+            assert not pending()  # no level is published at all
+            level(2000)
+            assert not pending()  # they do not consent to the analysis: nothing is computed again
+            conn.execute(
+                "INSERT INTO consent (user_id, text_version, analysis, research_corpus, "
+                "recorded_by) SELECT id, '3', true, false, 'test' FROM app_user "
+                "WHERE steam_id = %s",
+                (ME,),
+            )
+            assert pending()
+            assert not pending(client)  # an instance without a FACEIT key checks nothing
+            conn.execute("UPDATE match SET mode = 'premier' WHERE id = %s", (match_id,))
+            assert not pending()  # a Premier rating is in the demo: nothing to wait for
+            conn.execute("UPDATE match SET mode = 'faceit' WHERE id = %s", (match_id,))
+            conn.execute(
+                "UPDATE match SET created_at = now() - interval '2 hours' WHERE id = %s",
+                (match_id,),
+            )
+            assert not pending()  # nobody answered for long
+            check(verified=False)
+            assert not pending()
+            check(verified=True)
+            assert not pending()  # confirmed, but the player's ELO is not known
+            conn.execute(
+                "INSERT INTO faceit_elo (steam_id, elo) VALUES (%s, 2100)",
+                (ME,),
+            )
+            computed = "UPDATE play_session SET computed_at = now() - %s::interval WHERE id = %s"
+            conn.execute(computed, ("10 min", session_id))
+            assert pending()  # confirmed: the report is being computed again
+            conn.execute(computed, ("0 min", session_id))
+            check(verified=True, age="5 min")
+            assert not pending()  # it was, and still has no reference
+            conn.execute(computed, ("3 hours", session_id))
+            level(2000, age="3 hours")
+            check(verified=True, age="2 hours")
+            assert not pending()
+            check(verified=True, age="5 min")
+            level(2000, age="0 min")
+            assert not pending()  # their level was published after the check: nothing is queued
+            level(3000)
+            assert not pending()  # nobody to compare them with at their level
+            conn.execute("DELETE FROM faceit_match_check WHERE match_id = %s", (match_id,))
+            conn.execute("UPDATE match SET created_at = now() WHERE id = %s", (match_id,))
+            assert not pending()  # known before FACEIT is even asked
+            level(2000)
+            assert pending()
+        finally:
+            conn.execute("DELETE FROM faceit_match_check WHERE match_id = %s", (match_id,))
+            conn.execute("DELETE FROM level_reference WHERE mode = 'faceit'")
+            conn.execute("DELETE FROM faceit_elo WHERE steam_id = %s", (ME,))
+            conn.execute("DELETE FROM consent")
+            conn.execute(
+                "UPDATE match SET mode = 'premier', created_at = now() WHERE id = %s", (match_id,)
+            )
+            conn.execute(
+                "UPDATE play_session SET reference_kind = %s, enough = %s, computed_at = now() "
+                "WHERE id = %s",
+                (*kept, session_id),
+            )
 
 
 def test_a_session_gives_the_modes_of_its_matches(
