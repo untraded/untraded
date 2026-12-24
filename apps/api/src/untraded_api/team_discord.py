@@ -32,7 +32,7 @@ from fastapi import APIRouter, Body, HTTPException, Request, status
 from pydantic import BaseModel
 
 from untraded_api.db import Database
-from untraded_api.deps import ConnDep, DatabaseDep, SettingsDep, UserDep, is_demo, refusals
+from untraded_api.deps import ConnDep, DatabaseDep, SettingsDep, UserDep, is_demo_seen, refusals
 from untraded_api.team_matches import readable_team
 from untraded_api.teams import Slug, team_id
 from untraded_store import discord
@@ -159,12 +159,12 @@ def _refused(error: discord.DiscordError) -> HTTPException:
 
 @router.get(BASE)
 def get_team_discord(
-    slug: Slug, conn: ConnDep, db: DatabaseDep, user: UserDep, settings: SettingsDep
+    slug: Slug, conn: ConnDep, user: UserDep, settings: SettingsDep
 ) -> TeamDiscord:
     """Whether the team publishes its reports in a Discord channel, and how, for a member with
     `matches.read`. 404 `team_not_found`, 403 `forbidden`."""
     team = readable_team(conn, slug)
-    return _state(conn, team, settings.secret_key is not None, is_demo(db, settings, user))
+    return _state(conn, team, settings.secret_key is not None, is_demo_seen(conn, settings, user))
 
 
 @router.put(BASE)

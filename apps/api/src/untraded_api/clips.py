@@ -41,11 +41,12 @@ from untraded_api import transfers
 from untraded_api.db import Database
 from untraded_api.deps import (
     REFUSAL,
+    STREAMED,
     ConnDep,
     DatabaseDep,
     SettingsDep,
     UserDep,
-    is_demo,
+    is_demo_seen,
     refusals,
 )
 from untraded_api.matches import none_match
@@ -228,7 +229,7 @@ def _disk_full(settings: Settings, size: int) -> bool:
     return not transfers.has_room(folder, size, settings.upload_min_free_bytes)
 
 
-@router.post("/teams/{slug}/clips", status_code=status.HTTP_202_ACCEPTED)
+@router.post("/teams/{slug}/clips", status_code=status.HTTP_202_ACCEPTED, max_body_size=STREAMED)
 async def send_clip(
     slug: Slug,
     request: Request,
@@ -330,9 +331,7 @@ async def _receive(request: Request, partial: Path, promised: transfers.Promise)
 
 
 @router.get("/teams/{slug}/clips")
-def list_clips(
-    slug: Slug, conn: ConnDep, db: DatabaseDep, user: UserDep, settings: SettingsDep
-) -> ClipList:
+def list_clips(slug: Slug, conn: ConnDep, user: UserDep, settings: SettingsDep) -> ClipList:
     """The team's clips, newest first, for a member with `matches.read`; what they use of the
     quotas, and whether the user may send one now. 404 `team_not_found`, 403 `forbidden`."""
     team = readable_team(conn, slug)
@@ -363,7 +362,7 @@ def list_clips(
     kept = [c for c in items if c.state != "rejected"]
     with refusals():
         allowed = conn.execute("SELECT has_permission(%s, 'stratbook.edit')", (team,)).fetchone()
-        demo = is_demo(db, settings, user)
+        demo = is_demo_seen(conn, settings, user)
         refusal: str | None
         if demo:
             refusal, allowed = "demo", None  # it reads only (`refuse_demo_writes`)
