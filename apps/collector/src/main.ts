@@ -5,7 +5,8 @@
 //
 //   run [--once]   collect every COLLECTOR_INTERVAL_SECONDS (default 3600); a player who just
 //                  gave their codes is collected within about half a minute
-//   login          logs the bot in once, asking for Steam Guard, and keeps its refresh token
+//   login          logs the bot in with its password, asking for Steam Guard, and keeps its new
+//                  refresh token in place of the former one
 //   add-source     follows a player: --steam-id, --name, --share-code; the authentication
 //                  code is asked on the terminal (or PLAYER_AUTH_CODE)
 //                  --text-version V [--corpus] records their consent at the same time
@@ -20,23 +21,25 @@
 // The source commands take --source <id>, or --steam-id when the player has a single source.
 //
 // Environment: UNTRADED_DATABASE_URL, UNTRADED_SECRET_KEY, STEAM_WEB_API_KEY, BOT_ACCOUNT_NAME,
-// BOT_PASSWORD (login only), BOT_REFRESH_TOKEN (seeds the state), COLLECTOR_DATA_DIR,
-// COLLECTOR_INTERVAL_SECONDS, MAX_MATCHES_PER_RUN (20), MAX_MATCHES_IN_FLIGHT (5: a player's
-// matches between recorded and parsed; the rest of their chain waits for the next rounds),
-// COLLECTOR_CATCH_UP_SECONDS (300: the time between rounds while a chain has more waiting).
+// BOT_PASSWORD (login only), BOT_REFRESH_TOKEN (used unless the kept token was issued later),
+// COLLECTOR_DATA_DIR, COLLECTOR_INTERVAL_SECONDS, MAX_MATCHES_PER_RUN (20), MAX_MATCHES_IN_FLIGHT
+// (5: a player's matches between recorded and parsed; the rest of their chain waits for the next
+// rounds), COLLECTOR_CATCH_UP_SECONDS (300: the time between rounds while a chain has more
+// waiting).
 
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import pg from "pg";
 import { BotHolder } from "./bot-holder.js";
+import { BotTokens, logInByHand, openForService } from "./bot-token.js";
 import { collect, type Deps, type Limits, NewStarts, type Progress } from "./collect.js";
 import { connectionString, PgStore } from "./db.js";
-import { type BotSession, openBotSession } from "./gc.js";
+import { openBotSession } from "./gc.js";
 import { secretKey } from "./secrets.js";
 import { nextShareCode } from "./share-codes.js";
 import { formatSources, sourceRef } from "./sources.js";
-import { loadState, saveState } from "./state.js";
+import { stopper } from "./stop.js";
 
 /** Between two looks at the database for a player who just gave their codes. */
 const NEW_START_POLL_MS = 30_000;
@@ -55,22 +58,13 @@ function requireEnv(name: string): string {
 
 const statePath = () => join(process.env.COLLECTOR_DATA_DIR ?? "data", ".state.json");
 
-async function bot(interactive: boolean): Promise<BotSession> {
-  const path = statePath();
-  const state = await loadState(path);
-  return openBotSession(
-    {
-      refreshToken: state.botRefreshToken ?? process.env.BOT_REFRESH_TOKEN,
-      accountName: requireEnv("BOT_ACCOUNT_NAME"),
-      password: process.env.BOT_PASSWORD ?? "",
-      interactive,
-    },
-    async (token) => {
-      state.botRefreshToken = token;
-      await saveState(path, state);
-    },
-  );
-}
+const botTokens = () =>
+  new BotTokens({ path: statePath(), fromEnv: process.env.BOT_REFRESH_TOKEN });
+
+const botAccount = () => ({
+  accountName: requireEnv("BOT_ACCOUNT_NAME"),
+  password: process.env.BOT_PASSWORD ?? "",
+});
 
 /**
  * Collects once, every source or only the `hurried` ones; returns whether one of them stopped at a
@@ -130,8 +124,7 @@ async function main(): Promise<void> {
   const command = positionals[0];
 
   if (command === "login") {
-    const session = await bot(true);
-    session.close();
+    await logInByHand(botTokens(), botAccount(), openBotSession);
     console.log(`logged in; refresh token kept in ${statePath()}`);
     return;
   }
@@ -194,21 +187,32 @@ async function main(): Promise<void> {
       const intervalMs = Number(process.env.COLLECTOR_INTERVAL_SECONDS ?? "3600") * 1000;
       // While a player's past matches wait in their chain, rounds come this often instead.
       const catchUpMs = positiveInteger("COLLECTOR_CATCH_UP_SECONDS", 300) * 1000;
-      const held = new BotHolder(() => bot(false));
+      const tokens = botTokens();
+      const held = new BotHolder(() => openForService(tokens, botAccount(), openBotSession));
+      const stop = stopper(tokens, held);
+      process.on("SIGTERM", stop);
+      process.on("SIGINT", stop);
       const starts = new NewStarts((matchId) => store.hasMatch(matchId), NEW_START_LIMITS);
       const progress: Progress = {};
       while (true) {
         let more = false;
         let limited = false;
         try {
+          await tokens.check(Boolean(process.env.BOT_PASSWORD));
           ({ more, limited } = await round(store, limits, held, progress));
         } catch (error) {
           // Logged and retried at the next round: the service itself keeps running.
           console.error(error);
-          if (values.once) throw error;
+          if (values.once) {
+            await held.closed();
+            throw error;
+          }
         }
         if (values.once) {
           held.endRound(false);
+          await held.closed();
+          if (tokens.atRisk)
+            throw new Error("the bot's new refresh token is not saved: it is lost");
           break;
         }
         // Until the next round of everyone, players who just gave their codes do not wait for it.

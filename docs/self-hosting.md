@@ -93,7 +93,7 @@ stack variables.
 | `UNTRADED_SECRET_KEY` | yes | 32 random bytes, base64 (`openssl rand -base64 32`): encrypts the authentication codes in the database, those of `add-source` (collector) and those players give on the site (API), the share codes of the matches whose demo is still asked for, and the address of a team's Discord webhook (API, worker). Losing it means players giving their codes, and teams linking their channels, again. To change it, one command re-encrypts them: see [Changing the secret key](#changing-the-secret-key) |
 | `STEAM_WEB_API_KEY` | yes | Steam Web API key: the collector walks the share-code chains with it, and the API checks the codes players give |
 | `BOT_ACCOUNT_NAME` | yes | the bot's account name |
-| `BOT_REFRESH_TOKEN` | first start | the bot's refresh token, if you have one (see below) |
+| `BOT_REFRESH_TOKEN` | first start | the bot's refresh token, if you have one (see below). Used unless the collector keeps one issued later: a renewed token wins over it, and a newer one you put here wins over the kept one |
 | `UNTRADED_DEMO_RETENTION_DAYS` | no | days to keep raw demos after parsing; unset keeps them, `0` deletes them once parsed |
 | `UNTRADED_UPLOAD_RETENTION_DAYS` | no | the same for the demos players send, files and FACEIT links, which weigh about twice a Valve demo: the shorter of the two applies. Unset, they are kept like the others |
 | `UNTRADED_ADMIN_STEAM_IDS` | for invitations | SteamID64s of the admins, comma-separated. From the site's admin pages (API: `/admin`) they invite players, pause, resume or remove a followed player, erase a player, and follow the jobs, the collector, the backups and the disk |
@@ -152,6 +152,9 @@ Then, once:
    volume, and later starts need neither the password nor a code. If you already have a
    refresh token, set `BOT_REFRESH_TOKEN` instead.
 
+   The token lasts about 200 days, and the collector has Steam renew it in the last 60: see
+   [The bot's session](#the-bots-session).
+
 2. **Follow a player:**
 
    ```bash
@@ -184,6 +187,38 @@ player changes their authentication code:
 ```bash
 docker compose exec -it collector ./node_modules/.bin/tsx src/main.ts update-source   --steam-id 7656119XXXXXXXXXX --auth-code
 ```
+
+## The bot's session
+
+The collector logs the bot on with a refresh token, kept in the `collector-data` volume. Steam makes
+it valid for about 200 days. In the last 60, the collector asks for a new one when it logs on, once a
+day at most, and keeps it in place of the former, **which Steam then refuses**. So:
+
+- **The volume must survive your updates.** `docker compose pull && docker compose up -d` keeps it;
+  `docker compose down -v` deletes it, and `BOT_REFRESH_TOKEN` then no longer works if the token was
+  renewed since.
+- **Do not restore an old copy of `.state.json`**: Steam refuses its token if it was renewed since.
+  Log the bot in again instead.
+- **Only one collector per token.** When one renews it, every other copy of the token stops working,
+  wherever it is: a second instance, a test on your computer, a password manager. The reverse is
+  true too: a collector started elsewhere with a copy of your server's token can renew it, and the
+  server's bot is then refused. Log the bot in once for each.
+
+`docker compose logs collector` gives the expiry date at each start and after each renewal. It warns:
+
+- once a day from 30 days before the expiry (`THE BOT'S REFRESH TOKEN EXPIRES ON ...`);
+- when the volume cannot be written, before a renewal, which is then not asked for (`... IS NOT
+  RENEWED`), or after one, at each try (`... IS NOT SAVED`: make room before restarting the
+  collector, or the token is lost);
+- when no token is left (`NO PREMIER MATCH CAN BE COLLECTED`).
+
+A token revoked at Steam, or renewed elsewhere, gives no such notice: the log only says `Steam refused
+the bot's refresh token` when the bot next logs on.
+
+To replace the token at any time, even a valid one, run the `login` command of
+[First start](#first-start) again; the running collector uses the new token at its next logon
+(`docker compose restart collector` to have it at once after a refusal). An instance that collects no
+match for the last 60 days does not log on, so it does not renew its token either.
 
 ## The site
 
@@ -402,7 +437,7 @@ copy of an upload it was stopped in the middle of (`store/demos/*.part`).
 | `db-data` | PostgreSQL | through `backups` |
 | `backups` | the daily dumps of the database (`daily/`, `weekly/`) | yes, off the machine (below) |
 | `store` | raw demos (`demos/`), and per match its Parquet tables and round replays (`matches/{id}/`) | the Parquet, at least: metrics are recomputed from it (ADR 0009), and replays rewritten |
-| `collector-data` | the bot's refresh token (`.state.json`, mode 600) | no: log in again instead |
+| `collector-data` | the bot's refresh token (`.state.json`, mode 600) | no: log in again instead (a renewed token makes the former copies invalid) |
 | `store` | also a team's clips and their thumbnails (`clips/{team}/`), with the default clip store | yes |
 | `uploads` | demos and clips players sent, until the worker moves them to `store` (minutes) | no |
 | `clips-cache` | with an SFTP clip store, the copies of the clips last watched (2 GB at most) | no |
@@ -785,7 +820,7 @@ FACEIT, Discord and VAPID keys, and these two, for which editing `.env` is not e
 - the database's password: change it in PostgreSQL first (`ALTER ROLE untraded PASSWORD ...`), as
   `UNTRADED_DB_PASSWORD` only sets it on an empty volume;
 - the bot's session: sign the account out of its devices at Steam, empty `BOT_REFRESH_TOKEN`, and
-  delete the token the collector keeps (`docker compose run --rm collector rm -f /data/.state.json`);
+  delete the token the collector keeps (`docker compose run --rm collector sh -c 'rm -f /data/.state.json*'`);
   then log the bot in again ([First start](#first-start)).
 
 Delete the dumps you no longer need, their copies included.

@@ -5,7 +5,8 @@
 // only between catch-up rounds (one Steam logon, not one every few minutes). It is dropped at once
 // when a request to the Game Coordinator fails or Steam drops it, so the next source logs in
 // afresh instead of waiting on a dead session. Steam limits logons: a logon that fails is not tried
-// again in the same round, nor before a delay that doubles with each failure in a row, and a round
+// again in the same round, nor before a delay that doubles with each failure in a row (unless
+// nothing was sent to Steam: `LogonNotTried`), and a round
 // logs in at most `MAX_LOGONS_PER_ROUND` times (a match the Game Coordinator never answers must not
 // cost a logon per source).
 
@@ -15,8 +16,12 @@ import type { GcSession } from "./collect.js";
 export interface HeldSession {
   requestMatch(shareCode: string): Promise<MatchInfo>;
   readonly dead: boolean;
-  close(): void;
+  /** Resolves once it is over: a session may wait a little for an answer it must not miss. */
+  close(): void | Promise<void>;
 }
+
+/** The logon failed before anything was sent to Steam: there is no reason to leave it alone. */
+export class LogonNotTried extends Error {}
 
 export const MAX_LOGONS_PER_ROUND = 2;
 
@@ -35,6 +40,7 @@ export class BotHolder {
   /** Failed logons in a row, over the rounds, and when the next one may be tried. */
   private failures = 0;
   private notBefore = 0;
+  private closing: void | Promise<void> = undefined;
 
   constructor(
     private readonly open: () => Promise<HeldSession>,
@@ -59,14 +65,18 @@ export class BotHolder {
         const minutes = Math.ceil(wait / 60_000);
         throw new Error(`the bot's last logon failed: next try in ${minutes} min`);
       }
+      // Two logons of one account from one place: Steam drops the first.
+      await this.closing;
       this.logons++;
       try {
         this.session = await this.open();
         this.failures = 0;
       } catch (error) {
         this.logonError = error;
-        this.failures++;
-        this.notBefore = this.now() + logonDelayMs(this.failures);
+        if (!(error instanceof LogonNotTried)) {
+          this.failures++;
+          this.notBefore = this.now() + logonDelayMs(this.failures);
+        }
         throw error;
       }
     }
@@ -90,8 +100,13 @@ export class BotHolder {
     if (!keep) this.drop();
   }
 
+  /** Resolves when the last session dropped is closed: to wait for before leaving the process. */
+  async closed(): Promise<void> {
+    await this.closing;
+  }
+
   private drop(): void {
-    this.session?.close();
+    if (this.session) this.closing = this.session.close();
     this.session = undefined;
   }
 }

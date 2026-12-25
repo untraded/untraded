@@ -3,7 +3,7 @@
 import { encodeMatch } from "csgo-sharecode";
 import type { MatchInfo } from "globaloffensive";
 import { describe, expect, it } from "vitest";
-import { BotHolder, type HeldSession, logonDelayMs } from "../src/bot-holder.js";
+import { BotHolder, type HeldSession, LogonNotTried, logonDelayMs } from "../src/bot-holder.js";
 import { collect, type Deps } from "../src/collect.js";
 import type { FoundMatch, Source, Store } from "../src/db.js";
 
@@ -151,6 +151,58 @@ describe("BotHolder", () => {
     await fails();
     now += logonDelayMs(1);
     await fails(); // the first delay again
+  });
+
+  it("does not delay the next logon when nothing was sent to Steam", async () => {
+    let failure: Error | undefined = new Error("Steam is down");
+    const held = new BotHolder(
+      async () => {
+        if (failure) throw failure;
+        return new FakeSession();
+      },
+      () => now,
+    );
+    let now = 0;
+    await expect(held.gc()).rejects.toThrow(/Steam is down/);
+    held.endRound(false);
+    now += logonDelayMs(1);
+    failure = new LogonNotTried("no usable token");
+    for (let round = 0; round < 5; round++) {
+      await expect(held.gc()).rejects.toThrow(/no usable token/);
+      held.endRound(false);
+    }
+    failure = undefined; // `login` was run meanwhile
+    await held.gc();
+    expect(held.isOpen).toBe(true);
+  });
+
+  it("waits for a session to be closed before it opens another", async () => {
+    let close = () => {};
+    const first = new FakeSession();
+    const slow: HeldSession = {
+      dead: false,
+      requestMatch: (shareCode) => first.requestMatch(shareCode),
+      close: () =>
+        new Promise((resolve) => {
+          close = resolve;
+        }),
+    };
+    const sessions: HeldSession[] = [slow, new FakeSession()];
+    let logons = 0;
+    const held = new BotHolder(async () => sessions[logons++] as HeldSession);
+    await held.closed(); // nothing to wait for
+    await held.gc();
+    held.endRound(false);
+    let left = false;
+    void held.closed().then(() => {
+      left = true;
+    });
+    const next = held.gc();
+    await new Promise((later) => setTimeout(later, 10));
+    expect([logons, left]).toEqual([1, false]);
+    close();
+    await next;
+    expect([logons, left]).toEqual([2, true]);
   });
 
   it("in a round, a source after a Game Coordinator failure gets a new session", async () => {

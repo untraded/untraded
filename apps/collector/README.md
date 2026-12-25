@@ -63,6 +63,44 @@ a failed logon, the bot leaves Steam alone for 5 minutes, then twice as long aft
 a row (2 hours at most; a restart of the collector starts afresh). Asking again for a demo never
 logs the bot in between two rounds, nor after a 429.
 
+### The bot's refresh token
+
+The bot logs on with a refresh token, which Steam makes valid for about 200 days. `login` gets the
+first one, with the password and a Steam Guard code; then it renews itself (`src/bot-token.ts`):
+
+- **Renewal.** From 60 days before the expiry, a logon also asks Steam for a new token, once a day at
+  most, restarts included. Steam decides when it gives one, and does not document it. Once it has, it
+  refuses the former token. So nothing is asked for while nothing can be written in
+  `COLLECTOR_DATA_DIR`, nor when the new token would replace a kept one of another account that still
+  works. The bot only logs on when there is a match to ask for: an instance that collects nothing
+  during those 60 days does not renew its token.
+- **Stopping.** A collector told to stop while it waits for a new token, or writes it, finishes
+  first; otherwise it leaves at once. Docker kills a container 10 seconds after asking it to stop:
+  an answer that takes longer is lost, and with it the token if Steam had renewed it.
+- **Which token is used.** Of the kept one (`.state.json`) and `BOT_REFRESH_TOKEN`, the last one Steam
+  issued, by the date inside the token; the kept one if they are equal. An expired or unreadable
+  token is never used. So a renewed token wins over the one it came from, still in the environment;
+  a newer one put in the environment by hand wins over a kept one; and `login` wins over both.
+  When Steam refuses one, the next logon tries the other; when it refuses both, each in turn. A
+  refusal is forgotten when the token works again, or after a day once another one has worked.
+- **Changing the bot's account.** The same rule applies: run `login` with the new account, or delete
+  `.state.json` and set `BOT_REFRESH_TOKEN`. The log says when the environment's token is for another
+  account than the kept one, and which of them is used.
+- **Keeping it.** The file is replaced in one step, so a crash or a full disk leaves the former one
+  whole (`COLLECTOR_DATA_DIR` must be a directory the collector can write to: do not mount the file
+  alone). If a new token cannot be written, the log says `THE BOT'S NEW REFRESH TOKEN IS NOT SAVED`:
+  it is used from memory and written again at each logon and each round, but a restart before that
+  loses it. `.state.json.history`, beside it, holds the date of the last renewal asked for and the
+  refusals (a SHA-256 of the token): deleting it is harmless.
+- **What the log says.** The expiry date at the start and after a renewal; from 30 days before the
+  expiry, a warning a day. Never the token, the account or its SteamID. The date says nothing of a
+  token revoked at Steam (its devices signed out, for one) or replaced: that only shows at the next
+  logon, as `Steam refused the bot's refresh token` in the errors of the round.
+
+When the token has expired or Steam refuses it, run `login` again: it always asks for a new token.
+After a refusal, the running collector may wait up to 2 hours before its next logon ("Sparing
+Steam", above): restart it to try the new token at once.
+
 ### Matches already known, failures
 
 A match another followed player already brought is not asked again. A failure on a match keeps
@@ -85,7 +123,7 @@ so the worker checks it and sets them aside.
 ## Commands
 
 ```bash
-pnpm start login        # once: logs the bot in (asks for Steam Guard) and keeps its refresh token
+pnpm start login        # logs the bot in (password, Steam Guard) and replaces its refresh token
 pnpm start add-source --steam-id 7656119... --name me --share-code CSGO-...
 pnpm start run          # a round every COLLECTOR_INTERVAL_SECONDS; --once for a single round
 ```
@@ -138,8 +176,8 @@ to the site stay. Admins can also pause, resume and remove a source from the sit
 | `UNTRADED_SECRET_KEY` | 32 bytes, base64: encrypts the authentication codes in the database |
 | `STEAM_WEB_API_KEY` | Steam Web API key (from the maintainer's main account, never the bot's) |
 | `BOT_ACCOUNT_NAME`, `BOT_PASSWORD` | the bot account; the password is only needed by `login` |
-| `BOT_REFRESH_TOKEN` | seeds the state when the data directory is empty (a container cannot prompt) |
-| `COLLECTOR_DATA_DIR` | holds `.state.json` with the refresh token (mode 600; default `data`) |
+| `BOT_REFRESH_TOKEN` | a refresh token to start from (a container cannot prompt); ignored once a later one is kept |
+| `COLLECTOR_DATA_DIR` | holds `.state.json`, with the refresh token, and `.state.json.history` (mode 600; default `data`) |
 | `PLAYER_AUTH_CODE` | the authentication code for `add-source` and `update-source --auth-code`, instead of the prompt |
 | `COLLECTOR_INTERVAL_SECONDS` | time between rounds (3600 by default) |
 | `MAX_MATCHES_PER_RUN` | new matches per player and round (20 by default) |
