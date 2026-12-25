@@ -904,6 +904,111 @@ def test_a_player_with_a_channel_on_gets_their_report_queued(
     assert db.execute(count).fetchone() == (1,)
 
 
+def notified(db: psycopg.Connection[Any]) -> None:
+    db.execute(
+        "INSERT INTO notification_setting (user_id, push) SELECT id, true FROM app_user "
+        "WHERE steam_id = %s",
+        (ME,),
+    )
+
+
+def ago(db: psycopg.Connection[Any], ended: dt.timedelta) -> tuple[dt.datetime, dt.datetime]:
+    """A match of 40 minutes that ended `ended` ago."""
+    now = db.execute("SELECT now()").fetchone()
+    assert now is not None
+    return now[0] - ended - dt.timedelta(minutes=40), now[0] - ended
+
+
+def waiting_reports(db: psycopg.Connection[Any]) -> list[dict[str, Any]]:
+    rows = db.execute(
+        "SELECT payload FROM job WHERE kind = 'notify_session' AND status = 'queued'"
+    ).fetchall()
+    return [payload for (payload,) in rows]
+
+
+@pytest.mark.db
+def test_a_session_computed_again_keeps_the_waits_of_its_report(
+    db: psycopg.Connection[Any], tmp_path: Path, analysis: Analysis
+) -> None:
+    store = LocalStore(tmp_path)
+    notified(db)
+    match_id = add_match(db, store, analysis, ago(db, dt.timedelta(hours=3)))
+    job = SessionJob(store)
+    run(job, db, match_id)
+    assert waiting_reports(db) == [{"steam_id": str(ME)}]
+    # Its report is due, and waited 5 times for a match on its way when the session changes.
+    db.execute(
+        'UPDATE job SET payload = payload || \'{"pending": 5, "try": 1}\' '
+        "WHERE kind = 'notify_session'"
+    )
+    run(job, db, match_id)
+    assert waiting_reports(db) == [{"steam_id": str(ME), "pending": 5, "try": 1}]
+    # A match that ended since: its report is not due yet, and has not waited for anything.
+    after = add_match(db, store, analysis, ago(db, dt.timedelta(hours=1)))
+    run(job, db, after)
+    assert waiting_reports(db) == [{"steam_id": str(ME)}]
+
+
+def downloaded(
+    db: psycopg.Connection[Any],
+    match_id: uuid.UUID,
+    followed: dt.timedelta,
+    found: dt.timedelta,
+    done: dt.timedelta,
+) -> None:
+    """The collector follows the player since `followed`, found the match `found` ago, and its demo
+    was downloaded `done` ago."""
+    db.execute(
+        "WITH src AS (INSERT INTO ingest_source (user_id, kind, created_at) "
+        "SELECT id, 'valve_bot', now() - %s FROM app_user WHERE steam_id = %s RETURNING id) "
+        "UPDATE match_source SET source_id = src.id FROM src WHERE match_id = %s",
+        (followed, ME, match_id),
+    )
+    db.execute("UPDATE match SET created_at = now() - %s WHERE id = %s", (found, match_id))
+    db.execute(
+        "INSERT INTO job (kind, payload, status, finished_at) "
+        "VALUES ('download', jsonb_build_object('match_id', %s::text), 'done', now() - %s)",
+        (match_id, done),
+    )
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    ("followed", "ended", "found", "done", "reported"),
+    [
+        # Played alone at 14:00, found at 15:00, its demo given the next day at 20:00.
+        pytest.param(24 * 60, 29.3, 29, 0.1, True, id="valve-took-30-hours"),
+        pytest.param(24 * 60, 48.5, 48, 0.1, True, id="at-the-last-request"),
+        # The analysis run again two days later: its demo is not new.
+        pytest.param(24 * 60, 48.5, 48, 47.9, False, id="analysed-again"),
+        # A new player's past month: found long after they were played.
+        pytest.param(1.1, 48.5, 1, 0.1, False, id="a-past-match-imported"),
+        pytest.param(1.1, 24 * 20, 1, 0.1, False, id="a-past-month-imported"),
+        # Nor what they played on the day before they signed up.
+        pytest.param(10.1, 28, 10, 0.1, False, id="the-day-before-signing-up"),
+        pytest.param(
+            24 * 60, 24 * 20, 24 * 20 - 0.5, 0.1, False, id="a-failed-download-tried-again"
+        ),
+    ],
+)
+def test_a_demo_valve_gave_late_is_reported(
+    db: psycopg.Connection[Any],
+    tmp_path: Path,
+    analysis: Analysis,
+    followed: float,
+    ended: float,
+    found: float,
+    done: float,
+    reported: bool,
+) -> None:
+    store = LocalStore(tmp_path)
+    notified(db)
+    match_id = add_match(db, store, analysis, ago(db, dt.timedelta(hours=ended)))
+    downloaded(db, match_id, *(dt.timedelta(hours=hours) for hours in (followed, found, done)))
+    run(SessionJob(store), db, match_id)
+    assert waiting_reports(db) == ([{"steam_id": str(ME)}] if reported else [])
+
+
 # ------------------------------------------------------------------------------------------
 # The mode of the reference: the session's own, every mode, or the level in that mode.
 
@@ -1084,23 +1189,107 @@ def test_an_elo_that_comes_late_gives_the_report_its_reference_in_place(
     assert faceit_check.queue_leveled(db, match_id) == 0
 
 
+def session_id(db: psycopg.Connection[Any], match_id: uuid.UUID) -> uuid.UUID:
+    [(found,)] = db.execute(
+        "SELECT session_id FROM play_session_match WHERE match_id = %s", (match_id,)
+    ).fetchall()
+    return uuid.UUID(str(found))
+
+
 @pytest.mark.db
-def test_a_session_keeps_its_id_only_with_the_same_matches(
+def test_a_session_that_gains_a_match_keeps_its_id(
     db: psycopg.Connection[Any], tmp_path: Path, analysis: Analysis
 ) -> None:
+    # Three FACEIT matches of an evening, sent the next day: the first one at 10:00, its report's
+    # link at 10:05, the two others at 10:20.
     store = LocalStore(tmp_path)
-    first = add_match(db, store, analysis, at(18))
     job = SessionJob(store)
-    ids = "SELECT id FROM play_session"
+    first = add_match(db, store, analysis, at(18), "faceit")
     run(job, db, first)
-    before = db.execute(ids).fetchall()
-    run(job, db, first)
-    assert db.execute(ids).fetchall() == before
-    add_match(db, store, analysis, at(19))  # one more match: another session, as before
-    run(job, db, first)
-    after = db.execute(ids).fetchall()
-    assert len(after) == 1
-    assert after != before
+    link = session_id(db, first)
+    for hours in (19, 20):
+        more = add_match(db, store, analysis, at(hours), "faceit")
+        run(job, db, more)
+        assert session_id(db, more) == session_id(db, first) == link
+    assert sessions(db) == [(3, 0, False, 3)]
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("moved_first", [True, False])
+def test_a_match_that_leaves_does_not_take_the_link_with_it(
+    db: psycopg.Connection[Any], tmp_path: Path, analysis: Analysis, moved_first: bool
+) -> None:
+    # A session of three matches, reported; the date of the last one is then corrected, to another
+    # day. The jobs of its matches run in any order.
+    store = LocalStore(tmp_path)
+    job = SessionJob(store)
+    first, second, moved = (add_match(db, store, analysis, at(hours)) for hours in (18, 19, 20))
+    run(job, db, moved)
+    link = session_id(db, first)
+    db.execute(
+        "UPDATE match SET played_at = played_at - interval '3 days', "
+        "ended_at = ended_at - interval '3 days' WHERE id = %s",
+        (moved,),
+    )
+    for match_id in (moved, first) if moved_first else (first, moved):
+        run(job, db, match_id)
+    assert session_id(db, moved) != link
+    assert session_id(db, first) == session_id(db, second)
+    if not moved_first:
+        assert session_id(db, first) == link
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("reported", ["none", "early", "late", "late-in-vain", "both"])
+def test_joined_sessions_keep_the_id_the_player_was_sent(
+    db: psycopg.Connection[Any], tmp_path: Path, analysis: Analysis, reported: str
+) -> None:
+    store = LocalStore(tmp_path)
+    job = SessionJob(store)
+    early = add_match(db, store, analysis, at(18))  # until 18:40
+    late = add_match(db, store, analysis, at(20.5))  # from 20:30: two sessions
+    run(job, db, late)
+    run(job, db, early)
+    ids = {"early": session_id(db, early), "late": session_id(db, late)}
+    assert ids["early"] != ids["late"]
+    for name, found in ids.items():
+        if reported in ("both", name, f"{name}-in-vain"):
+            db.execute(
+                "INSERT INTO notification_sent (session_id, steam_id, channel, match_ids, outcome) "
+                "VALUES (%s, %s, 'push', '{}', %s)",
+                (found, ME, "failed" if reported == f"{name}-in-vain" else "sent"),
+            )
+    run(job, db, add_match(db, store, analysis, at(19.4)))  # 19:24 to 20:04 joins them
+    assert sessions(db) == [(3, 0, False, 3)]
+    assert session_id(db, late) == ids["late" if reported == "late" else "early"]
+    db.execute("TRUNCATE notification_sent")
+
+
+@pytest.mark.db
+def test_a_session_that_gains_a_match_keeps_the_votes_that_still_hold(
+    db: psycopg.Connection[Any],
+    tmp_path: Path,
+    analysis: Analysis,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The id is the link's only: a vote goes by the finding it judged, as before.
+    store = LocalStore(tmp_path)
+    user = with_workspace(db)
+    first = add_match(db, store, analysis, at(18))
+    spot = dataclasses.replace(
+        fake_finding("a", 5.0, [1]), details={"map": "m", "side": "CT", "zone": "A"}
+    )
+    firing(monkeypatch, spot)
+    run(SessionJob(store), db, first)
+    vote(db, user, first, 1)
+    run(SessionJob(store), db, add_match(db, store, analysis, at(19)))
+    assert votes(db) == [("a", 1, None, DAY)]
+    elsewhere = dataclasses.replace(spot, details={"map": "m", "side": "CT", "zone": "B"})
+    firing(monkeypatch, elsewhere)
+    link = session_id(db, first)
+    run(SessionJob(store), db, add_match(db, store, analysis, at(20)))
+    assert session_id(db, first) == link
+    assert votes(db) == []
 
 
 @pytest.mark.db

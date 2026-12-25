@@ -68,6 +68,7 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `PUT /me/settings/habits` | what the habits compare with by default: the level, the mode, a band chosen by hand |
 | `GET /me/notifications`, `PUT /me/notifications` | the channels of the session report (app, Discord), and their switches |
 | `POST /me/notifications/push`, `DELETE /me/notifications/push/{device}` | adds or removes a device for the app notifications |
+| `POST /me/notifications/test`, `GET /me/notifications/test/{id}` | `{"channel": "push"}` or `"discord"`: a test message on a channel that is on, sent by the worker, and how it went. 409 `channel_off`, `test_waiting`; 429 after three in an hour |
 | `GET /me/notifications/discord/link`, `GET /me/notifications/discord/callback`, `DELETE /me/notifications/discord` | links the player's Discord account (`identify` only), and unlinks it |
 | `POST /me/erase` | `{"confirm": true}`: the player's right to erasure. The account closes at once (signed out, no longer followed), then the worker deletes their data (`erase_player`) |
 | `GET /matches?limit=&offset=&mode=&map=` | the user's own matches, most recent first, with their team, result and headline numbers (20 by default, at most 100), of one `mode` (`premier`, `faceit`, `esea`, `scrim`, `pro`) and one `map` (its id, such as `de_nuke`) when asked; `total` counts the matches that pass the filters, `modes` and `maps` are the choices worth offering (the maps are those of the mode asked). `GET /teams/{slug}/matches` takes and answers the same |

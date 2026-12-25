@@ -2661,7 +2661,7 @@
   },
   "notifications": {
     "title": "Notifications",
-    "lead": "Ton rapport vient à toi : un résumé et un lien, environ 2 h 30 après ton dernier match, une fois par session.",
+    "lead": "Ton rapport vient à toi : un résumé et un lien, environ 2 h 30 après ton dernier match, une fois par session. Un match analysé plus tard s'ajoute au rapport, sans nouveau message.",
     "push": {
       "title": "Notification de l'app",
       "off": "Désactivée",
@@ -2680,7 +2680,7 @@
       "insecure": "Les notifications demandent un site en HTTPS. Vois avec la personne qui gère ce site.",
       "unsupported": "Ce navigateur ne reçoit pas les notifications. Ouvre le site dans Chrome, Edge, Firefox ou Safari, hors navigation privée.",
       "ios": "Sur iPhone et iPad, installe d'abord l'app, puis active les notifications depuis l'app.",
-      "blocked": "Ton navigateur bloque les notifications de ce site. Autorise-les dans les réglages du site (l'icône à gauche de l'adresse) ou de l'app, puis reviens ici.",
+      "blocked": "Cet appareil ne peut pas être prévenu : ton navigateur bloque les notifications de ce site. Autorise-les dans les réglages du site (l'icône à gauche de l'adresse) ou de l'app, puis reviens ici pour l'activer.",
       "dismissed": "Il manque ton autorisation. Réessaie, puis choisis « Autoriser » dans la question du navigateur.",
       "failed": "L'activation a échoué. Réessaie. Certains navigateurs, comme Brave, coupent les notifications push dans leurs réglages.",
       "saveFailed": "Le changement n'a pas été enregistré. Réessaie dans un instant.",
@@ -2697,6 +2697,7 @@
       "title": "Message privé Discord",
       "hint": "Le bot du site t'écrit en privé. De ton compte Discord, nous gardons seulement l'identifiant.",
       "on": "Activé · compte relié le {date}",
+      "onUnreachable": "Activé, mais rien ne t'arrive · compte relié le {date}",
       "off": "Désactivé · compte relié le {date}",
       "link": "Relier Discord",
       "enable": "Activer",
@@ -2708,7 +2709,7 @@
       "server": "Le bot ne peut t'écrire que si tu es sur le serveur Discord du site.",
       "shared": "Le bot ne peut t'écrire que si vous avez un serveur Discord en commun.",
       "join": "Rejoindre le serveur",
-      "unreachable": "Discord a empêché le bot de t'écrire. Rejoins le serveur Discord du site et autorise les messages privés de ses membres : le prochain rapport passera.",
+      "unreachable": "Discord a empêché le bot de t'écrire. Rejoins le serveur Discord du site et autorise les messages privés de ses membres (menu du serveur, « Paramètres de confidentialité ») : le prochain rapport passera.",
       "unreachableShared": "Discord a empêché le bot de t'écrire. Il vous faut un serveur Discord en commun, où tu acceptes les messages privés des membres : le prochain rapport passera.",
       "failed": "Le changement n'a pas été enregistré. Réessaie dans un instant.",
       "outcome": {
@@ -2718,6 +2719,27 @@
         "unavailable": "La liaison avec Discord n'est pas disponible.",
         "error": "Discord n'a pas répondu comme prévu. Réessaie dans un instant."
       }
+    },
+    "test": {
+      "push": {
+        "send": "Envoyer une notification d'essai",
+        "sent": "Notification envoyée. Rien ne s'affiche ? Regarde les réglages de notification de ton appareil et de ton navigateur.",
+        "sentElsewhere": "Envoyée à tes autres appareils, pas à celui-ci."
+      },
+      "discord": {
+        "send": "Envoyer un message d'essai",
+        "sent": "Message envoyé : regarde tes messages privés Discord."
+      },
+      "sending": "Envoi…",
+      "no_device": "Aucun appareil ne reçoit plus les notifications. Ajoute celui-ci.",
+      "unreachable": "Discord a empêché le bot de t'écrire.",
+      "unavailable": "Ce site ne peut pas envoyer sur ce canal pour l'instant. Vois avec la personne qui le gère.",
+      "failed": "L'envoi a échoué. Réessaie dans un instant.",
+      "expired": "Pas de réponse du serveur à temps. Si rien n'arrive, réessaie dans quelques minutes.",
+      "waiting": "Un essai est déjà en cours. Attends sa réponse, deux minutes au plus.",
+      "limited": "Trop d'essais en une heure. Réessaie plus tard.",
+      "off": "Ce canal est désactivé. Recharge la page.",
+      "offline": "Le site ne répond pas. Vérifie ta connexion, puis réessaie."
     },
     "offer": {
       "title": "Laisse ton prochain rapport venir à toi",

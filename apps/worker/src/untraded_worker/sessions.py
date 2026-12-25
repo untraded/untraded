@@ -9,7 +9,8 @@ averaged from per-match values (metrics-v1 § 0).
 
 The `session` job (payload `{"steam_id": "...", "match_id": "<uuid>"}`) runs after each parse,
 for every invited player the match counts for (`credit`): it recomputes the session holding that
-match. A match that joins two sessions merges them; the sessions it replaces are deleted. A match
+match. A match that joins two sessions merges them; the sessions it replaces are deleted, and it
+keeps the id of one of them (`SessionJob._save`), so a link to its report still works. A match
 is also in the reference of the sessions of the `window_days` that follow it: when it arrives late
 (a demo sent days after it was played), the job queues a `session` job for each of those sessions
 too (payload `"follow": false`, so they do not queue others in turn).
@@ -28,7 +29,6 @@ one, never one for the other, and no level for another mode or a mix. Failing th
 the report then shows the session alone. A FACEIT ELO is only read once FACEIT confirmed the match
 (`faceit_check`), often after the report: the session is then computed again
 (`faceit_check.queue_leveled`).
-A session computed again with the same matches keeps its id, so a link to its report still works.
 Its findings (`advice`) follow, against the same reference. A player who turned on the report
 that comes to them gets it once the session is over (`notify.schedule`).
 """
@@ -358,7 +358,7 @@ class SessionJob:
         )
         advice.restore_votes(conn, session_id, votes)
         # The report that comes to the player, once the session is over (`notify`).
-        notify.schedule(conn, steam_id, max(m.ended_at for m in session))
+        notify.schedule(conn, steam_id, session_id)
         if job.payload.get("follow", True):
             for later in later_sessions(played, session, self.window_days):
                 queue.enqueue(
@@ -532,18 +532,27 @@ class SessionJob:
         # recorded yet (a new version, and no match parsed since the update).
         load.register_metrics(conn)
         ids = [m.id for m in session]
-        # The same session computed again keeps its id: a link to its report still leads to it.
+        # A session keeps the id of the one it replaces, computed again or grown by a late match: a
+        # link to its report (a notification, a Discord message, a bookmark) still leads to it.
+        # When it joins several, the one whose link was sent to the player, else the earliest. Not
+        # when it holds half of that one's matches or fewer (a match whose date moved leaves its
+        # session alone, or takes part of it along): the link would lead to another evening. Only
+        # the id: the report, its findings and their votes (`advice.restore_votes`) are as for a
+        # new session. Two workers computing it at once: the second fails on the id, and tries
+        # again.
         known = conn.execute(
             """
-            SELECT s.id FROM play_session s JOIN play_session_match sm ON sm.session_id = s.id
-            WHERE s.steam_id = %s AND EXISTS (
-                SELECT 1 FROM play_session_match o
-                WHERE o.session_id = s.id AND o.match_id = ANY(%s)
+            SELECT s.id FROM play_session s
+            WHERE s.steam_id = %s AND (
+                SELECT 2 * count(*) FILTER (WHERE sm.match_id = ANY(%s)) > count(*)
+                FROM play_session_match sm WHERE sm.session_id = s.id
             )
-            GROUP BY s.id HAVING count(*) = %s AND bool_and(sm.match_id = ANY(%s))
-            ORDER BY s.id LIMIT 1
+            ORDER BY EXISTS (SELECT 1 FROM notification_sent n
+                             WHERE n.session_id = s.id AND n.outcome = 'sent') DESC,
+                     s.started_at, s.id
+            LIMIT 1
             """,
-            (steam_id, ids, len(ids), ids),
+            (steam_id, ids),
         ).fetchone()
         # Sessions this one replaces: any holding one of its matches (two sessions joined by a
         # match played between them, or the same session recomputed).

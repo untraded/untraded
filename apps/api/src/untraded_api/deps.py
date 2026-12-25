@@ -163,6 +163,8 @@ REFUSAL_STATUS = {
     "clip_in_use": status.HTTP_409_CONFLICT,
     "stratbook_full": status.HTTP_409_CONFLICT,
     "not_linked": status.HTTP_409_CONFLICT,
+    "channel_off": status.HTTP_409_CONFLICT,
+    "test_waiting": status.HTTP_409_CONFLICT,
     "slug_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "owner_unknown": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "max_uses_invalid": status.HTTP_422_UNPROCESSABLE_CONTENT,
