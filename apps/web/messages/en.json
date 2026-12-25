@@ -3247,7 +3247,7 @@
       "code": "<link>Open code</link>, which you can host yourself.",
       "team": "As a team: not open yet",
       "rounds": "Rounds from several matches, filtered by map, side, buy or situation.",
-      "overlay": "The players' positions in those rounds, laid over each other on the radar.",
+      "overlay": "The players' positions, grenades, or kills and deaths in those rounds, laid over each other on the radar.",
       "comments": "Comments at the exact moment, and playlists of rounds.",
       "stratbook": "A stratbook: lineups, strats and execs, with clips.",
       "teamNote": "These tools exist, but teams cannot be created here yet. When team spaces open, it will be to a few teams first."
@@ -3257,8 +3257,7 @@
       "board": "The drawing board and heatmaps.",
       "opponents": "Opponents' or pros' demos: you or your team must have played the match.",
       "csgo": "CS:GO demos: only those of CS2 are read.",
-      "share": "Sharing a match by a public link.",
-      "overlay": "Grenades and kills of several rounds, laid over each other on the radar."
+      "share": "Sharing a match by a public link."
     },
     "discord": "Is your team looking for what comes next? <link>Write to us on Discord</link>: your most played map, and how you run your reviews.",
     "home": "Discover Untraded",

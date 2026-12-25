@@ -78,12 +78,11 @@ describe("/from-noesis", () => {
       texts.have.overlay,
       texts.have.teamNote,
       texts.missing.opponents,
-      texts.missing.overlay,
       texts.notAffiliated,
     ]) {
       expect(page).toContain(text);
     }
-    // Positions laid over the radar are among the team tools, before "What Untraded does not have".
+    // Rounds laid over the radar are among the team tools, before "What Untraded does not have".
     expect(page.indexOf(texts.have.overlay)).toBeGreaterThan(page.indexOf(texts.have.team));
     expect(page.indexOf(texts.have.overlay)).toBeLessThan(page.indexOf(texts.missing.title));
     expect(page).toContain(`href="${PRIVACY}"`);

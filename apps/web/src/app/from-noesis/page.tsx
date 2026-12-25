@@ -157,7 +157,7 @@ export default async function FromNoesis() {
 
       <Panel title={t("missing.title")}>
         <Bullets
-          items={(["board", "opponents", "csgo", "share", "overlay"] as const).map((key) => ({
+          items={(["board", "opponents", "csgo", "share"] as const).map((key) => ({
             key,
             text: t(`missing.${key}`),
           }))}

@@ -3247,7 +3247,7 @@
       "code": "Un <link>code ouvert</link>, que tu peux héberger toi-même.",
       "team": "En équipe : pas encore ouvert",
       "rounds": "Les rounds de plusieurs matchs, filtrés par carte, côté, achat ou situation.",
-      "overlay": "Les positions des joueurs dans ces rounds, superposées sur le radar.",
+      "overlay": "Les positions des joueurs, les grenades, ou les kills et les morts de ces rounds, superposés sur le radar.",
       "comments": "Les commentaires à l'instant près, et les playlists de rounds.",
       "stratbook": "Un stratbook : lineups, strats et execs, avec des clips.",
       "teamNote": "Ces outils existent, mais on ne peut pas encore créer d'équipe ici. Quand les espaces d'équipe ouvriront, ce sera d'abord pour quelques équipes."
@@ -3257,8 +3257,7 @@
       "board": "Le tableau de dessin et les heatmaps.",
       "opponents": "Les démos d'adversaires ou de pros : toi ou ton équipe devez avoir joué le match.",
       "csgo": "Les démos de CS:GO : seules celles de CS2 passent.",
-      "share": "Le partage d'un match par un lien public.",
-      "overlay": "Les grenades et les kills de plusieurs rounds, superposés sur le radar."
+      "share": "Le partage d'un match par un lien public."
     },
     "discord": "Ton équipe cherche une suite ? <link>Écris-nous sur Discord</link> : ta carte la plus jouée, et comment tu fais tes reviews.",
     "home": "Découvrir Untraded",
