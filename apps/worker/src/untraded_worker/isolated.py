@@ -1,12 +1,12 @@
 # SPDX-FileCopyrightText: 2026 The Untraded Authors
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Reading a demo in a child process, with a deadline and nothing of the worker's.
+"""Reading a demo in a child process, with a deadline and without the worker's environment.
 
 A demo comes from a player or a server we do not control. The parser (native code) could hang
 on a strange one, or eat all the memory: in the worker's own process, that would stop the whole
 queue, or have the kernel kill the worker. In a child process, work past its deadline is
-killed and the job fails like any other; a child killed for memory (the worker's `mem_limit` in
-compose.yaml) fails the job the same way, and the worker goes on.
+killed and the job fails like any other; short of memory (the worker's `mem_limit` in
+compose.yaml), the kernel is told to pick the child, which fails the job the same way.
 
 Three things run there: the header of a demo a player sent (`server_name`), its parse
 (`IsolatedParse`), and the analysis of its tables with the 2D replays (`IsolatedAnalysis`).
@@ -14,12 +14,13 @@ Three things run there: the header of a demo a player sent (`server_name`), its 
 The child is a Python of its own (`python -m untraded_worker.isolated`). It gets the few
 environment variables Python and Polars need (`environment`): no database address, no key. The
 two processes talk through files in a temporary directory, JSON and Parquet: the worker never
-unpickles what a child wrote, follows none of its links, and counts the rows of its tables before
-it reads them. On Linux the size of a file it writes is limited (`FILE_BYTES`).
+unpickles what a child wrote, follows none of its links, takes only the tables it expects, and
+counts their rows before it reads them. On Linux the size of a file it writes is limited
+(`FILE_BYTES`).
 
-It is the same system user as the worker, with the same network and volumes: this protects from a
-parser that fails, and keeps the secrets out of its reach (`hide_environment`); it is not a
-sandbox.
+It is the same system user as the worker, with the same network, volumes and readable files: this
+protects from a parser that fails, and keeps the secrets of the environment out of its reach
+(`hide_environment`); it is not a sandbox.
 
 The worker sweeps the temporary directories of children it could not clean up (killed with it)
 when it starts (`sweep_leftovers`).
@@ -33,17 +34,20 @@ import json
 import logging
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import traceback
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import polars as pl
 
+from untraded.derive.schema import TABLES as DERIVED
 from untraded.metrics import REGISTRY
 from untraded.parsing import CanonicalMatch, UnsupportedModeError, parse_demo
 from untraded.parsing.header import read_header
@@ -55,22 +59,43 @@ DEFAULT_TIMEOUT = 600.0
 """A parse takes about a minute on the beta server: ten is a demo the parser is stuck on."""
 HEADER_TIMEOUT = 60.0
 """Starting Python included: the header itself is read at once."""
-MAX_ROWS = 50_000_000
-"""Rows in the tables of a match, all together. A long match has a few millions."""
-FILE_BYTES = 8_000_000_000
+MAX_ROWS = 1_000_000
+"""Rows of a table. A long match has about a million positions, and far fewer of anything else."""
+MORE_ROWS = {"player_tick": 10_000_000, "grenade_path": 3_000_000}
+"""The tables of positions, which may have more."""
+TABLE_BYTES = 2_000_000_000
+"""The tables a child gives back, all together once read: a long match has about 100 MB."""
+TEXT_CHARS = 1000
+"""The longest text in a table: names, places, weapons."""
+FILE_BYTES = 4_000_000_000
 """The largest file a child may write, a decompressed demo included (about 1 GB)."""
 OUTCOME_BYTES = 100_000
 """What the worker reads of a child's outcome."""
+OUTPUT_BYTES = 2000
+"""The end of what a child printed, for the log."""
 ERROR_CHARS = 10_000
 """The end of a traceback, which a child reports: it fits in its outcome."""
 REPLAY_BYTES = 500_000_000
 """The replays of a match, all together: a few MB in practice."""
 
+CANONICAL = tuple(f.name for f in fields(CanonicalMatch))
+VALUES = {
+    "players": ("scope", "steamid", "metric", "version", "value"),
+    "teams": ("team", "metric", "version", "key", "sub_key", "cases", "hits"),
+}
+"""The columns of an analysis's values (`analysis`)."""
+
 log = logging.getLogger("untraded.worker")
 
 
 class ParseError(RuntimeError):
-    """The child did not finish: killed (out of memory), or crashed."""
+    """The demo could not be read: the child died on it (out of memory, a crash), reported an
+    error, or gave back something else than a match."""
+
+
+class ChildSystemError(OSError):
+    """The child reported an error of the machine (a full disk, no memory left), not of the demo:
+    trying again later may do."""
 
 
 class ParseTimeoutError(ParseError):
@@ -79,7 +104,16 @@ class ParseTimeoutError(ParseError):
 
 
 PREFIX = "untraded-parse-"
-INHERITED = ("PATH", "LANG", "LC_ALL", "SYSTEMROOT", "LD_LIBRARY_PATH")
+INHERITED = (
+    "PATH",
+    "LANG",
+    "LC_ALL",
+    "LD_LIBRARY_PATH",
+    # Windows: Python starts with the first, Polars looks for the processor in the others.
+    "SYSTEMROOT",
+    "PROCESSOR_ARCHITECTURE",
+    "PROCESSOR_ARCHITEW6432",
+)
 TUNING = ("POLARS_", "RAYON_", "MALLOC_", "PYTHONMALLOC")
 """Settings of the libraries (threads, memory), by the start of their name."""
 
@@ -122,7 +156,7 @@ def environment(tmp: Path) -> dict[str, str]:
         for name, value in os.environ.items()
         if name.upper() in INHERITED or name.upper().startswith(TUNING)
     }
-    # The modules the worker itself sees, and never those of the directory it runs in.
+    # The modules the worker itself sees (`-P`: not those of the directory the child starts in).
     kept["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p)
     kept["PYTHONDONTWRITEBYTECODE"] = "1"
     return kept | dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(tmp))
@@ -132,29 +166,62 @@ def _run(task: str, request: Mapping[str, Any], tmp: Path, timeout: float) -> st
     """Runs `task` in a child, in `tmp`; returns what it says. Raises what it could not do."""
     (tmp / "request.json").write_text(json.dumps(request), encoding="utf-8")
     command = [sys.executable, "-P", "-X", "utf8", "-m", "untraded_worker.isolated", task, str(tmp)]
+    with (tmp / "output.txt").open("w+b") as output:
+        code = _finished(command, tmp, output, timeout)
+        outcome, detail = _outcome(tmp / "outcome.json")
+        if outcome == "ok" and (code == 0 or task == "analysis"):
+            return detail  # an analysis is there before its replays: see `_analysis`
+        if outcome == "unsupported":
+            raise UnsupportedModeError(detail)
+        if outcome in ("error", "system"):
+            cause = detail.strip().splitlines()[-1] if detail.strip() else "?"
+            # The cause first: the job's recorded error is cut at 4000 characters.
+            message = f"the {task} failed: {cause}\n{detail}"
+            raise ChildSystemError(message) if outcome == "system" else ParseError(message)
+        said = _tail(output)
+    if said:
+        log.warning("the %s said: %s", task, said)
+    if code is None:
+        raise ParseTimeoutError(f"the {task} took over {timeout:.0f} s: stopped")
+    raise ParseError(f"the {task} died (exit code {code}; out of memory if -9)")
+
+
+def _finished(command: list[str], tmp: Path, output: IO[bytes], timeout: float) -> int | None:
+    """Runs `command` to its end and returns its exit code; None past the deadline. Neither it nor
+    the processes it started outlive this call (Linux, macOS: those of its session)."""
+    child = subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=output,
+        stderr=subprocess.STDOUT,
+        env=environment(tmp),
+        start_new_session=True,  # Ctrl+C is for the worker, which stops the child here
+    )
     try:
-        # `run` kills the child past the deadline, and on any exception here.
-        done = subprocess.run(
-            command,
-            stdin=subprocess.DEVNULL,
-            env=environment(tmp),
-            timeout=timeout,
-            check=False,
-        )
+        return child.wait(timeout)
     except subprocess.TimeoutExpired:
-        raise ParseTimeoutError(f"the {task} took over {timeout:.0f} s: stopped") from None
-    outcome, detail = _outcome(tmp / "outcome.json")
-    if outcome == "unsupported":
-        raise UnsupportedModeError(detail)
-    if outcome == "error":
-        cause = detail.strip().splitlines()[-1] if detail.strip() else "?"
-        # The cause first: the job's recorded error is cut at 4000 characters.
-        raise ParseError(f"the {task} failed: {cause}\n{detail}")
-    if outcome != "ok" or done.returncode != 0:
-        raise ParseError(
-            f"the {task} died (exit code {done.returncode}; out of memory if -9)"
-        ) from None
-    return detail
+        return None
+    finally:
+        if sys.platform == "win32":
+            child.kill()
+        else:
+            with suppress(ProcessLookupError, PermissionError):
+                os.killpg(child.pid, signal.SIGKILL)
+        child.wait()
+
+
+def _tail(output: IO[bytes]) -> str:
+    """The end of what the child printed, on one line."""
+    size = output.seek(0, os.SEEK_END)
+    output.seek(max(size - OUTPUT_BYTES, 0))
+    return " | ".join(printable(output.read().decode("utf-8", "replace")).split("\n")).strip()
+
+
+def printable(text: str) -> str:
+    """`text` without what PostgreSQL refuses (NUL, lone surrogates) or a log should not hold
+    (other control characters)."""
+    text = text.encode("utf-8", "replace").decode("utf-8")
+    return "".join(c for c in text if c in "\n\t" or c.isprintable())
 
 
 def _outcome(path: Path) -> tuple[str, str]:
@@ -165,33 +232,54 @@ def _outcome(path: Path) -> tuple[str, str]:
         text = file.read(OUTCOME_BYTES)
     try:
         said = json.loads(text)
-        return str(said["outcome"]), str(said["detail"])
-    except (ValueError, KeyError, TypeError):
+        return str(said["outcome"]), printable(str(said["detail"]))
+    except (ValueError, KeyError, TypeError, RecursionError):
         return "", ""
 
 
-def _checked(files: Mapping[str, Path]) -> None:
-    """Refuses files that are not the child's own, and those too large to read."""
-    for file in files.values():
-        if file.is_symlink() or not file.is_file():
-            raise ParseError(f"not a file: {file.name}")
-    if sum(f.stat().st_size for f in files.values() if f.suffix == ".gz") > REPLAY_BYTES:
-        raise ParseError(f"the replays weigh over {REPLAY_BYTES} bytes")
-    rows = 0
-    for name, file in files.items():
-        if file.suffix == ".parquet":  # from its footer: the rows are not read
-            rows += int(pl.scan_parquet(file).select(pl.len()).collect().item())
-            if rows > MAX_ROWS:
-                raise ParseError(f"the tables have over {MAX_ROWS} rows (at {name})")
+@contextmanager
+def _reading() -> Iterator[None]:
+    """Files a child wrote that cannot be read are an error of the demo, whatever the reader
+    raises (a Rust panic of Polars is a BaseException)."""
+    try:
+        yield
+    except (ParseError, OSError, MemoryError, KeyboardInterrupt, SystemExit):
+        raise
+    except BaseException as error:
+        raise ParseError(f"unreadable tables: {printable(str(error))}") from error
 
 
 def _files(folder: Path, suffix: str) -> dict[str, Path]:
-    """The child's files of `folder`, by name without `suffix`."""
+    """The child's files of `folder`, by name without `suffix`; refuses what is not a file."""
     if folder.is_symlink() or not folder.is_dir():
         raise ParseError(f"the child wrote no {folder.name}")
     files = {f.name.removesuffix(suffix): f for f in folder.iterdir() if f.name.endswith(suffix)}
-    _checked(files)
+    for file in files.values():
+        if file.is_symlink() or not file.is_file():
+            raise ParseError(f"not a file: {file.name}")
     return files
+
+
+def _tables(folder: Path, names: Iterable[str]) -> dict[str, Path]:
+    """The child's Parquet files of `folder`: exactly `names`, none with too many rows."""
+    files = _files(folder, ".parquet")
+    if set(files) != set(names):
+        raise ParseError(f"not the tables expected in {folder.name}")
+    for name, file in files.items():  # from their footer: the rows are not read
+        limit = MORE_ROWS.get(name, MAX_ROWS)
+        if pl.scan_parquet(file).select(pl.len()).collect().item() > limit:
+            raise ParseError(f"table {name} has over {limit} rows")
+    return files
+
+
+def _bounded(tables: Mapping[str, pl.DataFrame]) -> None:
+    """Refuses tables no match has: the worker loads them in the database."""
+    if sum(table.estimated_size() for table in tables.values()) > TABLE_BYTES:
+        raise ParseError(f"the tables weigh over {TABLE_BYTES} bytes")
+    for name, table in tables.items():
+        texts = [column for column in table.get_columns() if column.dtype == pl.String]
+        if any((text.str.len_chars() > TEXT_CHARS).any() for text in texts):
+            raise ParseError(f"table {name} has a text over {TEXT_CHARS} characters")
 
 
 @dataclass(frozen=True)
@@ -209,13 +297,22 @@ class IsolatedParse:
             "path": str(path),
             "arguments": {**kwargs, "played_at": day.isoformat() if day else None},
         }
-        with tempfile.TemporaryDirectory(prefix=PREFIX) as tmp:
-            _run("parse", request, Path(tmp), self.timeout)
-            matches = _directories(Path(tmp) / "matches")
+        with _directory() as name:
+            tmp = Path(name)
+            _run("parse", request, tmp, self.timeout)
+            matches = _directories(tmp / "matches")
             if len(matches) != 1:
                 raise ParseError(f"the parser wrote {len(matches)} matches, not one")
-            _files(matches[0], ".parquet")
-            return CanonicalMatch.read(matches[0])
+            with _reading():
+                _tables(matches[0], CANONICAL)
+                canonical = CanonicalMatch.read(matches[0])
+                _bounded(canonical.tables())
+            return canonical
+
+
+def _directory() -> tempfile.TemporaryDirectory[str]:
+    # What cannot be deleted now is swept at the next start, and must not hide the error.
+    return tempfile.TemporaryDirectory(prefix=PREFIX, ignore_cleanup_errors=True)
 
 
 def _directories(root: Path) -> list[Path]:
@@ -238,36 +335,61 @@ class IsolatedAnalysis:
     timeout: float = field(default_factory=configured_timeout)
 
     def __call__(self, canonical: CanonicalMatch) -> Analysed:
-        with tempfile.TemporaryDirectory(prefix=PREFIX) as tmp:
-            root = Path(tmp)
-            given = root / "given"
-            given.mkdir()
-            for name, table in canonical.tables().items():
-                table.write_parquet(given / f"{name}.parquet", compression="lz4")
-            said = _run("analysis", {"tables": str(given)}, root, self.timeout)
-            tables = _files(root / "tables", ".parquet")
-            values = _files(root / "values", ".parquet")
-            table_values = _files(root / "table_values", ".parquet")
-            known = {m.id for m in REGISTRY.values() if m.kind == "table"}
-            if set(table_values) != known or set(values) != {"players", "teams"}:
-                raise ParseError("the analysis is incomplete")
-            analysis = Analysis(
-                tables={name: pl.read_parquet(file) for name, file in tables.items()},
-                values=pl.read_parquet(values["players"]),
-                table_values={name: pl.read_parquet(file) for name, file in table_values.items()},
-                team_values=pl.read_parquet(values["teams"]),
-            )
+        given = canonical.tables()
+        with _directory() as name:
+            root = Path(name)
+            (root / "given").mkdir()
+            for table_name, table in given.items():
+                table.write_parquet(root / "given" / f"{table_name}.parquet", compression="lz4")
+            said = _run("analysis", {"tables": str(root / "given")}, root, self.timeout)
+            with _reading():
+                analysis = _read_analysis(root, given)
             if said:  # the viewer's files are derived: the analysis stands without them
                 log.error("the round replays failed; `untraded-worker replays` retries: %s", said)
                 return Analysed(analysis, None)
-            rounds = _files(root / "replays", ".json.gz")
-            return Analysed(analysis, {int(n): file.read_bytes() for n, file in rounds.items()})
+            try:
+                return Analysed(analysis, _read_replays(root / "replays", given["round"]))
+            except (ParseError, OSError) as error:
+                log.error("the round replays are not kept: %s", error)
+                return Analysed(analysis, None)
+
+
+def _read_analysis(root: Path, given: Mapping[str, pl.DataFrame]) -> Analysis:
+    """The child's analysis of the tables `given`: they stay the worker's own, and those it
+    derived must be the ones we know, with their columns."""
+    derived = {n: pl.read_parquet(f) for n, f in _tables(root / "derived", DERIVED).items()}
+    for name, table in derived.items():
+        if table.schema != DERIVED[name]:
+            raise ParseError(f"table {name} does not have its columns")
+    values = {n: pl.read_parquet(f) for n, f in _tables(root / "values", VALUES).items()}
+    for name, table in values.items():
+        if tuple(table.columns) != VALUES[name]:
+            raise ParseError(f"the values of the {name} do not have their columns")
+    ids = [m.id for m in REGISTRY.values() if m.kind == "table"]
+    table_values = {n: pl.read_parquet(f) for n, f in _tables(root / "table_values", ids).items()}
+    _bounded(derived | table_values | values)
+    return Analysis(
+        tables={**given, **derived},
+        values=values["players"],
+        # In the registry's order, as `analyze` has them.
+        table_values={metric: table_values[metric] for metric in ids},
+        team_values=values["teams"],
+    )
+
+
+def _read_replays(folder: Path, rounds: pl.DataFrame) -> dict[int, bytes]:
+    files = _files(folder, ".json.gz")
+    if not set(files) <= {str(number) for number in rounds["round"]}:
+        raise ParseError("the replay of a round the match does not have")
+    if sum(file.stat().st_size for file in files.values()) > REPLAY_BYTES:
+        raise ParseError(f"the replays weigh over {REPLAY_BYTES} bytes")
+    return {int(number): file.read_bytes() for number, file in files.items()}
 
 
 def server_name(path: Path, timeout: float = HEADER_TIMEOUT) -> str:
     """What the header of a demo says of its server (free text)."""
-    with tempfile.TemporaryDirectory(prefix=PREFIX) as tmp:
-        return _run("header", {"path": str(path)}, Path(tmp), timeout)
+    with _directory() as name:
+        return _run("header", {"path": str(path)}, Path(name), timeout)
 
 
 # The child's side, from here on.
@@ -286,7 +408,7 @@ def _parse(request: Mapping[str, Any], out: Path) -> str:
 def _analysis(request: Mapping[str, Any], out: Path) -> str:
     analysis = analyze(CanonicalMatch.read(Path(request["tables"])).tables())
     written = {
-        "tables": analysis.tables,
+        "derived": {name: analysis.tables[name] for name in DERIVED},
         "values": {"players": analysis.values, "teams": analysis.team_values},
         "table_values": analysis.table_values,
     }
@@ -294,6 +416,8 @@ def _analysis(request: Mapping[str, Any], out: Path) -> str:
         (out / folder).mkdir()
         for name, table in tables.items():
             table.write_parquet(out / folder / f"{name}.parquet", compression="lz4")
+    # The analysis is complete: it stands even if the replays never end, or take the memory.
+    _say(out, "ok", "stopped before their end")
     try:
         (out / "replays").mkdir()
         for number, replay in build_replays(analysis.tables).items():
@@ -316,22 +440,33 @@ def _limits() -> None:
     import resource
 
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_BYTES, FILE_BYTES))
+    hard = resource.getrlimit(resource.RLIMIT_FSIZE)[1]
+    size = FILE_BYTES if hard == resource.RLIM_INFINITY else min(hard, FILE_BYTES)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (size, size))
+    if sys.platform == "linux":  # short of memory, this process goes, not the worker
+        with suppress(OSError):
+            Path("/proc/self/oom_score_adj").write_text("1000", encoding="ascii")
+
+
+def _say(out: Path, outcome: str, detail: str) -> None:
+    partial = out / "outcome.part"
+    partial.write_text(json.dumps({"outcome": outcome, "detail": detail}), encoding="utf-8")
+    partial.replace(out / "outcome.json")
 
 
 def main(task: str, out: Path) -> None:
     """The child: does what `request.json` asks, then writes `outcome.json`."""
-    _limits()
     try:
+        _limits()
         request = json.loads((out / "request.json").read_text(encoding="utf-8"))
-        said = {"outcome": "ok", "detail": TASKS[task](request, out)}
+        said = ("ok", TASKS[task](request, out))
     except UnsupportedModeError as error:
-        said = {"outcome": "unsupported", "detail": str(error)}
+        said = ("unsupported", str(error))
+    except (OSError, MemoryError):
+        said = ("system", traceback.format_exc()[-ERROR_CHARS:])
     except BaseException:  # a Rust panic too: everything goes back to the worker, as text
-        said = {"outcome": "error", "detail": traceback.format_exc()[-ERROR_CHARS:]}
-    partial = out / "outcome.part"
-    partial.write_text(json.dumps(said), encoding="utf-8")
-    partial.replace(out / "outcome.json")
+        said = ("error", traceback.format_exc()[-ERROR_CHARS:])
+    _say(out, *said)
 
 
 if __name__ == "__main__":

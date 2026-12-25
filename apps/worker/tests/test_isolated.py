@@ -10,22 +10,25 @@ import gzip
 import json
 import os
 import pickle
+import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
 from polars.testing import assert_frame_equal
 
 from untraded import fixtures
 from untraded.parsing import CanonicalMatch, UnsupportedModeError
 from untraded.replay import build_replays, to_json_gz
-from untraded_worker import isolated
+from untraded_worker import isolated, queue
 from untraded_worker.analysis import Analysis
 from untraded_worker.isolated import (
     PREFIX,
+    ChildSystemError,
     IsolatedAnalysis,
     IsolatedParse,
     ParseError,
@@ -34,6 +37,9 @@ from untraded_worker.isolated import (
     server_name,
     sweep_leftovers,
 )
+from untraded_worker.jobs import ParseJob
+from untraded_worker.runner import Worker
+from untraded_worker.store import LocalStore
 
 FIXTURE = Path(__file__).parents[3] / "packages/untraded-py/tests/fixtures/premier-half"
 
@@ -56,6 +62,10 @@ def dying_parse(path: Path, **_: Any) -> CanonicalMatch:
 
 def wrong_mode(path: Path, **_: Any) -> CanonicalMatch:
     raise UnsupportedModeError("mode 'wingman' is not analysed")
+
+
+def full_disk(path: Path, **_: Any) -> CanonicalMatch:
+    raise OSError(28, "No space left on device")
 
 
 def broken_parse(path: Path, **_: Any) -> CanonicalMatch:
@@ -122,9 +132,37 @@ def test_the_childs_links_are_not_followed(tmp_path: Path) -> None:
 
 
 def test_tables_too_large_are_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(isolated, "MAX_ROWS", 1000)
-    with pytest.raises(ParseError, match="over 1000 rows"):
+    monkeypatch.setattr(isolated, "MAX_ROWS", 100)
+    with pytest.raises(ParseError, match="over 100 rows"):
         IsolatedParse(fixture_parse, timeout=120)(tmp_path / "a.dem")
+
+
+def test_tables_too_heavy_are_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(isolated, "TABLE_BYTES", 1000)
+    with pytest.raises(ParseError, match="over 1000 bytes"):
+        IsolatedParse(fixture_parse, timeout=120)(tmp_path / "a.dem")
+
+
+def test_a_text_too_long_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(isolated, "TEXT_CHARS", 3)
+    with pytest.raises(ParseError, match="over 3 characters"):
+        IsolatedParse(fixture_parse, timeout=120)(tmp_path / "a.dem")
+
+
+def test_only_the_tables_expected_are_read(tmp_path: Path) -> None:
+    (tmp_path / "kill.parquet").write_bytes(b"not Parquet")
+    with pytest.raises(ParseError, match="not the tables expected"):
+        isolated._tables(tmp_path, ["kill", "damage"])
+    with pytest.raises(ParseError, match="unreadable tables"), isolated._reading():
+        isolated._tables(tmp_path, ["kill"])
+
+
+def test_an_outcome_is_only_text(tmp_path: Path) -> None:
+    outcome = tmp_path / "outcome.json"
+    outcome.write_text(json.dumps({"outcome": "error", "detail": "a\0b\udc80\x1b[1mc\nd"}))
+    assert isolated._outcome(outcome) == ("error", "ab?[1mc\nd")
+    outcome.write_text("[" * 50_000)
+    assert isolated._outcome(outcome) == ("", "")
 
 
 def test_the_analysis_comes_back(
@@ -132,20 +170,61 @@ def test_the_analysis_comes_back(
 ) -> None:
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     found = IsolatedAnalysis(timeout=120)(canonical)
+    # The order of tied rows changes from a process to another.
     assert found.analysis.tables.keys() == analysis.tables.keys()
     for name, table in analysis.tables.items():
-        assert_frame_equal(found.analysis.tables[name], table)
-    assert_frame_equal(found.analysis.values, analysis.values)
-    assert_frame_equal(found.analysis.team_values, analysis.team_values)
-    assert found.analysis.table_values.keys() == analysis.table_values.keys()
+        assert_frame_equal(found.analysis.tables[name], table, check_row_order=False)
+    assert_frame_equal(found.analysis.values, analysis.values, check_row_order=False)
+    assert_frame_equal(found.analysis.team_values, analysis.team_values, check_row_order=False)
+    assert list(found.analysis.table_values) == list(analysis.table_values)
     for name, table in analysis.table_values.items():
-        assert_frame_equal(found.analysis.table_values[name], table)
-    built = {n: to_json_gz(r) for n, r in build_replays(analysis.tables).items()}
+        assert_frame_equal(found.analysis.table_values[name], table, check_row_order=False)
+    built = {n: to_json_gz(r) for n, r in build_replays(found.analysis.tables).items()}
     assert found.replays is not None
     assert {n: gzip.decompress(r) for n, r in found.replays.items()} == {
         n: gzip.decompress(r) for n, r in built.items()
     }
     assert list(tmp_path.iterdir()) == []
+
+
+def test_an_analysis_stands_without_its_replays(
+    canonical: CanonicalMatch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(isolated, "REPLAY_BYTES", 10)
+    found = IsolatedAnalysis(timeout=120)(canonical)
+    assert found.replays is None
+    assert found.analysis.values.height > 0
+
+
+@pytest.mark.db
+def test_the_parse_job_with_its_processes(conn: psycopg.Connection[Any], tmp_path: Path) -> None:
+    conn.execute("TRUNCATE match CASCADE")
+    row = conn.execute(
+        "INSERT INTO match (mode, played_at, demo_key) VALUES ('premier', now(), 'demos/a.dem') "
+        "RETURNING id"
+    ).fetchone()
+    assert row is not None
+    queue.enqueue(conn, "parse", {"match_id": str(row[0])})
+    store = LocalStore(tmp_path)
+    assert Worker("", {"parse": ParseJob(store, IsolatedParse(fixture_parse))}).step(conn)
+    assert conn.execute("SELECT status::text FROM match").fetchall() == [("ready",)]
+    assert store.exists(f"matches/{row[0]}/replay/1.json.gz")
+
+
+READS_ITS_PARENT = "import os; open(f'/proc/{os.getppid()}/environ', 'rb').read()"
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or os.geteuid() == 0, reason="Linux, and a user who is not root"
+)
+def test_a_child_does_not_read_the_workers_environment() -> None:
+    script = (
+        "import subprocess, sys\n"
+        "from untraded_worker.isolated import hide_environment\n"
+        "read = lambda: subprocess.run([sys.executable, '-c', sys.argv[1]]).returncode\n"
+        "before = read(); hide_environment(); sys.exit(0 if before == 0 and read() != 0 else 1)"
+    )
+    assert subprocess.run([sys.executable, "-c", script, READS_ITS_PARENT]).returncode == 0
 
 
 def test_an_unreadable_header_is_an_error_like_another(tmp_path: Path) -> None:
@@ -174,6 +253,8 @@ def test_a_dead_or_failing_parser_fails_the_job(tmp_path: Path) -> None:
         IsolatedParse(dying_parse, timeout=60)(tmp_path / "a.dem")
     with pytest.raises(ParseError, match="corrupt demo"):
         IsolatedParse(broken_parse, timeout=60)(tmp_path / "a.dem")
+    with pytest.raises(ChildSystemError, match="No space left"):
+        IsolatedParse(full_disk, timeout=60)(tmp_path / "a.dem")
     with pytest.raises(UnsupportedModeError, match="wingman"):
         IsolatedParse(wrong_mode, timeout=60)(tmp_path / "a.dem")
 

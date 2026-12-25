@@ -32,6 +32,8 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import re
+import tempfile
 import urllib.parse
 import uuid
 from collections.abc import Callable
@@ -72,9 +74,14 @@ from untraded_worker.store import LocalStore
 
 Parse = Callable[..., CanonicalMatch]
 Analyze = Callable[[CanonicalMatch], Analysed]
-SENT_ATTEMPTS = 2
-"""Attempts at a demo only players or teams sent: a parser that dies on it dies again, and the
-others' matches wait meanwhile. Valve's have those of any job."""
+SENT_ATTEMPTS = 3
+"""Attempts at a demo only players or teams sent, a restart of the worker included: what fails on
+it fails again, and the others' matches wait meanwhile. Valve's have those of any job."""
+TIMEOUT_ATTEMPTS = 2
+"""Attempts at any other demo whose parse goes past its deadline: the machine may have been busy
+the first time."""
+HASHED = re.compile(r"demos/([0-9a-f]{64})\.")
+"""The key of a demo in the store: the worker hashed it (ADR 0009)."""
 
 log = logging.getLogger("untraded.worker")
 
@@ -141,15 +148,20 @@ class ParseJob:
         if self.space is not None:
             self.space.check()
         match_id = uuid.UUID(str(job.payload["match_id"]))
+        sent = _only_sent(conn, match_id)  # now: a failed statement ends the transaction
+        # Each attempt at a demo the parser gets stuck on holds the only worker as long again. Once
+        # the parser is fixed, `untraded-worker retry-failed` brings the match back.
         try:
             self._parse(conn, match_id)
         except ParseTimeoutError as error:
-            # Each attempt would hold the only worker as long again. Once the parser is fixed,
-            # `untraded-worker retry-failed` brings the match back.
-            raise GivenUp(str(error)) from error
-        except ParseError as error:
-            if job.attempts >= SENT_ATTEMPTS and _only_sent(conn, match_id):
+            if sent or job.attempts >= TIMEOUT_ATTEMPTS:
                 raise GivenUp(str(error)) from error
+            raise
+        except (OSError, MemoryError, psycopg.OperationalError):
+            raise  # the machine or the database, not the demo
+        except Exception as error:
+            if sent and job.attempts >= SENT_ATTEMPTS:
+                raise GivenUp(f"{type(error).__name__}: {error}") from error
             raise
 
     def _parse(self, conn: psycopg.Connection[Any], match_id: uuid.UUID) -> None:
@@ -181,6 +193,9 @@ class ParseJob:
             )
             self._out_of_scope(conn, match_id, demo_key, str(error))
             return
+        hashed = HASHED.match(demo_key)
+        if hashed is not None and canonical.match_id != hashed[1]:
+            raise ParseError("the parser gave another match than this demo's")
         refused = self._refuse_senders(conn, match_id, canonical)
         if refused is not None:
             self._out_of_scope(conn, match_id, demo_key, refused)
@@ -199,7 +214,10 @@ class ParseJob:
         prefix = f"matches/{match_id}"
         self.store.write_tables(prefix, analysis.tables)
         if analysed.replays is not None:
-            replays.keep(self.store, prefix, analysed.replays)
+            try:
+                replays.keep(self.store, prefix, analysed.replays)
+            except Exception:  # derived too: the match stands without them
+                log.exception("the round replays are not kept; `untraded-worker replays` retries")
         load.load_match(conn, match_id, analysis)
         conn.execute(
             "UPDATE match SET status = 'ready', parquet_prefix = %s, parsed_at = now(), "
@@ -443,7 +461,11 @@ def handlers(
             uploads.max_demo_bytes(),
             space=DiskGuard(parse_min_free(min_free), (store.root,)),
         ),
-        "parse": ParseJob(store, space=DiskGuard(parse_min_free(min_free), (store.root,))),
+        "parse": ParseJob(
+            store,
+            # The demo is decompressed in the temporary directory, which may be another disk.
+            space=DiskGuard(parse_min_free(min_free), (store.root, Path(tempfile.gettempdir()))),
+        ),
         "session": sessions.SessionJob(store),
         "erase_player": erase.ErasePlayerJob(store),
         "drop_team_matches": erase.DropTeamMatchesJob(store),

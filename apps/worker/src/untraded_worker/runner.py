@@ -198,7 +198,9 @@ class Worker:
                 dead = queue.fail(conn, job, description)
                 if dead and job.kind in self.on_dead:
                     self.on_dead[job.kind](conn, job, description)
-            log.warning("job %s failed%s: %s", job.id, " (dead)" if dead else "", error)
+            # One line: the rest is in the job's `last_error`.
+            cause = description.partition("\n")[0][:500]
+            log.warning("job %s failed%s: %s", job.id, " (dead)" if dead else "", cause)
             return True
         log.info("job %s done", job.id)
         return True
@@ -206,4 +208,6 @@ class Worker:
 
 def _describe(error: BaseException) -> str:
     lines = traceback.format_exception(error)
-    return f"{type(error).__name__}: {error}\n{''.join(lines[-6:])}"
+    text = f"{type(error).__name__}: {error}\n{''.join(lines[-6:])}"
+    # PostgreSQL refuses a NUL and a lone surrogate: recording the failure must not fail.
+    return text.replace("\0", "").encode("utf-8", "replace").decode("utf-8")
