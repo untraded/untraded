@@ -9,12 +9,15 @@ import copy
 import gzip
 import json
 import logging
+import math
 import os
 import random
 import re
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -37,6 +40,15 @@ LIST = {
     "score_them": 0,
 }
 """The fields of a round that come from the list."""
+PATIENCE = 60.0
+"""How long a test waits for its own threads: reached only when something is stuck."""
+
+
+@pytest.fixture(autouse=True)
+def no_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A loaded machine may take long to decode one file: only the test of the deadline has one,
+    on a clock of its own."""
+    monkeypatch.setattr(team_overlay, "BUDGET", math.inf)
 
 
 @pytest.fixture(scope="module")
@@ -460,11 +472,30 @@ def test_a_request_that_decodes_for_too_long_goes_on_when_asked_again(
 ) -> None:
     paths = [write(tmp_path / "m" / "replay" / f"{n}.json.gz", tiny()) for n in range(3)]
     kept = Summaries()
-    monkeypatch.setattr(team_overlay, "BUDGET", -1.0)
-    for done in (1, 2):  # one file each time, whatever the clock says
+    clock, each = 100.0, 0.0
+    read_summary = team_overlay.read_summary
+
+    def slow(text: bytes) -> team_overlay.Summary | None:
+        nonlocal clock
+        clock += each
+        return read_summary(text)
+
+    monkeypatch.setattr(team_overlay, "BUDGET", 10.0)
+    monkeypatch.setattr(team_overlay, "time", SimpleNamespace(monotonic=lambda: clock))
+    monkeypatch.setattr(team_overlay, "read_summary", slow)
+    each = 11.0  # one file takes it all: one each time, never none
+    for done in (1, 2):
         with pytest.raises(BusyError):
             kept.read(paths)
         assert list(kept._kept) == paths[:done]
+    assert None not in kept.read(paths)
+
+    kept, each = Summaries(), 6.0  # the second one starts within the deadline, not the third
+    with pytest.raises(BusyError):
+        kept.read(paths)
+    assert list(kept._kept) == paths[:2]
+
+    kept, each = Summaries(), 5.0  # just in time
     assert None not in kept.read(paths)
 
 
@@ -476,7 +507,7 @@ def test_one_request_decodes_at_a_time(tmp_path: Path, monkeypatch: pytest.Monke
     def slow(text: bytes) -> team_overlay.Summary | None:
         decoded.append(1)
         decoding.set()
-        assert go_on.wait(10)
+        assert go_on.wait(PATIENCE)
         return read_summary(text)
 
     here = write(tmp_path / "m" / "replay" / "1.json.gz", tiny())
@@ -487,7 +518,7 @@ def test_one_request_decodes_at_a_time(tmp_path: Path, monkeypatch: pytest.Monke
     results: list[Any] = []
     threads = [threading.Thread(target=lambda: results.append(kept.read([other])))]
     threads[0].start()
-    assert decoding.wait(10)
+    assert decoding.wait(PATIENCE)
 
     # What is in memory needs no turn; the rest gives up after `WAIT`.
     assert kept.read([here]) != [None]
@@ -496,21 +527,21 @@ def test_one_request_decodes_at_a_time(tmp_path: Path, monkeypatch: pytest.Monke
         kept.read([other])
 
     # Past `WAITING` requests in line, the next is refused at once.
-    monkeypatch.setattr(team_overlay, "WAIT", 10.0)
+    monkeypatch.setattr(team_overlay, "WAIT", PATIENCE)
     for _ in range(4):
         threads.append(threading.Thread(target=lambda: results.append(kept.read([other]))))
         threads[-1].start()
-    for _ in range(1000):
-        if kept._waiting._value == 0:
-            break
-        threading.Event().wait(0.005)
+    until = time.monotonic() + PATIENCE
+    while kept._waiting._value and time.monotonic() < until:
+        time.sleep(0.005)
+    assert kept._waiting._value == 0
     with pytest.raises(BusyError):
         kept.read([other])
 
     # Those in line get what the first one decoded.
     go_on.set()
     for thread in threads:
-        thread.join(10)
+        thread.join(PATIENCE)
     assert len(results) == 5
     assert all(result == results[0] != [None] for result in results)
     assert len(decoded) == 1

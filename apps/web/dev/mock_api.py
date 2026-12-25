@@ -2333,6 +2333,21 @@ def moved(track: dict[str, Any], dx: int, dy: int, wait: int, seconds: float) ->
     return out
 
 
+def nudged(point: list[int] | None, dx: int, dy: int) -> list[int] | None:
+    return point and [point[0] + dx, point[1] + dy, *point[2:]]
+
+
+def moved_grenade(grenade: dict[str, Any], dx: int, dy: int, wait: float) -> dict[str, Any]:
+    """A grenade thrown a few pixels away, `wait` seconds later."""
+    p = [v + (dy if i % 2 else dx) for i, v in enumerate(grenade["p"])]
+    return grenade | {"t": round(max(0, grenade["t"] + wait), 1), "p": p}
+
+
+def moved_kill(kill: dict[str, Any], a: tuple[int, int], b: tuple[int, int]) -> dict[str, Any]:
+    """A kill with its killer and its victim a few pixels away."""
+    return kill | {"from": nudged(kill["from"], *a), "at": nudged(kill["at"], *b)}
+
+
 def drawn_overlay(r: dict[str, Any], varied: bool) -> dict[str, Any] | None:
     """What a round of the list looks like, without what the list says of it."""
     kinds = {None: [1, 3], "A": [5], "B": [2, 4]}  # the fixture's rounds, by where they plant
@@ -2345,6 +2360,7 @@ def drawn_overlay(r: dict[str, Any], varied: bool) -> dict[str, Any] | None:
     if base is None:
         return None
     seconds, plant, tracks = base["seconds"], base["plant"], base["tracks"]
+    grenades, kills = base["grenades"], base["kills"]
     if planted and plant is None:  # the list draws its plants on its own: one is made up
         plant = {"t": round(seconds * 0.6, 1), "at": None}
     off = lambda: (rng.randint(-7, 7), rng.randint(-7, 7))  # noqa: E731
@@ -2362,11 +2378,29 @@ def drawn_overlay(r: dict[str, Any], varied: bool) -> dict[str, Any] | None:
             ]
             for side, found in tracks.items()
         }
+        # Each thrown where another round's was once in three, or not at all once in six.
+        pools = {
+            key: [g for o in others for g in o["grenades"] if (g["side"], g["type"]) == key]
+            for key in {(g["side"], g["type"]) for g in grenades}
+        }
+        drawn = [
+            moved_grenade(
+                rng.choice(pools[g["side"], g["type"]]) if rng.random() < 0.35 else g,
+                *off(),
+                rng.randint(-40, 40) / 10,
+            )
+            for g in grenades
+            if rng.random() > 1 / 6
+        ]
+        grenades = sorted((g for g in drawn if g["t"] <= seconds - 2), key=lambda g: g["t"])
+        kills = [moved_kill(k, off(), off()) for k in kills]
     else:
         dx, dy = off()
         tracks = {s: [moved(track, dx, dy, 0, seconds) for track in f] for s, f in tracks.items()}
-    # Grenades and kills as they were: no screen draws them yet.
-    return base | {"plant": plant if planted else None, "tracks": tracks}
+        grenades = [moved_grenade(g, dx, dy, 0) for g in grenades]
+        kills = [moved_kill(k, (dx, dy), (dx, dy)) for k in kills]
+    found = {"tracks": tracks, "grenades": grenades, "kills": kills}
+    return base | {"plant": plant if planted else None} | found
 
 
 def team_overlay(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]:

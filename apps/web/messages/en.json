@@ -2479,7 +2479,7 @@
     "view": "How to see the rounds",
     "list": "List",
     "radar": "Radar",
-    "lead": "The filtered rounds of one map, all at the same moment. Click a dot or choose a round to make it stand out, then open it in 2D.",
+    "lead": "The filtered rounds of one map, laid over each other: positions, grenades, or kills and deaths. Click the radar or choose a round to make it stand out, then open it in 2D.",
     "chooseMap": "Choose a map to lay its rounds over each other.",
     "maps": "Maps",
     "noRadar": "No radar for this map yet.",
@@ -2491,7 +2491,20 @@
     "busy": "The server is already preparing other rounds. Try again in a few seconds: what is ready is kept.",
     "retry": "Try again",
     "noGraphics": "This browser cannot show the radar: it needs WebGL. The list of rounds still works.",
-    "camp": "Positions shown",
+    "show": "What the radar shows",
+    "shows": {
+      "positions": "Positions",
+      "grenades": "Grenades",
+      "kills": "Kills and deaths"
+    },
+    "kind": "Grenades shown",
+    "kinds": {
+      "smoke": "Smokes",
+      "flash": "Flashes",
+      "he": "HE",
+      "fire": "Fire"
+    },
+    "camp": "Us or them",
     "camps": {
       "us": "Us",
       "them": "Them",
@@ -2504,6 +2517,7 @@
       "one": "{count} player",
       "other": "{count} players"
     },
+    "onLevel": "{count} on this level",
     "anchor": "From",
     "anchors": {
       "start": "Round start",
@@ -2514,11 +2528,20 @@
       "start": "{time} after the round starts",
       "plant": "{time} after the plant"
     },
+    "until": {
+      "start": "From the round start to {time}",
+      "plant": "From the plant to {time} after it"
+    },
+    "whole": {
+      "start": "The whole round",
+      "plant": "From the plant to the end of the round"
+    },
     "clock": "{time} on the clock",
     "bombClock": "bomb: {time}",
     "play": "Play at 4×",
     "pause": "Pause",
     "timeline": "Moment shown",
+    "timelineUntil": "Shown up to",
     "underWay": "Still under way: {count} of {total}",
     "summary": "Positions shown, {when}: {players} in {rounds}. The list of rounds follows.",
     "players": {
@@ -2529,10 +2552,49 @@
       "one": "{count} round",
       "other": "{count} rounds"
     },
+    "counts": {
+      "smoke": { "one": "{count} smoke", "other": "{count} smokes" },
+      "flash": { "one": "{count} flash", "other": "{count} flashes" },
+      "he": { "one": "{count} HE", "other": "{count} HE" },
+      "fire": { "one": "{count} fire", "other": "{count} fires" },
+      "kill": { "one": "{count} kill", "other": "{count} kills" },
+      "death": { "one": "{count} death", "other": "{count} deaths" }
+    },
+    "countIn": "{what} in {rounds}",
+    "summaryUntil": "{period}: {what}. The list of rounds follows.",
+    "beforePlant": "Nothing before the plant is drawn ({what}).",
+    "empty": {
+      "never": "{none}{camp} in these rounds.",
+      "sincePlant": "{none}{camp} after the plant in these rounds.",
+      "yet": "{none}{camp} in these rounds before this moment.",
+      "level": "{none}{camp} on this level up to this moment.",
+      "neverPlanted": "{none}{camp} in the rounds with a plant.",
+      "yetSincePlant": "{none}{camp} between the plant and this moment.",
+      "levelSincePlant": "{none}{camp} on this level between the plant and this moment."
+    },
+    "noneOf": {
+      "smoke": "No smoke",
+      "flash": "No flash",
+      "he": "No HE",
+      "fire": "No fire",
+      "kills": "No kill or death"
+    },
+    "ofCamp": {
+      "us": " of ours",
+      "them": " of theirs",
+      "both": ""
+    },
     "legend": {
       "us": "full: us",
       "them": "hollow: them",
-      "trail": "line: the last 5 seconds"
+      "trail": "line: the last 5 seconds",
+      "thrown": "thrown from",
+      "lands": "goes off",
+      "area": "circle: real size",
+      "kill": "kills here",
+      "death": "dies here",
+      "untilThrown": "The slider shows all that was thrown up to its moment.",
+      "untilKilled": "The slider shows every kill and death up to its moment."
     },
     "keys": "Space: play or pause. Arrows: ±1 s, with Shift: ±5 s. Escape: no round chosen.",
     "capped": "The {limit} most recent rounds of {total}. Add a filter to see the others.",
@@ -2550,6 +2612,28 @@
     "listKeys": "↑ ↓ to browse",
     "chosen": "Round chosen",
     "none": "Click a dot on the radar, or a round in the list.",
+    "noneEvent": "Click a mark on the radar, or a round in the list.",
+    "stories": {
+      "ourKill": "One of ours kills",
+      "ourDeath": "One of ours dies",
+      "theirKill": "One of theirs kills",
+      "theirDeath": "One of theirs dies",
+      "ours": "{what} of ours",
+      "theirs": "{what} of theirs"
+    },
+    "one": {
+      "smoke": "Smoke",
+      "flash": "Flash",
+      "he": "HE",
+      "fire": "Fire"
+    },
+    "thrownAt": "thrown {when}",
+    "inRound": "{what} in this round",
+    "nothingInRound": "Nothing to show in this round up to this moment.",
+    "place": "{place} of {total}",
+    "previous": "Previous one in this round",
+    "next": "Next one in this round",
+    "opensBefore": "Opens 5 s before.",
     "facts": "score at the start {score}, {side}, {result}",
     "over": "This round is already over at this moment.",
     "noPlant": "This round has no plant: it is not drawn here.",

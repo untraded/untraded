@@ -29,13 +29,23 @@ const EXTRA = {
 /** How the page shows the rounds: one by one, or laid over each other on the radar. */
 export type RoundsView = "list" | "radar";
 
+/** What the radar shows, one at a time: where everyone is, the grenades of one kind, or the kills
+ * and the deaths. */
+export const RADAR_SHOWS = ["positions", "smoke", "flash", "he", "fire", "kills"] as const;
+export type RadarShow = (typeof RADAR_SHOWS)[number];
+
 export type RoundsQuery = StatsQuery & {
   [name in keyof typeof EXTRA]?: string;
-} & { offset?: string; view?: string };
+} & { offset?: string; view?: string; show?: string };
 
 /** The view of the address: the list, unless it asks for the radar. */
 export function viewOf(query: RoundsQuery): RoundsView {
   return query.view === "radar" ? "radar" : "list";
+}
+
+/** What the address asks the radar to show: the positions, unless it says otherwise. */
+export function showOf(query: RoundsQuery): RadarShow {
+  return one(RADAR_SHOWS, query.show) ?? "positions";
 }
 
 function one<T extends string>(choices: readonly T[], value: unknown): T | null {
@@ -73,11 +83,19 @@ export function apiFilters(filters: RoundFilters): URLSearchParams {
   return query;
 }
 
+/** What the address says beside the filters: the view, and what its radar shows. The defaults are
+ * left out. */
+export function viewParams(view: RoundsView, show: RadarShow): Record<string, string> {
+  if (view === "list") return {};
+  return show === "positions" ? { view } : { view, show };
+}
+
 /** The address of the page with these filters, the defaults left out. */
 export function roundsHref(
   slug: string,
   filters: Partial<RoundFilters>,
   view: RoundsView = "list",
+  show: RadarShow = "positions",
 ): string {
   const query = new URLSearchParams();
   if (filters.map) query.set("map", filters.map);
@@ -87,9 +105,61 @@ export function roundsHref(
     const value = filters[key];
     if (value) query.set(name, String(value));
   }
-  if (view !== "list") query.set("view", view);
+  for (const [name, value] of Object.entries(viewParams(view, show))) query.set(name, value);
   const rest = query.toString();
   return `${teamHref(slug, "rounds")}${rest ? `?${rest}` : ""}`;
+}
+
+/** Parts of the address to change, by their name in it: a value, or null to take one off. */
+export type Params = Record<string, string | null>;
+
+/** What takes one filter off. The list starts again from its first page. */
+export function withoutParams(key: keyof RoundFilters): Params {
+  const name = Object.entries(EXTRA).find(([, filter]) => filter === key)?.[0] ?? key;
+  return { [name]: null, offset: null };
+}
+
+/** What takes every filter off, the ones just asked for too. The period stays, and the view. */
+export const NO_FILTERS: Params = Object.fromEntries(
+  ["map", "type", ...Object.keys(EXTRA), "offset"].map((name) => [name, null]),
+);
+
+/** An address asked for, whose page is not there yet. */
+export interface Asked {
+  /** The address shown when it was asked for. */
+  from: string;
+  href: string;
+  /** It leaves the page shown in the history. */
+  push: boolean;
+}
+
+/** The address to ask for: these parts changed in the one still `pending`, else in the one `shown`.
+ * A page that never came had no place in the history: what replaces it takes the one it asked for.
+ * What was asked for from another address, left since with the browser's own buttons, is given up. */
+export function askNext(
+  pending: Asked | null,
+  shown: string,
+  params: Params,
+  push: boolean,
+): Asked {
+  const last = pending?.from === shown ? pending : null;
+  const [path = "", query = ""] = (last?.href ?? shown).split("?");
+  return {
+    from: shown,
+    href: `${path}${withParams(query, params)}`,
+    push: push || (last?.push ?? false),
+  };
+}
+
+/** A query with some of its values changed, or taken off (null): `?a=1&b=2`, or nothing at all. */
+export function withParams(query: string, params: Params): string {
+  const next = new URLSearchParams(query);
+  for (const [name, value] of Object.entries(params)) {
+    if (value === null) next.delete(name);
+    else next.set(name, value);
+  }
+  const rest = next.toString();
+  return rest ? `?${rest}` : "";
 }
 
 /** The filters set, but for the period (always one): what the page offers to take off. */

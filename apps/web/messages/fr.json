@@ -2479,7 +2479,7 @@
     "view": "Façon de voir les rounds",
     "list": "Liste",
     "radar": "Radar",
-    "lead": "Les rounds filtrés d'une carte, tous au même instant. Clique un point ou choisis un round pour le faire ressortir, puis ouvre-le en 2D.",
+    "lead": "Les rounds filtrés d'une carte, superposés : positions, grenades, ou kills et morts. Clique le radar ou choisis un round pour le faire ressortir, puis ouvre-le en 2D.",
     "chooseMap": "Choisis une carte pour superposer ses rounds.",
     "maps": "Cartes",
     "noRadar": "Pas encore de radar pour cette carte.",
@@ -2491,7 +2491,20 @@
     "busy": "Le serveur prépare déjà d'autres rounds. Réessaie dans quelques secondes : ce qui est prêt est gardé.",
     "retry": "Réessayer",
     "noGraphics": "Ce navigateur ne peut pas afficher le radar : il lui faut WebGL. La liste des rounds marche quand même.",
-    "camp": "Positions affichées",
+    "show": "Ce que montre le radar",
+    "shows": {
+      "positions": "Positions",
+      "grenades": "Grenades",
+      "kills": "Kills et morts"
+    },
+    "kind": "Grenades affichées",
+    "kinds": {
+      "smoke": "Fumigènes",
+      "flash": "Flashs",
+      "he": "HE",
+      "fire": "Feu"
+    },
+    "camp": "Nous ou eux",
     "camps": {
       "us": "Nous",
       "them": "Eux",
@@ -2504,6 +2517,7 @@
       "one": "{count} joueur",
       "other": "{count} joueurs"
     },
+    "onLevel": "{count} sur cet étage",
     "anchor": "Depuis",
     "anchors": {
       "start": "Début du round",
@@ -2514,11 +2528,20 @@
       "start": "{time} après le début du round",
       "plant": "{time} après la pose"
     },
+    "until": {
+      "start": "Du début du round à {time}",
+      "plant": "De la pose à {time} après"
+    },
+    "whole": {
+      "start": "Tout le round",
+      "plant": "De la pose à la fin du round"
+    },
     "clock": "{time} au chrono",
     "bombClock": "bombe : {time}",
     "play": "Lecture à 4×",
     "pause": "Pause",
     "timeline": "Instant affiché",
+    "timelineUntil": "Affiché jusqu'à",
     "underWay": "Encore en cours : {count} sur {total}",
     "summary": "Positions affichées, {when} : {players} dans {rounds}. La liste des rounds suit.",
     "players": {
@@ -2529,10 +2552,49 @@
       "one": "{count} round",
       "other": "{count} rounds"
     },
+    "counts": {
+      "smoke": { "one": "{count} fumigène", "other": "{count} fumigènes" },
+      "flash": { "one": "{count} flash", "other": "{count} flashs" },
+      "he": { "one": "{count} HE", "other": "{count} HE" },
+      "fire": { "one": "{count} feu", "other": "{count} feux" },
+      "kill": { "one": "{count} kill", "other": "{count} kills" },
+      "death": { "one": "{count} mort", "other": "{count} morts" }
+    },
+    "countIn": "{what} dans {rounds}",
+    "summaryUntil": "{period} : {what}. La liste des rounds suit.",
+    "beforePlant": "Rien n'est dessiné avant la pose ({what}).",
+    "empty": {
+      "never": "{none}{camp} dans ces rounds.",
+      "sincePlant": "{none}{camp} après la pose dans ces rounds.",
+      "yet": "{none}{camp} dans ces rounds avant cet instant.",
+      "level": "{none}{camp} sur cet étage jusqu'à cet instant.",
+      "neverPlanted": "{none}{camp} dans les rounds avec une pose.",
+      "yetSincePlant": "{none}{camp} entre la pose et cet instant.",
+      "levelSincePlant": "{none}{camp} sur cet étage entre la pose et cet instant."
+    },
+    "noneOf": {
+      "smoke": "Aucun fumigène",
+      "flash": "Aucune flash",
+      "he": "Aucune HE",
+      "fire": "Aucun feu",
+      "kills": "Aucun kill ni mort"
+    },
+    "ofCamp": {
+      "us": " de notre côté",
+      "them": " de leur côté",
+      "both": ""
+    },
     "legend": {
       "us": "plein : nous",
       "them": "creux : eux",
-      "trail": "trait : les 5 dernières secondes"
+      "trail": "trait : les 5 dernières secondes",
+      "thrown": "lancer",
+      "lands": "arrivée",
+      "area": "cercle : taille réelle",
+      "kill": "tue ici",
+      "death": "meurt ici",
+      "untilThrown": "Le curseur montre tout ce qui a été lancé jusqu'à son instant.",
+      "untilKilled": "Le curseur montre tous les kills et les morts jusqu'à son instant."
     },
     "keys": "Espace : lecture ou pause. Flèches : ±1 s, avec Maj : ±5 s. Échap : plus aucun round choisi.",
     "capped": "Les {limit} rounds les plus récents sur {total}. Ajoute un filtre pour voir les autres.",
@@ -2550,6 +2612,28 @@
     "listKeys": "↑ ↓ pour parcourir",
     "chosen": "Round choisi",
     "none": "Clique un point du radar, ou un round de la liste.",
+    "noneEvent": "Clique une marque du radar, ou un round de la liste.",
+    "stories": {
+      "ourKill": "Un des nôtres tue",
+      "ourDeath": "Un des nôtres meurt",
+      "theirKill": "Un des leurs tue",
+      "theirDeath": "Un des leurs meurt",
+      "ours": "{what} de notre côté",
+      "theirs": "{what} de leur côté"
+    },
+    "one": {
+      "smoke": "Fumigène",
+      "flash": "Flash",
+      "he": "HE",
+      "fire": "Feu"
+    },
+    "thrownAt": "lancer {when}",
+    "inRound": "{what} dans ce round",
+    "nothingInRound": "Rien à montrer dans ce round jusqu'à cet instant.",
+    "place": "{place} sur {total}",
+    "previous": "Précédent dans ce round",
+    "next": "Suivant dans ce round",
+    "opensBefore": "S'ouvre 5 s avant.",
     "facts": "score au début {score}, {side}, {result}",
     "over": "Ce round est déjà fini à cet instant.",
     "noPlant": "Ce round n'a pas de pose : il n'est pas dessiné ici.",

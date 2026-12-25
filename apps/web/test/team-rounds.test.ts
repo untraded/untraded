@@ -6,16 +6,24 @@ import { shownText, translateRounds } from "@/lib/demo-review";
 import {
   activeFilters,
   apiFilters,
+  askNext,
   BUYS,
   countedIn,
   crossedBuys,
+  NO_FILTERS,
+  RADAR_SHOWS,
+  type RadarShow,
   roundFiltersOf,
   roundKey,
   roundOfKey,
   roundsHref,
   SITUATIONS,
+  showOf,
   viewOf,
+  viewParams,
   without,
+  withoutParams,
+  withParams,
 } from "@/lib/team-rounds";
 
 const NONE: RoundFilters = {
@@ -90,6 +98,76 @@ describe("team rounds filters", () => {
     for (const view of [undefined, "", "list", "RADAR", ["radar", "radar"]]) {
       expect(viewOf({ view } as { view?: string })).toBe("list");
     }
+  });
+
+  it("keeps what the radar shows, the positions left out", () => {
+    const shown = (show: RadarShow, view: "list" | "radar" = "radar") =>
+      roundsHref("nw", { map: "de_nuke" }, view, show);
+    expect(shown("positions")).toBe("/teams/nw/rounds?map=de_nuke&view=radar");
+    expect(shown("flash")).toBe("/teams/nw/rounds?map=de_nuke&view=radar&show=flash");
+    // The list has nothing of it.
+    expect(shown("flash", "list")).toBe("/teams/nw/rounds?map=de_nuke");
+    for (const show of RADAR_SHOWS) {
+      const { searchParams } = new URL(shown(show), "http://x");
+      expect(showOf(Object.fromEntries(searchParams))).toBe(show);
+      // As the form of filters carries it.
+      expect(showOf(viewParams("radar", show))).toBe(show);
+    }
+    for (const show of [undefined, "", "KILLS", "grenades", ["kills", "kills"]]) {
+      expect(showOf({ show } as { show?: string })).toBe("positions");
+    }
+    expect(viewParams("list", "kills")).toEqual({});
+  });
+
+  it("changes one part and keeps the others", () => {
+    const at = "?map=de_nuke&view=radar&show=flash&offset=50";
+    expect(withParams(at, { side: "CT", offset: null })).toBe(
+      "?map=de_nuke&view=radar&show=flash&side=CT",
+    );
+    // What is asked next starts from there: the filter is not lost.
+    expect(withParams(withParams("?map=de_nuke", { side: "T" }), { show: "kills" })).toBe(
+      "?map=de_nuke&side=T&show=kills",
+    );
+    expect(withParams("?show=kills", { show: null, side: null })).toBe("");
+    expect(withParams("", { tag: "a b&c" })).toBe("?tag=a+b%26c");
+  });
+
+  it("adds what is asked for to what was just before, whichever comes first", () => {
+    const shown = "/teams/nw/rounds?map=de_nuke&view=radar&offset=50";
+    const link = { side: "CT", offset: null };
+    const button = { view: "radar", show: "kills" };
+    const first = askNext(askNext(null, shown, link, true), shown, button, false);
+    expect(first.href).toBe("/teams/nw/rounds?map=de_nuke&view=radar&side=CT&show=kills");
+    const second = askNext(askNext(null, shown, button, false), shown, link, true);
+    expect(second.href).toBe("/teams/nw/rounds?map=de_nuke&view=radar&show=kills&side=CT");
+    // The page the link left stays in the history, even when a button takes over.
+    expect([first.push, second.push]).toEqual([true, true]);
+    expect(askNext(askNext(null, shown, button, false), shown, button, false).push).toBe(false);
+  });
+
+  it("gives up what was asked for from another address", () => {
+    const pending = askNext(null, "/r?map=de_nuke", { show: "kills" }, true);
+    // The way back was used since: the page asked for is not on its way any more.
+    expect(askNext(pending, "/r?map=de_dust2", { side: "T" }, false)).toEqual({
+      from: "/r?map=de_dust2",
+      href: "/r?map=de_dust2&side=T",
+      push: false,
+    });
+    expect(askNext(pending, "/r", { side: null }, false).href).toBe("/r");
+    expect(askNext(pending, "/r?map=de_nuke", { side: "T" }, false).href).toBe(
+      "/r?map=de_nuke&show=kills&side=T",
+    );
+  });
+
+  it("takes filters off by their name in the address, the view staying", () => {
+    expect(withoutParams("enemyBuy")).toEqual({ enemy_buy: null, offset: null });
+    expect(withoutParams("map")).toEqual({ map: null, offset: null });
+    const { search } = new URL(roundsHref("nw", EVERY, "radar", "kills"), "http://x");
+    for (const key of activeFilters(EVERY)) {
+      const left = Object.fromEntries(new URLSearchParams(withParams(search, withoutParams(key))));
+      expect(roundFiltersOf(left)).toEqual(without(EVERY, key));
+    }
+    expect(withParams(`${search}&offset=50`, NO_FILTERS)).toBe("?days=365&view=radar&show=kills");
   });
 
   it("asks the API for every filter, the period and the type always", () => {
