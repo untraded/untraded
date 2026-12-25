@@ -14,9 +14,11 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import polars as pl
 import psycopg
 import pytest
 from polars.testing import assert_frame_equal
@@ -66,6 +68,11 @@ def wrong_mode(path: Path, **_: Any) -> CanonicalMatch:
 
 def full_disk(path: Path, **_: Any) -> CanonicalMatch:
     raise OSError(28, "No space left on device")
+
+
+def leaving_parse(path: Path, **_: Any) -> CanonicalMatch:
+    left = subprocess.Popen(["sleep", "60"])
+    raise ValueError(f"left process {left.pid}")
 
 
 def broken_parse(path: Path, **_: Any) -> CanonicalMatch:
@@ -196,6 +203,82 @@ def test_an_analysis_stands_without_its_replays(
     assert found.analysis.values.height > 0
 
 
+def in_this_process(code: int | None, change: Callable[[Path], None]) -> Any:
+    """In place of the child: its analysis here, then what `change` does to its files."""
+
+    def finished(command: list[str], tmp: Path, output: Any, timeout: float) -> int | None:
+        isolated._analysis(json.loads((tmp / "request.json").read_text("utf-8")), tmp)
+        change(tmp)
+        return code
+
+    return finished
+
+
+@pytest.mark.parametrize("code", [None, -9])
+def test_an_analysis_stands_when_its_replays_do_not_end(
+    canonical: CanonicalMatch, monkeypatch: pytest.MonkeyPatch, code: int | None
+) -> None:
+    monkeypatch.setattr(isolated, "_finished", in_this_process(code, lambda tmp: None))
+    found = IsolatedAnalysis(timeout=120)(canonical)
+    assert found.replays is None
+    assert found.analysis.values.height > 0
+
+
+def test_a_panic_in_the_replays_leaves_the_analysis(
+    tmp_path: Path, canonical: CanonicalMatch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Panic(BaseException):
+        pass
+
+    def panic(_: Any) -> Any:
+        raise Panic("out of bounds")
+
+    given = tmp_path / "given"
+    given.mkdir()
+    for name, table in canonical.tables().items():
+        table.write_parquet(given / f"{name}.parquet")
+    monkeypatch.setattr(isolated, "build_replays", panic)
+    assert "out of bounds" in isolated._analysis({"tables": str(given)}, tmp_path)
+
+
+def test_only_what_the_match_has_is_taken(
+    canonical: CanonicalMatch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def another_round(tmp: Path) -> None:
+        (tmp / "replays" / "99.json.gz").write_bytes(b"x")
+        isolated._say(tmp, "ok", "")
+
+    def another_column(tmp: Path) -> None:
+        file = tmp / "derived" / "death.parquet"
+        pl.read_parquet(file).with_columns(more=pl.lit(1)).write_parquet(file)
+
+    monkeypatch.setattr(isolated, "_finished", in_this_process(0, another_round))
+    assert IsolatedAnalysis(timeout=120)(canonical).replays is None
+    monkeypatch.setattr(isolated, "_finished", in_this_process(0, another_column))
+    with pytest.raises(ParseError, match="table death does not have its columns"):
+        IsolatedAnalysis(timeout=120)(canonical)
+
+
+def test_texts_in_lists_are_bounded_too() -> None:
+    assert isolated._longest(pl.Series([["ab", "abcd"], [], None])) == 4
+    assert isolated._longest(pl.Series(["abc", None])) == 3
+    assert isolated._longest(pl.Series([1, 2])) == 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="processes have no group on Windows")
+def test_nothing_the_child_started_outlives_it(tmp_path: Path) -> None:
+    with pytest.raises(ParseError) as failed:
+        IsolatedParse(leaving_parse, timeout=60)(tmp_path / "a.dem")
+    left = int(str(failed.value).splitlines()[0].rpartition(" ")[2])
+    for _ in range(50):
+        try:
+            os.kill(left, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.1)  # killed: its parent, now init, has yet to collect it
+    raise AssertionError(f"process {left} still runs")
+
+
 @pytest.mark.db
 def test_the_parse_job_with_its_processes(conn: psycopg.Connection[Any], tmp_path: Path) -> None:
     conn.execute("TRUNCATE match CASCADE")
@@ -208,7 +291,7 @@ def test_the_parse_job_with_its_processes(conn: psycopg.Connection[Any], tmp_pat
     store = LocalStore(tmp_path)
     assert Worker("", {"parse": ParseJob(store, IsolatedParse(fixture_parse))}).step(conn)
     assert conn.execute("SELECT status::text FROM match").fetchall() == [("ready",)]
-    assert store.exists(f"matches/{row[0]}/replay/1.json.gz")
+    assert store.exists(f"matches/{row[0]}/replay/11.json.gz")
 
 
 READS_ITS_PARENT = "import os; open(f'/proc/{os.getppid()}/environ', 'rb').read()"

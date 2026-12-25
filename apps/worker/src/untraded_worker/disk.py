@@ -8,10 +8,10 @@ disk has too little of it:
 
 - a `download` (a Valve demo: up to about 250 MB) below `UNTRADED_WORKER_MIN_FREE_GB` (5 by
   default; 0 turns the guard off);
-- a `parse` (the demo decompressed for a minute in a temporary directory, whose disk is checked
-  too: 1.5 GB at most) below `PARSE_MIN_FREE`, lower. Parses empty what downloads and uploads
-  fill: retention only deletes the raw demo of a match already parsed. Held at the same threshold,
-  demos waiting for their parse could fill the disk down to it and nothing would ever free it;
+- a `parse` (the demo decompressed for a minute in a temporary directory: 1.5 GB at most) below
+  `PARSE_MIN_FREE`, lower. Parses empty what downloads and uploads fill: retention only deletes
+  the raw demo of a match already parsed. Held at the same threshold, demos waiting for their parse
+  could fill the disk down to it and nothing would ever free it;
 - an `ingest_upload` (a player's demo, copied to the store before the original goes) below the same
   threshold as the parse it leads to.
 

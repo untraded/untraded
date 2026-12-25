@@ -36,7 +36,7 @@ from untraded.demofile import (
 )
 from untraded_worker import queue
 from untraded_worker.disk import DiskGuard
-from untraded_worker.isolated import ParseError, server_name
+from untraded_worker.isolated import ParseError, ParseTimeoutError, server_name
 from untraded_worker.queue import Job
 from untraded_worker.store import LocalStore
 
@@ -45,6 +45,9 @@ log = logging.getLogger("untraded.worker")
 VALVE_SERVER = "Valve Counter-Strike"
 """How the header of a matchmaking demo names its server (`Valve Counter-Strike 2 eu_west
 Server (...)`); FACEIT and ESEA servers say anything, often just `Counter-Strike 2`."""
+
+HEADER_ATTEMPTS = 2
+"""Attempts at a header whose reading goes past its deadline."""
 
 
 def max_demo_bytes() -> int:
@@ -107,7 +110,9 @@ class IngestUploadJob:
             return
         try:
             server = self.server(path)
-        except ParseError:  # the parse will tell; the player's mode stands meanwhile
+        except ParseError as error:  # the parse will tell; the player's mode stands meanwhile
+            if isinstance(error, ParseTimeoutError) and job.attempts < HEADER_ATTEMPTS:
+                raise  # a busy machine: the mode depends on it
             log.exception("header of upload %s unreadable", match_id)
             server = ""
         if server.startswith(VALVE_SERVER):

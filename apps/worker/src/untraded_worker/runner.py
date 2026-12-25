@@ -207,6 +207,8 @@ class Worker:
 
 
 def _describe(error: BaseException) -> str:
+    if isinstance(error, GivenUp) and error.__cause__ is not None:
+        error = error.__cause__  # why: a player reads the first line on the site
     lines = traceback.format_exception(error)
     text = f"{type(error).__name__}: {error}\n{''.join(lines[-6:])}"
     # PostgreSQL refuses a NUL and a lone surrogate: recording the failure must not fail.

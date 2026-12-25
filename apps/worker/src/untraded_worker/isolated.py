@@ -18,9 +18,8 @@ unpickles what a child wrote, follows none of its links, takes only the tables i
 counts their rows before it reads them. On Linux the size of a file it writes is limited
 (`FILE_BYTES`).
 
-It is the same system user as the worker, with the same network, volumes and readable files: this
-protects from a parser that fails, and keeps the secrets of the environment out of its reach
-(`hide_environment`); it is not a sandbox.
+It runs as the same system user as the worker: this protects from a parser that fails, and keeps
+the worker's environment to itself (`hide_environment`); it is not a sandbox.
 
 The worker sweeps the temporary directories of children it could not clean up (killed with it)
 when it starts (`sweep_leftovers`).
@@ -43,7 +42,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, cast
 
 import polars as pl
 
@@ -51,6 +50,8 @@ from untraded.derive.schema import TABLES as DERIVED
 from untraded.metrics import REGISTRY
 from untraded.parsing import CanonicalMatch, UnsupportedModeError, parse_demo
 from untraded.parsing.header import read_header
+from untraded.parsing.schema import conform
+from untraded.parsing.validate import validate
 from untraded.replay import build_replays, to_json_gz
 from untraded_worker.analysis import Analysis, analyze
 
@@ -63,6 +64,10 @@ MAX_ROWS = 1_000_000
 """Rows of a table. A long match has about a million positions, and far fewer of anything else."""
 MORE_ROWS = {"player_tick": 10_000_000, "grenade_path": 3_000_000}
 """The tables of positions, which may have more."""
+ALL_ROWS = 15_000_000
+"""Rows of the tables a child gives back at once."""
+PARQUET_BYTES = 500_000_000
+"""Their files, all together: about 10 MB for a match."""
 TABLE_BYTES = 2_000_000_000
 """The tables a child gives back, all together once read: a long match has about 100 MB."""
 TEXT_CHARS = 1000
@@ -94,7 +99,7 @@ class ParseError(RuntimeError):
 
 
 class ChildSystemError(OSError):
-    """The child reported an error of the machine (a full disk, no memory left), not of the demo:
+    """The child reported an error of the machine (a full disk), not of the demo:
     trying again later may do."""
 
 
@@ -168,6 +173,8 @@ def _run(task: str, request: Mapping[str, Any], tmp: Path, timeout: float) -> st
     command = [sys.executable, "-P", "-X", "utf8", "-m", "untraded_worker.isolated", task, str(tmp)]
     with (tmp / "output.txt").open("w+b") as output:
         code = _finished(command, tmp, output, timeout)
+        if said := _tail(output):  # what the libraries logged, which nothing else would show
+            log.warning("the %s (exit code %s) said: %s", task, code, said)
         outcome, detail = _outcome(tmp / "outcome.json")
         if outcome == "ok" and (code == 0 or task == "analysis"):
             return detail  # an analysis is there before its replays: see `_analysis`
@@ -178,9 +185,6 @@ def _run(task: str, request: Mapping[str, Any], tmp: Path, timeout: float) -> st
             # The cause first: the job's recorded error is cut at 4000 characters.
             message = f"the {task} failed: {cause}\n{detail}"
             raise ChildSystemError(message) if outcome == "system" else ParseError(message)
-        said = _tail(output)
-    if said:
-        log.warning("the %s said: %s", task, said)
     if code is None:
         raise ParseTimeoutError(f"the {task} took over {timeout:.0f} s: stopped")
     raise ParseError(f"the {task} died (exit code {code}; out of memory if -9)")
@@ -239,12 +243,12 @@ def _outcome(path: Path) -> tuple[str, str]:
 
 @contextmanager
 def _reading() -> Iterator[None]:
-    """Files a child wrote that cannot be read are an error of the demo, whatever the reader
-    raises (a Rust panic of Polars is a BaseException)."""
+    """Files a child wrote that are not what they should be are an error of the demo, whatever
+    Polars raises (a Rust panic is a BaseException)."""
     try:
         yield
-    except (ParseError, OSError, MemoryError, KeyboardInterrupt, SystemExit):
-        raise
+    except (ParseError, OSError, KeyboardInterrupt, SystemExit):
+        raise  # an OSError is the machine's
     except BaseException as error:
         raise ParseError(f"unreadable tables: {printable(str(error))}") from error
 
@@ -260,26 +264,48 @@ def _files(folder: Path, suffix: str) -> dict[str, Path]:
     return files
 
 
-def _tables(folder: Path, names: Iterable[str]) -> dict[str, Path]:
-    """The child's Parquet files of `folder`: exactly `names`, none with too many rows."""
+def _tables(folder: Path, names: Iterable[str]) -> dict[str, pl.DataFrame]:
+    """The child's tables of `folder`: exactly `names`, and none that no match has (the worker
+    loads them in the database)."""
+    names = tuple(names)
     files = _files(folder, ".parquet")
     if set(files) != set(names):
         raise ParseError(f"not the tables expected in {folder.name}")
-    for name, file in files.items():  # from their footer: the rows are not read
-        limit = MORE_ROWS.get(name, MAX_ROWS)
-        if pl.scan_parquet(file).select(pl.len()).collect().item() > limit:
-            raise ParseError(f"table {name} has over {limit} rows")
-    return files
-
-
-def _bounded(tables: Mapping[str, pl.DataFrame]) -> None:
-    """Refuses tables no match has: the worker loads them in the database."""
-    if sum(table.estimated_size() for table in tables.values()) > TABLE_BYTES:
-        raise ParseError(f"the tables weigh over {TABLE_BYTES} bytes")
-    for name, table in tables.items():
-        texts = [column for column in table.get_columns() if column.dtype == pl.String]
-        if any((text.str.len_chars() > TEXT_CHARS).any() for text in texts):
+    if sum(file.stat().st_size for file in files.values()) > PARQUET_BYTES:
+        raise ParseError(f"the files of the tables weigh over {PARQUET_BYTES} bytes")
+    rows = 0
+    for name, file in files.items():  # from their footer: the rows are not read yet
+        count = pl.scan_parquet(file).select(pl.len()).collect().item()
+        _count(name, count)
+        rows += count
+    if rows > ALL_ROWS:
+        raise ParseError(f"the tables have over {ALL_ROWS} rows")
+    tables: dict[str, pl.DataFrame] = {}
+    weight = 0.0
+    for name in names:
+        table = tables[name] = pl.read_parquet(files[name])
+        _count(name, table.height)
+        weight += table.estimated_size()
+        if weight > TABLE_BYTES:
+            raise ParseError(f"the tables weigh over {TABLE_BYTES} bytes")
+        if any(_longest(column) > TEXT_CHARS for column in table.get_columns()):
             raise ParseError(f"table {name} has a text over {TEXT_CHARS} characters")
+    return tables
+
+
+def _count(name: str, rows: int) -> None:
+    limit = MORE_ROWS.get(name, MAX_ROWS)
+    if rows > limit:
+        raise ParseError(f"table {name} has over {limit} rows")
+
+
+def _longest(column: pl.Series) -> int:
+    """The length of the longest text of a column (of texts, or lists of texts)."""
+    if column.dtype == pl.List(pl.String):
+        column = column.explode()
+    if column.dtype != pl.String or column.len() == 0:
+        return 0
+    return cast(int, column.str.len_chars().max() or 0)
 
 
 @dataclass(frozen=True)
@@ -304,10 +330,9 @@ class IsolatedParse:
             if len(matches) != 1:
                 raise ParseError(f"the parser wrote {len(matches)} matches, not one")
             with _reading():
-                _tables(matches[0], CANONICAL)
-                canonical = CanonicalMatch.read(matches[0])
-                _bounded(canonical.tables())
-            return canonical
+                tables = {n: conform(t, n) for n, t in _tables(matches[0], CANONICAL).items()}
+                validate(tables)
+                return CanonicalMatch(**tables)
 
 
 def _directory() -> tempfile.TemporaryDirectory[str]:
@@ -357,22 +382,20 @@ class IsolatedAnalysis:
 def _read_analysis(root: Path, given: Mapping[str, pl.DataFrame]) -> Analysis:
     """The child's analysis of the tables `given`: they stay the worker's own, and those it
     derived must be the ones we know, with their columns."""
-    derived = {n: pl.read_parquet(f) for n, f in _tables(root / "derived", DERIVED).items()}
+    derived = _tables(root / "derived", DERIVED)
     for name, table in derived.items():
         if table.schema != DERIVED[name]:
             raise ParseError(f"table {name} does not have its columns")
-    values = {n: pl.read_parquet(f) for n, f in _tables(root / "values", VALUES).items()}
+    values = _tables(root / "values", VALUES)
     for name, table in values.items():
         if tuple(table.columns) != VALUES[name]:
             raise ParseError(f"the values of the {name} do not have their columns")
-    ids = [m.id for m in REGISTRY.values() if m.kind == "table"]
-    table_values = {n: pl.read_parquet(f) for n, f in _tables(root / "table_values", ids).items()}
-    _bounded(derived | table_values | values)
     return Analysis(
         tables={**given, **derived},
         values=values["players"],
-        # In the registry's order, as `analyze` has them.
-        table_values={metric: table_values[metric] for metric in ids},
+        table_values=_tables(
+            root / "table_values", [m.id for m in REGISTRY.values() if m.kind == "table"]
+        ),
         team_values=values["teams"],
     )
 
@@ -422,7 +445,7 @@ def _analysis(request: Mapping[str, Any], out: Path) -> str:
         (out / "replays").mkdir()
         for number, replay in build_replays(analysis.tables).items():
             (out / "replays" / f"{number}.json.gz").write_bytes(to_json_gz(replay))
-    except Exception:
+    except BaseException:  # a Rust panic too
         return traceback.format_exc()[-ERROR_CHARS:]
     return ""
 
@@ -462,7 +485,7 @@ def main(task: str, out: Path) -> None:
         said = ("ok", TASKS[task](request, out))
     except UnsupportedModeError as error:
         said = ("unsupported", str(error))
-    except (OSError, MemoryError):
+    except OSError:
         said = ("system", traceback.format_exc()[-ERROR_CHARS:])
     except BaseException:  # a Rust panic too: everything goes back to the worker, as text
         said = ("error", traceback.format_exc()[-ERROR_CHARS:])

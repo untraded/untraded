@@ -33,7 +33,6 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import re
-import tempfile
 import urllib.parse
 import uuid
 from collections.abc import Callable
@@ -78,8 +77,8 @@ SENT_ATTEMPTS = 3
 """Attempts at a demo only players or teams sent, a restart of the worker included: what fails on
 it fails again, and the others' matches wait meanwhile. Valve's have those of any job."""
 TIMEOUT_ATTEMPTS = 2
-"""Attempts at any other demo whose parse goes past its deadline: the machine may have been busy
-the first time."""
+"""Attempts at any other demo whose parse goes past its deadline, a restart included: the machine
+may have been busy the first time."""
 HASHED = re.compile(r"demos/([0-9a-f]{64})\.")
 """The key of a demo in the store: the worker hashed it (ADR 0009)."""
 
@@ -157,7 +156,7 @@ class ParseJob:
             if sent or job.attempts >= TIMEOUT_ATTEMPTS:
                 raise GivenUp(str(error)) from error
             raise
-        except (OSError, MemoryError, psycopg.OperationalError):
+        except (OSError, psycopg.OperationalError):
             raise  # the machine or the database, not the demo
         except Exception as error:
             if sent and job.attempts >= SENT_ATTEMPTS:
@@ -217,6 +216,7 @@ class ParseJob:
             try:
                 replays.keep(self.store, prefix, analysed.replays)
             except Exception:  # derived too: the match stands without them
+                self.store.delete_prefix(f"{prefix}/replay")  # half of them would hide the rest
                 log.exception("the round replays are not kept; `untraded-worker replays` retries")
         load.load_match(conn, match_id, analysis)
         conn.execute(
@@ -463,8 +463,7 @@ def handlers(
         ),
         "parse": ParseJob(
             store,
-            # The demo is decompressed in the temporary directory, which may be another disk.
-            space=DiskGuard(parse_min_free(min_free), (store.root, Path(tempfile.gettempdir()))),
+            space=DiskGuard(parse_min_free(min_free), (store.root,)),
         ),
         "session": sessions.SessionJob(store),
         "erase_player": erase.ErasePlayerJob(store),

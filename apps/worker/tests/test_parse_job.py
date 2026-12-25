@@ -398,15 +398,19 @@ def test_a_match_stands_without_its_replays(
     canonical: CanonicalMatch,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def full(*_: Any) -> int:
+    def full(store: LocalStore, prefix: str, _: Any) -> int:
+        store.write_bytes(replays.replay_key(prefix, 11), b"the first one")
         raise OSError("no space left on device")
 
     monkeypatch.setattr(replays, "keep", full)
+    store = LocalStore(tmp_path)
     match_id = _match(db)
     queue.enqueue(db, "parse", {"match_id": str(match_id)})
-    worker = Worker("", {"parse": ParseJob(LocalStore(tmp_path), lambda *_, **__: canonical)})
+    worker = Worker("", {"parse": ParseJob(store, lambda *_, **__: canonical)})
     assert worker.step(db)
     assert db.execute("SELECT status::text FROM match").fetchall() == [("ready",)]
+    # None left: `untraded-worker replays` writes those of the matches that have none.
+    assert not store.path(f"matches/{match_id}/replay").exists()
 
 
 def test_a_failure_with_any_text_is_recorded(db: psycopg.Connection[Any], tmp_path: Path) -> None:
