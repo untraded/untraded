@@ -3224,8 +3224,8 @@
   "comingFrom": {
     "title": "Coming from Noesis?",
     "description": "What to keep of your demos and notes, and what Untraded can do today.",
-    "lead": "Noesis closes on 31 December 2026. Its team did a lot for CS demo review. Here is what to save before then, and what Untraded can do today.",
-    "leadAfter": "Noesis had announced it would close on 31 December 2026. Its team did a lot for CS demo review. Here is what to keep, and what Untraded can do today.",
+    "lead": "Noesis closes on 31 December 2026. Its team did a lot for CS demo review. Here is what to save before then, and what Untraded can do today: it is a free beta, and its team spaces are not open yet.",
+    "leadAfter": "Noesis had announced it would close on 31 December 2026. Its team did a lot for CS demo review. Here is what to keep, and what Untraded can do today: it is a free beta, and its team spaces are not open yet.",
     "save": {
       "title": "Before 31 December",
       "titleAfter": "Keep on your side",
@@ -3234,15 +3234,13 @@
       "notes": "Copy your notes and strategies",
       "notesText": "Into a document of your own: Untraded cannot import them.",
       "notesAfter": "Keep your notes and strategies",
-      "notesAfterText": "If you copied them, keep them in a document of your own: Untraded cannot import them.",
-      "data": "Ask Noesis for your data",
-      "dataText": "Its <link>privacy page</link> gives the address to write to for access."
+      "notesAfterText": "If you copied them, keep them in a document of your own: Untraded cannot import them."
     },
     "have": {
       "title": "What you will find here",
       "now": "On your account",
       "viewer": "2D replay of your rounds, with the chance of winning at every moment.",
-      "priorities": "After each session, up to three priorities, with the rounds that prove them.",
+      "priorities": "After each session, up to three priorities, with the rounds that prove them. In ESEA and scrims, most need at least 5 matches and 100 rounds, any mode, in the 30 days before.",
       "formulas": "A <link>public formula</link> for every metric.",
       "code": "<link>Open code</link>, which you can host yourself.",
       "team": "As a team: not open yet",
@@ -3250,16 +3248,19 @@
       "overlay": "The players' positions, grenades, or kills and deaths in those rounds, laid over each other on the radar.",
       "comments": "Comments at the exact moment, and playlists of rounds.",
       "stratbook": "A stratbook: lineups, strats and execs, with clips.",
-      "teamNote": "These tools exist, but teams cannot be created here yet. When team spaces open, it will be to a few teams first."
+      "teamNote": "These tools exist, but teams cannot be created here yet.",
+      "teamDemo": "You can already try the stats, the rounds and the radar in the demo account, read-only: choose “Demo Esports” in the switcher at the very top. Its stratbook is empty."
     },
     "missing": {
       "title": "What Untraded does not have",
       "board": "The drawing board and heatmaps.",
-      "opponents": "Opponents' or pros' demos: you or your team must have played the match.",
+      "opponents": "Opponents' or pros' demos: you must have played the match (for a team, three of its players on the same side).",
+      "history": "Your team's old matches: a team only counts those played once three of its players are on its roster. On your own account, you can send the old ones you played.",
       "csgo": "CS:GO demos: only those of CS2 are read.",
       "share": "Sharing a match by a public link."
     },
     "discord": "Is your team looking for what comes next? <link>Write to us on Discord</link>: your most played map, and how you run your reviews.",
+    "demo": "Try the demo account",
     "home": "Discover Untraded",
     "notAffiliated": "Untraded is not affiliated with Noesis."
   }
