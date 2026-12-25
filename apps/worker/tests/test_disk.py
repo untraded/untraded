@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -113,10 +114,13 @@ def test_the_worker_guards_downloads_and_parses(tmp_path: Path) -> None:
     assert list(download.space.paths) == [store.root]
     assert parse.space is not None
     assert parse.space.min_free == disk.PARSE_MIN_FREE
-    assert list(parse.space.paths) == [store.root]
+    # The demo is decompressed in the temporary directory.
+    assert list(parse.space.paths) == [store.root, Path(tempfile.gettempdir())]
     ingest = found["ingest_upload"]
     assert isinstance(ingest, IngestUploadJob)
-    assert ingest.space == parse.space
+    assert ingest.space is not None
+    assert ingest.space.min_free == disk.PARSE_MIN_FREE
+    assert list(ingest.space.paths) == [store.root]
     unguarded = handlers(store, tmp_path / "uploads", None)["download"]
     assert isinstance(unguarded, DownloadJob)
     assert unguarded.space is not None
