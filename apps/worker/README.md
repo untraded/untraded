@@ -143,7 +143,9 @@ after a new replay format or a new win-probability model. Both log and skip a ma
   votes, invitation and personal workspace; their play sessions, advice and aggregates; the
   matches no other user played in (rows, Parquet and raw demo); the jobs naming them or those
   matches. In the other matches they stay one of the ten players, left out of the level
-  references. With no match left, only their Steam ID stays, as that refusal.
+  references. With no match left, only their Steam ID stays, as that refusal. A match loaded later
+  does not put their name back in `player` (`load.load_match`; `load.forget_names`, every 10
+  minutes when idle, empties those an older version put back).
 - `analysis.py` and `load.py`: the analysis without a database, and its loading (idempotent:
   a reparse replaces the match's rows).
 

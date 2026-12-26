@@ -10,6 +10,7 @@ versions) replaces them. Steam ids are UInt64 in Polars and bigint in PostgreSQL
 from __future__ import annotations
 
 import json
+import logging
 import math
 import uuid
 from collections.abc import Iterable, Sequence
@@ -24,6 +25,8 @@ from untraded.metrics import REGISTRY
 from untraded_worker import faceit_check
 from untraded_worker.analysis import Analysis
 from untraded_worker.credit import CONSENTS, credited, vouched
+
+log = logging.getLogger("untraded.worker")
 
 DEFAULT_PARAMS = "default"
 """`params_hash` of the values computed with every parameter at its default."""
@@ -243,11 +246,30 @@ def register_metrics(conn: psycopg.Connection[Any]) -> None:
         )
 
 
+def forget_names(conn: psycopg.Connection[Any]) -> int:
+    """Empties the names of the erased players that a load put back before `load_match` left them
+    out; returns how many. Periodic. A row another transaction holds waits for the next turn. The
+    demo's invented players, out of the references without an account, are not erased ones."""
+    done = conn.execute(
+        f"""
+        UPDATE player SET last_name = '' WHERE steam_id IN (
+            SELECT p.steam_id FROM player p
+            WHERE p.last_name <> '' AND p.steam_id >= %s AND {faceit_check.ERASED}
+            FOR NO KEY UPDATE OF p SKIP LOCKED)
+        """,
+        (faceit_check.FIRST_REAL_STEAM_ID,),
+    ).rowcount
+    if done:
+        log.info("names of %d erased player(s) emptied", done)
+    return done
+
+
 def load_match(conn: psycopg.Connection[Any], match_id: uuid.UUID, analysis: Analysis) -> None:
     """Replaces the match's rows with `analysis`, and fills the match's own columns. The players'
     FACEIT ELO (`faceit_check`) is FACEIT's, not the demo's: it stays through a reload, but an
     erased player's (`faceit_check.ERASED`). A user who opted out of the references keeps theirs:
-    `levels` leaves them out while they stay out."""
+    `levels` leaves them out while they stay out. An erased player's name stays in the match alone
+    (`match_player`), never in `player` (`forget_names`)."""
     elos = conn.execute(
         "SELECT steam_id, faceit_elo, faceit_elo_at FROM match_player "
         "WHERE match_id = %s AND faceit_elo IS NOT NULL",
@@ -261,11 +283,17 @@ def load_match(conn: psycopg.Connection[Any], match_id: uuid.UUID, analysis: Ana
     frames = sql_frames(analysis)
     # In steam_id order: two matches of the same players, loaded at once, lock their rows in the
     # same order and cannot deadlock.
-    players = frames["match_player"].select("steam_id", "name").sort("steam_id").iter_rows()
+    players = frames["match_player"].select("steam_id", "name").sort("steam_id").rows()
     conn.cursor().executemany(
         "INSERT INTO player (steam_id, last_name) VALUES (%s, %s) "
         "ON CONFLICT (steam_id) DO UPDATE SET last_name = EXCLUDED.last_name",
-        list(players),
+        players,
+    )
+    # A statement of its own, once their rows are ours: an erasure that held one has ended and is
+    # seen here, a later one waits for this load, then empties the name itself.
+    conn.execute(
+        f"UPDATE player p SET last_name = '' WHERE p.steam_id = ANY(%s) AND {faceit_check.ERASED}",
+        ([steam_id for steam_id, _ in players],),
     )
     for table, frame in frames.items():
         _copy_frame(conn, table, match_id, frame)

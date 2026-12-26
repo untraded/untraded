@@ -710,7 +710,9 @@ stay the team's, signed by nobody. A player who owns a team hands it over first:
 erasure is refused (409 `owner_must_hand_over`, on their settings page as in Admin → Players).
 
 The matches other users played in stay, as those users' matches. The erased player is then one
-of the players there like anyone not registered, and is left out of the level references.
+of the players there like anyone not registered, and is left out of the level references. Their name
+stays in those matches, and a match parsed later for someone else holds it too, as any demo does;
+the database keeps it nowhere else.
 With no match left, only their Steam ID stays, with no name or statistics, so that a match parsed
 later for someone else does not bring them back into those references. The jobs naming them or
 their deleted matches go too.
