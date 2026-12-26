@@ -105,9 +105,9 @@ Sources were checked on Premier, FACEIT, LAN and online tournament demos (spikes
 | `is_team_damage` | Boolean | sides at the tick | team damage |
 | `grenade_id` | Int32? | the attacker's grenade of the damage's kind (HE, fire, impact) whose throw-to-end window (+1 s) holds the hit | fire ownership check (demoparser2 #317) |
 
-**Bots nobody controls** all have a null `victim`, so the health before a hit cannot be looked up by victim. They are told apart by the hits themselves: the health and the armor a bot had left must fit `dmg_health`, `health_after`, `dmg_armor` and `armor_after`. Two bots that a killing hit both fits cannot be told apart.
+**Bots nobody controls** all have a null `victim`, so the health before a hit cannot be looked up by victim. They are told apart by the hits themselves: the health and the armor a bot had left must fit `dmg_health`, `health_after`, `dmg_armor` and `armor_after`. A bot whose health alone fits is accepted as a last resort (it may have bought armor). At most 10 bots are told apart in a round. Two bots that a killing hit both fits cannot be told apart.
 
-**Estimated hits**: a hit cannot remove more than `dmg_health` + 1. When the health before says it did (a hit missing from the demo), it is wrong: `damage` is then `dmg_health`, at most `100 − health_after`. These hits are logged and counted in `match.unavailable`; more than 5 in a match refuse it. There were none in 37 matches (about 25,000 hits).
+**Estimated hits**: a hit cannot remove more than `dmg_health` + 1. When the health before says it did (a hit missing from the demo), it is wrong, and so is a health above 100, or, once a round has its 10 bots, a bot that survives a hit having lost less than `dmg_health`: `damage` is then `dmg_health`, at most `100 − health_after`. These hits are logged and counted in `match.unavailable`; more than 5 in a match refuse it (checked when parsing, not when the tables are read again). There were none in 37 matches (about 25,000 hits).
 
 ### `shot` — one row per `weapon_fire`
 

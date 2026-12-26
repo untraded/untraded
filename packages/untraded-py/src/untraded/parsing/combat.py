@@ -13,9 +13,13 @@ from untraded.parsing.core import hitgroup
 from untraded.parsing.schema import BLIND, DAMAGE, CanonicalError
 
 FULL_HEALTH = 100
+FULL_ARMOR = 100
 MAX_ESTIMATED_HITS = 5
 """⚙ Hits per match whose damage may be estimated (see `capped_damage`). Beyond, the health of the
 victims is not understood and the match is refused. None in 37 matches (about 25,000 hits)."""
+MAX_BOTS = 10
+"""Bots told apart in a round: a match has 10 players. Otherwise a crafted demo could ask for one
+per hit, and the search among them would take minutes."""
 
 log = logging.getLogger("untraded.parsing")
 
@@ -79,8 +83,9 @@ def capped_damage(hurts: pl.DataFrame) -> pl.DataFrame:
     would be taken for the health of another.
 
     A hit cannot remove more than `dmg_health` + 1. When the chain says it did, the health before
-    is wrong (a hit missing from the demo): the damage is then `dmg_health`, at most what a full
-    health allows, and the row is `estimated`.
+    is wrong (a hit missing from the demo), and so is a health above 100, or a bot that lost less
+    than `dmg_health` and survived (more bots than MAX_BOTS). The damage is then `dmg_health`, at
+    most what a full health allows, and the row is `estimated`.
     """
     hurts = hurts.join(_bots(hurts), on="order", how="left")
     before = (
@@ -90,12 +95,18 @@ def capped_damage(hurts: pl.DataFrame) -> pl.DataFrame:
         .fill_null(FULL_HEALTH)
     )
     lost = before - pl.col("health_after")
-    return (
-        hurts.with_columns(
-            ((lost > pl.col("dmg_health") + 1) | (lost > FULL_HEALTH))
-            .fill_null(False)
-            .alias("estimated")
+    wrong = (
+        (lost > pl.col("dmg_health") + 1).fill_null(False)
+        | (lost > FULL_HEALTH).fill_null(False)
+        | (before > FULL_HEALTH)
+        | (
+            pl.col("victim").is_null()
+            & (pl.col("health_after") > 0).fill_null(False)
+            & (lost < pl.col("dmg_health")).fill_null(False)
         )
+    )
+    return (
+        hurts.with_columns(wrong.alias("estimated"))
         .with_columns(
             pl.when("estimated")
             .then(pl.min_horizontal("dmg_health", FULL_HEALTH - pl.col("health_after")))
@@ -128,31 +139,51 @@ def _bots(hurts: pl.DataFrame) -> pl.DataFrame:
     - armor before - `armor_after` is `dmg_armor`, exactly (unless armor was bought since).
 
     The most recently hit bot that fits both is taken, else a bot not hit yet, else one that fits
-    by its health alone. Two bots that a killing hit both fits cannot be told apart.
+    by its health alone. Two bots that a killing hit both fits cannot be told apart. Beyond
+    MAX_BOTS, no bot is added: the last one hit is taken when none fits.
     """
     found: list[tuple[int, int]] = []
-    rounds: dict[int, dict[int, tuple[int, int | None]]] = {}
-    """By round: bot -> health and armor left, the last one hit at the end."""
-    nameless = hurts.filter(pl.col("victim").is_null()).sort("tick", "order")
-    for order, number, dealt, after, dealt_armor, armor in nameless.select(
-        "order", "round", "dmg_health", "health_after", "dmg_armor", "armor_after"
-    ).iter_rows():
-        bots = rounds.setdefault(number, {})
-        fitting = [b for b in reversed(bots) if _fits(bots[b][0], dealt, after)]
-        worn = None if armor is None or dealt_armor is None else armor + dealt_armor
-        same = [b for b in fitting if bots[b][1] == worn]
-        if same:
-            bot = same[0]
-        elif fitting and not _fits(FULL_HEALTH, dealt, after):
-            bot = fitting[0]
-        else:
-            bot = len(bots)
-        left, _ = bots.pop(bot, (FULL_HEALTH, None))
-        bots[bot] = (left if after is None else after, armor)
-        found.append((order, bot))
+    nameless = (
+        hurts.filter(pl.col("victim").is_null())
+        .sort("round", "tick", "order")
+        .select("round", "order", "dmg_health", "health_after", "dmg_armor", "armor_after")
+    )
+    for _, hits in nameless.group_by("round", maintain_order=True):
+        rows = hits.drop("round").rows()
+        alone = _one_bot(rows)
+        bots: dict[int, tuple[int, int | None]] = {}
+        """Health and armor left, the last bot hit at the end."""
+        for order, dealt, after, dealt_armor, armor in rows:
+            fitting = [b for b in reversed(bots) if _fits(bots[b][0], dealt, after)]
+            worn = None if armor is None or dealt_armor is None else armor + dealt_armor
+            same = [b for b in fitting if bots[b][1] == worn]
+            # The only bot of the round had no armor and now has a full one: it bought it.
+            bought = alone and worn == FULL_ARMOR and [b for b in fitting if bots[b][1] == 0]
+            full = len(bots) >= MAX_BOTS
+            if same:
+                bot = same[0]
+            elif fitting and (bought or full or not _fits(FULL_HEALTH, dealt, after)):
+                bot = fitting[0]
+            elif full:
+                bot = next(reversed(bots))
+            else:
+                bot = len(bots)
+            left, _ = bots.pop(bot, (FULL_HEALTH, None))
+            bots[bot] = (left if after is None else after, armor)
+            found.append((order, bot))
     return pl.DataFrame(
         found, schema={"order": hurts.schema["order"], "bot": pl.Int32}, orient="row"
     )
+
+
+def _one_bot(rows: list[tuple[int, int | None, int | None, int | None, int | None]]) -> bool:
+    """Whether the health of a single bot explains every hit of the round."""
+    health = FULL_HEALTH
+    for _, dealt, after, _, _ in rows:
+        if not _fits(health, dealt, after):
+            return False
+        health = health if after is None else after
+    return True
 
 
 def _fits(before: int, dealt: int | None, after: int | None) -> bool:

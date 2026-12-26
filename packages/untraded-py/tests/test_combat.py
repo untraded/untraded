@@ -9,7 +9,13 @@ import logging
 import polars as pl
 import pytest
 
-from untraded.parsing.combat import MAX_ESTIMATED_HITS, capped_damage, check_estimated
+from untraded.parsing.combat import (
+    MAX_BOTS,
+    MAX_ESTIMATED_HITS,
+    _bots,
+    capped_damage,
+    check_estimated,
+)
 from untraded.parsing.schema import CanonicalError
 
 
@@ -91,6 +97,26 @@ def test_armor_tells_which_bot_a_killing_hit_was_on() -> None:
     assert capped_damage(rows)["damage"].to_list() == [60, 30, 40, 70, 100]
 
 
+def test_the_only_bot_of_a_round_that_bought_armor_dies_with_the_health_it_had() -> None:
+    rows = hurts((10, 1, 1, None, 60, 40), (20, 1, 1, None, 110, 0)).with_columns(
+        pl.Series("dmg_armor", [0, 30]), pl.Series("armor_after", [0, 70])
+    )
+    assert capped_damage(rows)["damage"].to_list() == [60, 40]
+
+
+def test_a_flood_of_bots_is_capped_and_refused() -> None:
+    # a crafted demo: every hit fits a bot not hit yet, with an armor of its own
+    count = 20_000
+    rows = hurts(*((i, 1, 1, None, 1, 99) for i in range(count))).with_columns(
+        pl.Series("armor_after", range(count))
+    )
+    assert _bots(rows)["bot"].n_unique() == MAX_BOTS
+    out = capped_damage(rows)
+    assert out["damage"].is_between(0, 100).all()
+    with pytest.raises(CanonicalError, match="hits do not follow"):
+        check_estimated(out, [])
+
+
 def test_a_bot_that_bought_armor_since_is_the_same_bot() -> None:
     rows = hurts((10, 1, 1, None, 60, 40), (20, 1, 1, None, 20, 20)).with_columns(
         pl.Series("dmg_armor", [0, 10]), pl.Series("armor_after", [0, 90])
@@ -125,6 +151,12 @@ def test_damage_stays_within_bounds(rows: list[tuple[int, int | None]], damage: 
     )
     assert out["damage"].to_list() == damage
     assert (out["damage"] <= out["dmg_health"] + 1).all()
+
+
+def test_a_health_above_full_marks_the_next_hit_as_estimated() -> None:
+    out = capped_damage(hurts((10, 1, 1, 6, 10, 150), (20, 1, 1, 6, 130, None)))
+    assert out["damage"].to_list() == [0, 100]
+    assert out["estimated"].to_list() == [False, True]
 
 
 def missing(count: int) -> pl.DataFrame:

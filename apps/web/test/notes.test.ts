@@ -15,6 +15,17 @@ describe("demoNote", () => {
     });
   });
 
+  it("reads estimated damage as approximate, not as missing", () => {
+    expect(demoNote("damage: 3 hits estimated (health before the hit unknown)")).toEqual({
+      kind: "estimated",
+      count: 3,
+    });
+    expect(demoNote("damage: something new")).toEqual({
+      kind: "other",
+      text: "damage: something new",
+    });
+  });
+
   it("reads what the demo lacks", () => {
     expect(demoNote("bomb: no bomb event")).toEqual({ kind: "bomb" });
     expect(demoNote("damage: no player_hurt event")).toEqual({ kind: "damage" });

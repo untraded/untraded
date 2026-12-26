@@ -714,6 +714,7 @@
       "shots": "Shots are missing from the demo: accuracy is not calculated.",
       "disconnections": "{count, plural, one {# disconnection, which the game records as a death, is not counted as a death.} other {# disconnections, which the game records as deaths, are not counted as deaths.}}",
       "bots": "{count, plural, one {# kill on a bot counts for the killer, with no death for anyone.} other {# kills on bots count for the killer, with no death for anyone.}}",
+      "estimated": "{count, plural, one {# hit has approximate damage: the demo does not show exactly how much health the target had left.} other {# hits have approximate damage: the demo does not show exactly how much health the targets had left.}}",
       "surrender": "The {loser} side surrendered during the freeze time after round {after}: the next round was not played, and the official score counts it for the {winner} side."
     },
     "teamScore": "Score:",
