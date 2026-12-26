@@ -267,11 +267,11 @@ describe.skipIf(!pool)("PgStore", () => {
     describe("found by another followed player too", () => {
       const other = { steamId: "76561198000000002", name: "p2", authCode: "CCCC-22222-DDDD" };
       /** The other player's chain reaches the match. */
-      const reach = async () => {
+      const reach = async (checkPlayer = false) => {
         await s.addSource({ ...other, shareCode: "CSGO-x" });
         const theirs = (await s.sources()).find((one) => one.steamId === other.steamId);
         if (!theirs) throw new Error("no source");
-        return s.joinMatch(theirs, "CSGO-theirs", found().matchId);
+        return s.joinMatch(theirs, "CSGO-theirs", found().matchId, checkPlayer);
       };
       const withdraw = (steamId: string) =>
         s.recordConsent(steamId, { textVersion: "1", analysis: false, researchCorpus: false });
@@ -325,7 +325,7 @@ describe.skipIf(!pool)("PgStore", () => {
           checkPlayer: false,
         });
         expect(await owner()).toBe(other.steamId);
-        expect(await followers()).toBe(0);
+        expect(await followers()).toBe(what === "pauses" ? 1 : 0);
         expect(await s.demoAnswered(theirs, found(LINK))).toBe("queued");
       });
 
@@ -370,6 +370,36 @@ describe.skipIf(!pool)("PgStore", () => {
         }
         expect((await s.sources()).map((one) => one.knownShareCode)).toContain("CSGO-x");
         expect(await followers()).toBe(0);
+      });
+
+      it("comes back to a player who paused when the other leaves in turn", async () => {
+        await waiting();
+        await db.query("UPDATE ingest_source SET enabled = false");
+        await reach();
+        expect(await s.settleDemos()).toBe(0);
+        expect(await owner()).toBe(other.steamId);
+        await db.query("UPDATE ingest_source SET enabled = true");
+        await withdraw(other.steamId);
+        expect(await s.settleDemos()).toBe(0);
+        expect(await due()).toMatchObject({ steamId: player.steamId, shareCode: "CSGO-b" });
+        expect(await followers()).toBe(0);
+      });
+
+      it("stays to be checked for a player who gave its code themselves", async () => {
+        await waiting();
+        await reach(true);
+        await withdraw(player.steamId);
+        await s.settleDemos();
+        expect(await due()).toMatchObject({ steamId: other.steamId, checkPlayer: true });
+      });
+
+      it("stays the first one's when only its request is gone", async () => {
+        await waiting(found(LINK));
+        await reach();
+        await db.query("DELETE FROM demo_request"); // `untraded-worker retry-failed`
+        expect(await s.settleDemos()).toBe(0);
+        expect(await owner()).toBe(player.steamId);
+        expect(await followers()).toBe(1);
       });
 
       it("does not hold up the other's chain while its demo is analysed", async () => {

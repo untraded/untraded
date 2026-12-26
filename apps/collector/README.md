@@ -47,6 +47,9 @@ Matches already `unavailable` before that migration are not asked for again.
 - `demo_request` holds what it takes: the match's share code, encrypted like the authentication
   codes, the number of asks and the next date. The row goes as soon as the match is settled
   (downloaded, failed or given up), and with the player's source or account.
+- `match_follower` holds the other followed players whose chain reached the match before it was
+  analysed, each with their own copy of the code, encrypted too. When the player who brought it
+  pauses, withdraws or leaves, the match goes to one of them, and is asked for in their name.
 - Before anything is written, the source must still be followed and the player's consent not
   withdrawn. A withdrawal ends the requests at the next round; a pause suspends them, and they
   end 72 hours after the match was found.
@@ -103,10 +106,12 @@ Steam", above): restart it to try the new token at once.
 
 ### Matches already known, failures
 
-A match another followed player already brought is not asked again. A failure on a match keeps
-the known code before it, so the next round retries it. A broken chain (412: code older than a
-month, 403: wrong authentication code) is recorded in `ingest_source.last_error`, with its reason
-(`403: invalid auth code (steamidkey)`): the API gives the site the code alone.
+A match another followed player already brought is not asked again, unless it was given up and that
+player is no longer followed. One another service holds at that moment waits for the next round. A
+failure on a match keeps the known code before it, so the next round retries it. A broken chain
+(412: code older than a month, 403: wrong authentication code) is recorded in
+`ingest_source.last_error`, with its reason (`403: invalid auth code (steamidkey)`): the API gives
+the site the code alone.
 
 A player whose stored code `UNTRADED_SECRET_KEY` does not open (the key changed, or the row is
 damaged) is skipped, and the others go on. `last_error` is then `unreadable`, and the site asks them

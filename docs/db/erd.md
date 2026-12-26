@@ -247,6 +247,7 @@ erDiagram
         uuid match_id FK
         uuid source_id FK
         bytea sealed_code "encrypted by the application"
+        boolean check_player "the player must be in it"
         timestamptz found_at
     }
     match_source {

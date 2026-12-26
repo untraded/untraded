@@ -166,6 +166,31 @@ def test_a_dead_link_goes_back_to_the_collector(
     assert db.execute("SELECT count(*) FROM job").fetchone() == (0,)
 
 
+def test_a_dead_link_goes_to_another_player_who_waits_for_the_match(
+    db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    """The one who brought it was removed while the link was tried: their request went."""
+    match_id = _match(db)
+    _request(db, match_id, hours_ago=1, asks=2)
+    db.execute(
+        """
+        WITH u AS (INSERT INTO app_user (steam_id, display_name) VALUES (2, 'q') RETURNING id),
+             s AS (INSERT INTO ingest_source (user_id, kind) SELECT id, 'valve_bot' FROM u
+                   RETURNING id)
+        INSERT INTO match_follower (match_id, source_id, sealed_code) SELECT %s, id, 'y' FROM s
+        """,
+        (match_id,),
+    )
+    db.execute(
+        "DELETE FROM ingest_source s USING app_user u WHERE u.id = s.user_id AND steam_id = 1"
+    )
+    DownloadJob(LocalStore(tmp_path), FakeFetch(content=None))(db, _job(match_id))
+    assert _row(db, match_id) == ("pending", None, None)
+    [wait] = _next_ask(db, match_id)
+    assert dt.timedelta(minutes=9) < wait <= dt.timedelta(minutes=10, seconds=5)
+    assert db.execute("SELECT sealed_code FROM demo_request").fetchone() == (b"y",)
+
+
 def test_a_dead_link_is_final_after_48_hours(db: psycopg.Connection[Any], tmp_path: Path) -> None:
     match_id = _match(db)
     _request(db, match_id, hours_ago=48, asks=9)

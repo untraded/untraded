@@ -74,8 +74,16 @@ class FakeStore implements Store {
   }
   /** Matches another service holds. */
   busy = new Set<string>();
-  async joinMatch(source: Source, shareCode: string, id: string): Promise<Joined> {
+  /** The codes players gave themselves, among the matches joined. */
+  toCheck: string[] = [];
+  async joinMatch(
+    source: Source,
+    shareCode: string,
+    id: string,
+    checkPlayer = false,
+  ): Promise<Joined> {
     if (this.busy.has(id)) return "busy";
+    if (checkPlayer) this.toCheck.push(id);
     if (!this.known.has(id)) return "unknown";
     source.knownShareCode = shareCode;
     return "joined";
@@ -210,6 +218,20 @@ describe("collect", () => {
     store.busy.clear();
     await collect(deps, limits(20));
     expect(store.recorded.map((m) => m.matchId)).toEqual([1, 3].map(matchId));
+  });
+
+  it("has a new player wait for the match of their code that a friend brought", async () => {
+    const { source, store, deps } = setup({ chain: [0, 1], newPlayer: true });
+    store.known.add(matchId(0));
+    store.busy.add(matchId(0));
+    await collect(deps, limits(20));
+    expect(store.recorded).toEqual([]); // the chain would leave it behind
+    expect(source.knownShareCode).toBe(code(0));
+    expect(store.done).toEqual([]);
+    store.busy.clear();
+    await collect(deps, limits(20));
+    expect(store.toCheck).toEqual([matchId(0)]);
+    expect(store.recorded.map((m) => m.matchId)).toEqual([matchId(1)]);
   });
 
   it("does not hurry the next round after a failure at the limit", async () => {

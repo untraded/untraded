@@ -126,9 +126,15 @@ export interface Store {
    * For a match of the source's chain that is known already: moves the known share code past it,
    * and remembers that this player waits for it too, or takes it over when nobody does any more.
    * `unknown`: no such match, it is this source's to bring. `busy`: another service is at work on
-   * it, the next round will tell. Neither writes anything.
+   * it, the next round will tell. Neither writes anything. `checkPlayer`: the code is the one the
+   * player gave, not one of their chain.
    */
-  joinMatch(source: Source, shareCode: string, matchId: string): Promise<Joined>;
+  joinMatch(
+    source: Source,
+    shareCode: string,
+    matchId: string,
+    checkPlayer?: boolean,
+  ): Promise<Joined>;
   sourceDone(source: Source, error: string | undefined): Promise<void>;
 }
 
@@ -163,11 +169,18 @@ const CONSENTS = `NOT EXISTS (SELECT 1 FROM consent_current c
 /** SQL: the bot follows the source `s` of the player `u`. */
 const FOLLOWED = `s.enabled AND u.deleted_at IS NULL AND ${CONSENTS}`;
 
-/** SQL: a player the bot follows waits for the match `m`, that another one's chain brought. */
-const FOLLOWED_BY_ANOTHER = `EXISTS (SELECT 1 FROM match_follower f
+/**
+ * SQL: the player who brought the match `m` is no longer followed, and one who is waits for it too.
+ */
+const TO_HAND_OVER = `EXISTS (SELECT 1 FROM match_follower f
                               JOIN ingest_source s ON s.id = f.source_id
                               JOIN app_user u ON u.id = s.user_id
-                              WHERE f.match_id = m.id AND ${FOLLOWED})`;
+                              WHERE f.match_id = m.id AND ${FOLLOWED})
+                      AND NOT EXISTS (SELECT 1 FROM match_source ms
+                                      JOIN ingest_source s ON s.id = ms.source_id
+                                      JOIN app_user u ON u.id = s.user_id
+                                      WHERE ms.match_id = m.id AND ms.kind = 'valve_bot'
+                                        AND ${FOLLOWED})`;
 
 const WITHDREW =
   "this player withdrew their consent: record that they agree again first (consent --text-version)";
@@ -479,11 +492,7 @@ export class PgStore implements Store {
     await this.pool.query(
       `SELECT hand_over_match(o.id) FROM (
          SELECT m.id FROM match m
-         WHERE m.status IN ('pending', 'downloading') AND ${FOLLOWED_BY_ANOTHER}
-           AND NOT EXISTS (SELECT 1 FROM demo_request r
-                           JOIN ingest_source s ON s.id = r.source_id
-                           JOIN app_user u ON u.id = s.user_id
-                           WHERE r.match_id = m.id AND ${FOLLOWED})
+         WHERE m.status IN ('pending', 'downloading') AND ${TO_HAND_OVER}
          ORDER BY m.id FOR UPDATE OF m SKIP LOCKED) o`,
     );
     // The request's last date is 48 hours after the match was found (`next_demo_ask`); a day more
@@ -507,7 +516,7 @@ export class PgStore implements Store {
          AND NOT EXISTS (SELECT 1 FROM match_source ms
                          WHERE ms.match_id = m.id AND ms.kind <> 'valve_bot')
          AND NOT EXISTS (SELECT 1 FROM demo_request r WHERE r.match_id = m.id)
-         AND NOT ${FOLLOWED_BY_ANOTHER}`,
+         AND NOT (${TO_HAND_OVER})`,
       [NO_DEMO],
     );
     return rowCount ?? 0;
@@ -580,9 +589,14 @@ export class PgStore implements Store {
     });
   }
 
-  async joinMatch(source: Source, shareCode: string, matchId: string): Promise<Joined> {
+  async joinMatch(
+    source: Source,
+    shareCode: string,
+    matchId: string,
+    checkPlayer = false,
+  ): Promise<Joined> {
     // Still on its way, or given up although its player is no longer followed: the demo may be
-    // there, nobody asked to the end. Not when there was one: the worker refused the match.
+    // there, and nobody asked to the end perhaps. Not when there was one: the worker refused it.
     const read = `SELECT m.id, m.status IN ('pending', 'downloading', 'parsing') AS waits,
                          m.status = 'parsing' AS parsing,
                          m.status = 'unavailable' AND m.demo_key IS NULL AND NOT EXISTS (
@@ -605,11 +619,11 @@ export class PgStore implements Store {
       await this.setKnownCode(client, source, shareCode);
       if (match.waits || match.dropped) {
         await client.query(
-          `INSERT INTO match_follower (match_id, source_id, sealed_code)
-           SELECT $1, $2, $3
+          `INSERT INTO match_follower (match_id, source_id, sealed_code, check_player)
+           SELECT $1, $2, $3, $4
            WHERE NOT EXISTS (SELECT 1 FROM match_source WHERE match_id = $1 AND source_id = $2)
            ON CONFLICT (match_id, source_id) DO NOTHING`,
-          [match.id, source.id, encrypt(this.key, shareCode, match.id)],
+          [match.id, source.id, encrypt(this.key, shareCode, match.id), checkPlayer],
         );
       }
       if (match.dropped) {
