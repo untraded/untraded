@@ -3255,8 +3255,8 @@
       "title": "Ce qu'Untraded n'a pas",
       "board": "Le tableau de dessin et les heatmaps.",
       "opponents": "Les démos d'adversaires ou de pros : tu dois avoir joué le match (pour une équipe, trois de ses joueurs du même côté).",
-      "history": "Les anciens matchs de ton équipe : une équipe ne compte que ceux joués une fois trois de ses joueurs inscrits à son roster. Sur ton compte, tu peux envoyer les anciens matchs que tu as joués.",
-      "csgo": "Les démos de CS:GO : seules celles de CS2 passent.",
+      "history": "Les anciens matchs de ton équipe : une équipe ne compte que ceux joués une fois trois de ses joueurs inscrits à son roster. Un joueur peut lui partager les anciens matchs envoyés sur son compte, mais ils n'entrent pas dans ses stats.",
+      "csgo": "Les démos de CS:GO, et celles de CS2 en Compétitif ou en Wingman : elles sont refusées.",
       "share": "Le partage d'un match par un lien public."
     },
     "discord": "Ton équipe cherche une suite ? <link>Écris-nous sur Discord</link> : ta carte la plus jouée, et comment tu fais tes reviews.",

@@ -3255,8 +3255,8 @@
       "title": "What Untraded does not have",
       "board": "The drawing board and heatmaps.",
       "opponents": "Opponents' or pros' demos: you must have played the match (for a team, three of its players on the same side).",
-      "history": "Your team's old matches: a team only counts those played once three of its players are on its roster. On your own account, you can send the old ones you played.",
-      "csgo": "CS:GO demos: only those of CS2 are read.",
+      "history": "Your team's old matches: a team only counts those played once three of its players are on its roster. A player can share old matches sent on their own account with it, but they do not enter its stats.",
+      "csgo": "CS:GO demos, and CS2 demos from Competitive or Wingman: they are refused.",
       "share": "Sharing a match by a public link."
     },
     "discord": "Is your team looking for what comes next? <link>Write to us on Discord</link>: your most played map, and how you run your reviews.",

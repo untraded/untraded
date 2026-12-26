@@ -86,7 +86,7 @@ describe("/from-noesis", () => {
     // Rounds laid over the radar are among the team tools, before "What Untraded does not have".
     expect(page.indexOf(texts.have.overlay)).toBeGreaterThan(page.indexOf(texts.have.team));
     expect(page.indexOf(texts.have.overlay)).toBeLessThan(page.indexOf(texts.missing.title));
-    // Noesis is not sent its users' requests in its last week.
+    // No link to Noesis's own site.
     expect(page).not.toContain("noesis.gg");
     expect(await generateMetadata()).toEqual({
       title: texts.title,
