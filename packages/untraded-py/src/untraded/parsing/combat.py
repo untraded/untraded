@@ -4,13 +4,20 @@
 
 from __future__ import annotations
 
+import logging
+
 import polars as pl
 
 from untraded.parsing._context import Context, side, steamid
 from untraded.parsing.core import hitgroup
-from untraded.parsing.schema import BLIND, DAMAGE
+from untraded.parsing.schema import BLIND, DAMAGE, CanonicalError
 
 FULL_HEALTH = 100
+MAX_ESTIMATED_HITS = 5
+"""⚙ Hits per match whose damage may be estimated (see `capped_damage`). Beyond, the health of the
+victims is not understood and the match is refused. None in 37 matches (about 25,000 hits)."""
+
+log = logging.getLogger("untraded.parsing")
 
 
 def build_damage(ctx: Context) -> pl.DataFrame:
@@ -33,11 +40,32 @@ def build_damage(ctx: Context) -> pl.DataFrame:
         side("attacker_team_num").alias("attacker_side"),
         side("user_team_num").alias("victim_side"),
     )
-    return capped_damage(hurts).drop("order", "attacker_side", "victim_side")
+    damage = capped_damage(hurts)
+    check_estimated(damage, ctx.unavailable)
+    return damage.drop("order", "attacker_side", "victim_side", "estimated")
+
+
+def check_estimated(damage: pl.DataFrame, notes: list[str]) -> None:
+    """Counts the estimated hits in `notes` and logs them; refuses the match when there are more
+    than MAX_ESTIMATED_HITS."""
+    estimated = damage.filter("estimated")
+    if not estimated.height:
+        return
+    where = ", ".join(
+        f"round {number} tick {tick}"
+        for number, tick in estimated.head(MAX_ESTIMATED_HITS).select("round", "tick").iter_rows()
+    )
+    if estimated.height > MAX_ESTIMATED_HITS:
+        raise CanonicalError(
+            f"damage: {estimated.height} hits do not follow from the victim's health "
+            f"(at most {MAX_ESTIMATED_HITS}): {where}, ..."
+        )
+    log.warning("damage of %d hits estimated from dmg_health: %s", estimated.height, where)
+    notes.append(f"damage: {estimated.height} hits estimated (health before the hit unknown)")
 
 
 def capped_damage(hurts: pl.DataFrame) -> pl.DataFrame:
-    """Adds `damage` (the health the hit removed) and `is_team_damage`, sorted by tick.
+    """Adds `damage` (the health the hit removed), `estimated` and `is_team_damage`, sorted by tick.
 
     Health only goes down within a round and starts at 100, so the health before a hit is the
     health after the previous hit on the same victim in that round. The `health` prop at the
@@ -46,16 +74,35 @@ def capped_damage(hurts: pl.DataFrame) -> pl.DataFrame:
     while health drops by whole points, so it is often one point short (CS Demo Manager also
     counts the health lost). Without `health_after`, it falls back to `min(dmg_health, health
     before)`.
+
+    Bots nobody controls all have a null victim: `_bots` tells them apart, or the health of one
+    would be taken for the health of another.
+
+    A hit cannot remove more than `dmg_health` + 1. When the chain says it did, the health before
+    is wrong (a hit missing from the demo): the damage is then `dmg_health`, at most what a full
+    health allows, and the row is `estimated`.
     """
+    hurts = hurts.join(_bots(hurts), on="order", how="left")
     before = (
-        pl.col("health_after").shift(1).over("round", "victim", order_by=["tick", "order"])
-    ).fill_null(FULL_HEALTH)
+        pl.col("health_after")
+        .shift(1)
+        .over("round", "victim", "bot", order_by=["tick", "order"])
+        .fill_null(FULL_HEALTH)
+    )
+    lost = before - pl.col("health_after")
     return (
         hurts.with_columns(
-            pl.when(pl.col("health_after").is_not_null())
-            .then(before - pl.col("health_after"))
+            ((lost > pl.col("dmg_health") + 1) | (lost > FULL_HEALTH))
+            .fill_null(False)
+            .alias("estimated")
+        )
+        .with_columns(
+            pl.when("estimated")
+            .then(pl.min_horizontal("dmg_health", FULL_HEALTH - pl.col("health_after")))
+            .when(pl.col("health_after").is_not_null())
+            .then(lost)
             .otherwise(pl.min_horizontal("dmg_health", before))
-            .clip(0)
+            .clip(0, FULL_HEALTH)
             .alias("damage")
         )
         .with_columns(
@@ -68,7 +115,51 @@ def capped_damage(hurts: pl.DataFrame) -> pl.DataFrame:
             pl.lit(None, pl.Int32).alias("grenade_id"),
         )
         .sort("tick", "order")
+        .drop("bot")
     )
+
+
+def _bots(hurts: pl.DataFrame) -> pl.DataFrame:
+    """Numbers the bots of each round behind the hits without a victim: `order`, `bot`.
+
+    The event names no bot (no steamid, name, side or entity), but a hit fits only some of them:
+
+    - health before - `health_after` is `dmg_health` or one more (or less, when the hit kills);
+    - armor before - `armor_after` is `dmg_armor`, exactly (unless armor was bought since).
+
+    The most recently hit bot that fits both is taken, else a bot not hit yet, else one that fits
+    by its health alone. Two bots that a killing hit both fits cannot be told apart.
+    """
+    found: list[tuple[int, int]] = []
+    rounds: dict[int, dict[int, tuple[int, int | None]]] = {}
+    """By round: bot -> health and armor left, the last one hit at the end."""
+    nameless = hurts.filter(pl.col("victim").is_null()).sort("tick", "order")
+    for order, number, dealt, after, dealt_armor, armor in nameless.select(
+        "order", "round", "dmg_health", "health_after", "dmg_armor", "armor_after"
+    ).iter_rows():
+        bots = rounds.setdefault(number, {})
+        fitting = [b for b in reversed(bots) if _fits(bots[b][0], dealt, after)]
+        worn = None if armor is None or dealt_armor is None else armor + dealt_armor
+        same = [b for b in fitting if bots[b][1] == worn]
+        if same:
+            bot = same[0]
+        elif fitting and not _fits(FULL_HEALTH, dealt, after):
+            bot = fitting[0]
+        else:
+            bot = len(bots)
+        left, _ = bots.pop(bot, (FULL_HEALTH, None))
+        bots[bot] = (left if after is None else after, armor)
+        found.append((order, bot))
+    return pl.DataFrame(
+        found, schema={"order": hurts.schema["order"], "bot": pl.Int32}, orient="row"
+    )
+
+
+def _fits(before: int, dealt: int | None, after: int | None) -> bool:
+    if dealt is None or after is None:
+        return before > 0
+    lost = before - after
+    return before > 0 and lost <= dealt + 1 and (after <= 0 or lost >= dealt)
 
 
 def build_blind(ctx: Context) -> pl.DataFrame:

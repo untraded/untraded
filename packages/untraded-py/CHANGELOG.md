@@ -19,6 +19,7 @@
 - **Zones** (`untraded.zones`, version 1.0.0): the game's place names grouped into lanes (A, mid, B, spawn) and bomb sites, for Ancient, Anubis, Cache, Dust2, Inferno, Mirage and Nuke.
 - New team metric `team.take_t`: the T rounds by the site taken (the first second 2 living Ts stand in a site's zone, or the plant), before or after 40 s, and with a T smoke on the way. Parameters `team.take_min_players`, `team.take_early_s`, `team.take_utility_before_s`, `team.take_utility_after_s`.
 - Fixtures: the weapon in hand of `player_tick` is made generic too, so a knife's name no longer shows in an extract (#105).
+- Damage to bots nobody controls: with two of them hit in one round, the health of one was taken for the other's, and `parse_demo` refused the match (`capped damage outside 0-100 or above dmg_health + 1`) or counted the wrong damage. They are now told apart by the health and armor they had left. Any other hit whose damage exceeds what the event reports is estimated from `dmg_health` and counted in `match.unavailable`, up to 5 per match; beyond, the match is still refused.
 
 ## 0.1.0 (2026-10-20)
 

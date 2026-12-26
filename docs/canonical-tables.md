@@ -101,9 +101,13 @@ Sources were checked on Premier, FACEIT, LAN and online tournament demos (spikes
 | `weapon`, `hitgroup` | String, Int8 | event | HE and fire damage, later aim metrics |
 | `dmg_health`, `dmg_armor` | Int16 | event (raw) | |
 | `health_after`, `armor_after` | Int16 | event | |
-| `damage` | Int16 | **capped**: the health the hit removed, `health before − health_after`. The health before is the `health_after` of the previous hit on that victim in the round, or 100: health only goes down within a round, and the `health` prop at the event tick is already updated for about a third of the hits. `dmg_health` is rounded down, so health often drops by one more point than it says; CS Demo Manager also counts the health lost. Without `health_after`: `min(dmg_health, health before)` | ADR (metrics-v1 § 0) |
+| `damage` | Int16 | **capped**: the health the hit removed, `health before − health_after`. The health before is the `health_after` of the previous hit on that victim in the round, or 100: health only goes down within a round, and the `health` prop at the event tick is already updated for about a third of the hits. `dmg_health` is rounded down, so health often drops by one more point than it says; CS Demo Manager also counts the health lost. Without `health_after`: `min(dmg_health, health before)`. See below for bots and estimated hits | ADR (metrics-v1 § 0) |
 | `is_team_damage` | Boolean | sides at the tick | team damage |
 | `grenade_id` | Int32? | the attacker's grenade of the damage's kind (HE, fire, impact) whose throw-to-end window (+1 s) holds the hit | fire ownership check (demoparser2 #317) |
+
+**Bots nobody controls** all have a null `victim`, so the health before a hit cannot be looked up by victim. They are told apart by the hits themselves: the health and the armor a bot had left must fit `dmg_health`, `health_after`, `dmg_armor` and `armor_after`. Two bots that a killing hit both fits cannot be told apart.
+
+**Estimated hits**: a hit cannot remove more than `dmg_health` + 1. When the health before says it did (a hit missing from the demo), it is wrong: `damage` is then `dmg_health`, at most `100 − health_after`. These hits are logged and counted in `match.unavailable`; more than 5 in a match refuse it. There were none in 37 matches (about 25,000 hits).
 
 ### `shot` — one row per `weapon_fire`
 
