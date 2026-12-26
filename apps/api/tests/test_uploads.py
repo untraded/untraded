@@ -115,8 +115,9 @@ def test_what_is_refused_before_it_is_kept(
     assert (
         me.post("/uploads", params={**PARAMS, "mode": "premier"}, content=ZSTD).status_code == 422
     )
-    future = {**PARAMS, "played_at": "2099-01-01T00:00:00Z"}
-    assert me.post("/uploads", params=future, content=ZSTD[:100]).status_code == 422
+    for date in ("2099-01-01T00:00:00Z", "2023-03-21T23:59:59Z", "0001-01-01T00:00:00+14:00"):
+        refused = me.post("/uploads", params={**PARAMS, "played_at": date}, content=ZSTD[:100])
+        assert (refused.status_code, refused.json()["detail"]) == (422, {"field": "played_at"})
     assert files(settings) == []
     assert db.execute("SELECT count(*) FROM match").fetchone() == (0,)
 

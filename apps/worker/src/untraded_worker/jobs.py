@@ -262,7 +262,16 @@ class ParseJob:
         A team chooses the date and mode of what it sends, and they bind only the team: when the
         match came from teams alone and a player's own source (or the collector) brings it too,
         the match takes that source's date and mode. Its players' sessions and the other teams'
-        roster rule then rest on them, not on a team's choice."""
+        roster rule then rest on them, not on a team's choice.
+
+        Valve dates the matches the collector finds: its date replaces any sender's, a player's
+        too, and the sessions the match leaves are computed again (`sessions.move_match`)."""
+        dated = conn.execute(
+            "SELECT m.played_at FROM match m WHERE m.id = %s AND m.played_at IS NOT NULL "
+            "AND EXISTS (SELECT 1 FROM match_source ms WHERE ms.match_id = m.id "
+            "AND ms.kind = 'valve_bot' AND ms.rejected IS NULL)",
+            (duplicate,),
+        ).fetchone()
         conn.execute(
             f"""
             UPDATE match k
@@ -286,11 +295,14 @@ class ParseJob:
             "UPDATE match_source SET match_id = %s WHERE match_id = %s", (known, duplicate)
         )
         conn.execute("DELETE FROM match WHERE id = %s", (duplicate,))
-        load.refresh_access(conn, known)
+        moved = dated is not None and sessions.move_match(conn, known, dated[0])
+        if not moved:
+            load.refresh_access(conn, known)
         # A match can stop counting for a player here (a consent withdrawn just before): once it
         # is out of their list, nothing else would look at their sessions.
         sessions.withdraw_sessions(conn, known)
-        sessions.queue_sessions(conn, known)
+        if not moved:
+            sessions.queue_sessions(conn, known)
         team_discord.queue_posts(conn, known)
         self._drop_demo(conn, duplicate_demo)
 
