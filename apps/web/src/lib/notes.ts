@@ -8,7 +8,7 @@
  * does not know yet (shown as written). */
 export type DemoNote =
   | { kind: "bomb" | "damage" | "blind" | "kills" | "grenades" | "shots" }
-  | { kind: "disconnections" | "bots"; count: number }
+  | { kind: "disconnections" | "bots" | "estimated"; count: number }
   /** A side surrendered in the freeze time after round `after`: one more round, not played,
    * counts for `winner` in the official score. */
   | { kind: "surrender"; after: number; winner: "CT" | "T" }
@@ -16,7 +16,7 @@ export type DemoNote =
 
 const MISSING: [RegExp, DemoNote["kind"]][] = [
   [/^bomb: /, "bomb"],
-  [/^damage: /, "damage"],
+  [/^damage: no player_hurt/, "damage"],
   [/^blind: /, "blind"],
   [/^kill: no player_death/, "kills"],
   [/^grenade: /, "grenades"],
@@ -36,6 +36,8 @@ export function demoNote(note: string): DemoNote {
     const kind = counted[2] === "kills of bots" ? "bots" : "disconnections";
     return { kind, count: Number(counted[1]) };
   }
+  const estimated = /^damage: (\d+) hits estimated/.exec(note);
+  if (estimated) return { kind: "estimated", count: Number(estimated[1]) };
   for (const [pattern, kind] of MISSING) {
     if (pattern.test(note)) return { kind } as DemoNote;
   }
