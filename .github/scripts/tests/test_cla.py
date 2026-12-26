@@ -8,7 +8,10 @@ import base64
 import importlib.util
 import json
 import re
+from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from threading import Thread
 from typing import Any
 
 import pytest
@@ -27,6 +30,11 @@ BOB = {"id": 22, "login": "bob"}
 HEAD = "a" * 40
 
 
+@pytest.fixture(autouse=True)
+def _no_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("time.sleep", lambda _: None)
+
+
 def commit(author: Any, message: str = "fix", sha: str = HEAD) -> dict[str, Any]:
     return {"sha": sha, "author": author, "commit": {"message": message}}
 
@@ -43,7 +51,14 @@ class GitHub:
             "head": {"sha": HEAD},
             "commits": len(commits),
         }
-        self.comments: list[dict[str, Any]] = []
+        self.others: list[GitHub] = []
+        """Other pull requests, at the same commit."""
+        self.comments: list[dict[str, Any]] = [
+            {"id": 0, "user": None, "body": "from a deleted account"},
+            {"id": 1, "user": ANN, "body": f"{cla.MARKER} not ours"},
+        ]
+        self.meanwhile: Callable[[], None] | None = None
+        """Happens just before a status is written."""
         self.statuses: list[tuple[str, str]] = []
         self.file: dict[str, Any] | None = {"signedContributors": []}
         self.version = 0
@@ -57,19 +72,25 @@ class GitHub:
         if method != "GET":
             self.writes.append(f"{method} {path}")
         route = path.removeprefix("/repos/o/r").split("?")[0]
+        for other in self.others:
+            if f"/{other.pull['number']}" in route:
+                return other(method, path, body)
         first = "page=" not in path or path.endswith("&page=1")
         if route == "/pulls":
-            return [self.pull] if first and self.pull["state"] == "open" else []
-        if route == "/pulls/7":
+            pulls = [hub.pull for hub in (self, *self.others) if hub.pull["state"] == "open"]
+            # The list does not count the commits.
+            return [{k: v for k, v in p.items() if k != "commits"} for p in pulls if first]
+        number = self.pull["number"]
+        if route == f"/pulls/{number}":
             return self.pull
-        if route == "/pulls/7/commits":
+        if route == f"/pulls/{number}/commits":
             page = int(path.rsplit("=", 1)[1])
             return self.commits[100 * (page - 1) : 100 * page]
         if route == "/commits":
             return [{"sha": "c1a"}]
         if route == f"/contents/{cla.SIGNATURES}":
             return self._file(method, body)
-        if route == "/issues/7/comments":
+        if route == f"/issues/{number}/comments":
             if method == "GET":
                 return self.comments if first else []
             self.comments.append(
@@ -82,6 +103,9 @@ class GitHub:
         assert route == f"/statuses/{HEAD}"
         assert body["context"] == "cla"
         assert len(body["description"]) <= 140  # GitHub's limit
+        if self.meanwhile:
+            then, self.meanwhile = self.meanwhile, None
+            then()
         self.statuses.append((body["state"], body["description"]))
         return None
 
@@ -97,7 +121,7 @@ class GitHub:
             self.version += 1
             assert self.file is not None
             self.file["signedContributors"].append({"id": 1000 + self.version})
-            raise cla.ApiError(409, method, "")
+            raise cla.ApiError(409 if self.conflicts % 2 else 422, method, "")
         assert body.get("sha") == (None if self.file is None else f"v{self.version}")
         self.version += 1
         self.file = json.loads(base64.b64decode(body["content"]))
@@ -108,16 +132,29 @@ class GitHub:
         return [] if self.file is None else [s["id"] for s in self.file["signedContributors"]]
 
     @property
+    def ours(self) -> list[str]:
+        return [c["body"] for c in self.comments[2:]]
+
+    @property
     def state(self) -> str:
         return self.statuses[-1][0]
 
     def after_ci(self, sha: str = HEAD) -> None:
         cla.after_ci(cla.Cla(self, "o/r"), {"workflow_run": {"head_sha": sha}})
 
-    def says(self, user: dict[str, Any], body: str, *, issue: bool = False) -> None:
+    def says(
+        self, user: dict[str, Any], body: str, *, issue: bool = False, role: str = "NONE"
+    ) -> None:
         event = {
-            "issue": {"number": 7} | ({} if issue else {"pull_request": {}}),
-            "comment": {"id": 5, "user": user, "body": body, "created_at": "2026-12-27T10:00:00Z"},
+            "issue": {"number": 7, "user": self.pull["user"]}
+            | ({} if issue else {"pull_request": {}}),
+            "comment": {
+                "id": 5,
+                "user": user,
+                "body": body,
+                "created_at": "2026-12-27T10:00:00Z",
+                "author_association": role,
+            },
             "repository": {"id": 99},
         }
         cla.after_comment(cla.Cla(self, "o/r"), event)
@@ -128,9 +165,9 @@ def test_a_first_contributor_is_asked_once_then_signs() -> None:
     hub.after_ci()
     hub.after_ci()
     assert hub.state == "failure"
-    assert len(hub.comments) == 1
-    assert "`ann`" in hub.comments[0]["body"]
-    assert cla.PHRASE in hub.comments[0]["body"]
+    assert len(hub.ours) == 1
+    assert "`ann`" in hub.ours[0]
+    assert cla.PHRASE in hub.ours[0]
 
     hub.says(ANN, f"{cla.PHRASE}\r\n")
     assert hub.state == "success"
@@ -147,8 +184,8 @@ def test_a_first_contributor_is_asked_once_then_signs() -> None:
             }
         ]
     }
-    assert len(hub.comments) == 1
-    assert "has signed" in hub.comments[0]["body"]
+    assert len(hub.ours) == 1
+    assert "has signed" in hub.ours[0]
 
     hub.says(ANN, cla.PHRASE)
     assert hub.signed == [11]
@@ -159,7 +196,7 @@ def test_the_maintainers_and_dependabot_sign_nothing_and_get_no_comment() -> Non
         hub = GitHub(who, commit(who))
         hub.after_ci()
         assert hub.state == "success"
-        assert hub.comments == []
+        assert hub.ours == []
 
 
 def test_a_signature_of_the_former_action_holds() -> None:
@@ -173,8 +210,8 @@ def test_everyone_signs_for_themselves() -> None:
     hub = GitHub(ANN, commit(ANN, sha="b" * 40), commit(BOB))
     hub.says(ANN, cla.PHRASE)
     assert hub.state == "failure"
-    assert "`bob`" in hub.comments[0]["body"]
-    assert "`ann`" not in hub.comments[0]["body"]
+    assert "`bob`" in hub.ours[0]
+    assert "`ann`" not in hub.ours[0]
     hub.says({"id": 33, "login": "passer-by"}, cla.PHRASE)
     assert hub.signed == [11]
     hub.says(BOB, cla.PHRASE)
@@ -185,7 +222,7 @@ def test_a_commit_in_a_maintainers_name_does_not_exempt_who_opened_it() -> None:
     hub = GitHub(ANN, commit(MAINTAINER))
     hub.after_ci()
     assert hub.state == "failure"
-    assert "`ann`" in hub.comments[0]["body"]
+    assert "`ann`" in hub.ours[0]
 
 
 def test_co_authors_sign_too() -> None:
@@ -194,15 +231,28 @@ def test_co_authors_sign_too() -> None:
     hub.file = {"signedContributors": [{"id": 11}]}
     hub.after_ci()
     assert hub.state == "failure"
-    assert "`bob`" in hub.comments[0]["body"]
+    assert "`bob`" in hub.ours[0]
     hub.says(BOB, cla.PHRASE)
     assert hub.state == "success"
 
     hub.commits = [commit(ANN, "x\n\nco-authored-by: @everyone <someone@example.org>")]
     hub.after_ci()
     assert hub.state == "failure"
-    assert "everyone" not in hub.comments[0]["body"]
-    assert "example.org" not in hub.comments[0]["body"]
+    assert "@everyone" not in hub.ours[0]
+    assert "example.org" not in hub.ours[0]
+
+    for line in ("Co-authored-by: Bob", "  Co-authored-by: Bob <bob@example.org>"):
+        hub = GitHub(MAINTAINER, commit(MAINTAINER, f"x\n\n{line}"))
+        hub.after_ci()
+        assert hub.state == "failure"
+
+
+def test_a_co_authors_line_does_not_rename_an_account() -> None:
+    line = "x\n\nCo-authored-by: Ann <11+someone-else@users.noreply.github.com>"
+    hub = GitHub(ANN, commit(ANN, line))
+    hub.after_ci()
+    assert "`ann`" in hub.ours[0]
+    assert "someone-else" not in hub.ours[0]
 
 
 def test_a_commit_without_an_account_is_not_green() -> None:
@@ -211,7 +261,7 @@ def test_a_commit_without_an_account_is_not_green() -> None:
         hub = GitHub(MAINTAINER, commit(author))
         hub.after_ci()
         assert hub.state == "failure"
-        assert HEAD[:8] in hub.comments[0]["body"]
+        assert HEAD[:8] in hub.ours[0]
 
 
 def test_only_the_exact_sentence_signs() -> None:
@@ -233,9 +283,39 @@ def test_a_comment_on_an_issue_or_a_closed_pull_request_does_nothing() -> None:
 
 def test_recheck_signs_nothing() -> None:
     hub = GitHub(ANN, commit(ANN))
-    hub.says(BOB, " recheck ")
+    hub.says(ANN, " recheck ")
     assert hub.state == "failure"
     assert hub.signed == []
+
+
+def test_only_the_opener_and_the_maintainers_ask_for_a_check() -> None:
+    hub = GitHub(ANN, commit(ANN))
+    hub.says(BOB, "recheck", role="CONTRIBUTOR")
+    assert hub.writes == []
+    hub.says(MAINTAINER, "recheck", role="MEMBER")
+    assert hub.state == "failure"
+
+
+def test_two_pull_requests_at_one_commit_share_its_status() -> None:
+    hub = GitHub(MAINTAINER, commit(MAINTAINER))
+    other = GitHub(ANN, commit(MAINTAINER))
+    other.pull["number"] = 8
+    hub.others = [other]
+    hub.after_ci()
+    assert hub.statuses == [("failure", "The CLA is not signed yet: see the comment")]
+    assert hub.ours == []
+    assert "`ann`" in other.ours[0]
+    other.pull["state"] = "closed"
+    hub.after_ci()
+    assert hub.state == "success"
+
+
+def test_a_signature_during_a_check_does_not_leave_it_red() -> None:
+    hub = GitHub(ANN, commit(ANN))
+    hub.meanwhile = lambda: hub.says(ANN, cla.PHRASE)
+    hub.after_ci()
+    assert [state for state, _ in hub.statuses] == ["success", "failure", "success"]
+    assert "has signed" in hub.ours[0]
 
 
 def test_two_signatures_at_once_are_both_kept() -> None:
@@ -268,6 +348,14 @@ def test_an_api_that_fails_is_not_green(where: str) -> None:
     assert hub.state == "error"
 
 
+def test_a_signature_that_could_not_be_kept_is_not_silent() -> None:
+    hub = GitHub(ANN, commit(ANN))
+    hub.fails = "/contents/"
+    with pytest.raises(cla.ApiError):
+        hub.says(ANN, cla.PHRASE)
+    assert hub.statuses == [("error", "The check failed: post your comment again, or `recheck`")]
+
+
 def test_a_damaged_file_of_signatures_is_not_green() -> None:
     hub = GitHub(ANN, commit(ANN))
     hub.file = {}
@@ -283,9 +371,9 @@ def test_commits_that_cannot_all_be_read_are_not_green() -> None:
     assert hub.state == "success"
 
     hub.pull["commits"] = 251
-    with pytest.raises(cla.IncompleteError):
-        hub.after_ci()
-    assert hub.state == "error"
+    hub.after_ci()
+    assert hub.state == "failure"
+    assert "past the 250th" in hub.ours[0]
 
     moved = GitHub(MAINTAINER, commit(MAINTAINER, sha="b" * 40))
     with pytest.raises(cla.IncompleteError):
@@ -311,3 +399,54 @@ def test_the_workflow_never_runs_what_a_pull_request_brings() -> None:
     assert not re.search(r"head_sha|head_ref|head\.|comment\.body[^,]*\}\}", code)
     assert code.count("ref: ${{ github.event.repository.default_branch }}") == 2
     assert code.count("persist-credentials: false") == 2
+
+
+def test_the_script_as_the_workflow_runs_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The real requests, to a server of ours."""
+    hub = GitHub(ANN, commit(ANN))
+    sent: list[str | None] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def answer(self) -> None:
+            sent.append(self.headers["Authorization"])
+            size = int(self.headers["Content-Length"] or 0)
+            body = json.loads(self.rfile.read(size)) if size else None
+            try:
+                status, answer = 200, hub(self.command, self.path, body)
+            except cla.ApiError as error:
+                status, answer = error.status, {"message": "no"}
+            data = json.dumps(answer).encode()
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        do_GET = do_POST = do_PUT = do_PATCH = answer  # noqa: N815
+
+        def log_message(self, *_: Any) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        event = tmp_path / "event.json"
+        event.write_text(json.dumps({"workflow_run": {"head_sha": HEAD}}), encoding="utf-8")
+        monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+        monkeypatch.setenv("GITHUB_API_URL", f"http://127.0.0.1:{server.server_port}")
+        monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+        monkeypatch.setenv("GITHUB_TOKEN", "t0ken")
+        hub.file = None  # GitHub answers 404 before the first signature
+        assert cla.main(["check"]) == 0
+        assert hub.state == "failure"
+        assert set(sent) == {"Bearer t0ken"}
+        assert capsys.readouterr().out == "checked #7\n"
+        hub.fails = "/comments"
+        with pytest.raises(cla.ApiError, match="503") as failed:
+            cla.main(["check"])
+        assert "t0ken" not in str(failed.value)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert cla.main([]) == 2

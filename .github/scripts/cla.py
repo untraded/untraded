@@ -19,6 +19,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
@@ -27,6 +28,9 @@ from typing import Any
 
 PHRASE = "I have read the CLA Document and I hereby sign the CLA"
 RECHECK = "recheck"
+MAINTAINERS = ("OWNER", "MEMBER", "COLLABORATOR")
+"""Who may ask for a check, besides whoever opened the pull request: each one costs requests, and
+GitHub allows the repository so many an hour."""
 CONTEXT = "cla"
 BRANCH = "cla-signatures"
 SIGNATURES = "signatures/v1/cla.json"
@@ -40,7 +44,8 @@ MAX_COMMITS = 250
 """GitHub lists no more commits of a pull request."""
 TRIES = 5
 
-CO_AUTHOR = re.compile(r"^co-authored-by:.*?<([^<>]*)>\s*$", re.IGNORECASE | re.MULTILINE)
+CO_AUTHOR = re.compile(r"^[ \t]*co-authored-by:(.*)$", re.IGNORECASE | re.MULTILINE)
+ADDRESS = re.compile(r"<([^<>]*)>\s*$")
 NOREPLY = re.compile(r"(\d+)\+([A-Za-z0-9-]+(?:\[bot\])?)@users\.noreply\.github\.com")
 
 Call = Callable[..., Any]
@@ -100,6 +105,7 @@ class Cla:
         someone without a GitHub account. Whoever opened the pull request is one of them: a
         commit's author is only what its email says."""
         people = {pull["user"]["id"]: pull["user"]["login"]}
+        co_authors: dict[int, str] = {}
         unknown: list[str] = []
         seen: list[str] = []
         for commit in pages(self.call, f"{self.repo}/pulls/{pull['number']}/commits"):
@@ -110,13 +116,18 @@ class Cla:
                 people[author["id"]] = author["login"]
             else:
                 unknown.append(sha[:8])
-            for email in CO_AUTHOR.findall(commit["commit"]["message"]):
-                if found := NOREPLY.fullmatch(email.strip()):
-                    people[int(found[1])] = found[2]
+            for co_author in CO_AUTHOR.findall(commit["commit"]["message"]):
+                address = ADDRESS.search(co_author)
+                if address and (found := NOREPLY.fullmatch(address[1].strip())):
+                    co_authors[int(found[1])] = found[2]
                 else:
                     unknown.append(sha[:8])
-        if pull["commits"] > MAX_COMMITS or pull["head"]["sha"] not in seen:
-            raise IncompleteError(f"over {MAX_COMMITS} commits, or pushed to in between")
+        if pull["commits"] > MAX_COMMITS:
+            unknown.append(f"the commits past the {MAX_COMMITS}th")
+        elif pull["head"]["sha"] not in seen:
+            raise IncompleteError("pushed to in between")
+        # The login of a co-author is what the message says: GitHub's own answer goes first.
+        people = co_authors | people
         return {i: n for i, n in people.items() if i not in EXEMPT}, list(dict.fromkeys(unknown))
 
     # The signatures
@@ -133,9 +144,6 @@ class Cla:
         if not isinstance(content.get("signedContributors"), list):
             raise ValueError(f"{SIGNATURES} is not a list of signatures")
         return content, found["sha"]
-
-    def signed(self) -> set[int]:
-        return {int(s["id"]) for s in self.signatures()[0]["signedContributors"]}
 
     def version(self) -> str:
         """The version of CLA.md signed: its last commit on the default branch."""
@@ -170,6 +178,7 @@ class Cla:
                 # Someone signed at the same moment: read the file again, then add to it.
                 if error.status not in (409, 422) or attempt == TRIES:
                     raise
+                time.sleep(attempt)
             else:
                 return
 
@@ -191,30 +200,54 @@ class Cla:
         """Writes our comment, or edits it; `only_edit`: leaves a pull request without one."""
         text = f"{MARKER}\n{text}"
         for old in pages(self.call, f"{self.repo}/issues/{number}/comments"):
-            if old["user"]["login"] == OURS and old["body"].startswith(MARKER):
+            # No user: an account deleted since.
+            if (old["user"] or {}).get("login") == OURS and old["body"].startswith(MARKER):
                 if old["body"] != text:
                     self.call("PATCH", f"{self.repo}/issues/comments/{old['id']}", {"body": text})
                 return
         if not only_edit:
             self.call("POST", f"{self.repo}/issues/{number}/comments", {"body": text})
 
-    def check(self, pull: dict[str, Any]) -> bool:
-        """Sets the status; returns whether everyone signed."""
-        sha, number = pull["head"]["sha"], pull["number"]
+    def check(self, sha: str) -> list[int]:
+        """Sets the status of a commit; returns the open pull requests it is the last one of. The
+        status is the commit's, not a pull request's: green once all of them are signed. Asked from
+        the list, as GitHub does not name the pull request of a fork after its CI."""
+        found = [
+            pull["number"]
+            for pull in pages(self.call, f"{self.repo}/pulls?state=open")
+            if pull["head"]["sha"] == sha
+        ]
+        if not found:
+            return []
         try:
-            people, unknown = self.contributors(pull)
-            signed = self.signed() if people else set()
-            missing = sorted(name for i, name in people.items() if i not in signed)
-            if not missing and not unknown:
-                self.comment(number, "Everyone here has signed the CLA. Thank you!", only_edit=True)
-                self.status(sha, "success", "Everyone has signed the CLA")
-                return True
-            self.status(sha, "failure", "The CLA is not signed yet: see the comment")
+            for _ in range(TRIES):
+                content, version = self.signatures()
+                signed = {int(s["id"]) for s in content["signedContributors"]}
+                green = [self.check_pull(number, signed) for number in found]  # a comment on each
+                if all(green):
+                    self.status(sha, "success", "Everyone has signed the CLA")
+                    break
+                self.status(sha, "failure", "The CLA is not signed yet: see the comment")
+                # Signed meanwhile: that signature's own check may have come before this red.
+                if self.signatures()[1] == version:
+                    break
+        except Exception:
+            self.failed(sha)
+            raise
+        return found
+
+    def check_pull(self, number: int, signed: set[int]) -> bool:
+        # Read one by one: the list does not give the number of commits.
+        people, unknown = self.contributors(self.call("GET", f"{self.repo}/pulls/{number}"))
+        missing = sorted(name for i, name in people.items() if i not in signed)
+        if missing or unknown:
             self.comment(number, self.request(missing, unknown), only_edit=False)
             return False
-        except Exception:
-            self.status(sha, "error", "The check failed: comment `recheck` to try again")
-            raise
+        self.comment(number, "Everyone here has signed the CLA. Thank you!", only_edit=True)
+        return True
+
+    def failed(self, sha: str) -> None:
+        self.status(sha, "error", "The check failed: post your comment again, or `recheck`")
 
     def request(self, missing: list[str], unknown: list[str]) -> str:
         parts = ["Thank you for this pull request!"]
@@ -223,48 +256,59 @@ class Cla:
                 f"Before we can merge it, {', '.join(f'`{name}`' for name in missing)} must sign "
                 f"our [Contributor License Agreement](https://github.com/{self.repository}/blob/"
                 "HEAD/CLA.md), once for all your pull requests. Read it, then post this comment, "
-                f"alone:\n\n```\n{PHRASE}\n```"
+                f"alone:\n\n```\n{PHRASE}\n```\n\nYour login, your account's number, the date and "
+                f"this pull request are kept in this repository, publicly (branch `{BRANCH}`)."
             )
         if unknown:
             parts.append(
                 f"We cannot tell which GitHub account is behind {', '.join(unknown)}: add the "
                 "commit's email to your account (Settings, Emails), or write the commit again with "
                 "an email of your account. A co-author needs their `users.noreply.github.com` "
-                "address, the one with a number."
+                "address, the one with a number. A `Co-authored-by` line that names a tool has to "
+                "go: only people sign."
             )
-        parts.append(f"To check again, comment `{RECHECK}`.")
+        parts.append(f"To check again, whoever opened this pull request comments `{RECHECK}`.")
         return "\n\n".join(parts)
 
 
 def after_ci(cla: Cla, event: dict[str, Any]) -> None:
-    """The open pull requests whose last commit the CI just ran on. Asked from the list: GitHub
-    does not name the pull request when it comes from a fork."""
-    sha = event["workflow_run"]["head_sha"]
-    found = [p for p in pages(cla.call, f"{cla.repo}/pulls?state=open") if p["head"]["sha"] == sha]
-    for listed in found:
-        pull = cla.call("GET", f"{cla.repo}/pulls/{listed['number']}")  # with its commit count
-        print(f"#{pull['number']}: {'signed' if cla.check(pull) else 'not signed'}")
-    if not found:
-        print("no open pull request at this commit: closed, or pushed to since")
+    report(cla.check(event["workflow_run"]["head_sha"]))
 
 
 def after_comment(cla: Cla, event: dict[str, Any]) -> None:
     """Records the signature of whoever wrote exactly `PHRASE`, for themselves, then checks."""
-    said = event["comment"]["body"].strip()
-    if "pull_request" not in event["issue"] or said not in (PHRASE, RECHECK):
+    issue, comment = event["issue"], event["comment"]
+    said = comment["body"].strip()
+    may_ask = (
+        comment["user"]["id"] == issue["user"]["id"] or comment["author_association"] in MAINTAINERS
+    )
+    if "pull_request" not in issue or not (said == PHRASE or (said == RECHECK and may_ask)):
         print("nothing to do")
         return
-    pull = cla.call("GET", f"{cla.repo}/pulls/{int(event['issue']['number'])}")
+    pull = cla.call("GET", f"{cla.repo}/pulls/{int(issue['number'])}")
     if pull["state"] != "open":
         print("not open")
         return
+    sha = pull["head"]["sha"]
     if said == PHRASE:
-        people, _ = cla.contributors(pull)
-        if event["comment"]["user"]["id"] in people:
-            cla.sign(event["comment"], pull, event["repository"]["id"])
-        else:
-            print("not asked to sign here: nothing recorded")
-    print(f"#{pull['number']}: {'signed' if cla.check(pull) else 'not signed'}")
+        try:
+            people, _ = cla.contributors(pull)
+            if comment["user"]["id"] in people:
+                cla.sign(comment, pull, event["repository"]["id"])
+            else:
+                print("not asked to sign here: nothing recorded")
+        except Exception:
+            cla.failed(sha)
+            raise
+    report(cla.check(sha))
+
+
+def report(checked: list[int]) -> None:
+    """Numbers only: a log line that a contributor chose could be a command to the runner."""
+    if checked:
+        print("checked", ", ".join(f"#{number}" for number in checked))
+    else:
+        print("no open pull request at this commit: closed, or pushed to since")
 
 
 def main(argv: list[str]) -> int:
