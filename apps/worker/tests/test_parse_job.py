@@ -503,6 +503,27 @@ def test_a_demo_sent_by_someone_who_did_not_play_is_not_analysed(
     assert _count(db, "match_player", match_id) == 0
 
 
+def test_a_sender_without_a_round_did_not_play(
+    db: psycopg.Connection[Any], tmp_path: Path, fake: FakeParser
+) -> None:
+    """A name the demo lists without a round (a coach on a team) is not a player of the match."""
+    rounds = pl.when(pl.col("steamid") == 1).then(0).otherwise(pl.col("rounds_on_team"))
+    listed = fake.canonical.player.with_columns(rounds.cast(pl.Int16).alias("rounds_on_team"))
+    coach = FakeParser(dataclasses.replace(fake.canonical, player=listed))
+    for sender, expected in ((1, ("unavailable", "not_a_player")), (2, ("ready", None))):
+        match_id = _match(db)
+        _sent_by(db, match_id, sender)
+        ParseJob(LocalStore(tmp_path / str(sender)), coach)(
+            db, queue.Job(1, "parse", {"match_id": str(match_id)}, 1, 5)
+        )
+        row = db.execute(
+            "SELECT m.status::text, ms.rejected FROM match m "
+            "JOIN match_source ms ON ms.match_id = m.id WHERE m.id = %s",
+            (match_id,),
+        ).fetchone()
+        assert row == expected
+
+
 def test_a_demo_sent_by_one_of_its_players_is_analysed(
     db: psycopg.Connection[Any], tmp_path: Path, fake: FakeParser
 ) -> None:

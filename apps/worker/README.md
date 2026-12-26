@@ -71,7 +71,7 @@ ratings. Both log and skip a match that fails.
   match counts for (`credit.py`: those who consent when Valve served it, otherwise only those who sent
   it, and its registered players whose consent covers it once FACEIT confirmed it). A demo already known by its sha256 is merged into its match. A demo of a mode we do not
   analyse (Competitive or Wingman, from Valve's share-code chain) makes the match `unavailable`
-  and its demo is deleted; so does a demo sent by a player who is not in the match, when nothing
+  and its demo is deleted; so does a demo sent by a player who played no round of the match, when nothing
   else brought it (`not_a_player`). `download` (`{"match_id": ..., "url": ...}`): resumable HTTP
   download (Valve drops connections), stored as received under `demos/{sha256}{suffix}`, then a
   `parse` job; a demo gone from the server (404, 410) makes the match `unavailable`.

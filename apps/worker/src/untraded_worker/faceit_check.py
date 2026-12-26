@@ -110,10 +110,12 @@ class Player:
 
 
 def counted(
-    enemy_kills: int, team_kills: int, self_deaths: int, deaths: int
+    enemy_kills: int, team_kills: int, self_deaths: int, deaths: int, bot_deaths: int = 0
 ) -> tuple[frozenset[int], frozenset[int]]:
     """The kills and deaths a scoreboard may show for a player: a team kill or a death of their own
-    (a suicide, a fall) may be taken off their kills, and a death of their own off their deaths."""
+    (a suicide, a fall) may be taken off their kills, and a death of their own off their deaths.
+    So may the deaths of the bots they took over (`kill.victim_bot`, which holds their Steam ID):
+    the game's scoreboard gives those to nobody."""
     kills = frozenset(
         k
         for k in (
@@ -123,7 +125,7 @@ def counted(
             enemy_kills - team_kills - self_deaths,
         )
     )
-    return kills, frozenset({deaths, deaths - self_deaths})
+    return kills, frozenset({deaths, deaths - self_deaths, deaths - bot_deaths})
 
 
 @dataclass(frozen=True)
@@ -295,7 +297,8 @@ SELECT mp.steam_id, mp.team, {ERASED},
                         AND NOT k.is_team_kill),
        count(*) FILTER (WHERE k.attacker = mp.steam_id AND k.is_team_kill),
        count(*) FILTER (WHERE k.victim = mp.steam_id AND (k.attacker IS NULL OR k.is_suicide)),
-       count(*) FILTER (WHERE k.victim = mp.steam_id)
+       count(*) FILTER (WHERE k.victim = mp.steam_id),
+       count(*) FILTER (WHERE k.victim = mp.steam_id AND k.victim_bot)
 FROM match_player mp
 JOIN player p ON p.steam_id = mp.steam_id
 LEFT JOIN kill k ON k.match_id = mp.match_id
@@ -419,7 +422,7 @@ class Checker:
         parsed = Parsed(
             map_name,
             score,
-            {r[0]: Player(r[1], *counted(r[3], r[4], r[5], r[6])) for r in rows},
+            {r[0]: Player(r[1], *counted(r[3], r[4], r[5], r[6], r[7])) for r in rows},
         )
         reason = compare(parsed, info, this)
         if reason is not None:

@@ -15,7 +15,7 @@ under `matches/{id}/`, loads the SQL tables, refreshes who sees the match, and m
 A demo already known by its sha256 (the same match brought by two players, ADR 0009) is not
 stored twice: the new match row is merged into the existing one. A demo of a mode we do not
 analyse (a Competitive or Wingman match in Valve's share-code chain) makes the match
-`unavailable` and its demo is deleted. So does a demo a player sent without playing in it, when
+`unavailable` and its demo is deleted. So does a demo a player sent without playing a round, when
 nothing else brought it (`not_a_player`), and a demo sent for a team where fewer than 3 players
 of its roster on the date of the match played on the same side (`not_enough_roster`).
 
@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import polars as pl
 import psycopg
 
 from untraded.demofile import CorruptDemoError, NotADemoError, demo_suffix, digest
@@ -232,10 +233,11 @@ class ParseJob:
     def _refuse_senders(
         self, conn: psycopg.Connection[Any], match_id: uuid.UUID, canonical: CanonicalMatch
     ) -> str | None:
-        """Rejects the uploads the match does not admit: a player's when they are not in it
-        (`not_a_player`), a team's when fewer than 3 players of its roster on the date of the
-        match played on the same side (`not_enough_roster`). Returns the reason when nothing else
-        brought the match (it is not analysed), None otherwise."""
+        """Rejects the uploads the match does not admit: a player's when they played no round of it
+        (`not_a_player`: a name listed without a round, a coach's say, played none), a team's when
+        fewer than 3 players of its roster on the date of the match played on the same side
+        (`not_enough_roster`). Returns the reason when nothing else brought the match (it is not
+        analysed), None otherwise."""
         players = canonical.player.select("steamid", "team")
         steam_ids = [int(s) for s in players["steamid"].to_list()]
         sides = [str(t) for t in players["team"].to_list()]
@@ -245,7 +247,8 @@ class ParseJob:
             "WHERE ms.match_id = %s AND ms.kind = 'upload' AND ms.rejected IS NULL",
             (match_id,),
         ).fetchall()
-        present = set(steam_ids)
+        played = canonical.player.filter(pl.col("rounds_on_team") > 0)
+        present = {int(s) for s in played["steamid"].to_list()}
         outsiders = [external for external, steam_id in sent if steam_id not in present]
         short = [
             row[0]

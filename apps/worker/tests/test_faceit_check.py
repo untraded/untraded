@@ -117,6 +117,12 @@ def test_the_scoreboard_may_take_a_team_kill_or_a_suicide_off() -> None:
     assert counted(20, 0, 0, 15) == (frozenset({20}), frozenset({15}))
 
 
+def test_the_scoreboard_may_leave_out_the_deaths_of_a_bot_taken_over() -> None:
+    kills, deaths = counted(enemy_kills=20, team_kills=0, self_deaths=1, deaths=21, bot_deaths=4)
+    assert kills == {20, 19}
+    assert deaths == {21, 20, 17}
+
+
 class FakeFaceit:
     """FACEIT for the database tests: a match's roster and statistics, ELOs by Steam ID."""
 
@@ -383,6 +389,29 @@ def test_a_user_out_of_the_references_keeps_their_elo(db: psycopg.Connection[Any
     assert db.execute(
         f"SELECT {faceit_check.ERASED} FROM player p WHERE p.steam_id = %s", (out,)
     ).fetchone() == (True,)
+
+
+@pytest.mark.db
+def test_the_deaths_of_a_bot_taken_over_do_not_refuse_the_match(
+    db: psycopg.Connection[Any],
+) -> None:
+    match_id = faceit_match(db)
+    # The first player kills four more times: a bot the third had taken over, dying in their name.
+    db.execute(
+        "INSERT INTO kill (match_id, tick, round, seq, attacker, victim, victim_bot, "
+        "flash_assist, weapon, headshot, wallbang, through_smoke, attacker_blind, "
+        "is_team_kill, is_suicide) "
+        "SELECT %s, 1000 + n, 2 + n, 0, %s, %s, true, false, 'ak47', false, false, false, false, "
+        "false, false FROM generate_series(1, 4) n",
+        (match_id, STEAM, STEAM + 2),
+    )
+    # FACEIT counts the four kills, and not the deaths.
+    [stats] = stats_of_the_match()
+    first, second = stats.teams
+    lines = (dataclasses.replace(first.players[0], kills=8), first.players[1])
+    told = dataclasses.replace(stats, teams=(dataclasses.replace(first, players=lines), second))
+    fake = FakeFaceit([told], {})
+    assert faceit_check.Checker(db, fake).run() == {"verified": 1}  # type: ignore[arg-type]
 
 
 @pytest.mark.db
