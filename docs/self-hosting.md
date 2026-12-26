@@ -170,7 +170,9 @@ The next round (or `docker compose restart collector`) picks the player up. `add
 open only to Steam accounts with a user or an invitation.
 
 If you follow other players, record their consent with `--text-version` (and `--corpus` for the
-research corpus) on `add-source`, or later with the `consent` command.
+research corpus) on `add-source`, or later with the `consent` command: once paused, a player whose
+consent is not recorded resumes from the command line only. `consent --withdraw` stops following
+them and leaves their teams, as withdrawing on the site does.
 
 **From the site** (admins only): invite a player by their SteamID64 (with
 `UNTRADED_SIGNUP=open`, players need no invitation until `UNTRADED_MAX_USERS` is reached). Their first sign-in with

@@ -731,6 +731,76 @@ describe.skipIf(!pool)("PgStore", () => {
     ).rejects.toThrow(/no such player/);
   });
 
+  it("stops following a player whose consent is withdrawn, until they agree again", async () => {
+    const id = await s.addSource({ ...player, shareCode: "CSGO-a" }); // never answered: followed
+    await s.updateSource(id, { enabled: false });
+    await s.updateSource(id, { enabled: true });
+    const [source] = await s.sources();
+    if (!source) throw new Error("no source");
+    const withdrawn = { textVersion: "1", analysis: false, researchCorpus: false };
+    const jobs = async () =>
+      (await db.query("SELECT payload FROM job WHERE kind = 'refresh_team_access'")).rows;
+
+    await s.recordConsent(player.steamId, withdrawn);
+    expect((await s.listSources())[0]?.enabled).toBe(false);
+    expect(await jobs()).toEqual([{ payload: { steam_id: player.steamId } }]);
+    await expect(s.updateSource(id, { enabled: true })).rejects.toThrow(/withdrew/);
+    await expect(s.addSource({ ...player, shareCode: "CSGO-b" })).rejects.toThrow(/withdrew/);
+    expect(await s.listSources()).toHaveLength(1);
+
+    // Whatever turned it on again, and in the middle of a round.
+    await db.query("UPDATE ingest_source SET enabled = true");
+    expect(await s.sources()).toEqual([]);
+    expect(await s.startCodes()).toEqual([]);
+    await expect(s.advance(source, "CSGO-b")).rejects.toThrow(SourceChangedError);
+    await expect(s.joinKnownMatches(source)).rejects.toThrow(SourceChangedError);
+
+    await s.updateSource(id, { enabled: false });
+    await s.recordConsent(player.steamId, { ...withdrawn, analysis: true });
+    expect(await s.sources()).toEqual([]); // paused still
+    await expect(s.addSource({ ...player, shareCode: "CSGO-b" })).rejects.toThrow(/paused/);
+    await s.updateSource(id, { enabled: true });
+    expect(await s.sources()).toHaveLength(1);
+  });
+
+  it("leaves the teams of a player who withdraws, unless they are the last owner of one", async () => {
+    const mate = { ...player, steamId: "76561198000000002", name: "p2" };
+    const id = await s.addSource({ ...player, shareCode: "CSGO-a" });
+    await s.addSource({ ...mate, shareCode: "CSGO-b" });
+    const withdrawn = { textVersion: "1", analysis: false, researchCorpus: false };
+    await db.query(
+      `WITH team AS (INSERT INTO workspace (kind, name, slug, created_by)
+                     SELECT 'team', 't', 'team-withdraw', id FROM app_user WHERE steam_id = $1
+                     RETURNING id),
+            role AS (INSERT INTO workspace_role (workspace_id, name, permissions)
+                     SELECT id, r.name, r.permissions FROM team,
+                       (VALUES ('owner', ARRAY['*']), ('player', ARRAY['matches.read']))
+                         AS r (name, permissions)
+                     RETURNING id, workspace_id, name)
+       INSERT INTO membership (workspace_id, user_id, role_id)
+       SELECT role.workspace_id, u.id, role.id FROM role
+       JOIN app_user u ON u.steam_id = CASE role.name WHEN 'owner' THEN $1::bigint ELSE $2 END`,
+      [player.steamId, mate.steamId],
+    );
+    const members = async () =>
+      (
+        await db.query(
+          `SELECT u.steam_id::text FROM membership m JOIN app_user u ON u.id = m.user_id
+           JOIN workspace w ON w.id = m.workspace_id AND w.kind = 'team' ORDER BY 1`,
+        )
+      ).rows.map((r) => r.steam_id);
+    expect(await members()).toEqual([player.steamId, mate.steamId]);
+
+    // As on the site: the owner hands the team over first, and nothing is recorded until then.
+    await expect(s.recordConsent(player.steamId, withdrawn)).rejects.toThrow(/owns a team/);
+    const owner = (await s.listSources()).find((source) => source.id === id);
+    expect(owner).toMatchObject({ enabled: true, consent: undefined });
+
+    await s.recordConsent(mate.steamId, withdrawn);
+    expect(await members()).toEqual([player.steamId]);
+    expect((await s.sources()).map((source) => source.steamId)).toEqual([player.steamId]);
+  });
+
   it("refuses a withdrawal with no version to keep", async () => {
     await s.addSource({ ...player, shareCode: "CSGO-a" });
     await expect(

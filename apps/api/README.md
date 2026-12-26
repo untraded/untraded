@@ -102,7 +102,7 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `GET /admin/invitation-requests`, `DELETE /admin/invitation-requests/{steam_id}` | the accounts that asked for an invitation, oldest first, and dismissing one; inviting an account (`POST /admin/invitations`) removes its request |
 | `DELETE /admin/invitations/{steam_id}` | withdraws an invitation not used yet |
 | `DELETE /admin/players/{steam_id}` | erases a player as `POST /me/erase` does, invitation included (409 for the admin themself) |
-| `POST /admin/sources/{id}/pause`, `POST /admin/sources/{id}/resume` | stops or resumes following a player |
+| `POST /admin/sources/{id}/pause`, `POST /admin/sources/{id}/resume` | stops or resumes following a player; resuming is refused (409 `no_consent`) while they do not consent, but for the admin's own source when they never answered |
 | `DELETE /admin/sources/{id}` | stops following a player and deletes their encrypted code; their matches, account and access to the site stay |
 | `GET /admin/funnel?days=` | where players stop, over the last 7, 30 (the default) or 90 days: the totals of the steps before an account, how far the accounts made in the period have come, and who came back among those old enough. Numbers only (`funnel.py`) |
 | `GET /admin/health` | database size, jobs by status and the last failed ones, matches of the last 7 days by status, sources (total, paused, erroring), the newest dump and the off-site copy's `offsite.json` if any, free disk |

@@ -1435,6 +1435,7 @@ PLAYERS: list[dict[str, Any]] = [
     player(7, "Marlow", "withdrawn", matches=5),
     player(8, "Juno", "invited"),
     player(9, "Sorrel", "followed", error="unreadable", matches=6),
+    player(10, "Wren", "paused", matches=8) | {"consent": None},  # added by the command line
     demo_account(76561190000100001, "Demo", 30),
     demo_account(76561190000150001, "Corvo", 30),
     demo_account(76561190000150002, "Lumen", 28),
@@ -4644,6 +4645,9 @@ class Handler(BaseHTTPRequestHandler):
             owner = find_source(found[1])
             if owner is None:
                 return self.reply(404, {"detail": "no such source"})
+            agreed = (owner["consent"] or {"analysis": owner["steam_id"] == ME})["analysis"]
+            if found[2] == "resume" and not agreed:
+                return self.reply(409, {"detail": "no_consent"})
             owner["source"]["enabled"] = found[2] == "resume"
             if owner["state"] in ("followed", "paused"):
                 owner["state"] = "followed" if found[2] == "resume" else "paused"

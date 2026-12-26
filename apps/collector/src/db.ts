@@ -150,6 +150,13 @@ export const UNREADABLE = "unreadable";
 const CONSENTS = `NOT EXISTS (SELECT 1 FROM consent_current c
                               WHERE c.user_id = u.id AND NOT c.analysis)`;
 
+const WITHDREW =
+  "this player withdrew their consent: record that they agree again first (consent --text-version)";
+
+const PAUSED =
+  "this player has a paused source already: update-source changes its codes, resume-source " +
+  "follows them again (record their consent first if they withdrew it)";
+
 /** Where a source's chain stands, for `hasNewStart`. */
 export interface StartCode {
   id: string;
@@ -184,13 +191,14 @@ export class PgStore implements Store {
   ) {}
 
   /**
-   * The enabled sources. One whose code cannot be read is left out and marked `UNREADABLE`, its
-   * code kept as it is: the mark goes once the code can be read again, on a paused source too.
+   * The enabled sources of the players who did not withdraw their consent. One whose code cannot
+   * be read is left out and marked `UNREADABLE`, its code kept as it is: the mark goes once the
+   * code can be read again, on a paused source too.
    */
   async sources(): Promise<Source[]> {
     const { rows } = await this.pool.query<SourceRow>(
       `SELECT s.id, u.steam_id::text AS steam_id, s.config, s.secret, s.last_success_at,
-              s.last_error, s.enabled
+              s.last_error, s.enabled AND ${CONSENTS} AS enabled
        FROM ingest_source s JOIN app_user u ON u.id = s.user_id
        WHERE s.kind = 'valve_bot' AND (s.enabled OR s.last_error = $1) AND u.deleted_at IS NULL
        ORDER BY s.created_at`,
@@ -252,7 +260,7 @@ export class PgStore implements Store {
       `SELECT s.id, s.config ->> 'known_share_code' AS code,
               s.last_success_at IS NULL AND s.last_error IS NULL AS fresh
        FROM ingest_source s JOIN app_user u ON u.id = s.user_id
-       WHERE s.kind = 'valve_bot' AND s.enabled AND u.deleted_at IS NULL
+       WHERE s.kind = 'valve_bot' AND s.enabled AND u.deleted_at IS NULL AND ${CONSENTS}
          AND s.secret IS NOT NULL AND s.last_error IS DISTINCT FROM $1
          AND s.config ->> 'known_share_code' IS NOT NULL
          AND s.config ->> 'known_share_code' IS DISTINCT FROM s.config ->> 'refused_share_code'
@@ -494,7 +502,8 @@ export class PgStore implements Store {
     return this.transaction(async (client) => {
       const current = await client.query(
         `SELECT 1 FROM ingest_source s JOIN app_user u ON u.id = s.user_id
-         WHERE s.id = $1 AND s.enabled AND u.deleted_at IS NULL FOR SHARE`,
+         WHERE s.id = $1 AND s.enabled AND u.deleted_at IS NULL AND ${CONSENTS}
+         FOR SHARE OF u, s`,
         [source.id],
       );
       if (current.rowCount === 0) throw new SourceChangedError();
@@ -626,11 +635,20 @@ export class PgStore implements Store {
       sets.push(`enabled = $${values.length}`);
     }
     if (sets.length === 0) throw new Error("nothing to change");
-    const { rowCount } = await this.pool.query(
-      `UPDATE ingest_source SET ${sets.join(", ")} WHERE id = $1 AND kind = 'valve_bot'`,
-      values,
-    );
-    if (rowCount === 0) throw new Error("no such source");
+    await this.transaction(async (client) => {
+      if (change.enabled) {
+        const { rows } = await client.query<{ user_id: string }>(
+          "SELECT user_id FROM ingest_source WHERE id = $1 AND kind = 'valve_bot'",
+          [id],
+        );
+        if (rows[0]) await refuseWithdrawn(client, rows[0].user_id);
+      }
+      const { rowCount } = await client.query(
+        `UPDATE ingest_source SET ${sets.join(", ")} WHERE id = $1 AND kind = 'valve_bot'`,
+        values,
+      );
+      if (rowCount === 0) throw new Error("no such source");
+    });
   }
 
   /**
@@ -647,7 +665,9 @@ export class PgStore implements Store {
 
   /**
    * Registers a player followed by the bot: their user (with a personal workspace, so they
-   * see their matches) and the source. Returns the source id.
+   * see their matches) and the source. Refused for a player who withdrew their consent, unless
+   * `consent` says they agree again, and for one whose source is paused: it resumes instead, or
+   * the site would show the paused one. Returns the source id.
    */
   async addSource(params: {
     steamId: string;
@@ -665,6 +685,13 @@ export class PgStore implements Store {
         [params.steamId, params.name],
       );
       const userId = user.rows[0]?.id;
+      if (params.consent) await insertConsent(client, userId as string, params.consent);
+      else await refuseWithdrawn(client, userId as string);
+      const paused = await client.query(
+        "SELECT 1 FROM ingest_source WHERE user_id = $1 AND kind = 'valve_bot' AND NOT enabled",
+        [userId],
+      );
+      if (paused.rowCount) throw new Error(PAUSED);
       const personal = await client.query(
         "SELECT 1 FROM workspace WHERE kind = 'personal' AND created_by = $1",
         [userId],
@@ -697,14 +724,15 @@ export class PgStore implements Store {
           encrypt(this.key, params.authCode, id),
         ],
       );
-      if (params.consent) await insertConsent(client, userId as string, params.consent);
       return id;
     });
   }
 
   /**
    * Records a player's consent, as a new row: the previous ones stay, as history. Withdrawing
-   * box 1 also withdraws box 2.
+   * box 1 also withdraws box 2, leaves the player's teams and pauses their sources, as on the
+   * site: refused, with nothing recorded, for a team's last owner. Agreeing again leaves the
+   * sources paused (`resume-source`).
    */
   async recordConsent(
     steamId: string,
@@ -716,7 +744,15 @@ export class PgStore implements Store {
     );
     const userId = rows[0]?.id;
     if (!userId) throw new Error("no such player: add them first with add-source");
-    await insertConsent(this.pool, userId, consent);
+    // The site's own functions (`onboarding.give_consent`), in the same order, for this player.
+    await this.transaction(async (client) => {
+      await client.query("SELECT set_config('app.user_id', $1, true)", [userId]);
+      await lockConsent(client, userId);
+      if (!consent.analysis) await leaveTeams(client);
+      await insertConsent(client, userId, consent);
+      if (!consent.analysis) await client.query("SELECT pause_my_sources()");
+      await client.query("SELECT queue_my_team_access()");
+    });
   }
 
   /** Only from the code the round read, for a player still followed: else SourceChangedError. */
@@ -730,6 +766,7 @@ export class PgStore implements Store {
        SET config = jsonb_set(s.config, '{known_share_code}', to_jsonb($2::text))
        FROM app_user u
        WHERE s.id = $1 AND s.enabled AND u.id = s.user_id AND u.deleted_at IS NULL
+         AND ${CONSENTS}
          AND s.config ->> 'known_share_code' IS NOT DISTINCT FROM $3::text`,
       [source.id, shareCode, source.knownShareCode ?? null],
     );
@@ -780,14 +817,50 @@ async function stillWaiting(client: pg.PoolClient, waiting: WaitingMatch): Promi
   return request.rowCount === 1;
 }
 
+/**
+ * A player's consent and what depends on it change one after the other, until the transaction
+ * ends: the same lock as the site's (`onboarding.py`).
+ */
+async function lockConsent(client: pg.PoolClient, userId: string): Promise<void> {
+  await client.query(
+    "SELECT pg_advisory_xact_lock(hashtextextended('consent:' || $1::uuid::text, 0))",
+    [userId],
+  );
+}
+
+/** Fails when the player withdrew their consent; one who never answered is let through. */
+async function refuseWithdrawn(client: pg.PoolClient, userId: string): Promise<void> {
+  await lockConsent(client, userId);
+  const { rowCount } = await client.query(
+    "SELECT 1 FROM consent_current WHERE user_id = $1 AND NOT analysis",
+    [userId],
+  );
+  if (rowCount) throw new Error(WITHDREW);
+}
+
+/** The player of `app.user_id` leaves every team; fails for the last owner of one. */
+async function leaveTeams(client: pg.PoolClient): Promise<void> {
+  try {
+    await client.query("SELECT leave_my_teams()");
+  } catch (error) {
+    if ((error as Error).message !== "owner_must_hand_over") throw error;
+    throw new Error(
+      "this player owns a team: they hand it over to another member, or delete it, first; " +
+        "nothing was recorded",
+    );
+  }
+}
+
 async function insertConsent(
-  client: pg.Pool | pg.PoolClient,
+  client: pg.PoolClient,
   userId: string,
   consent: Omit<Consent, "textVersion"> & { textVersion: string | undefined },
 ): Promise<void> {
+  await lockConsent(client, userId);
   const { rowCount } = await client.query(
-    `INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by)
-     SELECT $1, v, $3, $4, 'collector cli'
+    `INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by,
+                          recorded_at)
+     SELECT $1, v, $3, $4, 'collector cli', clock_timestamp()
      FROM (SELECT coalesce($2::text, (SELECT text_version FROM consent_current
                                       WHERE user_id = $1)) AS v) version
      WHERE v IS NOT NULL`,

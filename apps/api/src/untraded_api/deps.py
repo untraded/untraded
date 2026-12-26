@@ -131,6 +131,16 @@ def is_demo_seen(conn: psycopg.Connection[Any], settings: Settings, user: uuid.U
     return row is not None and row[0] == settings.demo_steam_id
 
 
+def one_at_a_time(conn: psycopg.Connection[Any], user: uuid.UUID) -> None:
+    """A player's consent, their codes and their source change one after the other, until the
+    transaction ends: each reads what the one before left, so that nobody who withdrew is
+    followed. Taken first in the transaction, before any row (the collector's
+    `add-source` only holds the account it just wrote)."""
+    conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended('consent:' || %s::text, 0))", (user,)
+    )
+
+
 REFUSAL = "UT001"
 """The SQLSTATE of the database's refusals (migration 0016): the message is a stable code."""
 REFUSAL_STATUS = {
