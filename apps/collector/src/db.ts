@@ -597,12 +597,15 @@ export class PgStore implements Store {
   ): Promise<Joined> {
     // Still on its way, or given up although its player is no longer followed: the demo may be
     // there, and nobody asked to the end perhaps. Not when there was one: the worker refused it.
-    const read = `SELECT m.id, m.status IN ('pending', 'downloading', 'parsing') AS waits,
-                         m.status = 'parsing' AS parsing,
-                         m.status = 'unavailable' AND m.demo_key IS NULL AND NOT EXISTS (
-                           SELECT 1 FROM ingest_source s JOIN app_user u ON u.id = s.user_id
-                           WHERE s.id = ms.source_id AND ${FOLLOWED}) AS dropped
-                  FROM match_source ms JOIN match m ON m.id = ms.match_id
+    const read = `SELECT m.id, o.followed AND m.status = 'parsing' AS parsing,
+                         m.status IN ('pending', 'downloading', 'parsing') AS waits,
+                         m.status = 'unavailable' AND m.demo_key IS NULL AND NOT o.followed
+                           AS dropped
+                  FROM match_source ms
+                  JOIN match m ON m.id = ms.match_id
+                  CROSS JOIN LATERAL (SELECT EXISTS (
+                    SELECT 1 FROM ingest_source s JOIN app_user u ON u.id = s.user_id
+                    WHERE s.id = ms.source_id AND ${FOLLOWED}) AS followed) o
                   WHERE ms.kind = 'valve_bot' AND ms.external_id = $1`;
     type Known = { id: string; waits: boolean; parsing: boolean; dropped: boolean };
     const known = (await this.pool.query<Known>(read, [matchId])).rows[0];
@@ -635,7 +638,8 @@ export class PgStore implements Store {
       return true;
     });
     if (!joined) {
-      // A parse holds its match for minutes, and its demo is there: the chain goes on.
+      // A parse holds its match for minutes, and its demo is there: the chain goes on. Not when the
+      // player who brought it left: their erasure may be what holds it.
       if (!known.parsing) return "busy";
       await this.advance(source, shareCode);
     }

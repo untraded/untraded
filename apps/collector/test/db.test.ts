@@ -410,6 +410,11 @@ describe.skipIf(!pool)("PgStore", () => {
           await worker.query("BEGIN");
           await worker.query("SELECT 1 FROM match FOR UPDATE");
           expect(await reach()).toBe("joined");
+          // Their erasure may be what holds it, then.
+          await withdraw(player.steamId);
+          const [theirs] = await s.sources();
+          const again = s.joinMatch(theirs as Source, "CSGO-later", found().matchId);
+          expect(await again).toBe("busy");
         } finally {
           await worker.query("ROLLBACK");
           worker.release();
