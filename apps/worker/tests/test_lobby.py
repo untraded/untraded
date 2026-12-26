@@ -95,18 +95,31 @@ class Lobby:
     analysis: Analysis
 
     def match(
-        self, sender: uuid.UUID, *, days: float = 1, team: bool = False, map_name: str = "de_nuke"
+        self,
+        sender: uuid.UUID | None,
+        *,
+        days: float = 1,
+        team: bool = False,
+        map_name: str = "de_nuke",
     ) -> uuid.UUID:
-        """A match played `days` ago that `sender` sent, as the analysis leaves it."""
+        """A match played `days` ago that `sender` sent (None: Valve served it, and the bot found
+        it just now), as the analysis leaves it."""
         played = dt.datetime.now(dt.UTC) - dt.timedelta(days=days)
         row = self.db.execute(
             "INSERT INTO match (mode, status, played_at, ended_at) "
-            "VALUES ('faceit', 'ready', %s, %s) RETURNING id",
-            (played, played + dt.timedelta(minutes=40)),
+            "VALUES (%s, 'ready', %s, %s) RETURNING id",
+            ("faceit" if sender else "premier", played, played + dt.timedelta(minutes=40)),
         ).fetchone()
         assert row is not None
         match_id = uuid.UUID(str(row[0]))
-        upload(self.db, match_id, sender, team=team)
+        if sender:
+            upload(self.db, match_id, sender, team=team)
+        else:
+            self.db.execute(
+                "INSERT INTO match_source (match_id, kind, external_id, received_at) "
+                "VALUES (%s, 'valve_bot', %s, clock_timestamp())",
+                (match_id, str(match_id)),
+            )
         tables = dict(self.analysis.tables)
         tables["match"] = tables["match"].with_columns(pl.lit(match_id.hex * 2).alias("match_id"))
         load_match(self.db, match_id, dataclasses.replace(self.analysis, tables=tables))
@@ -451,6 +464,124 @@ def test_a_merge_after_a_withdrawn_consent_leaves_no_session(
     played.work()
     assert played.sessions(MATE) == []
     assert played.sessions(RIVAL) == [match_id]
+
+
+def test_a_match_the_bot_finds_after_a_withdrawal_is_not_theirs(
+    db: psycopg.Connection[Any], played: Lobby
+) -> None:
+    user(db, SENDER)
+    user(db, MATE)
+    before = played.match(None, days=3)
+    played.work()
+    consent(db, MATE, analysis=False)
+    after = played.match(None, days=1)  # found for another player of it
+    played.work()
+    played.spread()
+    played.work()
+    assert played.seen_by(before) == [SENDER, MATE]  # what they had stays
+    assert played.sessions(MATE) == [before]
+    assert played.seen_by(after) == [SENDER]
+    assert played.sessions(SENDER) == [before, after]
+
+    # A second withdrawal in a row (the collector's command records one each time) opens nothing.
+    consent(db, MATE, analysis=False)
+    team_access.refresh_player(db, MATE)
+    played.spread()
+    played.work()
+    assert played.seen_by(after) == [SENDER]
+    assert played.sessions(MATE) == [before]
+
+    # They agree again: the idle task alone brings the match, with its report.
+    consent(db, MATE, analysis=True)
+    played.spread()
+    played.work()
+    assert played.seen_by(after) == [SENDER, MATE]
+    assert played.sessions(MATE) == [before, after]
+    assert db.execute(lobby.OUT_OF_STEP, (20,)).fetchall() == []
+
+    # And withdraw again: what counted while they agreed stays, the next one does not come.
+    consent(db, MATE, analysis=False)
+    late = played.match(None, days=0.1)
+    team_access.refresh_player(db, MATE)
+    played.spread()
+    played.work()
+    assert played.sessions(MATE) == [before, after]
+    assert played.seen_by(late) == [SENDER]
+
+
+def test_a_withdrawal_brings_no_report(db: psycopg.Connection[Any], played: Lobby) -> None:
+    # They agreed but never gave their codes: nothing was computed for them, and nothing is when
+    # they withdraw, by the job the withdrawal queues or by the idle task.
+    played.match(None)
+    user(db, MATE)
+    consent(db, MATE, analysis=False)
+    assert db.execute(lobby.OUT_OF_STEP, (20,)).fetchall() == []
+    team_access.refresh_player(db, MATE)
+    played.spread()
+    assert db.execute("SELECT count(*) FROM job WHERE kind = 'session'").fetchone() == (0,)
+
+
+def test_a_match_added_after_a_withdrawal_leaves_by_itself(
+    db: psycopg.Connection[Any], played: Lobby
+) -> None:
+    # What an instance holds from before the rule: the list and the reports are put right when the
+    # worker is idle, with no command to run.
+    user(db, SENDER)
+    user(db, MATE)
+    before = played.match(None, days=3)
+    added = played.match(None, days=1)
+    played.work()
+    assert played.sessions(MATE) == [before, added]
+    consent(db, MATE, analysis=False)
+    db.execute(
+        "UPDATE match_source SET received_at = clock_timestamp() WHERE match_id = %s", (added,)
+    )
+    played.spread()
+    played.work()
+    assert played.seen_by(added) == [SENDER]
+    assert played.sessions(MATE) == [before]
+    assert played.sessions(SENDER) == [before, added]
+    assert db.execute(lobby.OUT_OF_STEP, (20,)).fetchall() == []
+
+
+def test_a_served_match_nobody_has_any_more_is_deleted(
+    db: psycopg.Connection[Any], played: Lobby, store: LocalStore
+) -> None:
+    # The account it was found for is erased, and the only other player had withdrawn.
+    user(db, MATE)
+    match_id = played.match(None)
+    played.work()
+    consent(db, MATE, analysis=False)
+    db.execute("UPDATE match_source SET received_at = clock_timestamp()")
+    played.spread()
+    row = db.execute("SELECT payload FROM job WHERE kind = 'drop_team_matches'").fetchone()
+    assert row is not None
+    assert row[0] == {"match_ids": [str(match_id)]}
+    drop_team_matches(db, store, [match_id])
+    assert db.execute("SELECT count(*) FROM match").fetchone() == (0,)
+
+
+def test_a_player_who_never_answered_keeps_the_matches_valve_served(
+    db: psycopg.Connection[Any], played: Lobby
+) -> None:
+    # A self-hosted instance's owner, whose source the collector's command added.
+    user(db, SENDER)
+    db.execute("DELETE FROM consent")
+    match_id = played.match(None)
+    played.work()
+    assert played.seen_by(match_id) == [SENDER]
+    assert played.sessions(SENDER) == [match_id]
+
+
+def test_a_new_player_gets_served_matches_without_a_job_here(
+    db: psycopg.Connection[Any], played: Lobby
+) -> None:
+    # Their sessions come when they are followed (the collector's `joinKnownMatches`).
+    match_id = played.match(None)
+    user(db, MATE)
+    team_access.refresh_player(db, MATE)
+    assert played.seen_by(match_id) == [MATE]
+    assert db.execute("SELECT count(*) FROM job WHERE kind = 'session'").fetchone() == (0,)
 
 
 def test_a_consent_change_of_a_team_member_moves_their_sessions_too(

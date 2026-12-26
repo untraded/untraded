@@ -74,7 +74,8 @@ after a new replay format or a new win-probability model. Both log and skip a ma
   download (Valve drops connections), stored as received under `demos/{sha256}{suffix}`, then a
   `parse` job; a demo gone from the server (404, 410) makes the match `unavailable`.
 - `lobby.py`: when the worker is idle, puts the matches FACEIT confirmed in the lists of the
-  players they count for, or takes them out (a withdrawn consent), 20 at a time, and queues the
+  players they count for, or takes them out (a withdrawn consent), 20 at a time; so with those Valve
+  served that the bot found for someone else after a player withdrew their consent. Queues the
   `session` jobs that follow (`{"steam_id": ..., "gained": [...]}`: one report per recent session, all but the latest after every match just played).
 - `download.py`: the resumable download, and the address check of
   `UNTRADED_ALLOW_PRIVATE_DEMO_URLS`.
