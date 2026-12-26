@@ -15,6 +15,8 @@ before it existed, without recomputing any session (none changes its id).
 without recomputing anything else.
 `untraded-worker retry-failed`: put the failed matches back in the queue, after a fix.
 `untraded-worker refresh-access`: recompute which workspaces see every match (teams).
+`untraded-worker research-demos`: print the demos the research corpus may keep (box 2 of the
+consent text), as CSV; it copies and deletes nothing.
 `untraded-worker import-demo <dir> [--team <dir>]`: load the demo account (`untraded demo build`)
 and its team (`untraded demo team`).
 `untraded-worker remove-demo-team`: delete the demo's team and erase its invented members.
@@ -31,6 +33,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import logging
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -55,6 +58,7 @@ from untraded_worker import (
     notify,
     reanalyze,
     replays,
+    research,
     retention,
     retry,
     secret_key,
@@ -112,6 +116,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     actions.add_parser("retry-failed", help="put the failed matches back in the queue")
     actions.add_parser(
         "refresh-access", help="recompute which workspaces see every match (rosters, sharing)"
+    )
+    actions.add_parser(
+        "research-demos",
+        help="print the demos the research corpus may keep (box 2), as CSV: Steam IDs included",
     )
     demo_parser = actions.add_parser("import-demo", help="load the demo account's matches")
     demo_parser.add_argument("directory", type=Path, help="written by `untraded demo build`")
@@ -194,6 +202,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         with psycopg.connect(conninfo(), autocommit=True) as conn:
             done = team_access.refresh_all(conn)
         logging.info("access to %s match(es) recomputed", done)
+        return 0
+    if args.action == "research-demos":
+        with psycopg.connect(conninfo(), autocommit=True) as conn:
+            found = research.demos(conn)
+        research.write(found, sys.stdout)
         return 0
     if args.action == "import-demo":
         with psycopg.connect(conninfo(), autocommit=True) as conn:

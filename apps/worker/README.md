@@ -18,6 +18,7 @@ uv run untraded-worker backfill-spread  # the spread of the references of older 
 uv run untraded-worker backfill-team-stats  # the team metrics of older matches (changes nothing else; can be run again)
 uv run untraded-worker retry-failed  # after a fix: the failed matches back in the queue
 uv run untraded-worker refresh-access  # recompute which workspaces see every match (rosters, sharing)
+uv run untraded-worker research-demos  # the demos the research corpus may keep (box 2), as CSV: Steam IDs included
 uv run untraded-worker faceit-check  # check the FACEIT matches against FACEIT's statistics now (FACEIT_API_KEY)
 uv run untraded-worker vapid-keys mailto:you@example.org  # a new pair of keys for the app notifications
 uv run untraded-worker change-secret-key --dry-run  # move the secrets to a new UNTRADED_SECRET_KEY (docs/self-hosting.md)
@@ -89,6 +90,8 @@ after a new replay format or a new win-probability model. Both log and skip a ma
   per round under `matches/{id}/replay/{round}.json.gz`, with the round's win-probability curve
   and swings. Written by the parse (a failure there leaves the analysis standing), and by
   `untraded-worker replays`.
+- `research.py`: `untraded-worker research-demos`, the demos Valve served or a player sent
+  (`credit.vouched`), for the players who agree to the research corpus now. It only reads.
 - `retry.py`: `untraded-worker retry-failed`, the failed matches put back in the queue from their last dead download or parse, attempts reset. A parse needs its raw demo: once the retention deleted it, the match stays failed (logged).
 - `secret_key.py`: `untraded-worker change-secret-key`, re-encrypts what the former
   `UNTRADED_SECRET_KEY` protects (`SEALED` lists it) with the new one, in one transaction read back
