@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from untraded_api.deps import ConnDep, SettingsDep, UserDep
 from untraded_api.habits import HabitOut, top_habit
 from untraded_api.matches import MatchSummary, summary_fields, summary_query
+from untraded_store.consent import tells_of_faceit_sql
 
 ROUNDS = "rounds"
 """In `metric_definition.cases`: the metric stands on the rounds played."""
@@ -469,7 +470,7 @@ LEVEL_WAIT = dt.timedelta(hours=1)
 """A FACEIT match is confirmed within minutes: past this (FACEIT down, a long queue), the report no
 longer says that its reference is about to come."""
 
-LEVEL_PENDING = """
+LEVEL_PENDING = f"""
 SELECT EXISTS (
     SELECT 1 FROM play_session s
     JOIN play_session_match sm ON sm.session_id = s.id
@@ -479,6 +480,7 @@ SELECT EXISTS (
     LEFT JOIN faceit_match_check c ON c.match_id = m.id
     WHERE s.id = %(session)s AND CASE
         WHEN c.match_id IS NULL THEN m.created_at > now() - %(wait)s
+            AND {tells_of_faceit_sql("cc.text_version")}
             AND EXISTS (SELECT 1 FROM level_reference l WHERE l.mode = 'faceit'
                         AND (mine.elo IS NULL OR mine.elo >= l.band_low AND mine.elo < l.band_high))
         ELSE c.verified AND c.checked_at > now() - %(wait)s AND s.computed_at <= c.checked_at
@@ -491,7 +493,8 @@ SELECT EXISTS (
 
 def _level_pending(conn: ConnDep, user: uuid.UUID, session_id: uuid.UUID) -> bool:
     """Whether a FACEIT session without a reference may soon have its level's: the worker checks
-    its matches with FACEIT, which gives the players' ELO, then computes the report again, once,
+    its matches with FACEIT (once the player's consent text says so), which gives the players' ELO,
+    then computes the report again, once,
     when their band is published at that moment (`faceit_check.queue_leveled`). A player whose ELO
     is known already and has no band waits for nothing."""
     row = conn.execute(

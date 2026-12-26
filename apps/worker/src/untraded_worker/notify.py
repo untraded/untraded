@@ -55,6 +55,7 @@ from psycopg.types.json import Jsonb
 
 from untraded.advice import PRIORITIES
 from untraded_store import discord, discord_user, webpush
+from untraded_store.consent import tells_of_faceit_sql
 from untraded_worker import faceit_data, queue
 from untraded_worker.discord_message import COLOR
 from untraded_worker.queue import Job
@@ -600,19 +601,27 @@ class NotifyJob:
 
     def _awaits_level(self, conn: psycopg.Connection[Any], session: Session) -> bool:
         """Whether the session may soon get the reference it lacks, and its priorities with it:
-        FACEIT matches only, one of them not checked yet, and a FACEIT band is published. The
-        check gives the player's ELO, and the session is computed again
+        FACEIT matches only, one of them not checked yet, a FACEIT band is published, and the
+        player agreed to a text that says FACEIT is asked (else the match waits for that). The check
+        gives the player's ELO, and the session is computed again
         (`faceit_check.queue_leveled`)."""
         if session.compared or not self.checks_faceit:
             return False
         row = conn.execute(
-            """
+            f"""
             SELECT bool_and(m.mode = 'faceit') AND bool_or(c.match_id IS NULL)
                    AND EXISTS (SELECT 1 FROM level_reference l WHERE l.mode = 'faceit')
+                   AND EXISTS (
+                       SELECT 1 FROM play_session s
+                       JOIN app_user u ON u.steam_id = s.steam_id AND u.deleted_at IS NULL
+                       JOIN consent_current cc ON cc.user_id = u.id AND cc.analysis
+                           AND {tells_of_faceit_sql("cc.text_version")}
+                       WHERE s.id = sm.session_id)
             FROM play_session_match sm
             JOIN match m ON m.id = sm.match_id
             LEFT JOIN faceit_match_check c ON c.match_id = m.id
             WHERE sm.session_id = %s
+            GROUP BY sm.session_id
             """,
             (session.id,),
         ).fetchone()

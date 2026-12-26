@@ -12,6 +12,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
+import { ConsentNotice } from "@/components/consent-notice";
 import { MatchCount, MatchFilterBar } from "@/components/match/match-filter-bar";
 import { ModeTag } from "@/components/match/mode-tag";
 import { Pager } from "@/components/pager";
@@ -110,6 +111,7 @@ export default async function Matches({ searchParams }: { searchParams: Promise<
             </Link>
           </div>
         </header>
+        <ConsentNotice me={me} />
         <MatchCount base="/matches" filters={filters} total={list.total} />
         {page.items.length === 0 && !noneFiltered && (
           <p className="text-muted-foreground">

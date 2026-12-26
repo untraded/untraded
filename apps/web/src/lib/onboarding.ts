@@ -24,6 +24,13 @@ export function onboardingStep(me: Me): OnboardingStep {
   return null;
 }
 
+/** What is missing of a consent once given, to say it without leading away from the page: the text
+ * changed since (`outdated`), or it was withdrawn. */
+export function consentGap(me: Me): "outdated" | "withdrawn" | null {
+  if (onboardingStep(me) !== "consent" || !me.consent) return null;
+  return me.consent.analysis ? "outdated" : "withdrawn";
+}
+
 /** Where a player plays, as `/welcome?play=` and the cookie name it. */
 export const PLAYS = ["faceit", "premier", "both"] as const;
 export type Play = (typeof PLAYS)[number];

@@ -105,7 +105,7 @@ stack variables.
 | `FACEIT_API_KEY` | no | a FACEIT Data API key (server side, from FACEIT's developer portal), for the API and the worker (`compose.yaml` gives both the same): FACEIT demos sent from the site take the date of their match instead of the file's (the download's), the browser extension lists the matches to import, and the worker checks the FACEIT matches against FACEIT's statistics so that they count in the FACEIT level references ("Habits") and for the other registered players of the match whose consent covers it ("One import for the lobby") |
 | `UNTRADED_FACEIT_LINKS` | no | `on` lets players import FACEIT matches with the browser extension ("FACEIT matches", below); `off`, the default, refuses every link and new token at once |
 | `UNTRADED_EXTENSION_FIREFOX_URL`, `UNTRADED_EXTENSION_CHROME_URL` | no | where players install the extension from (https), shown in their first steps and settings |
-| `UNTRADED_CONSENT_VERSION` | no | the version of the consent text invited players agree to on the site (`3`, which covers FACEIT and the notifications, not teams). Change it when the text changes: players then agree again. If your `.env` still sets `2`, remove it or set `3` |
+| `UNTRADED_CONSENT_VERSION` | no | the version of the consent text invited players agree to on the site (`3`, which covers FACEIT and the notifications, not teams). Change it when the text changes: players then agree again. If your `.env` still sets `1` or `2`, remove it or set `3`: those texts describe neither the extension nor what is asked of FACEIT, so importing is off and FACEIT is not asked about the matches of those who agree to them |
 | `UNTRADED_ALLOW_PRIVATE_DEMO_URLS` | no | `1` lets the worker download demos from private addresses (a server on your own network). Off by default: a demo URL never reaches a private, loopback or cloud metadata address |
 | `UNTRADED_BACKUP_HOUR`, `UNTRADED_BACKUP_KEEP_DAYS`, `UNTRADED_BACKUP_KEEP_WEEKS` | no | when the daily database dump runs (3, UTC) and how many are kept: 7 daily, plus 4 weekly (Sunday's) |
 | `COLLECTOR_INTERVAL_SECONDS` | no | time between collection rounds (3600) |
@@ -447,7 +447,7 @@ copy of an upload it was stopped in the middle of (`store/demos/*.part`).
 
 The habits page compares a player's last 30 days with the Premier or the FACEIT players of their level, from the level references the worker publishes (a band needs 20 players and 300 player-matches, see `docs/advice.md`): collected Premier matches by Premier rating, and FACEIT matches whose demo agrees with FACEIT's own statistics by FACEIT ELO. A small instance has no band published: the page then shows the player's own position habits alone, and says why the rest is missing (`docs/habits.md`). `untraded-api habits-report` (in the `api` container) prints anonymous aggregates of your users' habits, apart for each mode, to see how often each fires.
 
-FACEIT needs `FACEIT_API_KEY` in the worker too (`compose.yaml` gives the `api` and the `worker` the same one). The worker's key verifies the matches and reads the ELOs; the API's only says whether FACEIT players can be compared (`faceit_available` in `GET /me/habits`), which it also takes as true once FACEIT bands are published. So a key in the worker alone works once the first FACEIT band is published (before that, the page says FACEIT cannot be compared); a key in the API alone verifies nothing, and FACEIT players get no band. The worker then checks each FACEIT match when it is idle, at most one call to FACEIT a second and 20 seconds of calls a minute, and waits as long as FACEIT asks after a refusal (429): about 12 calls a match, one a day per player for their ELO. After the upgrade that brings it, `docker compose exec worker untraded-worker faceit-check` checks the FACEIT matches already parsed at once (it waits through FACEIT's limits; run it again if it stops). After an upgrade that changes the comparison, `--recheck kills,deaths` checks again the matches refused for those reasons. Without the key, nothing is asked of FACEIT: FACEIT matches still count in their players' own habits, and the page says FACEIT players cannot be compared on this instance (`faceit_unavailable`). FACEIT is asked about the players of the FACEIT matches your users send (their ELO, by Steam ID): mention it in your consent text.
+FACEIT needs `FACEIT_API_KEY` in the worker too (`compose.yaml` gives the `api` and the `worker` the same one). The worker's key verifies the matches and reads the ELOs; the API's only says whether FACEIT players can be compared (`faceit_available` in `GET /me/habits`), which it also takes as true once FACEIT bands are published. So a key in the worker alone works once the first FACEIT band is published (before that, the page says FACEIT cannot be compared); a key in the API alone verifies nothing, and FACEIT players get no band. The worker then checks each FACEIT match when it is idle, at most one call to FACEIT a second and 20 seconds of calls a minute, and waits as long as FACEIT asks after a refusal (429): about 12 calls a match, one a day per player for their ELO (one per match for a registered player who has not agreed to a consent text that says so). After the upgrade that brings it, `docker compose exec worker untraded-worker faceit-check` checks the FACEIT matches already parsed at once (it waits through FACEIT's limits; run it again if it stops). After an upgrade that changes the comparison, `--recheck kills,deaths` checks again the matches refused for those reasons. Without the key, nothing is asked of FACEIT: FACEIT matches still count in their players' own habits, and the page says FACEIT players cannot be compared on this instance (`faceit_unavailable`). FACEIT is asked about the players of the FACEIT matches your users send (their ELO, by Steam ID): mention it in your consent text. A match is checked only when one of the players who sent it with FACEIT's name for the file agrees now to a text that says so (not version `1` nor `2`); the ELO of its ten players follows, whatever each agreed to. Otherwise a match sent with that name waits, counts for its senders alone as before, and is checked in the minutes after one of them agrees to the next text. Between matches, only the ELO of the users who agreed to such a text is asked again. A text of your own, under another version, is taken as saying it.
 
 ## FACEIT matches
 
@@ -465,7 +465,9 @@ for the extensions already linked too.
   (`UNTRADED_UPLOAD*`), then the worker. A download cut short (a restart of the API, a lost
   connection) fails, and the player opens the demo again; stop the API with it in mind.
 - **The list of matches to import** needs `FACEIT_API_KEY`: FACEIT is asked for the recent matches
-  of a player who consents and has linked the extension, at most every 5 minutes. Without the key,
+  of a player who agreed to a text that says so (not `1` nor `2`) and has linked the extension, at
+  most every 5 minutes. Anyone else is asked to read the present text before they import, by the
+  site and by the extension already in their browser. Without the key,
   the list is empty and sending a link still works, dated from the file. A best-of-three stays in
   the list until its last map is here, when FACEIT says how many demos it has; when it does not,
   the match leaves the list with its first map, and the others can still be sent.
@@ -909,6 +911,15 @@ who agreed to `1` or `2` need nothing.
 If a player withdrew their consent on your instance, the Valve matches found since then for other
 players leave their account by themselves in the minutes after the update, when the worker is idle:
 their list, and the reports that hold them, with their votes. A match nobody else has is deleted.
+
+**If you use FACEIT** (`FACEIT_API_KEY` or `UNTRADED_FACEIT_LINKS=on`), check
+`UNTRADED_CONSENT_VERSION` in your `.env`. The texts `1` and `2` describe neither the extension nor
+what is asked of FACEIT: with them, importing is off, with or without a FACEIT key, and the matches
+of those who agree to them are not checked (the API says so at its start). Remove the line, and
+players agree to version `3` at their next visit. Players whose last agreement is to `1` or `2` must
+agree to the present text before they import; their files are still taken. A text of your own under
+another version is taken as describing them: it must say that FACEIT is asked for the matches' date
+and statistics, their players' ELO and the player's recent matches.
 
 The replays carry the swings, read from the `swing` table: after a new model, run `swings
 --force` first, then `replays --force`.

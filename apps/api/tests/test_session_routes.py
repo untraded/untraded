@@ -369,12 +369,14 @@ def test_a_first_faceit_report_says_that_its_level_may_come(
             assert not pending()  # no level is published at all
             level(2000)
             assert not pending()  # they do not consent to the analysis: nothing is computed again
-            conn.execute(
+            agree = (
                 "INSERT INTO consent (user_id, text_version, analysis, research_corpus, "
-                "recorded_by) SELECT id, '3', true, false, 'test' FROM app_user "
-                "WHERE steam_id = %s",
-                (ME,),
+                "recorded_by) SELECT id, %s, true, false, 'test' FROM app_user "
+                "WHERE steam_id = %s"
             )
+            conn.execute(agree, ("2", ME))
+            assert not pending()  # to a text that says nothing of FACEIT: it is not asked
+            conn.execute(agree, ("3", ME))
             assert pending()
             assert not pending(client)  # an instance without a FACEIT key checks nothing
             conn.execute("UPDATE match SET mode = 'premier' WHERE id = %s", (match_id,))

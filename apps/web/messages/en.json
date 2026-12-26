@@ -174,7 +174,7 @@
     "openSettings": "Open the Settings",
     "refusals": {
       "off": "Importing is off on this server for now.",
-      "consent": "Your consent is needed to analyse your demos.",
+      "consent": "To import your FACEIT matches, first read and agree to the current consent text.",
       "quota": "You reached today's upload limit. The rest can wait until tomorrow.",
       "busy": "Several of your demos are being analysed. Importing resumes once one is done.",
       "disk_full": "The server is short of space. Try again later.",
@@ -232,7 +232,7 @@
     "copied": "Copied",
     "errors": {
       "off": "FACEIT import is off on this server.",
-      "consent": "Your consent to analyse your demos comes first: give it above, in the consent panel.",
+      "consent": "To link the extension, first read and agree to the current consent text: it is above, in the consent panel.",
       "demo": "The public demo is read-only: nothing can be changed here.",
       "signed_out": "Your session has ended. Reload the page, then sign in again.",
       "network": "The server does not answer. Check your connection, then try again.",
@@ -1346,6 +1346,12 @@
         "i4": "<b>When you stop</b>: withdrawing your consent deletes neither your account nor your own matches; deleting your account deletes your data, except the matches shared with other registered players (§ 6)."
       }
     }
+  },
+  "consentNotice": {
+    "outdated": "The consent text has changed. Read the new version and agree again; your matches stay here meanwhile.",
+    "outdatedLink": "Read the new version",
+    "withdrawn": "You withdrew your consent: you can no longer import or send matches.",
+    "withdrawnLink": "Give my consent again"
   },
   "welcome": {
     "title": "Welcome to the beta",

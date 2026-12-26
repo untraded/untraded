@@ -174,7 +174,7 @@
     "openSettings": "Ouvrir les Réglages",
     "refusals": {
       "off": "L'import est désactivé sur ce serveur pour le moment.",
-      "consent": "Il faut ton accord pour analyser tes démos.",
+      "consent": "Pour importer tes matchs FACEIT, lis et accepte d'abord le texte d'accord en vigueur.",
       "quota": "Tu as atteint la limite d'envois du jour. La suite demain.",
       "busy": "Plusieurs de tes démos sont en cours d'analyse. L'import reprend dès qu'une se termine.",
       "disk_full": "Le serveur manque de place. Réessaie plus tard.",
@@ -232,7 +232,7 @@
     "copied": "Copié",
     "errors": {
       "off": "L'import FACEIT est désactivé sur ce serveur.",
-      "consent": "Il faut d'abord ton accord pour analyser tes démos : donne-le plus haut, dans « Ton accord ».",
+      "consent": "Pour relier l'extension, lis et accepte d'abord le texte d'accord en vigueur : il est plus haut, dans « Ton accord ».",
       "demo": "La démo publique est en lecture seule : rien ne peut être modifié ici.",
       "signed_out": "Ta session est terminée. Recharge la page, puis reconnecte-toi.",
       "network": "Le serveur ne répond pas. Vérifie ta connexion, puis réessaie.",
@@ -1346,6 +1346,12 @@
         "i4": "<b>Quand tu arrêtes</b> : retirer ton accord n'efface ni ton compte ni tes propres matchs ; supprimer ton compte efface tes données, sauf les matchs partagés avec d'autres joueurs inscrits (§ 6)."
       }
     }
+  },
+  "consentNotice": {
+    "outdated": "Le texte d'accord a changé. Lis la nouvelle version et donne ton accord à nouveau ; tes matchs restent ici en attendant.",
+    "outdatedLink": "Lire la nouvelle version",
+    "withdrawn": "Tu as retiré ton accord : tu ne peux plus importer ni envoyer de match.",
+    "withdrawnLink": "Redonner mon accord"
   },
   "welcome": {
     "title": "Bienvenue dans la bêta",

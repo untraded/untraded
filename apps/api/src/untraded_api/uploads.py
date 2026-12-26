@@ -56,6 +56,7 @@ from untraded_api.deps import (
 )
 from untraded_api.settings import Settings
 from untraded_api.teams import Slug, team_id
+from untraded_store.consent import tells_of_faceit
 
 router = APIRouter(prefix="/uploads", tags=["uploads"])
 team_router = APIRouter(tags=["uploads"])
@@ -153,6 +154,20 @@ def limits(
     return str(row[0]) if row and row[0] is not None else None
 
 
+def told_of_faceit(conn: psycopg.Connection[Any], user: uuid.UUID) -> bool:
+    """Whether the user agrees now to a consent text that says FACEIT is asked about their matches
+    (`untraded_store.consent`)."""
+    row = conn.execute(
+        "SELECT text_version FROM consent_current WHERE user_id = %s AND analysis", (user,)
+    ).fetchone()
+    return row is not None and tells_of_faceit(row[0])
+
+
+def _told_of_faceit(db: Database, user: uuid.UUID) -> bool:
+    with db.transaction(user) as conn:
+        return told_of_faceit(conn, user)
+
+
 def _left(
     conn: psycopg.Connection[Any], settings: Settings, user: uuid.UUID, team: uuid.UUID | None
 ) -> int | None:
@@ -229,7 +244,8 @@ def _record(
 
 class FaceitDate(BaseModel):
     played_at: dt.datetime | None
-    """When the FACEIT match started; null when FACEIT cannot say (or no key is set)."""
+    """When the FACEIT match started; null when FACEIT cannot say, or is not asked: no key is set,
+    or the player agreed to a consent text that does not say it is."""
 
 
 @router.get("/faceit/{faceit_id}")
@@ -242,7 +258,7 @@ def faceit_date(
     found = faceit.match_id(faceit_id)
     if not settings.faceit_api_key or found is None or len(found) != len(faceit_id):
         return FaceitDate(played_at=None)
-    if is_demo(db, settings, user):
+    if is_demo(db, settings, user) or not _told_of_faceit(db, user):
         return FaceitDate(played_at=None)
     client: httpx.Client = request.app.state.steam_client
     return FaceitDate(played_at=faceit.started_at(client, settings.faceit_api_key, found))
@@ -317,7 +333,12 @@ async def _accept(
     try:
         await _receive(request, partial, MAGIC[suffix], promised)
         partial.replace(target)
-        if mode == "faceit" and settings.faceit_api_key and (faceit_id := faceit.match_id(name)):
+        if (
+            mode == "faceit"
+            and settings.faceit_api_key
+            and (faceit_id := faceit.match_id(name))
+            and await run_in_threadpool(_told_of_faceit, db, user)
+        ):
             # The demo carries no date and its file's is the download's: FACEIT's is the
             # match's. Asked once the demo is received, so a junk upload costs no call.
             client: httpx.Client = request.app.state.steam_client
@@ -440,7 +461,9 @@ def _list(
         items=[_line(tuple(row)) for row in rows],
         refusal=refusal,
         left=_left(conn, settings, user, team),
-        faceit_checked=team is None and bool(settings.faceit_api_key),
+        faceit_checked=team is None
+        and bool(settings.faceit_api_key)
+        and tells_of_faceit(settings.consent_version),
         max_bytes=settings.upload_max_bytes,
     )
 
