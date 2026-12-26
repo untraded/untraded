@@ -19,7 +19,7 @@ jobs:
   check:
     if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: write
@@ -42,7 +42,7 @@ jobs:
       (contains(github.event.comment.body, 'I hereby sign the CLA') ||
        contains(github.event.comment.body, 'recheck'))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write # the cla-signatures branch
       pull-requests: write
