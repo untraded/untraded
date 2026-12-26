@@ -57,6 +57,8 @@ export interface ExtensionLabels {
   account: string;
   off: string;
   notLinked: string;
+  /** What linking undoes, where the extension may be linked to another account. */
+  linkHint: string;
   justLinked: string;
   codeWaiting: string;
   link: string;
@@ -64,6 +66,9 @@ export interface ExtensionLabels {
   relink: string;
   relinkAsk: string;
   relinkYes: string;
+  /** The same where a code is asked for: it only links once pasted. */
+  codeAsk: string;
+  codeYes: string;
   unlink: string;
   unlinkAsk: string;
   unlinkYes: string;
@@ -341,18 +346,13 @@ export function ExtensionLink({
             ? outcome[phase.by]
             : null;
   const bad = phase.kind === "error" || (phase.kind === "linked" && phase.by === "silent");
-  const relink = (label: string) => (
+  const relink = (label: string, question = labels.relinkAsk, yes = labels.relinkYes) => (
     <form key={`link-${turn}`} onSubmit={confirmed(link)}>
-      <ConfirmSubmit
-        label={label}
-        question={labels.relinkAsk}
-        confirm={labels.relinkYes}
-        cancel={labels.cancel}
-      />
+      <ConfirmSubmit label={label} question={question} confirm={yes} cancel={labels.cancel} />
     </form>
   );
   const getCode = linked ? (
-    relink(labels.getCode)
+    relink(labels.getCode, labels.codeAsk, labels.codeYes)
   ) : (
     <Button type="button" variant="outline" disabled={working} onClick={() => void link()}>
       {labels.getCode}
@@ -442,6 +442,11 @@ export function ExtensionLink({
           <div className="min-w-0 flex-1 basis-64">
             <h3 className="text-sm font-semibold">{labels.account}</h3>
             <p className="text-[0.8125rem] text-muted-foreground">{status}</p>
+            {enabled && here && !linked && (
+              <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
+                {labels.linkHint}
+              </p>
+            )}
             {!enabled && <p className="text-[0.8125rem] text-muted-foreground">{labels.off}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">

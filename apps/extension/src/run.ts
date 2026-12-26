@@ -6,18 +6,23 @@
 // download once the instance took it. It never acts on FACEIT's page.
 
 import { getUpload, type Link, type Match, Refused, sendLink } from "./api";
-import { demoFile, demoMatch, fileMatch, mayComeFromFaceit } from "./faceit";
+import { demoFile, demoMatch, fileMap, fileMatch, mayComeFromFaceit } from "./faceit";
+import { sameLink } from "./mark";
 import {
   BATCH,
   type Ended,
   FINAL,
+  listensTo,
   load,
+  pageOpenedAt,
   type Run,
   runTab,
   runTabMatch,
+  runTabSince,
   type Sent,
-  save,
+  setPageOpened,
   setRunTab,
+  type Todo,
   update,
 } from "./state";
 import { held, list, without } from "./waiting";
@@ -30,6 +35,8 @@ const FOLLOW_LIMIT = 15 * 60_000; // a demo sent, until it is fetched
 const NEW = 60_000; // a download just started
 const DOUBLE_CLICK = 1000;
 const AGAIN = 15_000; // the same demo, downloaded twice in a row
+const COMING = 10_000; // a tab just opened, until its page answers
+const PAGE_EVERY = 5000; // between two tabs a page of the instance has opened
 const SENDING_LIMIT = 60_000; // longer than a call: the background script was stopped meanwhile
 
 /** A demo that will not do better another time. */
@@ -79,11 +86,28 @@ async function end(why: string, left: number | null = null): Promise<void> {
   });
 }
 
+/** What happened to a demo outside an import, if the player did not link to another account since. */
+const note = (link: Link, what: string): Promise<boolean> =>
+  update((now) => (now.token === link.token ? { single: { what, at: Date.now() } } : null));
+
+/** The import's tab, if it still shows that match, or is on its way to it: its page answers only
+ * once it is there. Null when it was closed, or has left the match. */
+async function tabOf(match: Match): Promise<number | null> {
+  const tab = await runTab();
+  if (tab === null) return null;
+  const path = await faceitPath(tab);
+  if (path !== null) return path.includes(match.id) ? tab : null;
+  if ((await runTabMatch()) !== match.id) return null;
+  const now = await chrome.tabs.get(tab).catch(() => null);
+  if (!now) return null;
+  return now.status === "loading" || Date.now() - (await runTabSince()) < COMING ? tab : null;
+}
+
 /** Opens the current match in a new tab: a browser may hold back a second download started from
  * the same one. Then closes the tab of the match before, if it still shows it. */
 async function openMatch(run: Run): Promise<void> {
   const match = run.todo[0];
-  if (!match) return;
+  if (!match || !(await load()).run) return; // stopped, or linked to another account, meanwhile
   const before = await runTab();
   const beforeMatch = await runTabMatch();
   const tab = await chrome.tabs.create({ url: match.url, active: true });
@@ -94,19 +118,41 @@ async function openMatch(run: Run): Promise<void> {
   if (path?.includes(beforeMatch)) await chrome.tabs.remove(before).catch(() => {});
 }
 
+/** The match a map of which was just dealt with, for the instance to say whether it goes on. An
+ * instance that never tells the maps apart has nothing to say: the match is done with. */
+function hold(match: Todo | undefined, file: string, counted: boolean): Todo | null {
+  if (!match?.maps) return null;
+  return { ...match, did: [...(match.did ?? []), fileMap(file)], counted };
+}
+
+/** What is left of a match, from the instance's list: nothing once it is out of it, or once every
+ * map it names was dealt with here. So each map is asked for once at most, and no match loops. */
+function rest(match: Todo, listed: Match | undefined): Todo[] {
+  if (!listed) return [];
+  const { did = [] } = match;
+  const maps = listed.maps?.filter((map) => !did.includes(map));
+  if (did.length > 0 && !maps?.length) return [];
+  return [maps ? { ...match, maps } : match];
+}
+
 /** Asks the instance whether it takes a link now, and what is still to import. */
 async function check(
   link: Link,
-  run: Run,
+  { held = null, ...others }: Run,
 ): Promise<{ run: Run; final: string | null; left?: number | null }> {
+  const run: Run = { ...others, held: null };
   try {
     const now = await list(link);
+    if (now.faceit === "ok") {
+      const listed = new Map(now.items.map((item) => [item.id, item]));
+      run.todo = (held ? [held, ...run.todo] : run.todo).flatMap((match) =>
+        rest(match, listed.get(match.id)),
+      );
+    }
     if (now.refusal !== null && FINAL.has(now.refusal)) {
       return { run, final: now.refusal, left: now.faceit === "ok" ? now.items.length : null };
     }
-    const left = new Set(now.items.map((item) => item.id));
-    const todo = now.faceit === "ok" ? run.todo.filter((match) => left.has(match.id)) : run.todo;
-    return { run: { ...run, todo, phase: now.refusal === null ? "click" : "busy" }, final: null };
+    return { run: { ...run, phase: now.refusal === null ? "click" : "busy" }, final: null };
   } catch (error) {
     const reason = reasonOf(error);
     if (FINAL.has(reason)) return { run, final: reason };
@@ -115,32 +161,42 @@ async function check(
   }
 }
 
-/** Goes on with what is left to import, in a new tab. */
+/** Goes on with what is left to import: another map of the match on screen, which keeps its tab, or
+ * the next match, in a new one. */
 async function next(link: Link, run: Run): Promise<void> {
-  if (run.todo.length === 0) {
+  if (run.todo.length === 0 && !run.held) {
     if (await put(run)) await end("done");
     return;
   }
   if (!(await put({ ...run, phase: "opening" }))) return;
   const checked = await check(link, run);
   if (!(await put({ ...checked.run, phase: "opening" }))) return;
+  // The last match, and no map of it left: nothing more was wanted from the instance.
+  if (run.todo.length === 0 && checked.run.todo.length === 0) return end("done");
   if (checked.final !== null) return end(checked.final, checked.left);
-  if (checked.run.todo.length === 0) return end("done");
+  const [match] = checked.run.todo;
+  if (!match) return end("done");
   try {
-    await openMatch(checked.run);
+    if (match.id !== run.held?.id || (await tabOf(match)) === null) await openMatch(checked.run);
   } finally {
     await patchRun({ phase: checked.run.phase });
   }
 }
 
-/** Starts with the first `count` matches, in the order above. */
-export async function start(count: number): Promise<void> {
+const isSame = (one: Link | null, other: Link): boolean =>
+  one?.token === other.token && one.instance === other.instance;
+
+/** Starts with the first `count` matches, in the order above. Gives back why there is nothing to
+ * start, or null. `wanted`: only with that link. */
+export async function start(count: number, wanted?: Link): Promise<string | null> {
   const { link, run, last } = await load();
-  if (!link || run) return;
-  const { items: all, refusal } = await list(link);
+  if (!link) return "unlinked";
+  if (wanted && !isSame(link, wanted)) return "other_link";
+  if (run) return null;
+  const { items: all, refusal, faceit } = await list(link);
   const items = inOrder(all, last).slice(0, count);
   if (refusal !== null && FINAL.has(refusal)) throw new Refused(refusal);
-  if (items.length === 0) return;
+  if (items.length === 0) return faceit === "ok" ? "nothing" : `faceit_${faceit}`;
   const fresh: Run = {
     todo: items,
     total: items.length,
@@ -151,7 +207,7 @@ export async function start(count: number): Promise<void> {
   };
   await setRunTab(null);
   const begun = await update((now) =>
-    now.run || now.token !== link.token
+    now.run || !isSame(now.link, link)
       ? null
       : {
           run: fresh,
@@ -163,13 +219,58 @@ export async function start(count: number): Promise<void> {
           last: now.last.filter((id) => all.some((match) => match.id === id)),
         },
   );
-  if (begun) await openMatch(fresh);
+  if (!begun) return "other_link"; // or unlinked, meanwhile
+  await openMatch(fresh);
+  return null;
+}
+
+/** The same from a page of the instance, where the player does not see that an import is running:
+ * its tab is shown. `mark`: the link of the account signed in on that page. Before anything is
+ * opened, shown or asked, it must be the one here, or the matches would leave for another account.
+ * Undefined, for no answer at all, when the page is not the linked instance's any more: the player
+ * may link elsewhere while this waits for its turn, or for the instance. */
+export async function startFromPage(
+  origin: string,
+  mark: unknown,
+): Promise<string | null | undefined> {
+  const state = await load();
+  if (!listensTo(state, origin)) return undefined;
+  const { link } = state;
+  if (!link || !(await sameLink(mark, link.token))) return "other_link";
+  let reason: string | null;
+  try {
+    reason = await startOrShow(link);
+  } catch (error) {
+    if (!(error instanceof Refused)) console.error(error);
+    reason = error instanceof Refused ? error.reason : "unknown";
+  }
+  const now = await load();
+  if (!listensTo(now, origin)) return undefined;
+  return isSame(now.link, link) ? reason : "other_link"; // what it found is of the link before
+}
+
+async function startOrShow(link: Link): Promise<string | null> {
+  await repair();
+  const { run } = await load();
+  const match = run?.todo[0];
+  const opens = !match || (await tabOf(match)) === null;
+  // Whatever the page does in between, linking again included.
+  const since = Date.now() - (await pageOpenedAt());
+  if (opens && since >= 0 && since < PAGE_EVERY) return "too_soon";
+  if (run) await resume();
+  else {
+    const reason = await start(BATCH, link);
+    if (reason !== null) return reason;
+  }
+  if (opens) await setPageOpened(Date.now());
+  return null;
 }
 
 export const stop = (): Promise<void> => end("stopped");
 
 /** Skips the current match. `asked`: when the player did, so that a double click skips one. */
 export async function skip(asked: number): Promise<void> {
+  if (await repair()) return; // what is on screen has just changed
   const { link, run } = await load();
   if (!link || !run || run.phase === "sending" || run.phase === "opening") return;
   if (asked - run.touched < DOUBLE_CLICK) return;
@@ -180,12 +281,13 @@ export async function skip(asked: number): Promise<void> {
 
 /** Shows the current match's tab, or opens it again. */
 export async function resume(): Promise<void> {
+  await repair();
   if (!(await patchRun({ touched: Date.now() }))) return;
   const { run } = await load();
   const match = run?.todo[0];
   if (!match) return;
-  const tab = await runTab();
-  if (tab !== null && (await faceitPath(tab))?.includes(match.id)) {
+  const tab = await tabOf(match);
+  if (tab !== null) {
     const shown = await chrome.tabs.update(tab, { active: true });
     if (shown) await chrome.windows.update(shown.windowId, { focused: true });
     return;
@@ -212,7 +314,7 @@ export async function onDownload(item: chrome.downloads.DownloadItem): Promise<v
   const faceitId = demoMatch(url);
   if (faceitId === null || item.incognito || !mayComeFromFaceit(item.referrer)) return;
   const file = demoFile(url);
-  await expire();
+  await repair();
   const { link, run, ended, always, sent: before } = await load();
   if (!link) return;
   // A second click on the demo just sent, not a download wanted after the import was stopped.
@@ -220,7 +322,8 @@ export async function onDownload(item: chrome.downloads.DownloadItem): Promise<v
     demo.file === file && demo.failed === null && Date.now() - demo.at < AGAIN;
   const importing = run !== null || always || ended?.why === "done";
   const expected = run?.todo[0]?.id === faceitId;
-  if (importing && !expected && before.some(again)) return dropDownload(item.id);
+  const sent = !expected || run?.todo[0]?.did?.includes(fileMap(file)); // not the map asked for
+  if (importing && sent && before.some(again)) return dropDownload(item.id);
   if (run && !expected && !always) {
     await patchRun({ notice: "other_match" });
     return;
@@ -234,7 +337,7 @@ export async function onDownload(item: chrome.downloads.DownloadItem): Promise<v
   try {
     upload = await sendLink(link, url);
   } catch (error) {
-    return refused(link, faceitId, reasonOf(error), expected);
+    return refused(link, faceitId, file, reasonOf(error), expected);
   }
   const taken: Sent = { upload, file, at: Date.now(), failed: null };
   await update((now) =>
@@ -246,14 +349,18 @@ export async function onDownload(item: chrome.downloads.DownloadItem): Promise<v
 
   // The player may have stopped the run while the link was on its way.
   const now = (await load()).run;
-  if (!now) return save({ single: { what: "sent", at: Date.now() } });
-  const todo = now.todo.filter((match) => match.id !== faceitId);
-  const counted = now.sent + (now.todo.length - todo.length);
-  const moved: Run = { ...now, todo, sent: counted };
+  if (!now) {
+    await note(link, "sent");
+    return;
+  }
+  const match = now.todo.find((other) => other.id === faceitId);
+  const todo = now.todo.filter((other) => other !== match);
+  const moved: Run = { ...now, todo, sent: now.sent + (match && !match.counted ? 1 : 0) };
   if (!expected) {
     await put(moved);
     return;
   }
+  moved.held = hold(match, file, true);
   await next(link, { ...moved, notice: "sent", touched: Date.now() });
 }
 
@@ -261,6 +368,7 @@ export async function onDownload(item: chrome.downloads.DownloadItem): Promise<v
 async function refused(
   link: Link,
   faceitId: string,
+  file: string,
   reason: string,
   expected: boolean,
 ): Promise<void> {
@@ -270,21 +378,24 @@ async function refused(
     return FINAL.has(reason) || reason === "busy" ? { waiting: held(now, reason) } : null;
   });
   const { run } = await load();
-  if (!run || !expected || run.todo[0]?.id !== faceitId) {
+  const match = run?.todo[0];
+  if (!run || !expected || match?.id !== faceitId) {
     if (run) await patchRun({ notice: reason });
-    else await save({ single: { what: reason, at: Date.now() } });
+    else await note(link, reason);
     return;
   }
   if (FINAL.has(reason)) return end(reason);
   if (reason === "already") {
-    return next(link, { ...run, todo: run.todo.slice(1), notice: "already", touched: Date.now() });
+    const others: Run = { ...run, todo: run.todo.slice(1) };
+    others.held = hold(match, file, match.counted ?? false);
+    return next(link, { ...others, notice: "already", touched: Date.now() });
   }
   if (reason === "busy") await patchRun({ phase: "busy", notice: "busy_kept" });
   else await patchRun({ phase: "click", notice: reason });
 }
 
 /** Ends a run nobody has moved for long, and takes back one caught between two steps when the
- * background script was stopped. */
+ * background script was stopped. In turn: a run between two matches is then nobody's. */
 async function expire(): Promise<void> {
   const { run } = await load();
   if (!run) return;
@@ -292,9 +403,19 @@ async function expire(): Promise<void> {
   if (idle > RUN_LIMIT) await end("timeout");
   else if (run.phase === "sending" && idle > SENDING_LIMIT) {
     await patchRun({ phase: "click", notice: "interrupted" });
-  } else if (run.phase === "opening" && idle > SENDING_LIMIT) {
-    await patchRun({ phase: "busy", notice: null }); // the tick that follows asks the instance
+  } else if (run.phase === "opening") {
+    await patchRun({ phase: "busy", notice: null }); // `goOn`, by the tick that follows, asks
   }
+}
+
+/** The same, before the player moves the run. If it was caught while the instance was asked whether
+ * a match has other maps, asks again: that match is not in `todo` meanwhile. Tells whether it did. */
+async function repair(): Promise<boolean> {
+  await expire();
+  const { link, run } = await load();
+  if (!link || run?.phase !== "busy" || !run.held) return false;
+  await goOn(link, run);
+  return true;
 }
 
 /** Asks what became of the demos sent: their download was cancelled, so a failure must be told. */
@@ -343,14 +464,18 @@ export async function follow(): Promise<void> {
 export async function tick(): Promise<void> {
   await expire();
   const { link, run } = await load();
-  if (!link || run?.phase !== "busy") return;
+  if (link && run?.phase === "busy") await goOn(link, run);
+}
+
+/** Asks the instance whether a run that waits for it may go on. */
+async function goOn(link: Link, run: Run): Promise<void> {
   const checked = await check(link, { ...run, notice: null });
   if (!(await put(checked.run))) return;
   if (checked.final !== null) return end(checked.final, checked.left);
   const match = checked.run.todo[0];
   if (!match) return end("done");
   // The match on screen came by another way meanwhile: show the next one.
-  if (match.id !== run.todo[0]?.id) await openMatch(checked.run);
+  if (match.id !== run.todo[0]?.id && (await tabOf(match)) === null) await openMatch(checked.run);
 }
 
 /** Whether `tick` still has something to do. */
@@ -359,10 +484,16 @@ export async function active(): Promise<boolean> {
   return link !== null && (run !== null || sent.some((demo) => demo.failed === null));
 }
 
-export async function setLink(instance: string, token: string | null): Promise<void> {
-  await end("stopped");
-  await setRunTab(null);
-  await update((now) => {
+/** Ends the run too, at once: one starts in turn only, so what is in progress there finds no run,
+ * or another token, and leaves things alone. `from`: only if a page of that origin may still ask.
+ * Tells whether it did. */
+export async function setLink(
+  instance: string,
+  token: string | null,
+  from?: string,
+): Promise<boolean> {
+  const done = await update((now) => {
+    if (from !== undefined && !listensTo(now, from)) return null;
     // The theme is the instance's. "Always send" was chosen for one account, and a new token may
     // be another's: the player is asked again.
     const same = token !== null && now.instance === instance;
@@ -374,6 +505,8 @@ export async function setLink(instance: string, token: string | null): Promise<v
     const leaving = linked && (token === null || now.instance !== instance);
     const former = leaving ? now.instance : now.left;
     const left = token !== null && former === instance ? null : former;
-    return { instance, token, left, ...none, ...choices };
+    return { instance, token, left, run: null, ...none, ...choices };
   });
+  if (done) await setRunTab(null);
+  return done;
 }

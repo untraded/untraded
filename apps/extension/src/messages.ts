@@ -18,7 +18,17 @@ export type PopupRequest =
 export type InstanceRequest =
   | { type: "link"; token: string }
   /** The theme it shows. */
-  | { type: "theme"; theme: Theme };
+  | { type: "theme"; theme: Theme }
+  /** The player pressed its "Import my matches". `link`: the mark of the link of the account signed
+   * in there (`mark.ts`), null when the page gave none. */
+  | { type: "start"; link: string | null };
+
+/** What the instance's page hears of it, and no more. `ok`: an import is running. `reason`: why
+ * none is, as a code. */
+export interface StartAnswer {
+  ok: boolean;
+  reason: string | null;
+}
 
 /** From a FACEIT page. `url`: its address, which changes without a new page. `opened`: the player
  * just came to it. */

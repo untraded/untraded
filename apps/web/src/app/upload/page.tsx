@@ -66,7 +66,14 @@ export default async function UploadPage({
     </Panel>
   );
 
-  const importing = faceit && <FaceitPanel extension={extension} uploads={list} />;
+  const importing = faceit && (
+    <FaceitPanel
+      extension={extension}
+      uploads={list}
+      secondary={filesFirst}
+      account={me?.display_name ?? ""}
+    />
+  );
 
   // The read-only demo: the page as an account has it, disabled, so the feature can be found.
   if (me?.demo) {

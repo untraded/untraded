@@ -18,9 +18,22 @@ export type Theme = "light" | "dark";
 export const asTheme = (value: unknown): Theme | null =>
   value === "light" || value === "dark" ? value : null;
 
+/** A match of a run. */
+export interface Todo extends Match {
+  /** The numbers of its maps sent in this run, or found to be on the instance already: none is
+   * asked for again. */
+  did?: number[];
+  /** Whether `sent` counts it: once, however many maps it has. */
+  counted?: boolean;
+}
+
 export interface Run {
   /** Still to import, the match on screen first. */
-  todo: Match[];
+  todo: Todo[];
+  /** The match a map of which was just dealt with, until the instance said whether others are
+   * missing: it then stays, first. Not in older versions' data. */
+  held?: Todo | null;
+  /** Matches in all, and those a demo of which was sent. */
   total: number;
   sent: number;
   phase: Phase;
@@ -123,6 +136,11 @@ export async function load(): Promise<Local> {
   return { ...stored, link: token === null ? null : { instance, token } };
 }
 
+/** Whether a page of `origin` may ask for something. Once linked, another instance does not take the
+ * player's place there by itself; until then, the public one may. */
+export const listensTo = ({ instance, token }: Local, origin: string): boolean =>
+  origin === instance || (token === null && origin === DEFAULT_INSTANCE);
+
 export const save = (change: Partial<Stored>): Promise<void> => chrome.storage.local.set(change);
 
 let lock: Promise<unknown> = Promise.resolve();
@@ -151,5 +169,20 @@ export async function runTabMatch(): Promise<string> {
   return String(match);
 }
 
+/** When that was, in ms. */
+export async function runTabSince(): Promise<number> {
+  const { since } = await chrome.storage.session.get({ since: 0 });
+  return Number(since);
+}
+
 export const setRunTab = (tab: number | null, match = ""): Promise<void> =>
-  chrome.storage.session.set({ tab, match });
+  chrome.storage.session.set({ tab, match, since: Date.now() });
+
+/** When a page of the instance last had a tab opened, whatever the link then. */
+export async function pageOpenedAt(): Promise<number> {
+  const { paged } = await chrome.storage.session.get({ paged: 0 });
+  return Number(paged);
+}
+
+export const setPageOpened = (paged: number): Promise<void> =>
+  chrome.storage.session.set({ paged });

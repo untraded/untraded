@@ -14,6 +14,12 @@
   "away_title": {
     "message": "Reviens au match et clique sur « Watch demo »"
   },
+  "click_map_title": {
+    "message": "Carte $1 de ce match : clique sur son « Watch demo »"
+  },
+  "away_map_title": {
+    "message": "Reviens au match et clique sur le « Watch demo » de la carte $1"
+  },
   "click_text": {
     "message": "Passe la vérification de FACEIT s'il y en a une."
   },
@@ -45,10 +51,10 @@
     "message": "Rien ne s'est passé pendant une heure."
   },
   "demos_sent_one": {
-    "message": "$1 démo envoyée à Untraded."
+    "message": "$1 match envoyé à Untraded."
   },
   "demos_sent_other": {
-    "message": "$1 démos envoyées à Untraded."
+    "message": "$1 matchs envoyés à Untraded."
   },
   "demos_failed_one": {
     "message": "$1 démo envoyée n'a pas pu être prise par Untraded : vois la page d'envoi."
@@ -67,6 +73,9 @@
   },
   "notice_already": {
     "message": "Le match précédent était déjà sur Untraded : ton navigateur continue son téléchargement."
+  },
+  "notice_already_map": {
+    "message": "Cette carte était déjà sur Untraded : ton navigateur continue son téléchargement."
   },
   "notice_other_match": {
     "message": "Cette démo est celle d'un autre match : elle n'est pas envoyée, et ton navigateur la télécharge."
@@ -221,14 +230,17 @@
   "opening_text": {
     "message": "Le match suivant s'ouvre dans un nouvel onglet."
   },
+  "opening_check": {
+    "message": "Vérification de ce qu'il reste à importer."
+  },
   "opening_closes": {
     "message": "Le match suivant s'ouvre dans un nouvel onglet, et celui-ci se ferme tout seul."
   },
   "sent_count_one": {
-    "message": "démo envoyée à Untraded"
+    "message": "match envoyé à Untraded"
   },
   "sent_count_other": {
-    "message": "démos envoyées à Untraded"
+    "message": "matchs envoyés à Untraded"
   },
   "passed_one": {
     "message": "$1 match passé, ou déjà sur Untraded."

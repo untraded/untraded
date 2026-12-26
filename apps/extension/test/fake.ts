@@ -24,6 +24,9 @@ const messages = JSON.parse(
 export const id = (n: number): string => `1-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 export const demo = (n: number): string =>
   `https://demos-europe-faceit-cdn.s3.eu-central-003.backblazeb2.com/cs2/${id(n)}-1-1.dem.zst?X-Amz-Signature=secret`;
+/** The demo of one map of a best-of-three. */
+export const mapDemo = (n: number, map: number): string =>
+  demo(n).replace("-1-1.dem", `-${map}-1.dem`);
 export const room = (n: number): string => `https://www.faceit.com/fr/cs2/room/${id(n)}`;
 export const TOKEN = "utx_0123456789abcdefghij";
 
@@ -46,6 +49,9 @@ export function fakeBrowser() {
   const downloads = new Map<number, { id: number; url: string; state: string }>();
   const denied = new Set<string>();
   const erased: number[] = [];
+  /** Tabs whose page is still on its way: our script is not in them yet. `slow`: so is any new one. */
+  const loading = new Set<number>();
+  const network = { slow: false };
   const alarms = new Set<string>();
   let lastTab = 0;
   const chrome = {
@@ -85,8 +91,13 @@ export function fakeBrowser() {
       create: vi.fn(async ({ url }: { url: string }) => {
         lastTab += 1;
         tabs.set(lastTab, url);
+        if (network.slow) loading.add(lastTab);
         return { id: lastTab, windowId: 1 };
       }),
+      get: async (tab: number) => {
+        if (!tabs.has(tab)) throw new Error("no tab");
+        return { id: tab, windowId: 1, status: loading.has(tab) ? "loading" : "complete" };
+      },
       update: vi.fn(async (tab: number, { url }: { url?: string }) => {
         if (url) tabs.set(tab, url);
         return { id: tab, windowId: 1 };
@@ -97,7 +108,7 @@ export function fakeBrowser() {
       // Our script is on FACEIT only.
       sendMessage: async (tab: number, message: { type: string }) => {
         const url = new URL(tabs.get(tab) ?? "about:blank");
-        if (url.hostname !== "www.faceit.com") throw new Error("no receiver");
+        if (url.hostname !== "www.faceit.com" || loading.has(tab)) throw new Error("no receiver");
         return message.type === "ping" ? url.pathname : undefined;
       },
     },
@@ -127,7 +138,17 @@ export function fakeBrowser() {
         (messages[key]?.message ?? "").replace(/\$(\d)/g, (_, n) => values[Number(n) - 1] ?? ""),
     },
   };
-  return { chrome, local: local.data, session: session.data, tabs, downloads, denied, erased };
+  return {
+    chrome,
+    local: local.data,
+    session: session.data,
+    tabs,
+    loading,
+    network,
+    downloads,
+    denied,
+    erased,
+  };
 }
 
 /** An instance with matches 1, the oldest, to `count`, listed newest first as the real one does. Set `refuse` (status, reason) or `down`. */
@@ -142,6 +163,11 @@ export function fakeInstance(count: number) {
     down: false,
     faceit: "ok",
     upload: { state: "fetching", reason: null as string | null },
+    /** How many maps the matches have, 1 for those not named: the list then says which are missing,
+     * and a match leaves it with its last one. Null: an older instance, which says nothing. */
+    maps: null as Record<number, number> | null,
+    /** The maps already there. */
+    here: {} as Record<number, number[]>,
     /** Run while a link is on its way, and while the list is. */
     during: async () => {},
     duringList: async () => {},
@@ -154,12 +180,19 @@ export function fakeInstance(count: number) {
         return Response.json({
           faceit: instance.faceit,
           refusal: instance.refusal,
-          items: instance.items.toReversed().map((n) => ({
-            faceit_id: id(n),
-            url: room(n),
-            finished_at: "2026-12-07T10:00:00Z",
-            map: "de_mirage",
-          })),
+          items: instance.items.toReversed().flatMap((n) => {
+            const item = {
+              faceit_id: id(n),
+              url: room(n),
+              finished_at: "2026-12-07T10:00:00Z",
+              map: "de_mirage",
+            };
+            if (!instance.maps) return [item];
+            const here = instance.here[n];
+            const all = Array.from({ length: instance.maps[n] ?? 1 }, (_, i) => i + 1);
+            const left = here ? all.filter((map) => !here.includes(map)) : null;
+            return left?.length === 0 ? [] : [{ ...item, maps_left: left }];
+          }),
         });
       }
       if (init.method !== "POST") return Response.json({ ...instance.upload, match_id: null });
@@ -168,7 +201,16 @@ export function fakeInstance(count: number) {
         const [status, reason] = instance.refuse;
         return Response.json({ detail: { reason } }, { status });
       }
-      instance.links.push((JSON.parse(String(init.body)) as { url: string }).url);
+      const { url: link } = JSON.parse(String(init.body)) as { url: string };
+      const [, match, map] = (/-(\d{12})-(\d)-1\.dem/.exec(link) ?? []).map(Number);
+      if (instance.maps && match && map) {
+        const here = instance.here[match] ?? [];
+        if (here.includes(map)) {
+          return Response.json({ detail: { reason: "already" } }, { status: 409 });
+        }
+        instance.here[match] = [...here, map];
+      }
+      instance.links.push(link);
       return Response.json({ upload_id: String(instance.links.length) }, { status: 202 });
     },
   };

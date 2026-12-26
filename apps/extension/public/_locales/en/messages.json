@@ -14,6 +14,12 @@
   "away_title": {
     "message": "Go back to the match and click “Watch demo”"
   },
+  "click_map_title": {
+    "message": "Map $1 of this match: click its “Watch demo”"
+  },
+  "away_map_title": {
+    "message": "Go back to the match and click “Watch demo” for map $1"
+  },
   "click_text": {
     "message": "Pass FACEIT's check if there is one."
   },
@@ -45,10 +51,10 @@
     "message": "Nothing happened for an hour."
   },
   "demos_sent_one": {
-    "message": "$1 demo sent to Untraded."
+    "message": "$1 match sent to Untraded."
   },
   "demos_sent_other": {
-    "message": "$1 demos sent to Untraded."
+    "message": "$1 matches sent to Untraded."
   },
   "demos_failed_one": {
     "message": "$1 demo was sent but Untraded could not take it: see the upload page."
@@ -67,6 +73,9 @@
   },
   "notice_already": {
     "message": "The previous match was already on Untraded: your browser carries on with its download."
+  },
+  "notice_already_map": {
+    "message": "That map was already on Untraded: your browser carries on with its download."
   },
   "notice_other_match": {
     "message": "That demo is from another match: it was not sent, and your browser downloads it."
@@ -221,14 +230,17 @@
   "opening_text": {
     "message": "The next match opens in a new tab."
   },
+  "opening_check": {
+    "message": "Checking what is left to import."
+  },
   "opening_closes": {
     "message": "The next match opens in a new tab, and this one closes by itself."
   },
   "sent_count_one": {
-    "message": "demo sent to Untraded"
+    "message": "match sent to Untraded"
   },
   "sent_count_other": {
-    "message": "demos sent to Untraded"
+    "message": "matches sent to Untraded"
   },
   "passed_one": {
     "message": "$1 match skipped, or already on Untraded."

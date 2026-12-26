@@ -25,7 +25,9 @@ export function useExtension(): { found: Found; present: RefObject<boolean> } {
       present.current = true;
       // The same answer again changes nothing.
       setFound((f) =>
-        typeof f === "object" && f.version === said.version ? f : { version: said.version },
+        typeof f === "object" && f.version === said.version && f.starts === said.starts
+          ? f
+          : { version: said.version, starts: said.starts },
       );
     };
     const hello = () => window.postMessage({ type: "untraded:hello" }, window.location.origin);

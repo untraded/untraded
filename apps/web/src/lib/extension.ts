@@ -5,13 +5,14 @@
 // with the site, what a refused link means, the addresses the site may open, and how a player can
 // bring their FACEIT matches in from the browser they are in.
 
-import type { ExtensionState } from "./api";
+import type { ExtensionState, FaceitMatches } from "./api";
 import type { Browser } from "./browser";
 
 /** What the extension says to the page. */
 export type ExtensionMessage =
-  | { type: "untraded:extension"; version: string | null }
-  | { type: "untraded:linked" };
+  | { type: "untraded:extension"; version: string | null; starts: boolean }
+  | { type: "untraded:linked" }
+  | { type: "untraded:started"; ok: boolean; reason: string | null };
 
 /**
  * A message of the extension, whose script runs in this very page: same window, same origin.
@@ -23,12 +24,112 @@ export function extensionMessage(
 ): ExtensionMessage | null {
   if (event.origin !== page.origin || event.source !== page.window) return null;
   if (typeof event.data !== "object" || event.data === null) return null;
-  const { type, version } = event.data as { type?: unknown; version?: unknown };
+  const { type, version, can, ok, reason } = event.data as Record<string, unknown>;
   if (type === "untraded:linked") return { type };
+  if (type === "untraded:started") {
+    const code = typeof reason === "string" && /^\w{1,40}$/.test(reason) ? reason : null;
+    return { type, ok: ok === true, reason: code };
+  }
   if (type !== "untraded:extension") return null;
   const known = typeof version === "string" && /^\d{1,5}(\.\d{1,5}){0,3}$/.test(version);
-  return { type, version: known ? version : null };
+  // Said by the extension itself, not guessed from its version: older ones, up to 0.3.0, answer
+  // with their version alone, and stay installed for long.
+  const starts = Array.isArray(can) && can.includes("start");
+  return { type, version: known ? version : null, starts };
 }
+
+/** How many matches the extension takes at a time when the page starts it, the most recent ones
+ * (`BATCH` in `apps/extension/src/state.ts`, which a test compares). */
+export const START_COUNT = 10;
+
+/** What the page made of the extension's refusal to start an import. `list`: said by the list of
+ * matches, in the same words. `failed`: nothing to do about it here, the extension's icon is left. */
+export type StartProblem =
+  | { kind: "refusal"; key: "off" | "consent" | "quota" | "busy" | "disk_full" }
+  | { kind: "answer"; key: "off" | "not_found" | "unavailable" }
+  | { kind: "nothing" | "unlinked" | "private" | "soon" | "failed" }
+  /** The page's account or its link had changed: see `isOutOfDate`. */
+  | { kind: "stale" };
+
+/** Why no import started, from the extension's code; `null` when it did not answer at all, or not
+ * readably. */
+export function startProblem(reason: string | null): StartProblem {
+  switch (reason) {
+    case "off":
+    case "consent":
+    case "quota":
+    case "busy":
+    case "disk_full":
+      return { kind: "refusal", key: reason };
+    case "faceit_off":
+      return { kind: "answer", key: "off" };
+    case "faceit_not_found":
+      return { kind: "answer", key: "not_found" };
+    case "faceit_unavailable":
+      return { kind: "answer", key: "unavailable" };
+    case "nothing":
+    case "private":
+      return { kind: reason };
+    // Linked to another account, in another browser only, or not at all: it does not say which.
+    case "other_link":
+    case "unauthorized":
+      return { kind: "unlinked" };
+    case "too_soon":
+      return { kind: "soon" };
+    default:
+      return { kind: "failed" };
+  }
+}
+
+/** What asks the extension to start: the mark of the link of the account signed in, for it to start
+ * for no other, and nothing else. Neither the token nor a match. `null` without a readable mark:
+ * the page then cannot start an import. */
+export function startMessage(mark: unknown): { type: "untraded:start"; link: string } | null {
+  return typeof mark === "string" && /^[0-9a-f]{16}$/.test(mark)
+    ? { type: "untraded:start", link: mark }
+    : null;
+}
+
+/** What stands over and beside the matches, with an extension the page can start. `button`: over
+ * them, and it stays while the server would refuse one for now (`busy`, `quota`, `disk_full`): an
+ * import may be going on, and the button leads to it. `links`: to each match's page, once the
+ * button is not the way. */
+export function startWay(
+  canStart: boolean,
+  { faceit, refusal, items }: FaceitMatches,
+  failed: boolean,
+): { button: boolean; links: boolean } {
+  const held = refusal === "consent" || refusal === "off"; // FACEIT is not asked at all
+  const button = canStart && !held && faceit === "ok" && items.length > 0;
+  return { button, links: !button || failed };
+}
+
+/** What the list of matches names, to tell whether it changed: a best-of-three stays in it, with
+ * fewer maps left. */
+export const listKey = (items: FaceitMatches["items"]): string =>
+  items.map((item) => [item.faceit_id, ...(item.maps_left ?? [])].join("/")).join();
+
+/** Whether some of the matches or maps got here since: fewer are left, and none is new. Another
+ * account's list, or one more match played, is no sign of an import. */
+export const someCame = (before: FaceitMatches["items"], now: FaceitMatches["items"]): boolean =>
+  listKey(before) !== listKey(now) &&
+  now.every((item) => {
+    const old = before.find(({ faceit_id }) => faceit_id === item.faceit_id);
+    // Without `maps_left`, the whole match is left: a map whose download failed is back.
+    const left = old?.maps_left?.length ? old.maps_left : null;
+    return !!old && (!left || !!item.maps_left?.every((map) => left.includes(map)));
+  });
+
+/** Coming back to the tab asks FACEIT again, but not more often than this. */
+const AGAIN_MS = 30_000;
+/** The same once an import was started here, which may take a few seconds: two events may tell of
+ * one return. */
+const STARTED_MS = 1000;
+
+/** Whether the list is asked for again when the player comes back, `since` ms after the last time.
+ * `started`: they started an import from this page. */
+export const asksAgain = (since: number, started: boolean): boolean =>
+  since > (started ? STARTED_MS : AGAIN_MS);
 
 export const LINK_ERRORS = ["off", "consent", "demo", "signed_out", "network", "unknown"] as const;
 /** Why the extension could not be linked or unlinked, as a message key. */
@@ -124,7 +225,11 @@ export function linksByHand(way: SetUp | null, knownSite: boolean): boolean {
 }
 
 /** Whether the extension is in this browser: `absent` when it did not answer in time. */
-export type Found = "checking" | "absent" | { version: string | null };
+export type Found =
+  | "checking"
+  | "absent"
+  /** `starts`: the page may ask it to start the import. */
+  | { version: string | null; starts: boolean };
 
 /**
  * Whether to treat the extension as missing. Without a link for this browser, while others have

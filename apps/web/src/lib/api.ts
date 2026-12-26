@@ -706,6 +706,9 @@ export interface ExtensionState {
   enabled: boolean;
   linked_at: string | null;
   last_used_at: string | null;
+  /** A mark of the link, which the page hands to the extension: it starts an import only if it holds
+   * the same one. Null when not linked; absent from an API that predates it. */
+  link_mark?: string | null;
   install: { firefox: string | null; chrome: string | null };
 }
 

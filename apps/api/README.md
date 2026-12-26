@@ -83,7 +83,7 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `POST /uploads?team={slug}`, `GET /teams/{slug}/uploads` | the same for a team (`matches.upload`): the match counts for the team alone, and needs 3 players of its roster on one side |
 | `GET /uploads/faceit/{match_id}` | when a FACEIT match started (`played_at`, null when FACEIT cannot say or no key is set), for the upload form |
 | `GET /uploads` | the player's uploads of the last 30 days, newest first (`processing`, `ready`, `refused` or `failed`, with the reason), the largest file accepted, and why a new one would be refused, if it would |
-| `GET /extension` | whether the browser extension may be used here, when it was linked and last used, and where to install it |
+| `GET /extension` | whether the browser extension may be used here, when it was linked and last used, a mark of that link (`link_mark`, which the page hands to the extension: an import starts only if both hold the same), and where to install it |
 | `POST /extension/token`, `DELETE /extension/token` | a new token for the extension (`utx_…`, shown once, replaces the previous one), and unlinking it. 503 `off`, 409 `consent` |
 | `GET /faceit/matches` | (session or token) all the FACEIT matches of the last 28 days left to import, newest first, and why a link would be refused now, if it would |
 | `POST /faceit/links` | (token only) `{"url"}`, the signed link of a FACEIT demo: downloaded at once, then an upload like any other. 202 with its id; 503 `off`, 422 `bad_link`, 409 `already` or `consent`, 429 `quota` or `busy`, 507 `disk_full` |

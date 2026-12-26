@@ -21,6 +21,9 @@ export interface Match {
   url: string;
   map: string | null;
   finished: string | null;
+  /** The numbers of the maps still missing, once one map of a best-of-three is on the instance;
+   * empty otherwise. Absent when the instance does not say (an older one). */
+  maps?: number[];
 }
 
 export interface Matches {
@@ -81,6 +84,15 @@ const record = (value: unknown): Record<string, unknown> =>
 const codeOf = (value: unknown): string | null =>
   typeof value === "string" ? (/^\w{1,40}$/.exec(value)?.[0] ?? "unknown") : null;
 
+/** Map numbers, as an instance gives them: `null` for none. */
+const mapsOf = (value: unknown): number[] =>
+  Array.isArray(value)
+    ? [...new Set(value)]
+        .filter((map) => Number.isInteger(map) && map >= 1 && map <= 99)
+        .sort((a, b) => a - b)
+        .slice(0, 9)
+    : [];
+
 async function call(link: Link, path: string, body?: unknown): Promise<Record<string, unknown>> {
   if (!(await chrome.permissions.contains({ origins: [instancePattern(link.instance)] }))) {
     throw new Refused("no_access");
@@ -127,6 +139,7 @@ export async function getMatches(link: Link): Promise<Matches> {
                 url: roomUrl(item.faceit_id, item.url),
                 map: typeof item.map === "string" ? item.map : null,
                 finished: typeof item.finished_at === "string" ? item.finished_at : null,
+                ...("maps_left" in item ? { maps: mapsOf(item.maps_left) } : {}),
               },
             ]
           : [],

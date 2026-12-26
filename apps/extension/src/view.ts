@@ -52,9 +52,12 @@ export const reasonText = (code: string): string => t(`reason_${code}`) || t("re
 const GOOD_NOTICES = new Set(["sent", "already"]);
 const join = (...parts: string[]): string => parts.filter(Boolean).join(" ");
 
-/** A notice of its own, or a refusal: then the browser's download was left alone. */
-const noticeText = (notice: string): string =>
-  t(`notice_${notice}`) || join(reasonText(notice), t("download_kept"));
+/** A notice of its own, or a refusal: then the browser's download was left alone. `same`: it is
+ * about a map of the match on screen, not about the match before. */
+const noticeText = (notice: string, same: boolean): string =>
+  (same && t(`notice_${notice}_map`)) ||
+  t(`notice_${notice}`) ||
+  join(reasonText(notice), t("download_kept"));
 
 function failuresText(sent: Sent[]): string {
   const failed = sent.filter((demo) => demo.failed !== null).length;
@@ -87,13 +90,16 @@ export function badge(state: Local): string {
 
 function importView(run: Run, failures: string, place: Place): View {
   const here = place === "match";
+  const match = run.held ?? run.todo[0];
+  // The map to click, in a best-of-three some of whose maps are there: the first one missing.
+  const map = match?.maps?.find((number) => !match.did?.includes(number));
   const keep = t(here ? "keep_tab" : "keep_match_tab");
   const view: View = {
     id: 0,
     tone: "wait",
     title: t("sending_title"),
     text: keep,
-    note: join(run.notice === null ? "" : noticeText(run.notice), failures),
+    note: join(run.notice === null ? "" : noticeText(run.notice, !!match?.did?.length), failures),
     progress: t("progress", Math.min(current(run), run.total), run.total),
     done: run.total - run.todo.length,
     total: run.total,
@@ -109,7 +115,12 @@ function importView(run: Run, failures: string, place: Place): View {
       tone: sent ? "ok" : "wait",
       title: t(sent ? "sent_title" : "opening_title"),
       progress: t("progress", view.done, run.total), // still the match before
-      text: t(place === "before" ? "opening_closes" : "opening_text"),
+      // While the instance is asked, or with another map of this match, no page is about to open,
+      // nor this one to close.
+      text:
+        run.held || !match || match.did?.length
+          ? t("opening_check")
+          : t(place === "before" ? "opening_closes" : "opening_text"),
       note: sent ? failures : view.note,
       buttons: ["stop"],
     };
@@ -122,11 +133,12 @@ function importView(run: Run, failures: string, place: Place): View {
     return { ...view, title, text: t(down ? "down_text" : "busy_text"), note };
   }
   const tone = run.notice === null || GOOD_NOTICES.has(run.notice) ? "ask" : "error";
+  const away = map ? t("away_map_title", map) : t("away_title");
   const titles = {
-    match: t("click_title"),
-    popup: t("click_title_popup"),
-    before: t("away_title"),
-    away: t("away_title"),
+    match: map ? t("click_map_title", map) : t("click_title"),
+    popup: map ? t("click_map_title", map) : t("click_title_popup"),
+    before: away,
+    away,
   };
   return { ...view, tone, title: titles[place], text: join(t("click_text"), keep, t("gone_text")) };
 }

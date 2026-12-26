@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, firefox, sleep, until } from "./browsers.mjs";
-import { CDN, id, startWorld } from "./world.mjs";
+import { CDN, id, startWorld, TOKEN } from "./world.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const START = { firefox, chrome: chromium };
@@ -32,13 +32,13 @@ async function bench(target) {
   };
   try {
     let popup = await browser.open(browser.popup);
-    const inPopup = (expression) => browser.evaluate(popup, expression);
+    const inPopup = (expression) => browser.evaluate(popup, expression, true);
     const stored = () => inPopup("chrome.storage.local.get()");
     const hidden = (element) => inPopup(`document.getElementById("${element}").hidden`);
     const language = await inPopup("chrome.i18n.getMessage('@@ui_locale')");
     const file = `${language.startsWith("fr") ? "fr" : "en"}/messages.json`;
     const texts = JSON.parse(readFileSync(join(root, "public/_locales", file), "utf8"));
-    const says = (key) => texts[key].message.replace(/\s+/g, " ");
+    const says = (key, value = "") => texts[key].message.replace("$1", value).replace(/\s+/g, " ");
 
     const matchTab = async (n) =>
       (
@@ -46,15 +46,18 @@ async function bench(target) {
           (await browser.tabs()).find(({ url }) => url.endsWith(id(n))),
         )
       ).id;
-    const boxSays = (tab, key, ms) =>
+    const boxSays = (tab, key, ms, value) =>
       until(
-        `box: ${says(key)}`,
+        `box: ${says(key, value)}`,
         async () => {
           const box = await browser.box(tab);
-          return box?.text.includes(says(key)) && box;
+          return box?.text.includes(says(key, value)) && box;
         },
         ms,
       );
+    /** What a page of the instance heard of the imports it asked for. */
+    const started = (site) =>
+      browser.evaluate(site, "heard.filter(({ type }) => type === 'untraded:started')");
     const watch = async (n) => {
       const tab = await matchTab(n);
       await boxSays(tab, "click_title", 70_000);
@@ -119,6 +122,10 @@ async function bench(target) {
       await browser.evaluate(site, "void (document.documentElement.dataset.theme = 'light')");
       await sleep(500);
       assert.ok(!(await stored()).theme);
+      // A script alone links nothing: nobody clicked in this page.
+      await browser.evaluate(site, `void say({ type: "untraded:link", token: "${TOKEN}" })`);
+      await sleep(1000);
+      assert.ok(!(await stored()).token);
       await browser.click(site, "#link");
       await seen("untraded:linked");
       // Offered once, and decided by the player.
@@ -282,7 +289,7 @@ async function bench(target) {
       await shot(popup, "popup-3-run-after");
       // Left open: once the demo is taken, it says that it closes by itself, and does.
       await browser.click(second, "#watch");
-      await boxSays(second, "opening_closes");
+      await boxSays(second, "opening_check");
       await shot(second, "box-3-sent");
       await shot(popup, "popup-3-run-sent");
       const third = await matchTab(8);
@@ -369,6 +376,87 @@ async function bench(target) {
         assert.ok(!JSON.stringify(await stored()).includes("Signature"));
       },
     );
+
+    await scenario("starts from the site, on a click there and not without", async () => {
+      await fresh([1, 3]);
+      const site = await browser.open("https://app.untraded.gg/upload");
+      const hello = await until("an answer", () =>
+        browser.evaluate(site, "heard.find(({ type }) => type === 'untraded:extension')"),
+      );
+      assert.deepEqual(hello.can, ["start"]);
+      // A script alone: nobody clicked in this page.
+      await browser.evaluate(site, "void say({ type: 'untraded:start', link: mark })");
+      await sleep(2000);
+      assert.deepEqual(await started(site), []);
+      assert.equal((await stored()).run, null);
+      const ok = { type: "untraded:started", ok: true, reason: null };
+      // The page of another account.
+      await browser.evaluate(site, "void (window.right = mark, mark = 'fedcba9876543210')");
+      await browser.click(site, "#start");
+      await until("a refusal", async () => (await started(site)).length === 1);
+      assert.deepEqual(await started(site), [{ ...ok, ok: false, reason: "other_link" }]);
+      assert.equal((await openTabs()).length, 0);
+      await browser.evaluate(site, "void (mark = right, heard.length = 0)");
+      await browser.click(site, "#start");
+      const first = await matchTab(1);
+      await boxSays(first, "click_title");
+      await until("told", async () => (await started(site)).length === 1);
+      assert.deepEqual(await started(site), [ok]);
+      assert.equal((await stored()).run.total, 2);
+      // Again: the same tab, not another import.
+      await browser.click(site, "#start");
+      await until("told again", async () => (await started(site)).length === 2);
+      assert.equal((await openTabs()).length, 1);
+      assert.equal(await matchTab(1), first);
+      await watch(1);
+      await watch(3);
+      await until("the end", async () => (await stored()).ended?.why === "done");
+      assert.equal(world.links.length, 2);
+      // Nothing left. A page has a tab opened every 5 s at most, and is told to wait otherwise.
+      await sleep(5000);
+      await browser.click(site, "#start");
+      await until("a reason", async () => (await started(site)).length === 3);
+      assert.deepEqual((await started(site))[2], { ...ok, ok: false, reason: "nothing" });
+      await browser.closeTab(site);
+    });
+
+    await scenario("a best-of-three: its three maps on the same tab, then the next", async () => {
+      await fresh([1, 3]);
+      world.maps = { [id(1)]: 3 };
+      await importAll();
+      const tab = await matchTab(1);
+      await watch(1);
+      const clicked = Date.now();
+      await boxSays(tab, "click_map_title", 40_000, 2);
+      // The map just sent, clicked again: dropped, as for any match, within 15 s. So before the
+      // captures, which may take longer.
+      await browser.click(tab, "#watch");
+      const after = `${Date.now() - clicked} ms after the first click`;
+      await sleep(2000);
+      assert.equal(world.links.length, 1, after);
+      assert.deepEqual(await downloading(), []);
+      await boxSays(tab, "notice_sent");
+      await shot(tab, "box-1-map");
+      await shot(popup, "popup-3-run-map");
+      assert.equal(await badge(), "1/2");
+      await browser.stopBackground();
+      await browser.click(tab, "#watch2");
+      await boxSays(tab, "click_map_title", 40_000, 3);
+      await browser.click(tab, "#watch3");
+      const last = await matchTab(3);
+      await boxSays(last, "click_title");
+      await until("one tab", async () => (await openTabs()).length === 1);
+      const { run } = await stored();
+      assert.deepEqual([run.sent, run.total, run.todo.length], [1, 2, 1]);
+      assert.deepEqual(
+        world.links.map((link) => link.split("?")[0]),
+        [1, 2, 3].map((map) => `https://${CDN}/cs2/${id(1)}-${map}-1.dem.zst`),
+      );
+      assert.deepEqual(await downloading(), []);
+      await watch(3);
+      await until("the end", async () => (await stored()).ended?.why === "done");
+      assert.equal((await stored()).ended.sent, 2);
+    });
 
     await scenario("a refusal: the download goes on, and the box says why", async () => {
       await fresh([1]);
@@ -494,6 +582,16 @@ async function bench(target) {
       await until("no badge", async () => (await badge()) === "");
       await browser.click(popup, "#left-close");
       await screen("unlinked");
+      // The site's button says so too.
+      const site = await browser.open("https://app.untraded.gg/upload");
+      await until("its script", () =>
+        browser.evaluate(site, "seen.includes('untraded:extension')"),
+      );
+      await browser.click(site, "#start");
+      await until("a reason", async () => (await started(site)).length === 1);
+      assert.equal((await started(site))[0].reason, "other_link");
+      assert.equal((await openTabs()).length, 0);
+      await browser.closeTab(site);
     });
 
     if (target === "firefox") {
@@ -519,9 +617,21 @@ async function bench(target) {
         await screen("offer");
         await browser.click(popup, "#offer-no");
         await screen("ready");
-        await importAll();
+        // The public site is not its instance any more: no answer there.
+        const other = await browser.open("https://app.untraded.gg/upload");
+        await until("a page", () => browser.evaluate(other, "seen.includes('untraded:extension')"));
+        await browser.click(other, "#start");
+        await sleep(2000);
+        assert.deepEqual(await started(other), []);
+        assert.equal((await openTabs()).length, 0);
+        await browser.closeTab(other);
+        await browser.click(site, "#start");
         await watch(1);
         await until("sent", () => world.links.length === 1);
+        assert.deepEqual(
+          (await started(site)).map(({ ok }) => ok),
+          [true],
+        );
       });
     }
   } finally {

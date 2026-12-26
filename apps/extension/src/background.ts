@@ -2,13 +2,31 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 // The background script: it may be stopped and started again at any time. Listeners are set
-// synchronously, and nothing lives in its memory but the queue below.
+// synchronously, and nothing lives in its memory but the queue below, and what waits in it.
 
 import { DEFAULT_INSTANCE, instancePattern, isToken, Refused } from "./api";
 import { roomMatch } from "./faceit";
-import type { BoxAnswer, FaceitRequest, Failure, InstanceRequest, PopupRequest } from "./messages";
+import { isMark } from "./mark";
+import type {
+  BoxAnswer,
+  FaceitRequest,
+  Failure,
+  InstanceRequest,
+  PopupRequest,
+  StartAnswer,
+} from "./messages";
 import * as run from "./run";
-import { asTheme, type Local, load, runTab, runTabMatch, save, setRunTab, update } from "./state";
+import {
+  asTheme,
+  type Local,
+  listensTo,
+  load,
+  runTab,
+  runTabMatch,
+  save,
+  setRunTab,
+  update,
+} from "./state";
 import {
   badge,
   offerView,
@@ -80,14 +98,18 @@ async function syncLinkScript(): Promise<void> {
   }
 }
 
-async function link(instance: string, token: string | null): Promise<void> {
+/** Links, or unlinks. Not in turn: a call in progress may hold the queue for 10 s, and a page waits
+ * 3 s for the answer. So it is one change of the state, and what is in progress finds out that its
+ * link is gone. `from`: the page that asked, if it is still one to listen to. */
+async function link(instance: string, token: string | null, from?: string): Promise<boolean> {
   const before = instancePattern((await load()).instance);
-  await run.setLink(instance, token);
+  if (!(await run.setLink(instance, token, from))) return false;
   later(syncLinkScript);
   look(0).catch(console.error);
   // An address no longer used is no longer allowed.
   const used = [instancePattern(instance), instancePattern(DEFAULT_INSTANCE)];
   if (!used.includes(before)) await chrome.permissions.remove({ origins: [before] });
+  return true;
 }
 
 /** What the icon says when the mouse is over it. */
@@ -214,7 +236,40 @@ async function fromFaceit(request: FaceitRequest, tab: chrome.tabs.Tab): Promise
   return move(request.type);
 }
 
-async function fromInstance(request: InstanceRequest, origin: string): Promise<boolean> {
+/** The starts a page asked for that are not answered yet. */
+const starting = new Map<string, Promise<StartAnswer | null>>();
+
+/** The page's "Import my matches": the popup's main button. From a private window, the matches could
+ * open there too, where no demo is ever sent. The same question again shares the answer of the one
+ * before: a page that keeps asking does not fill the queue, where the downloads wait too. */
+function startFrom(
+  origin: string,
+  mark: unknown,
+  tab: chrome.tabs.Tab,
+): Promise<StartAnswer | null> {
+  if (tab.incognito) return Promise.resolve({ ok: false, reason: "private" });
+  const key = JSON.stringify([origin, isMark(mark) ? mark : null]);
+  const before = starting.get(key);
+  if (before) return before;
+  const answer = inTurn(() => run.startFromPage(origin, mark))
+    .then(
+      (reason) => (reason === undefined ? null : { ok: reason === null, reason }),
+      (error: unknown) => ({
+        ok: false,
+        reason: error instanceof Refused ? error.reason : "unknown",
+      }),
+    )
+    .finally(() => starting.delete(key));
+  starting.set(key, answer);
+  return answer;
+}
+
+async function fromInstance(
+  request: InstanceRequest,
+  origin: string,
+  tab: chrome.tabs.Tab,
+): Promise<boolean | StartAnswer | null> {
+  if (request.type === "start") return startFrom(origin, request.link, tab);
   if (request.type === "theme") {
     const theme = asTheme(request.theme);
     await update((now) =>
@@ -225,12 +280,11 @@ async function fromInstance(request: InstanceRequest, origin: string): Promise<b
     return true;
   }
   if (request.type !== "link" || !isToken(request.token)) return false;
-  await link(origin, request.token);
-  return true;
+  return link(origin, request.token, origin);
 }
 
 /** Each place may ask only what it is for, whatever runs in it: a FACEIT page cannot link, the
- * instance's page cannot start anything. */
+ * instance's page can link and start an import, not follow or stop it. */
 async function answer(request: unknown, sender: chrome.runtime.MessageSender): Promise<unknown> {
   const url = sender.url ?? "";
   if (sender.id !== chrome.runtime.id || !URL.canParse(url)) return null;
@@ -239,12 +293,9 @@ async function answer(request: unknown, sender: chrome.runtime.MessageSender): P
   if (tab?.id === undefined || sender.frameId !== 0) return null;
   const { origin } = new URL(url);
   if (origin === FACEIT) return fromFaceit(request as FaceitRequest, tab);
-  const { instance, token } = await load();
-  // Once linked, another instance does not take the player's place there by itself.
-  if (origin === instance || (token === null && origin === DEFAULT_INSTANCE)) {
-    return fromInstance(request as InstanceRequest, origin);
-  }
-  return null;
+  // Said again where it counts: the player may link elsewhere before its turn comes.
+  if (!listensTo(await load(), origin)) return null;
+  return fromInstance(request as InstanceRequest, origin, tab);
 }
 
 chrome.runtime.onMessage.addListener((request: unknown, sender, respond) => {
