@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "2.0",
-  "model": "1.0",
+  "version": "2.1",
+  "model": "1.1",
   "shares": {
     "final": 0.35,
     "damage": 0.3,
@@ -13,7 +13,7 @@
     "flash_min": 1.1
   },
   "hold": false,
-  "points_per_rating": 15.3095,
+  "points_per_rating": 15.004,
   "box": {
     "features": [
       "kpr",
@@ -31,11 +31,11 @@
       0.2539669587332737
     ],
     "coef": [
-      0.4727958838098461,
-      -0.8078890909442417,
-      0.8242253872366322
+      0.46336127506991936,
+      -0.791767720730749,
+      0.8077780273750567
     ],
-    "intercept": 0.018876482969061362
+    "intercept": 0.0184998040737971
   },
   "lam": 100.0,
   "ledger_rounds": null,
@@ -46,7 +46,18 @@
     ],
     "player_matches": 518,
     "matches": 52,
-    "trained": "2026-11-01"
+    "trained": "2026-11-01",
+    "rescaled": {
+      "from_version": "2.0",
+      "from_model": "1.0",
+      "from_points_per_rating": 15.3095,
+      "ratio": 0.98005,
+      "low": 0.9641,
+      "high": 0.9978,
+      "matches": 35,
+      "player_matches": 349,
+      "date": "2026-12-26"
+    }
   },
   "validation": {
     "player_halves": 1036,

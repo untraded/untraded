@@ -902,11 +902,11 @@ at the same rule version; a finding that no longer fires, a new version of its r
 withdrawn because one of its matches no longer counts for the player, loses its votes.
 
 ```bash
-docker compose exec worker untraded-worker reanalyze         # new metrics or versions (the Untraded Rating)
+docker compose exec worker untraded-worker reanalyze         # new metrics or versions, a new win-probability model (the Untraded Rating)
 docker compose exec worker untraded-worker reanalyze --force # every match; once when updating past the rule on whom a sent demo counts for; optional after the references by mode (FACEIT sessions compared with FACEIT)
 docker compose exec worker untraded-worker backfill-spread   # once after migration 0015: the spread of older sessions' references (no session is recomputed)
 docker compose exec worker untraded-worker backfill-team-stats   # after migration 0020 and after a new team metric (the T takes): the team metrics of older matches (nothing else is recomputed)
-docker compose exec worker untraded-worker swings --force    # a new win-probability model
+docker compose exec worker untraded-worker swings --force    # the swing table alone (reanalyze writes it too, with the rating and the replays)
 docker compose exec worker untraded-worker replays --force   # a new round replay format (2D viewer)
 ```
 
@@ -939,8 +939,12 @@ agree to the present text before they import; their files are still taken. A tex
 another version is taken as describing them: it must say that FACEIT is asked for the matches' date
 and statistics, their players' ELO and the player's recent matches.
 
-The replays carry the swings, read from the `swing` table: after a new model, run `swings
---force` first, then `replays --force`.
+The replays carry the swings, read from the `swing` table: `reanalyze` writes both, so a new model
+needs nothing more. While it runs, a match that waits for its turn keeps the rating it had on its
+page and in the lists, unless the metric's major version changed; the figures over several matches
+(references, habits, team statistics) only count the matches already done. It ends by computing the
+references by level again, and the reports compared with a level after them; if it stops before,
+run it again.
 
 Without `--force`, `replays` only fills in the matches that have no replay (parsed before the
 viewer existed, or whose replays failed), and `swings` those that have no `swing` table. A

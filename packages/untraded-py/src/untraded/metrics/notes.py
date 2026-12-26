@@ -261,6 +261,12 @@ _RECURRING = (
     "player's rounds came back in the other half (docs/calibration.md)."
 )
 
+_PLANT = (
+    "The win-probability model 1.1: neither a plant nor the time after it raises the "
+    "counter-terrorists' chances any more. With the model 1.0, 22 % of the plants did, mostly "
+    "with more counter-terrorists than terrorists alive, and debited their planter. "
+)
+
 CHANGES: dict[str, dict[str, str]] = {
     "base.assist_score": {"1.0.0": "First version (#43)."},
     "rating.untraded": {
@@ -268,21 +274,26 @@ CHANGES: dict[str, dict[str, str]] = {
         "2.0.0": "The Untraded Rating 2.0: the ledger's credit per round (every change of the "
         "round's win probability credited, the hold left out), on a scale fitted on 54 matches "
         "(s = 15.31); the average player of a match is 1.00 by construction (#153 to #157).",
+        "2.1.0": _PLANT + "The scale follows (s = 15.00), by the ratio of the two models' scales "
+        "on the same matches.",
     },
     "rating.untraded_level": {"1.0.0": "First version, with the Untraded Rating 2.0 (#157)."},
     "rating.untraded_margin": {
         "1.0.0": "First version, the beta of the open rating (#137).",
         "2.0.0": "The margin of the rating 2.0: the spread of the ledger's credit per round.",
+        "2.1.0": "Follows `rating.untraded` 2.1.0.",
     },
     "rating.untraded_parts": {
         "1.0.0": "First version, the beta of the open rating (#137).",
         "2.0.0": "The parts of the rating 2.0: shooting, utility, trade, objective, taken, team, "
         "balance and baseline.",
+        "2.1.0": "Follows `rating.untraded` 2.1.0.",
     },
     "rating.swing": {
         "1.0.0": "First version, with the win-probability model 1.0 (#125).",
         "1.1.0": "Nothing is credited once the round is decided: a death to the bomb's explosion "
         "debited its victim (#126).",
+        "1.2.0": _PLANT.strip(),
     },
     "base.kast": {
         "1.1.0": "A death after the round end is not a survival (#43), as in CS Demo Manager. "

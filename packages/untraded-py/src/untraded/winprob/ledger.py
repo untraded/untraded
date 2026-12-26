@@ -320,7 +320,7 @@ def _views(
         .alias("bomb_planted_tick"),
     )
     rows = (
-        views.select("view", "round", "snap")
+        views.select("view", "round", "snap", "at")
         .join(ticks, left_on=["round", "snap"], right_on=["round", "tick"])
         .with_columns(pl.col("snap").alias("tick"))
         .join(mods, on=["view", "steamid"], how="left")

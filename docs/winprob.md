@@ -20,9 +20,10 @@ One sample per second of play, from the end of freeze time, seen by the counter-
 | `kits` | living counter-terrorists with a defuse kit |
 | `planted` | 1 once the bomb is down |
 | `time_left` | before the plant: round time left (1:55 from freeze-time end), in tens of seconds; 0 once the bomb is down |
-| `time_left_planted` | once the bomb is down: bomb time left (40 s from the plant), in tens of seconds; 0 before |
-| `alive_ct_planted`, `alive_t_planted` | players alive on each side once the bomb is down, 0 before |
-| `map=<name>` | one per map, against a baseline map: the first in alphabetical order (`de_ancient` in version 1.0). A map the model has not seen counts as the baseline |
+| `bomb_run` | once the bomb is down: seconds since the plant, in tens of seconds; 0 before |
+| `ct_lost_run`, `t_run` | `bomb_run` times the counter-terrorists lost (5 less the living), and times the living terrorists: the players count more as the bomb's clock runs |
+| `defuse_short` | once the bomb is down: how late the quickest living counter-terrorist is for a defuse, in tens of seconds; 0 while they can still make it, and before the plant. The time they need is the straight-line distance at 250 units/s, then 5 s with a kit or 10 s without. For a defuse under way, it is what is left of it |
+| `map=<name>` | one per map, against a baseline map: the first in alphabetical order (`de_ancient` in version 1.1). A map the model has not seen counts as the baseline |
 
 **Which samples are kept:**
 - only rounds with a winner that end by elimination, the bomb's explosion, a defuse or the time running out;
@@ -42,6 +43,7 @@ A **logistic regression**, small enough to be published as coefficients (`untrad
 - **Weights**: every round weighs the same, whatever its length (its samples share a weight of 1).
 - **Common-sense signs**:
   - one more player, more health, armor, equipment or kits never lowers a side's chances;
+  - neither the plant nor the time after it raises the counter-terrorists' chances (see [The plant](#the-plant));
   - a coefficient that comes out on the wrong side is dropped, and the model refitted without it.
 - **Maps** shift the odds; the rest of the game's rules is shared by every map.
 - **Training data**: demos of **consenting players** only, at Untraded's target level (Premier and FACEIT). **Nothing from professional demos** goes in, because their terms forbid it (ADR 0010): `untraded winprob train` leaves out every match parsed with `--mode pro`.
@@ -62,21 +64,55 @@ A gradient-boosted model will be tried once the corpus reaches about 300 matches
 - two baselines frame the numbers: the counter-terrorists' win rate alone, and a model that only knows how many players each side has alive;
 - the scores are reported overall, before and after the plant, with a calibration table (predicted against observed, by tenths).
 
-**Version 1.0** (trained 2026-10-26): 30 matches, 645 rounds and 44,841 samples from Premier and FACEIT demos played between 2026-10-10 and 2026-10-19, on 7 maps. The 9 newest matches (193 rounds) were held out:
+**Version 1.1** (trained 2026-12-26): 37 matches, 814 rounds and 57,349 samples from Premier and FACEIT demos, on 7 maps: the 30 matches of version 1.0 and 7 more of the maintainer's. The matches whose date is known were played between 2026-10-10 and 2026-10-19; 7 without a recorded date count as the oldest. The 11 newest matches (241 rounds) were held out:
 
 | On held-out matches | AUC (higher is better) | Brier (lower is better) | Log loss (lower is better) |
 |---|---|---|---|
-| **The model** | **0.867** | **0.149** | **0.453** |
-| Players alive only | 0.838 | 0.159 | 0.477 |
-| Counter-terrorist win rate only | 0.500 | 0.250 | 0.694 |
-| The model, before the plant | 0.832 | 0.166 | 0.501 |
-| The model, after the plant | 0.956 | 0.075 | 0.243 |
+| **The model** | **0.865** | **0.150** | **0.454** |
+| Version 1.0's inputs, same matches | 0.862 | 0.151 | 0.457 |
+| Players alive only | 0.829 | 0.165 | 0.489 |
+| Counter-terrorist win rate only | 0.500 | 0.250 | 0.693 |
+| The model, before the plant | 0.828 | 0.166 | 0.499 |
+| The model, after the plant | 0.952 | 0.076 | 0.252 |
 
-**Calibration**: when the model says 15 %, the counter-terrorists won 15 % of those rounds; the widest gap is at 70–80 % (75 % predicted, 84 % observed, on 16 rounds). The full table is in the model file (`validation.calibration`).
+**Calibration**: when the model says 15 %, the counter-terrorists won 16 % of those rounds; the widest gap is at 30–40 % (35 % predicted, 44 % observed, on 19 rounds). The full table is in the model file (`validation.calibration`), with the same table after the plant (`validation.calibration_after_plant`).
 
-With 30 matches the numbers move from one corpus to the next: a first fit on 10 matches scored an AUC of 0.80. Each new version is trained on a larger corpus and its scores are published here.
+With 37 matches the numbers move from one corpus to the next: a first fit on 10 matches scored an AUC of 0.80. The scores of a version are published here with it.
+
+**Version 1.0** (trained 2026-10-26, 30 matches, 645 rounds, 9 matches held out) scored 0.867, 0.149 and 0.453. Its held-out matches were not the same: compare the two versions on the row above, not across tables.
 
 The published model is then refitted on every match, held-out ones included.
+
+### The plant
+
+**What version 1.0 got wrong.** A plant gives the terrorists one more way to win and frees them from the round clock: it should never help the other side. In version 1.0, the players alive weighed more from the very tick of the plant (`alive_ct_planted`, `alive_t_planted`). That is true of the whole time after a plant, but the model applied it to its first second, so counter-terrorists with more players alive gained from it. It happened in **22 % of the 428 plants** of the 37 matches, and the planter was debited for it.
+
+**What version 1.1 does instead**, with the signs of its inputs held:
+- **At the plant**, only three inputs move: `planted` rises to 1, the round clock falls to 0, and `defuse_short` rises if the defuse is already out of reach. The counter-terrorists' chances can only fall, **whatever the state**. The fit left `planted` at zero: a plant costs them what the round clock was still worth, plus `defuse_short` when the defuse is out of reach. So a plant in the last seconds of the round moves the curve little.
+- **After it**, with the same players and nobody defusing, time never raises the counter-terrorists' chances either. It weighs on them all the more as terrorists are alive (`t_run`). The two other terms of the bomb's clock (`bomb_run`, `ct_lost_run`) came out on the wrong side and were dropped by the fit.
+- **A defuse under way** counts for what is left of it: started in time, it is in time until its end.
+
+Tests check the first two on the published file, over every count of players and a wide range of equipment and clocks.
+
+**What it changes out of sample**, against version 1.0's inputs fitted on the same 37 matches (every match predicted by a model fitted without it, 95 % intervals by resampling matches; above zero is better):
+
+| | Log loss gain |
+|---|---|
+| Every state | +0.0020 (+0.0003 to +0.0040) |
+| Once the bomb is down | +0.0119 (+0.0004 to +0.0237) |
+| Before the plant | +0.0001 (−0.0008 to +0.0009) |
+| The 11 newest matches, held out | +0.0030 (+0.0005 to +0.0057) |
+
+**Does time help counter-terrorists who are ahead?** The data do not show it. With more of them alive than terrorists and nobody defusing, they won 82 % of the rounds in the first 10 seconds of the bomb (99 rounds), 79 % from 10 to 20 s (92) and 78 % from 20 to 30 s (59): −3.9 points from the first to the third, an interval from −15.2 to +7.6. A form that let their chances climb with the bomb's clock predicted no better beyond doubt (+0.0006 of log loss over the published one, from −0.0006 to +0.0018), so the published one holds them.
+
+**Read all this with care:**
+- **A defuse in time does not raise the curve as it goes**: the model knows whether it can be finished, not how far it is. The curve waits for the defuse itself, and the defuser gets the whole step. A defuse that will miss by a few hundredths of a second keeps nearly all its chances until the explosion: only the time it is short of counts against it.
+- **The form was chosen on these same 37 matches: seven were tried**, some after seeing where the others went wrong. The rule for keeping each of the last three was written down before it was measured. No match stayed out of that choice, so the gain is probably a little optimistic until new matches confirm it.
+- The published form is the seventh, not the best score of the seven: its log loss is 0.0004 behind the sixth's (from −0.0003 to +0.0012), which raised the chances while a defuse ran and left almost nothing to the defuser at its end.
+- **The price of holding the clock**: with more counter-terrorists alive and nobody defusing, the model leans low as the bomb runs: 71 % from 20 to 30 s, where they won 78 % (−7 points, from −16 to +1).
+- With more counter-terrorists alive than terrorists, the corpus has only 66 plants: too few to show the plant's effect by itself. There, its sign comes from the rules of the game, not from the data.
+- **Late plants** are still read as too good for the counter-terrorists: with less than 20 s on the round clock (27 plants), the model says 54 % just after the plant and they won 37 % (+16 points, from +3 to +31). One input for the last 30 seconds before a plant was tried (it is one of the seven): it gained nothing (0.0000, from −0.0005 to +0.0004), so it was left out.
+- **After the plant, between 20 and 50 %**, the held-out rounds went less often to the counter-terrorists than the model says (25 % predicted and 9 % observed, 34 % and 17 %, 45 % and 39 %), on 8 rounds' worth of samples in all. Over the 37 matches, each predicted without itself, the gap between 20 and 70 % leans the same way but is within chance (+3 points, from −2 to +9).
 
 ## Model 2 (in progress)
 
@@ -132,7 +168,7 @@ The counts come from each player's last inventory change (`inventory_change`). W
 - The learning curve flattens from about 28 training matches (log loss 0.417, 0.408, 0.404, 0.405 for 10, 19, 28 and 38): for a model this size, more matches mostly serve the families that do not qualify yet.
 - Weapons still lower the log loss slightly (−0.0025, from −0.0054 to +0.0005): they overlap the equipment value. A version where they replace it rather than add to it is to be tried.
 
-Model 1 stays the published model until model 2 is trained on a larger corpus and its swings are ready.
+Model 1 stays the published model until model 2 is trained on a larger corpus and its swings are ready. Model 2 is still built on version 1.0's inputs, where a plant can help the counter-terrorists (10 % of the plants with the defuse race): it will have to start from version 1.1's.
 
 ## Swing: crediting actions
 
@@ -143,7 +179,7 @@ Each event changes the state, and the model gives the probability just before an
   - A **flash assist** takes 10 % of it first.
   - The **victim** is debited the same swing. A team kill debits the killer instead, and credits no one; a death to the world or a suicide debits the victim only.
   - The death of a bot is not credited: the demo gives it no state of its own.
-- **The plant**: the bomb goes down with 40 seconds to go; the planter gets the swing.
+- **The plant**: the bomb goes down with 40 seconds to go; the planter gets the swing, which is never negative ([The plant](#the-plant)).
 - **The defuse**: the counter-terrorists win; the defuser gets the swing.
 - When an event decides the round (the last enemy dies, the defuse), the probability after it is the result, 1 or 0.
 - The time passing between events is credited to no one. Kills during freeze time are not credited.
@@ -218,9 +254,9 @@ The shares cannot change what a side earns in a round (the ledger adds up to its
   No variant is better beyond doubt. The hold comes closest: it shares the clock evenly between the living, which measures survival more than skill within one match. Whether it stays in the rating is decided with the rating itself, on how well it predicts the next matches.
 - A player's relative credit on one match is a rough measure (split-half about 0.3): the rating will steady it with the match's box score and over several matches.
 
-## The Untraded Rating 2.0 (in progress)
+## The Untraded Rating 2.0
 
-Version 2.0 gives **two numbers on one scale**, where 1.00 is the average player of a match (`untraded.winprob.rating2`, `rating-v2.json`). Nothing in production uses them yet.
+Version 2.0 gives **two numbers on one scale**, where 1.00 is the average player of a match (`untraded.winprob.rating2`, `rating-v2.json`): the metrics `rating.untraded` and `rating.untraded_level`.
 
 **Why two numbers.** Over one match, the ledger's credit is noisy: on 54 matches, a player's K-D on half the rounds predicts their credit on the other half (correlation 0.25) better than their credit does (0.20). A rating can answer two questions, and one number cannot answer both well:
 
@@ -232,7 +268,7 @@ Version 2.0 gives **two numbers on one scale**, where 1.00 is the average player
 | Reads like | Leetify's rating | basketball's BPM |
 
 - **Credit**: the ledger's credit per round, in percentage points, **without the hold** (the clock and the round's end; recentred so that each round's players still average zero). With the hold, the level predicts HLTV 1.0 on the other half less well (0.342 against 0.344), and HLTV 1.0 is the only target the two versions share; the hold stays in the ledger and the 2D viewer but not in the rating.
-- **s = 15.31** points of credit per round for 1.00, so that the **match rating** spreads over the corpus's player-matches as HLTV 1.0 does: a 1.20 match rating reads as at HLTV. The level uses the same unit, so it reads as the match rating to expect: it is closer to 1.00, as an estimate should be (a 1.40 match can come with a 1.10 level).
+- **s = 15.00** points of credit per round for 1.00 (15.31 with the model 1.0, see [The scale of version 2.1](#the-scale-of-version-21)), so that the **match rating** spreads over the corpus's player-matches as HLTV 1.0 does: a 1.20 match rating reads as at HLTV. The level uses the same unit, so it reads as the match rating to expect: it is closer to 1.00, as an estimate should be (a 1.40 match can come with a 1.10 level).
 - **Margin** of the match rating: 1.96 × the standard deviation of the player's credit per round ÷ √rounds ÷ s (none under 2 rounds; teammates' rounds are treated as independent).
 - **Box**: a ridge regression of the credit on **kills, deaths and damage per round**, fitted on one half of each match (odd or even rounds) against the credit of the **other** half, so it predicts what a player's actions are worth in rounds it has not seen. The penalty (100) is chosen by squared error with matches held out. Standardized coefficients: kills +0.47, deaths −0.81, damage +0.82. With 12 statistics (KAST, openings, trades, utility, multi-kills, survival…) it overfits: 0.22 out of sample against 0.26 in sample, deaths and survival splitting one effect, kills coming out negative.
 - **k**, the rounds after which the ledger weighs as much as the box, is chosen by squared error too: on halves of matches (about 12 rounds), **the box alone predicts best**, and the error falls steadily as `k` grows (56.5 at 12 rounds, 48.8 at 100, 48.45 for the box alone). The simple Bayes value `k = σ² / τ² = 88` (σ² = 461, the variance of a round's credit; τ² = 5.2, of the halves' shared residual) overstates the ledger's weight: the box and the credit come from the same rounds, so their errors are not independent. **So for now the level is the box.** How fast the ledger should take over across several matches needs players with many matches to measure; only 9 have 3 or more in the corpus.
@@ -257,6 +293,15 @@ Version 2.0 gives **two numbers on one scale**, where 1.00 is the average player
 - From one match to the next (ICC, 9 players with 3 matches or more, indicative only): match rating 0.15, level 0.10, HLTV 1.0 0.06, ADR 0.19.
 
 `untraded winprob rating-fit <match directories> --version 2.0 --out rating-v2.json` fits it with and without the hold and keeps the hold only if it helps the level predict HLTV 1.0 on the other half.
+
+### The scale of version 2.1
+
+The model 1.1 moves every credit, so the scale has to follow. Version 2.0 was fitted on 54 matches, 17 of them from testers who opted in to research: they are not used here, so 15.31 cannot be fitted again. What can be measured is **how much the credits' spread changes on the same matches**:
+
+- on the maintainer's 35 matches with a player-match of 12 rounds or more (349 player-matches), s is 15.90 with the published model 1.0 and 15.58 with the model 1.1: a ratio of **0.980** (0.964 to 0.998, resampling matches). Against version 1.0's inputs fitted again on the 37 matches, it is 0.991 (0.977 to 1.008), which would give 15.18: the first compares the two models players actually see;
+- version 2.1 applies that ratio to version 2.0's scale: 15.31 × 0.980 = **15.00**.
+
+**The level does not move.** The credits shrink against the box score by about the same amount (0.981), so the box is multiplied by the ratio too, and a player's level is the same number as before. The box, the shares and the validation above are still version 2.0's, measured with the model 1.0: the next fit on a larger corpus replaces them all. `rating-v2.json` records the ratio (`trained_on.rescaled`).
 
 ## The Untraded Rating
 
@@ -288,7 +333,7 @@ The rating moves with HLTV without copying it: it credits what a kill was worth 
 ```bash
 untraded parse <Premier demos…> --mode premier --dates-from corpus/manifest.toml --out parsed
 untraded parse <FACEIT demos…> --mode faceit --dates-from corpus/manifest.toml --out parsed
-untraded winprob train parsed/matches/* --version 1.0 --source valve-premier --source faceit --out winprob-v1.json
+untraded winprob train parsed/matches/* --version 1.1 --features plant --source valve-premier --source faceit --out winprob-v1.json
 ```
 
-`--l2` (default 1.0) and `--held-out` (default 0.3) set the penalty and the share of the newest matches held out. `--features` picks the inputs: `auto` (default) selects model 2's families as above, `v1` or `v2` take model 1's or all of model 2's. The corpus demos are private (ADR 0010), but the commands, the code and the model's outputs are not. Anyone can refit the model on their own matches and compare.
+`--l2` (default 1.0) and `--held-out` (default 0.3) set the penalty and the share of the newest matches held out. `--features` picks the inputs: `auto` (default) selects model 2's families as above, `v1` or `v2` take version 1.0's or all of model 2's, and `plant` version 1.1's. The corpus demos are private (ADR 0010), but the commands, the code and the model's outputs are not. Anyone can refit the model on their own matches and compare.

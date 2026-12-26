@@ -4,7 +4,8 @@
 
 Queries run as the user (row-level security): a match the user may not see does not exist for
 them (404), and its players are not visible either. Metric values are those of the current
-version of each metric (`metric_current`), with the default parameters.
+version of each metric (`metric_current`), or of its former minor version while the match waits to
+be analysed again (`READABLE`), with the default parameters.
 """
 
 # No `from __future__ import annotations`: FastAPI reads the dependencies from the annotations.
@@ -124,9 +125,18 @@ class PlayerMetrics(BaseModel):
 LINE = "w.kills, w.deaths, w.adr, w.kast, w.hltv1, w.untraded_deaths, w.untraded, w.level"
 
 
+READABLE = """JOIN metric_current c ON c.metric_id = v.metric_id
+     AND split_part(c.version, '.', 1) = split_part(v.version, '.', 1)"""
+"""To join to one match's values (`v`): the metric's current version, or the one before it when only
+the minor version moved. A match holds one version of each metric (`load_match` replaces its rows),
+so while the matches are analysed again after an update, those still waiting keep the value they
+had instead of showing none. Another major version is another scale: not shown. What compares
+several matches (habits, references) reads the current version alone."""
+
+
 def wide_line(match: str, steam_id: str) -> str:
     """The headline numbers of one player in one match, as `metric_wide_current` has them
-    (scope `match`, current versions, default parameters), to `LEFT JOIN LATERAL ... ON true`.
+    (scope `match`, `READABLE` versions, default parameters), to `LEFT JOIN LATERAL ... ON true`.
 
     The view is not joined: it groups the whole `metric_value` table, and a join on an
     aggregating view is not pushed down before the grouping, so every read aggregated every
@@ -145,7 +155,7 @@ def wide_line(match: str, steam_id: str) -> str:
            max(v.value) FILTER (WHERE v.metric_id = 'rating.untraded') AS untraded,
            max(v.value) FILTER (WHERE v.metric_id = 'rating.untraded_level') AS level
     FROM metric_value v
-    JOIN metric_current c USING (metric_id, version)
+    {READABLE}
     WHERE v.match_id = {match} AND v.steam_id = {steam_id}
       AND v.scope = 'match' AND v.params_hash = 'default'
     """
@@ -417,11 +427,11 @@ def get_player_metrics(match_id: uuid.UUID, steam_id: SteamId, conn: ConnDep) ->
     if played is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such player in a visible match")
     rows = conn.execute(
-        """
+        f"""
         SELECT v.metric_id, v.version, d.name, d.unit, d.better, v.scope::text, v.value
         FROM metric_value v
-        JOIN metric_current c USING (metric_id, version)
-        JOIN metric_definition d USING (metric_id, version)
+        {READABLE}
+        JOIN metric_definition d ON d.metric_id = v.metric_id AND d.version = v.version
         WHERE v.match_id = %s AND v.steam_id = %s AND v.params_hash = 'default'
         ORDER BY v.metric_id, v.scope
         """,
@@ -477,9 +487,9 @@ def get_player_rating(match_id: uuid.UUID, steam_id: SteamId, conn: ConnDep) -> 
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such player in a visible match")
     values = dict(
         conn.execute(
-            """
+            f"""
             SELECT v.metric_id, v.value
-            FROM metric_value v JOIN metric_current c USING (metric_id, version)
+            FROM metric_value v {READABLE}
             WHERE v.match_id = %s AND v.steam_id = %s AND v.params_hash = 'default'
               AND v.scope = 'match'
               AND v.metric_id IN ('rating.untraded', 'rating.untraded_level')
@@ -489,11 +499,11 @@ def get_player_rating(match_id: uuid.UUID, steam_id: SteamId, conn: ConnDep) -> 
     )
     tables = dict(
         conn.execute(
-            """
-            SELECT t.metric_id, t.rows
-            FROM metric_table_value t JOIN metric_current c USING (metric_id, version)
-            WHERE t.match_id = %s AND t.steam_id = %s AND t.params_hash = 'default'
-              AND t.metric_id IN ('rating.untraded_parts', 'rating.untraded_margin')
+            f"""
+            SELECT v.metric_id, v.rows
+            FROM metric_table_value v {READABLE}
+            WHERE v.match_id = %s AND v.steam_id = %s AND v.params_hash = 'default'
+              AND v.metric_id IN ('rating.untraded_parts', 'rating.untraded_margin')
             """,
             (match_id, int(steam_id)),
         ).fetchall()

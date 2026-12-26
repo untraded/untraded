@@ -72,7 +72,7 @@ def test_the_win_probability_curve_steps_at_events_and_ends_on_the_result(
 ) -> None:
     for replay in replays.values():
         winprob = replay["winprob"]
-        assert winprob["model"] == "1.0"
+        assert winprob["model"] == "1.1"
         ticks, p_ct = winprob["ticks"], winprob["p_ct"]
         assert len(ticks) == len(p_ct) > 2
         assert ticks == sorted(ticks)

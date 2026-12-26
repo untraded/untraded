@@ -21,6 +21,7 @@ from untraded.winprob.rating2 import (
     Box,
     RatingModel,
     _variances,
+    default_rating,
     fit,
     halves,
     per_round,
@@ -101,6 +102,28 @@ def test_the_published_rating_loads() -> None:
     assert model.box.features == BOX_FEATURES
     assert "level_error_by_ledger_rounds" in model.validation
     assert "match_id" not in text  # ADR 0010: no match ids in published files
+
+
+def test_the_new_scale_leaves_the_level_where_it_was() -> None:
+    """Version 2.1 multiplies the unit and the box by the same ratio (docs/winprob.md): the match
+    rating follows the model 1.1, the level of a player does not move."""
+    model = default_rating()
+    rescaled = model.trained_on["rescaled"]
+    ratio = model.points_per_rating / rescaled["from_points_per_rating"]
+    assert ratio == pytest.approx(rescaled["ratio"], abs=1e-4)
+    # The box of version 2.0, on 0.8 kills, 0.6 deaths and 90 damage per round.
+    x = np.array([[0.8, 0.6, 0.9]])
+    before = 0.018876482969061362 + sum(
+        coef * (v - mean) / scale
+        for coef, v, mean, scale in zip(
+            (0.4727958838098461, -0.8078890909442417, 0.8242253872366322),
+            x[0],
+            model.box.mean,
+            model.box.scale,
+            strict=True,
+        )
+    )
+    assert model.box.predict(x)[0] / model.points_per_rating == pytest.approx(before / 15.3095)
 
 
 @pytest.mark.parametrize(

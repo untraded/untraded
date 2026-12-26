@@ -26,7 +26,7 @@ database id (`match.parquet_prefix`) (30 to 65 kB per round on a Premier match).
 - **Matches parsed before** replays existed, or after a format change: `untraded-worker replays`
   (add `--force` to rewrite the existing ones). The swings come from the match's stored `swing`
   table, else are computed with the published model; matches derived before that table existed
-  get it with `untraded-worker swings` (`--force` after a new model).
+  get it with `untraded-worker swings` (after a new model, `untraded-worker reanalyze` rewrites it with the ratings and the replays).
 
 ## Format, version 2
 
@@ -47,6 +47,8 @@ database id (`match.parquet_prefix`) (30 to 65 kB per round on a Premier match).
 | `winprob` | the counter-terrorists' chance of winning the round over time ([winprob](winprob.md)): `model` (its version), `ticks` and `p_ct` (0 to 1, three decimals), and `swings` (the round's rows of the derived [`swing`](round-model.md) table: `tick`, `event`: `kill`, `plant` or `defuse`; `player`, `side`, `swing`: from -1 to 1, seen by the player's side, three decimals). The curve has a point per second of play, two points on the tick of each event (before and after, so it steps at once), and ends on the result, 1 or 0, when the round is decided. Null for a round the model does not cover (no winner, or an end such as a surrender) |
 
 Version 2 (2026-10-26) adds `winprob`; version 1 had everything else.
+
+**A new win-probability model is not a new version**: the format stays the same, and each replay names the model it was written with (`winprob.model`). So the viewer still reads the replays written with the model before, until `untraded-worker reanalyze` has rewritten them all. A browser may show the copy it already has for up to a day (`max-age`), then asks again and gets the new one (its ETag has changed).
 
 Player states: `x`, `y`, `z` (world units, integers), `yaw` (whole degrees, 0 to 359), `hp`,
 `armor`, `alive` (0 or 1), `flash` (seconds of blindness left, one decimal), `scoped`, `defusing`

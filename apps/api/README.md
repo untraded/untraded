@@ -143,4 +143,6 @@ time, for 10 seconds at most, without a database connection, and four at most wa
 every test, and the match tests load the `premier-half` fixture as the worker would.
 
 Steam ids are strings in JSON: they do not fit in a JavaScript number. Metric values are those
-of the current version of each metric (`metric_current`), with the default parameters.
+of the current version of each metric (`metric_current`), or, on the match routes, of its former
+minor version while the match waits to be analysed again (`matches.READABLE`), with the default
+parameters.

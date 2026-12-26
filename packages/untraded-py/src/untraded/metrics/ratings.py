@@ -100,7 +100,7 @@ def _frame(values: list[dict[str, float]]) -> pl.DataFrame:
 
 @metric(
     "rating.swing",
-    version="1.1.0",
+    version="1.2.0",
     name="Win-probability swing",
     unit="pct",
     better="higher",
@@ -109,7 +109,7 @@ def _frame(values: list[dict[str, float]]) -> pl.DataFrame:
     uses=("swing", "round_player"),
     doc="The player's swings (`swing` table: how much each of their kills, deaths, plants and "
     "defuses moved their team's chance of winning the round, by the open win-probability "
-    "model 1.0, docs/winprob.md), summed and divided by the rounds played, in percentage "
+    "model 1.1, docs/winprob.md), summed and divided by the rounds played, in percentage "
     "points. 0 is a player whose actions moved nothing on balance.",
 )
 def swing(ds: Dataset, _: Mapping[str, ParamValue]) -> pl.DataFrame:
@@ -176,13 +176,13 @@ _UNTRADED_DOC = (
     "player-matches as HLTV 1.0 does (`rating-v2.json`): 1.00 is the average player of the "
     "match, a 1.20 reads as at HLTV. What the player's actions were worth; "
     "`rating.untraded_level` says what the player is worth. Beta: measured on 54 high-level "
-    "matches."
+    "matches, then carried over to the win-probability model 1.1."
 )
 
 
 @metric(
     "rating.untraded",
-    version="2.0.0",
+    version="2.1.0",
     name="Untraded Rating",
     unit="ratio",
     better="higher",
@@ -277,7 +277,7 @@ def untraded_level(ds: Dataset, _: Mapping[str, ParamValue]) -> pl.DataFrame:
 
 @metric(
     "rating.untraded_margin",
-    version="2.0.0",
+    version="2.1.0",
     name="Untraded Rating margin",
     unit="table",
     better="neutral",
@@ -311,7 +311,7 @@ def untraded_margin(ds: Dataset, _: Mapping[str, ParamValue]) -> pl.DataFrame:
 
 @metric(
     "rating.untraded_parts",
-    version="2.0.0",
+    version="2.1.0",
     name="Untraded Rating by action",
     unit="table",
     better="neutral",

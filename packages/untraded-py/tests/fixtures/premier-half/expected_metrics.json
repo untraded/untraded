@@ -57,11 +57,11 @@
   "pos.setup_zone_t20": "1.0.0",
   "rating.hltv1": "1.0.0",
   "rating.hltv2_approx": "1.1.0",
-  "rating.swing": "1.1.0",
-  "rating.untraded": "2.0.0",
+  "rating.swing": "1.2.0",
+  "rating.untraded": "2.1.0",
   "rating.untraded_level": "1.0.0",
-  "rating.untraded_margin": "2.0.0",
-  "rating.untraded_parts": "2.0.0",
+  "rating.untraded_margin": "2.1.0",
+  "rating.untraded_parts": "2.1.0",
   "team.buy": "1.0.0",
   "team.post_plant": "1.0.0",
   "team.retake": "1.0.0",
@@ -152,8 +152,8 @@
    "eco.equipment_lost_at_death": 2350.0,
    "rating.hltv1": 0.167099,
    "rating.hltv2_approx": 0.120775,
-   "rating.swing": -5.635413,
-   "rating.untraded": 0.372904,
+   "rating.swing": -7.141392,
+   "rating.untraded": 0.373148,
    "rating.untraded_level": 0.76995,
    "trade.death_opportunities": 2.0,
    "trade.kill_conversion_pct": null,
@@ -238,8 +238,8 @@
    "eco.equipment_lost_at_death": 2937.5,
    "rating.hltv1": 0.664868,
    "rating.hltv2_approx": 1.029014,
-   "rating.swing": 6.869163,
-   "rating.untraded": 1.053083,
+   "rating.swing": 4.789444,
+   "rating.untraded": 1.042202,
    "rating.untraded_level": 0.97956,
    "trade.death_opportunities": 1.0,
    "trade.kill_conversion_pct": 0.0,
@@ -324,8 +324,8 @@
    "eco.equipment_lost_at_death": 2170.0,
    "rating.hltv1": 1.067521,
    "rating.hltv2_approx": 1.254094,
-   "rating.swing": 4.93344,
-   "rating.untraded": 1.334727,
+   "rating.swing": 8.455683,
+   "rating.untraded": 1.288383,
    "rating.untraded_level": 1.025109,
    "trade.death_opportunities": 1.0,
    "trade.kill_conversion_pct": 100.0,
@@ -410,8 +410,8 @@
    "eco.equipment_lost_at_death": 2787.5,
    "rating.hltv1": 0.94798,
    "rating.hltv2_approx": 1.047006,
-   "rating.swing": 2.093347,
-   "rating.untraded": 0.901838,
+   "rating.swing": -0.142058,
+   "rating.untraded": 0.905468,
    "rating.untraded_level": 0.981874,
    "trade.death_opportunities": 1.0,
    "trade.kill_conversion_pct": 100.0,
@@ -496,8 +496,8 @@
    "eco.equipment_lost_at_death": 2500.0,
    "rating.hltv1": 1.183534,
    "rating.hltv2_approx": 1.284724,
-   "rating.swing": -8.573057,
-   "rating.untraded": 0.517158,
+   "rating.swing": -9.281121,
+   "rating.untraded": 0.351878,
    "rating.untraded_level": 0.975081,
    "trade.death_opportunities": 2.0,
    "trade.kill_conversion_pct": 0.0,
@@ -582,8 +582,8 @@
    "eco.equipment_lost_at_death": 3150.0,
    "rating.hltv1": 2.639594,
    "rating.hltv2_approx": 2.449715,
-   "rating.swing": 23.242196,
-   "rating.untraded": 3.104187,
+   "rating.swing": 23.17007,
+   "rating.untraded": 3.108642,
    "rating.untraded_level": 1.346828,
    "trade.death_opportunities": 1.0,
    "trade.kill_conversion_pct": 66.666667,
@@ -668,8 +668,8 @@
    "eco.equipment_lost_at_death": 2287.5,
    "rating.hltv1": 0.94798,
    "rating.hltv2_approx": 0.902837,
-   "rating.swing": -10.603736,
-   "rating.untraded": 0.373773,
+   "rating.swing": -12.060758,
+   "rating.untraded": 0.316309,
    "rating.untraded_level": 0.912767,
    "trade.death_opportunities": 3.0,
    "trade.kill_conversion_pct": null,
@@ -754,8 +754,8 @@
    "eco.equipment_lost_at_death": 2862.5,
    "rating.hltv1": 1.231092,
    "rating.hltv2_approx": 1.618118,
-   "rating.swing": 7.728099,
-   "rating.untraded": 1.142911,
+   "rating.swing": 8.238923,
+   "rating.untraded": 1.235297,
    "rating.untraded_level": 1.157169,
    "trade.death_opportunities": 1.0,
    "trade.kill_conversion_pct": 66.666667,
@@ -840,8 +840,8 @@
    "eco.equipment_lost_at_death": 2950.0,
    "rating.hltv1": 0.33067,
    "rating.hltv2_approx": 0.24984,
-   "rating.swing": -12.047389,
-   "rating.untraded": -0.071972,
+   "rating.swing": -13.603594,
+   "rating.untraded": -0.056718,
    "rating.untraded_level": 0.843077,
    "trade.death_opportunities": 1.0,
    "trade.kill_conversion_pct": 0.0,
@@ -926,8 +926,8 @@
    "eco.equipment_lost_at_death": 3900.0,
    "rating.hltv1": 1.180005,
    "rating.hltv2_approx": 1.399251,
-   "rating.swing": 2.934845,
-   "rating.untraded": 1.271392,
+   "rating.swing": 4.140017,
+   "rating.untraded": 1.43539,
    "rating.untraded_level": 1.008585,
    "trade.death_opportunities": 2.0,
    "trade.kill_conversion_pct": 0.0,
@@ -3569,106 +3569,106 @@
   ],
   "rating.untraded_margin": [
    {
-    "steamid": "B2",
-    "rounds": 5,
-    "margin": 0.625572
-   },
-   {
     "steamid": "A5",
     "rounds": 5,
-    "margin": 0.7255
+    "margin": 0.623686
    },
    {
     "steamid": "A1",
     "rounds": 5,
-    "margin": 0.738706
+    "margin": 0.642724
+   },
+   {
+    "steamid": "B2",
+    "rounds": 5,
+    "margin": 0.647624
    },
    {
     "steamid": "B4",
     "rounds": 5,
-    "margin": 0.796826
+    "margin": 0.743308
    },
    {
     "steamid": "B3",
     "rounds": 5,
-    "margin": 0.85506
+    "margin": 1.01222
    },
    {
     "steamid": "A4",
     "rounds": 5,
-    "margin": 1.07026
+    "margin": 1.121623
    },
    {
     "steamid": "B5",
     "rounds": 5,
-    "margin": 1.15648
+    "margin": 1.151779
    },
    {
     "steamid": "A2",
     "rounds": 5,
-    "margin": 1.302254
+    "margin": 1.209362
    },
    {
     "steamid": "A3",
     "rounds": 5,
-    "margin": 1.920634
+    "margin": 1.504198
    },
    {
     "steamid": "B1",
     "rounds": 5,
-    "margin": 3.329534
+    "margin": 2.778452
    }
   ],
   "rating.untraded_parts": [
    {
     "steamid": "A1",
     "part": "balance",
-    "points": 0.001185
+    "points": 0.001141
    },
    {
     "steamid": "A2",
     "part": "balance",
-    "points": 0.001185
+    "points": 0.001141
    },
    {
     "steamid": "A3",
     "part": "balance",
-    "points": 0.001185
+    "points": 0.001141
    },
    {
     "steamid": "A4",
     "part": "balance",
-    "points": 0.001185
+    "points": 0.001141
    },
    {
     "steamid": "A5",
     "part": "balance",
-    "points": 0.001185
+    "points": 0.001141
    },
    {
     "steamid": "B1",
     "part": "balance",
-    "points": 0.001185
+    "points": 0.001141
    },
    {
     "steamid": "B2",
     "part": "balance",
-    "points": 0.001185
+    "points": 0.001141
    },
    {
     "steamid": "B3",
     "part": "balance",
-    "points": 0.001185
+    "points": 0.001141
    },
    {
     "steamid": "B4",
     "part": "balance",
-    "points": 0.001185
+    "points": 0.001141
    },
    {
     "steamid": "B5",
     "part": "balance",
-    "points": 0.001185
+    "points": 0.001141
    },
    {
     "steamid": "A1",
@@ -3721,164 +3721,164 @@
     "points": 1.0
    },
    {
-    "steamid": "A2",
-    "part": "objective",
-    "points": -0.001999
-   },
-   {
     "steamid": "B3",
     "part": "objective",
-    "points": -0.014047
+    "points": -0.004879
    },
    {
     "steamid": "B5",
     "part": "objective",
-    "points": -0.014047
+    "points": -0.004879
    },
    {
-    "steamid": "B2",
+    "steamid": "B4",
     "part": "objective",
-    "points": -0.033282
+    "points": -0.046961
+   },
+   {
+    "steamid": "A4",
+    "part": "objective",
+    "points": -0.049669
+   },
+   {
+    "steamid": "A2",
+    "part": "objective",
+    "points": -0.052109
+   },
+   {
+    "steamid": "A1",
+    "part": "objective",
+    "points": -0.066291
    },
    {
     "steamid": "A3",
     "part": "objective",
-    "points": -0.087248
+    "points": -0.073149
    },
    {
     "steamid": "A5",
     "part": "objective",
-    "points": -0.087248
+    "points": -0.073149
    },
    {
-    "steamid": "A1",
+    "steamid": "B2",
     "part": "objective",
-    "points": -0.089842
-   },
-   {
-    "steamid": "B4",
-    "part": "objective",
-    "points": -0.184545
-   },
-   {
-    "steamid": "A4",
-    "part": "objective",
-    "points": 0.005024
+    "points": 0.003958
    },
    {
     "steamid": "B1",
     "part": "objective",
-    "points": 0.507235
+    "points": 0.367128
    },
    {
     "steamid": "B4",
     "part": "shooting",
-    "points": 0.182036
-   },
-   {
-    "steamid": "B2",
-    "part": "shooting",
-    "points": 0.308416
+    "points": 0.213609
    },
    {
     "steamid": "A1",
     "part": "shooting",
-    "points": 0.372296
+    "points": 0.316217
    },
    {
-    "steamid": "A4",
+    "steamid": "B2",
     "part": "shooting",
-    "points": 0.897262
+    "points": 0.371839
    },
    {
     "steamid": "A5",
     "part": "shooting",
-    "points": 1.125331
+    "points": 0.895458
+   },
+   {
+    "steamid": "A4",
+    "part": "shooting",
+    "points": 1.017519
    },
    {
     "steamid": "B5",
     "part": "shooting",
-    "points": 1.133231
+    "points": 1.161837
    },
    {
     "steamid": "A2",
     "part": "shooting",
-    "points": 1.185683
+    "points": 1.171783
    },
    {
     "steamid": "B3",
     "part": "shooting",
-    "points": 1.400394
+    "points": 1.403268
    },
    {
     "steamid": "A3",
     "part": "shooting",
-    "points": 1.607262
+    "points": 1.428761
    },
    {
     "steamid": "B1",
     "part": "shooting",
-    "points": 2.660217
+    "points": 2.402298
    },
    {
-    "steamid": "B2",
+    "steamid": "B1",
     "part": "taken",
-    "points": -0.925257
-   },
-   {
-    "steamid": "A1",
-    "part": "taken",
-    "points": -0.970412
-   },
-   {
-    "steamid": "A4",
-    "part": "taken",
-    "points": -1.001633
+    "points": -0.688812
    },
    {
     "steamid": "B5",
     "part": "taken",
-    "points": -1.010233
+    "points": -0.871384
    },
    {
-    "steamid": "B4",
+    "steamid": "A1",
     "part": "taken",
-    "points": -1.070648
+    "points": -0.948035
    },
    {
-    "steamid": "B1",
+    "steamid": "A4",
     "part": "taken",
-    "points": -1.092184
+    "points": -1.063522
+   },
+   {
+    "steamid": "B2",
+    "part": "taken",
+    "points": -1.090117
    },
    {
     "steamid": "A3",
     "part": "taken",
-    "points": -1.21074
+    "points": -1.097245
    },
    {
     "steamid": "A2",
     "part": "taken",
-    "points": -1.226817
+    "points": -1.196884
+   },
+   {
+    "steamid": "B4",
+    "part": "taken",
+    "points": -1.224508
    },
    {
     "steamid": "B3",
     "part": "taken",
-    "points": -1.317494
+    "points": -1.234426
    },
    {
     "steamid": "A5",
     "part": "taken",
-    "points": -1.568787
+    "points": -1.531788
    },
    {
     "steamid": "B1",
     "part": "team",
-    "points": -0.003511
+    "points": -0.003125
    },
    {
     "steamid": "B2",
     "part": "team",
-    "points": -0.00601
+    "points": -0.006253
    },
    {
     "steamid": "A1",
@@ -3892,36 +3892,36 @@
    },
    {
     "steamid": "A3",
-    "part": "team",
-    "points": 0.0
-   },
-   {
-    "steamid": "A4",
-    "part": "team",
-    "points": 0.0
-   },
-   {
-    "steamid": "A5",
-    "part": "team",
-    "points": 0.0
-   },
-   {
-    "steamid": "B3",
-    "part": "team",
-    "points": 0.0
-   },
-   {
-    "steamid": "B4",
-    "part": "team",
-    "points": 0.0
-   },
-   {
-    "steamid": "B5",
     "part": "team",
     "points": 0.0
    },
    {
     "steamid": "A4",
+    "part": "team",
+    "points": 0.0
+   },
+   {
+    "steamid": "A5",
+    "part": "team",
+    "points": 0.0
+   },
+   {
+    "steamid": "B3",
+    "part": "team",
+    "points": 0.0
+   },
+   {
+    "steamid": "B4",
+    "part": "team",
+    "points": 0.0
+   },
+   {
+    "steamid": "B5",
+    "part": "team",
+    "points": 0.0
+   },
+   {
+    "steamid": "A4",
     "part": "trade",
     "points": 0.0
    },
@@ -3938,37 +3938,37 @@
    {
     "steamid": "A3",
     "part": "trade",
-    "points": 0.024268
-   },
-   {
-    "steamid": "B2",
-    "part": "trade",
-    "points": 0.028721
+    "points": 0.028876
    },
    {
     "steamid": "B1",
     "part": "trade",
-    "points": 0.031246
+    "points": 0.030013
+   },
+   {
+    "steamid": "B2",
+    "part": "trade",
+    "points": 0.035742
    },
    {
     "steamid": "A1",
     "part": "trade",
-    "points": 0.039049
+    "points": 0.047234
    },
    {
     "steamid": "A5",
     "part": "trade",
-    "points": 0.044509
+    "points": 0.058188
    },
    {
     "steamid": "A2",
     "part": "trade",
-    "points": 0.049514
+    "points": 0.061771
    },
    {
     "steamid": "B5",
     "part": "trade",
-    "points": 0.146225
+    "points": 0.132152
    },
    {
     "steamid": "A3",
@@ -3998,27 +3998,27 @@
    {
     "steamid": "A5",
     "part": "utility",
-    "points": 0.002168
+    "points": 0.002029
    },
    {
     "steamid": "B5",
     "part": "utility",
-    "points": 0.015031
+    "points": 0.016524
    },
    {
     "steamid": "A1",
     "part": "utility",
-    "points": 0.020627
+    "points": 0.022882
    },
    {
     "steamid": "A2",
     "part": "utility",
-    "points": 0.045518
+    "points": 0.0565
    },
    {
     "steamid": "B3",
     "part": "utility",
-    "points": 0.072874
+    "points": 0.070194
    }
   ]
  },

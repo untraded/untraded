@@ -59,13 +59,14 @@ def test_the_average_player_of_the_measured_matches_rates_one(
 
 def test_the_published_scales_go_with_the_published_model() -> None:
     scale = default_scale()
-    assert scale.model == default_model().version
+    # The rating 1's scale went with the model 1.0: no metric reads it since the rating 2.0.
+    assert scale.model == "1.0"
     assert scale.scale > 0
     assert scale.trained_on["matches"] > 0
     # A new rating file is a new version of the rating: they move together.
     rating = default_rating()
     assert rating.model == default_model().version
-    assert (rating.version, REGISTRY["rating.untraded"].version) == ("2.0", "2.0.0")
+    assert (rating.version, REGISTRY["rating.untraded"].version) == ("2.1", "2.1.0")
 
 
 def test_the_rating_adds_up_from_its_parts(matches: list[dict[str, pl.DataFrame]]) -> None:

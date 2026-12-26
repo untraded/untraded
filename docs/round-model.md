@@ -67,7 +67,7 @@ How much each action moved the round, by the open win-probability model ([winpro
 - **Plant**: the planter (T) gets the swing, while a counter-terrorist is alive. **Defuse**: the defuser (CT) gets it, the round being won.
 - Not credited: the death of a bot, kills before freeze-time end, and anything once the round is decided (the bomb's victims, exit frags). The time passing between events is credited to no one.
 
-The table depends on the model's version, unlike the others: a new model means deriving it again (`untraded-worker swings --force`, or `untraded.derive.swing_table` for one match).
+The table depends on the model's version, unlike the others: a new model means deriving it again, with the ledger and the ratings built on it (`untraded-worker reanalyze`, or `untraded.derive.swing_table` for one match).
 
 ## Invariants checked on creation
 

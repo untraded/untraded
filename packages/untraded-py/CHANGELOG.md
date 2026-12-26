@@ -20,6 +20,7 @@
 - New team metric `team.take_t`: the T rounds by the site taken (the first second 2 living Ts stand in a site's zone, or the plant), before or after 40 s, and with a T smoke on the way. Parameters `team.take_min_players`, `team.take_early_s`, `team.take_utility_before_s`, `team.take_utility_after_s`.
 - Fixtures: the weapon in hand of `player_tick` is made generic too, so a knife's name no longer shows in an extract (#105).
 - `parse_demo` no longer refuses a match (`capped damage outside 0-100 or above dmg_health + 1`) when two bots nobody controls are hit in the same round: the health of one was taken for the other's. They are now told apart by the health and armor they had left. No metric reads the `damage` of these hits, so no player's statistics change. Any other hit whose damage exceeds what the event reports is estimated from `dmg_health` and counted in `match.unavailable`, up to 5 per match; beyond, the match is still refused.
+- **Win-probability model 1.1**: neither a plant nor the time after it raises the counter-terrorists' chances any more (with the model 1.0, 22 % of the plants did). New inputs `BOMB_CLOCK` and `NUMERIC_PLANT`, signs `MONOTONE_PLANT`, `untraded winprob train --features plant`; a defuse under way counts for what is left of it. Trained on 37 matches. `rating.swing` 1.2.0; `rating.untraded`, `rating.untraded_margin` and `rating.untraded_parts` 2.1.0, on a scale carried over to the new model (s = 15.00); the level does not move. See `docs/winprob.md`.
 
 ## 0.1.0 (2026-10-20)
 

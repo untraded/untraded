@@ -123,6 +123,54 @@ def test_player_rating_adds_up_from_its_parts(client: TestClient, match_id: uuid
     assert stranger.get(f"/matches/{match_id}/players/1/rating").status_code == 404
 
 
+def test_a_match_waiting_to_be_analysed_again_keeps_its_rating(
+    client: TestClient, match_id: uuid.UUID
+) -> None:
+    """The current version moves with the first match or session after an update; the matches not
+    analysed again yet show what they hold, unless the scale is another one."""
+    me = as_player(client, ME)
+    metrics = ["rating.untraded", "rating.untraded_parts", "rating.untraded_margin"]
+    before = me.get(f"/matches/{match_id}/players/1/rating").json()
+    line = me.get("/matches").json()["items"][0]["my_line"]
+    listed = len(me.get(f"/matches/{match_id}/players/1").json()["metrics"])
+    assert line["untraded"] is not None
+    with psycopg.connect(URL, autocommit=True) as conn:
+
+        def move(version: str) -> None:
+            conn.execute(
+                "INSERT INTO metric_definition (metric_id, version, name, unit, kind, params, doc, "
+                "better, cases, signed) SELECT d.metric_id, %s, d.name, d.unit, d.kind, d.params, "
+                "d.doc, d.better, d.cases, d.signed FROM metric_definition d "
+                "JOIN metric_current c USING (metric_id, version) WHERE d.metric_id = ANY(%s) "
+                "ON CONFLICT DO NOTHING",
+                (version, metrics),
+            )
+            conn.execute(
+                "UPDATE metric_current SET version = %s WHERE metric_id = ANY(%s)",
+                (version, metrics),
+            )
+
+        try:
+            move("2.999.0")
+            assert me.get(f"/matches/{match_id}/players/1/rating").json() == before
+            assert me.get("/matches").json()["items"][0]["my_line"] == line
+            assert len(me.get(f"/matches/{match_id}/players/1").json()["metrics"]) == listed
+            move("3.0.0")
+            assert me.get(f"/matches/{match_id}/players/1/rating").json()["value"] is None
+            other = me.get("/matches").json()["items"][0]["my_line"]
+            assert (other["untraded"], other["level"]) == (None, line["level"])
+            assert len(me.get(f"/matches/{match_id}/players/1").json()["metrics"]) == listed - 3
+        finally:
+            for metric in metrics:
+                conn.execute(
+                    "UPDATE metric_current SET version = %s WHERE metric_id = %s",
+                    (REGISTRY[metric].version, metric),
+                )
+            conn.execute(
+                "DELETE FROM metric_definition WHERE version = ANY(%s)", (["2.999.0", "3.0.0"],)
+            )
+
+
 def test_player_metrics(client: TestClient, match_id: uuid.UUID) -> None:
     body = as_player(client, ME).get(f"/matches/{match_id}/players/2").json()
     values = sum(1 for m in REGISTRY.values() if m.kind == "value")

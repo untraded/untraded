@@ -175,6 +175,8 @@ def describe(frame: pl.DataFrame, sources: Sequence[str]) -> dict[str, Any]:
         "maps": dict(sorted(frame.group_by("map").agg(pl.col("match_id").n_unique()).iter_rows())),
         "from": str(dates.min()) if len(dates) else None,
         "to": str(dates.max()) if len(dates) else None,
+        # Taken as the oldest by the time split.
+        "undated": frame.filter(pl.col("played_at").is_null())["match_id"].n_unique(),
         "sources": sorted(set(sources)),
         "trained": dt.date.today().isoformat(),
     }
