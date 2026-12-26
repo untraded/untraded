@@ -75,7 +75,7 @@ first one, with the password and a Steam Guard code; then it renews itself (`src
   most, restarts included. Steam decides when it gives one, and does not document it. Once it has, it
   refuses the former token. So nothing is asked for while nothing can be written in
   `COLLECTOR_DATA_DIR`, nor when the new token would replace a kept one of another account that still
-  works. The bot only logs on when there is a match to ask for: an instance that collects nothing
+  works, or a file the system refuses to read (a damaged one is replaced). The bot only logs on when there is a match to ask for: an instance that collects nothing
   during those 60 days does not renew its token.
 - **Stopping.** A collector told to stop while it waits for a new token, or writes it, finishes
   first; otherwise it leaves at once. Docker kills a container 10 seconds after asking it to stop:

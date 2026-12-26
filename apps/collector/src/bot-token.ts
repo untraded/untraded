@@ -21,8 +21,8 @@ import {
   loadState,
   removeStale,
   replaceFile,
-  type State,
   saveState,
+  Unreadable,
 } from "./state.js";
 
 const DAY_MS = 24 * 3_600_000;
@@ -133,6 +133,8 @@ export interface BotTokensOptions {
 export class BotTokens {
   /** Received from Steam and not written yet: only this process has it. */
   private unsaved: string | undefined;
+  /** The kept token when Steam was last asked for a new one: what that one may be written over. */
+  private replaces: { kept: string | undefined } | undefined;
   /** Those Steam refused (their fingerprints), and when: another one is tried first. */
   private readonly refused = new Map<string, number>();
   private askedAt: number | undefined;
@@ -231,7 +233,7 @@ export class BotTokens {
    * Notes that Steam accepted a token. The refusals older than a day lapse with it, and not by
    * themselves: a collector run once a day would else try a dead token first each time.
    */
-  async accept(token: string): Promise<void> {
+  private async accept(token: string): Promise<void> {
     const before = this.refused.size;
     this.refused.delete(fingerprint(token));
     for (const [one, at] of this.refused) {
@@ -331,22 +333,42 @@ export class BotTokens {
     return work;
   }
 
-  /** Asks Steam for a new token when the session's is near its expiry. Never rejects. */
+  /**
+   * Steam accepted `token`: asks for a new one when it is near its expiry, then notes the logon.
+   * In this order: once noted, the old refusals lapse, and a dead token of another account would
+   * pass for a good one, which a renewal must not replace. In one piece of work, for `settled`: a
+   * stop must find the session at its holder's right after, to wait for a late answer. Never
+   * rejects.
+   */
   renew(token: string, session: Pick<BotSession, "renewToken">): Promise<void> {
-    return this.track(this.ask(token, session));
+    return this.track(this.ask(token, session).then(() => this.accept(token)));
   }
 
   private async ask(token: string, session: Pick<BotSession, "renewToken">): Promise<void> {
     const expiresAtMs = readToken(token)?.expiresAtMs;
     if (expiresAtMs === undefined || expiresAtMs - this.now() >= RENEW_BEFORE_MS) return;
-    if (await this.wouldReplaceAnother(token)) {
+    let kept: string | undefined;
+    try {
+      kept = (await loadState(this.path)).botRefreshToken;
+    } catch (error) {
+      // A damaged file holds nothing to spare. This one might: another account's good token.
+      if (error instanceof Unreadable) {
+        this.warnDaily(
+          `THE BOT'S REFRESH TOKEN IS NOT RENEWED: ${error.message}, and the new one would be ` +
+            "written over it. Repair the file or the directory",
+        );
+        return;
+      }
+    }
+    if (this.isAnothers(kept, token)) {
       this.warnDaily(
-        "BOT_REFRESH_TOKEN is not renewed: its new token would replace the kept one, which is for " +
+        "the token in use is not renewed: its new token would replace the kept one, which is for " +
           "another account and still works. Run `login` with the account to go on with",
       );
       return;
     }
     if (!(await this.mayAsk())) return;
+    this.replaces = { kept };
     try {
       if (!(await session.renewToken())) {
         this.log(
@@ -361,9 +383,8 @@ export class BotTokens {
     }
   }
 
-  /** Whether the renewal of `token` would be written over a good token of another account. */
-  private async wouldReplaceAnother(token: string): Promise<boolean> {
-    const { botRefreshToken: kept } = await loadState(this.path).catch((): State => ({}));
+  /** Whether the `kept` token still works, as far as we know, and is another account's. */
+  private isAnothers(kept: string | undefined, token: string): boolean {
     return (
       kept !== undefined &&
       latestToken([kept], this.now()) !== undefined &&
@@ -407,7 +428,12 @@ export class BotTokens {
       );
       // `login`, in another process, may have written a later one meanwhile.
       const later = kept !== undefined && latestToken([token, kept], this.now()) === kept;
-      if (!later || this.refusedAt(kept) !== undefined) {
+      // Seen before Steam was asked, and found replaceable then: nothing said since may spare it.
+      const seen = this.replaces !== undefined && kept === this.replaces.kept;
+      if (this.replaces !== undefined && !seen && this.isAnothers(kept, token)) {
+        // Whichever was issued last: a renewal does not undo the operator's choice.
+        this.log("the bot was logged in with another account meanwhile: that one is kept");
+      } else if (seen || !later || this.refusedAt(kept) !== undefined) {
         await this.save(this.path, { botRefreshToken: token });
         this.announced = day(readToken(token)?.expiresAtMs);
         this.log(`new refresh token of the bot kept: it expires on ${this.announced}`);
@@ -464,10 +490,7 @@ export async function openForService(
       `Steam refused the bot's refresh token (${error.message}), replaced or revoked: ${next}`,
     );
   }
-  if (found.token) {
-    await tokens.accept(found.token);
-    await tokens.renew(found.token, session);
-  }
+  if (found.token) await tokens.renew(found.token, session);
   return session;
 }
 

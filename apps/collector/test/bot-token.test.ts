@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-import { mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -429,6 +429,65 @@ describe("the renewal", () => {
     expect(await inFile()).toBe(otherRenewed);
   });
 
+  it("is asked for though a dead token of another account is kept, run once a day", async () => {
+    const dead = fakeToken(-5, 195, { sub: OTHER_BOT });
+    await keepInFile(dead);
+    const { open, renewals } = steam({ renewed, refuses: [dead] });
+    await expect(openForService(tokens(near), account, open)).rejects.toThrow(/tries the other/);
+    now += DAY_MS;
+    await openForService(tokens(near), account, open);
+    expect(renewals()).toBe(1);
+    expect(await inFile()).toBe(renewed);
+  });
+
+  it("is not asked for while the state file cannot be read", async () => {
+    await mkdir(path); // the system refuses to read it as a file, on every platform
+    const { open, renewals } = steam({ renewed });
+    await openForService(tokens(near), account, open);
+    expect(renewals()).toBe(0);
+    expect(warnings).toContainEqual(expect.stringMatching(/IS NOT RENEWED: cannot read .*EISDIR/));
+  });
+
+  it("does not undo a `login` with another account made while Steam answers", async () => {
+    await keepInFile(near);
+    const byHand = fakeToken(-1, 199, { sub: OTHER_BOT });
+    const { open } = steam({ renewed });
+    const bot = tokens();
+    await openForService(bot, account, async (credentials, onRefreshToken) => {
+      const session = await open(credentials, onRefreshToken);
+      return {
+        ...session,
+        renewToken: async () => {
+          await keepInFile(byHand);
+          return session.renewToken();
+        },
+      };
+    });
+    expect(await inFile()).toBe(byHand);
+    expect(bot.atRisk).toBe(false);
+    expect(await bot.current()).toEqual({ token: byHand });
+  });
+
+  it("still replaces a dead token of another account when the disk refused it at first", async () => {
+    const dead = fakeToken(1, 201, { sub: OTHER_BOT });
+    await keepInFile(dead);
+    const { open } = steam({
+      renewed,
+      refuses: [dead],
+      onRenew: () => {
+        disk.full = true;
+      },
+    });
+    const bot = tokens(near);
+    await expect(openForService(bot, account, open)).rejects.toThrow(/tries the other/);
+    now += DAY_MS;
+    await openForService(bot, account, open);
+    expect(bot.atRisk).toBe(true);
+    disk.full = false;
+    await bot.check();
+    expect(await inFile()).toBe(renewed);
+  });
+
   it("is written over a kept token that Steam refused, even one issued later", async () => {
     const refusedOne = fakeToken(1, 201);
     await keepInFile(refusedOne);
@@ -462,6 +521,35 @@ describe("the renewal", () => {
     await settling;
     expect(await inFile()).toBe(renewed);
     await renewing;
+  });
+
+  it("is waited for with what the logon changes in the history", async () => {
+    // Else the collector leaves while the session is on its way to its holder, which would have
+    // waited for a late answer of Steam.
+    const dead = fakeToken(-5, 195, { sub: OTHER_BOT });
+    await keepInFile(dead);
+    const { open } = steam({ refuses: [dead] });
+    await expect(openForService(tokens(near), account, open)).rejects.toThrow(/tries the other/);
+    now += DAY_MS;
+    const bot = tokens(near);
+    let settling: Promise<void> | undefined;
+    let opened = false;
+    const opening = openForService(bot, account, async () => ({
+      dead: false,
+      requestMatch: async () => ({}),
+      close: async () => undefined,
+      renewToken: () => {
+        settling = bot.settled().then(() => new Promise((next) => setImmediate(next)));
+        return new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 20));
+      },
+    })).then(() => {
+      opened = true;
+    });
+    while (!settling) await new Promise((later) => setTimeout(later, 5));
+    await settling;
+    expect(opened).toBe(true);
+    await opening;
+    expect((await loadHistory(historyPath(path))).refused).toEqual({});
   });
 
   it("holds the new token in memory while it cannot be written, and writes it later", async () => {

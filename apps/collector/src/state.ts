@@ -37,6 +37,9 @@ export function errorCode(error: unknown): string {
   return typeof code === "string" ? code : "unknown error";
 }
 
+/** The file is there and the system does not give it: what it holds may still be good. */
+export class Unreadable extends Error {}
+
 /** Empty when there is no file yet; throws when there is one that cannot be read. */
 async function loadObject(path: string): Promise<Record<string, unknown>> {
   let text: string;
@@ -44,7 +47,7 @@ async function loadObject(path: string): Promise<Record<string, unknown>> {
     text = await readFile(path, "utf8");
   } catch (error) {
     if (errorCode(error) === "ENOENT") return {};
-    throw new Error(`cannot read ${path} (${errorCode(error)})`);
+    throw new Unreadable(`cannot read ${path} (${errorCode(error)})`);
   }
   let value: unknown;
   try {
