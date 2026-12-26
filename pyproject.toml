@@ -70,10 +70,11 @@ files = [
     "packages/untraded-py/src", "packages/untraded-py/tests", "db/src", "db/tests", "stores/src",
     "stores/tests",
     "apps/api/src", "apps/api/tests", "apps/worker/src", "apps/worker/tests",
+    ".github/scripts/cla.py", ".github/scripts/tests",
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/untraded-py/tests", "db/tests", "stores/tests", "apps/api/tests", "apps/worker/tests"]
+testpaths = ["packages/untraded-py/tests", "db/tests", "stores/tests", "apps/api/tests", "apps/worker/tests", ".github/scripts/tests"]
 addopts = ["--strict-markers", "--strict-config"]
 markers = [
     "db: needs PostgreSQL with the migrations applied (UNTRADED_TEST_DATABASE_URL), skipped otherwise",

@@ -13,7 +13,7 @@ Untraded spans Python (parsing, metrics, API, worker) and TypeScript (Steam coll
 - `packages/*` (reusable libraries, published as `untraded` on PyPI and npm) are **MIT**.
 - Everything else (apps, spikes, docs, infra) is **AGPL-3.0-only**: a modified hosted version must publish its source.
 - Licensing follows the **REUSE** specification: SPDX headers in source files, `REUSE.toml` for the rest, checked in CI.
-- External contributions require a light **CLA** (CLA Assistant Lite), keeping dual-licensing possible.
+- External contributions require a light **CLA** (signed by a comment, checked by `.github/scripts/cla.py`; CLA Assistant Lite until December 2026), keeping dual-licensing possible.
 - Packages are released by **trusted publishing (OIDC)** from GitHub Actions; no registry token is stored.
 
 ## Consequences
