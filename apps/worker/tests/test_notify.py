@@ -505,9 +505,10 @@ def given_late(db: Any, match: uuid.UUID, found_ago: dt.timedelta) -> None:
     db.execute(
         "WITH src AS (INSERT INTO ingest_source (user_id, kind, created_at) "
         "SELECT id, 'valve_bot', now() - interval '60 days' FROM app_user WHERE steam_id = %s "
-        "RETURNING id) INSERT INTO match_source (kind, external_id, match_id, source_id) "
-        "SELECT 'valve_bot', %s, %s, id FROM src",
-        (ME, f"late-{match}", match),
+        "RETURNING id) INSERT INTO match_source "
+        "(kind, external_id, match_id, source_id, received_at) "
+        "SELECT 'valve_bot', %s, %s, id, now() - %s FROM src",
+        (ME, f"late-{match}", match, found_ago),
     )
     db.execute(
         "INSERT INTO job (kind, payload, status, finished_at) VALUES ('download', "
@@ -557,6 +558,42 @@ def test_a_late_demo_is_reported_though_the_player_played_since(db: Any) -> None
     reported = db.execute("SELECT session_id FROM notification_sent ORDER BY sent_at").fetchall()
     assert [row[0] for row in reported] == [evening, afternoon]
     assert len(push.calls) == 2
+
+
+@pytest.mark.db
+def test_a_late_demo_somebody_sent_before_valve_is_reported(db: Any) -> None:
+    # The collector found the match on time; a teammate sent its file 26 hours after it, and
+    # Valve's demo, merged into theirs, came later still.
+    user = add_player(db, discord=False)
+    add_device(db, user)
+    ended = dt.timedelta(hours=30)
+    _, [match] = add_session(db, ended, 1)
+    given_late(db, match, ended)
+    db.execute("UPDATE match SET created_at = now() - interval '4 hours' WHERE id = %s", (match,))
+    push = FakePush()
+    run(db, job_of(push))
+    assert len(push.calls) == 1
+
+
+@pytest.mark.db
+def test_an_account_unlinked_during_the_calls_is_not_written_to(db: Any, conninfo: str) -> None:
+    user = add_player(db)
+    add_device(db, user)
+    add_session(db, CLOSE_AFTER + dt.timedelta(minutes=1))
+    push, chat = FakePush(), FakeDiscord()
+
+    def unlinked(host: str, path: str, headers: Mapping[str, str], body: bytes) -> PushReply:
+        with psycopg.connect(conninfo, autocommit=True) as other:
+            other.execute(
+                "UPDATE notification_setting SET discord = false, "
+                "discord_user_id = NULL, discord_linked_at = NULL"
+            )
+        return push(host, path, headers, body)
+
+    run(db, NotifyJob(VAPID, "bot", push_transport=unlinked, discord_transport=chat))
+    assert chat.messages() == []
+    assert sent(db) == [("push", "sent")]
+    assert queued(db) == []
 
 
 @pytest.mark.db
@@ -1054,6 +1091,39 @@ def test_a_slow_discord_holds_no_device(db: Any, conninfo: str) -> None:
     run(db, NotifyJob(VAPID, "bot-token", push_transport=FakePush(), discord_transport=slow))
     assert removed == [1]
     assert sent(db) == [("discord", "sent"), ("push", "sent")]
+
+
+@pytest.mark.db
+def test_the_app_comes_before_discord_and_no_call_holds_the_settings(
+    db: Any, conninfo: str
+) -> None:
+    # In that order: a worker that dies before the end sends both again, and only the app replaces
+    # a message by the next one about the same session.
+    user = add_player(db)
+    add_device(db, user)
+    add_session(db, CLOSE_AFTER + dt.timedelta(minutes=1))
+    push, chat = FakePush(PushReply(410)), FakeDiscord(DiscordReply(403, b'{"code": 50007}'))
+    calls: list[str] = []
+
+    def change_settings(channel: str) -> None:
+        calls.append(channel)
+        with psycopg.connect(conninfo, autocommit=True) as other:
+            other.execute("SET lock_timeout = '1s'")
+            other.execute("UPDATE notification_setting SET locale = 'en'")
+            other.execute("UPDATE push_subscription SET label = 'x'")
+
+    def slow_push(host: str, path: str, headers: Mapping[str, str], body: bytes) -> PushReply:
+        change_settings("push")
+        return push(host, path, headers, body)
+
+    def slow_discord(*args: Any, **kwargs: Any) -> Any:
+        change_settings("discord")
+        return chat(*args, **kwargs)
+
+    run(db, NotifyJob(VAPID, "bot", push_transport=slow_push, discord_transport=slow_discord))
+    assert calls == ["push", "discord"]
+    assert sent(db) == [("discord", "unreachable"), ("push", "no_device")]
+    assert db.execute("SELECT discord_unreachable FROM notification_setting").fetchone()[0]
 
 
 @pytest.mark.db

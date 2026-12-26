@@ -337,6 +337,13 @@ class ParseJob:
         conn.execute(
             "UPDATE match_source SET match_id = %s WHERE match_id = %s", (known, duplicate)
         )
+        # Its download too: `notify.LATE_DEMO` knows by it, and by the source above, that Valve gave
+        # the demo late, and the session's report leaves.
+        conn.execute(
+            "UPDATE job SET payload = jsonb_set(payload, '{match_id}', to_jsonb(%s::text)) "
+            "WHERE kind = 'download' AND status = 'done' AND payload->>'match_id' = %s",
+            (str(known), str(duplicate)),
+        )
         conn.execute("DELETE FROM match WHERE id = %s", (duplicate,))
         moved = dated is not None and sessions.move_match(conn, known, dated[0])
         if not moved:

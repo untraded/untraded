@@ -102,6 +102,8 @@ export function PushSetting({
   // Subscribing takes a while the first time: the button says it is on its way.
   const [adding, setAdding] = useState(false);
   const working = busy && adding;
+  // How many times this browser was added: an earlier test's answer spoke of the devices before it.
+  const [added, setAdded] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const changed = useRef(false);
 
@@ -140,6 +142,7 @@ export function PushSetting({
       const outcome = await enablePush(publicKey, locale);
       if (outcome === "on") {
         setHere(readDevice());
+        setAdded((times) => times + 1);
         writeOfferMemory(NO_OFFER_MEMORY);
       }
       if (outcome === "refused") return "saveFailed";
@@ -241,6 +244,7 @@ export function PushSetting({
           gone: the answer says so. */}
       {enabled && (
         <SendTest
+          key={added}
           channel="push"
           // Sent, but not here: without it, the player waits for it on this screen.
           labels={here === null ? { ...labels.test, results: elsewhere } : labels.test}

@@ -46,7 +46,7 @@ import datetime as dt
 import logging
 import os
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -290,14 +290,15 @@ EXISTS (
         AND src.created_at < coalesce(m.ended_at, m.played_at)
     JOIN job j ON j.kind = 'download' AND j.payload->>'match_id' = m.id::text
     WHERE sm.session_id = s.id
-      AND m.created_at < coalesce(m.ended_at, m.played_at) + %(recent)s
+      AND ms.received_at < coalesce(m.ended_at, m.played_at) + %(recent)s
       AND j.status = 'done' AND j.finished_at > now() - %(just_given)s
       AND j.finished_at > coalesce(m.ended_at, m.played_at) + %(close)s)
 """
 """A SQL condition: Valve has just given the demo of a match of the session `s`, too late for its
 report to leave on time, though the collector had found the match soon after it was played. Not a
 new player's past matches (played before the collector followed them, even if it followed someone
-they played with), nor the demo of a match analysed again (it is not new)."""
+they played with), nor the demo of a match analysed again (it is not new). By the date of the
+collector's source, not the match's: somebody may have sent the demo later, and the two merged."""
 REPORTABLE = f"""
 (s.ended_at > now() - %(recent)s OR (s.ended_at > now() - %(late)s AND {LATE_DEMO}))
 """
@@ -362,6 +363,17 @@ def _after(payload: dict[str, Any], rate_limited: float | None) -> Retry | None:
     if tries >= MAX_TRIES:
         return None
     return Retry(queue.backoff(tries), {**payload, "try": tries})
+
+
+Record = Callable[[psycopg.Connection[Any]], str | Retry]
+"""What remains to do of a message sent: write what its answer said, and give the outcome, or when
+to try again. Apart, so that every channel is called first: a row written is held until the job
+ends, and a slow service must not hold the player's settings or their devices meanwhile."""
+
+
+def _failed(payload: dict[str, Any]) -> Record:
+    """The record of a call that broke, with nothing to write."""
+    return lambda conn: _after(payload, None) or "failed"
 
 
 @dataclass(frozen=True)
@@ -471,21 +483,36 @@ class NotifyJob:
             compared=session.compared,
         )
         retries: list[Retry] = []
+        answers: list[tuple[str, Record]] = []
         for channel in due:
+            # Read again: the calls before this one take a while, and the player may have turned
+            # the channel off or unlinked their account, which the site then confirmed.
+            now_player = self._player(conn, steam_id)
+            if now_player is None or channel not in self._channels(now_player):
+                continue
+            player = now_player
             try:
                 with conn.transaction():
-                    sent = (
+                    record = (
                         self.push(
                             conn, player, push_message(found, "session", session.id), job.payload
                         )
                         if channel == "push"
-                        else self.direct_message(conn, player, found, job.payload)
+                        else self.direct_message(player, found, job.payload)
                     )
             except Exception:
                 # Never one channel's trouble in the way of the other: this one is tried again.
                 log.exception("the %s report failed", channel)
-                retry = _after(job.payload, None)
-                sent = retry if retry is not None else "failed"
+                record = _failed(job.payload)
+            answers.append((channel, record))
+        for channel, record in answers:  # once every call is over (`Record`)
+            try:
+                with conn.transaction():
+                    sent = record(conn)
+            except Exception:
+                # The message may have gone: not sent again for what could not be written of it.
+                log.exception("the answer to the %s report was not kept", channel)
+                sent = "failed"
             if isinstance(sent, Retry):
                 retries.append(sent)
                 continue
@@ -505,13 +532,13 @@ class NotifyJob:
             _queue(conn, steam_id, {}, delay=RECHECK)
 
     def _channels(self, player: Player) -> list[str]:
-        # The app last: the devices' rows it writes are held until the job ends, and Discord's
-        # answer must not be waited for meanwhile.
+        # The app first: if the worker dies before the job ends, what was sent is sent again. On a
+        # device, the second takes the place of the first; Discord would show two messages.
         found = []
-        if player.discord and player.discord_user_id and self.bot_token is not None:
-            found.append("discord")
         if player.push and self.vapid is not None:
             found.append("push")
+        if player.discord and player.discord_user_id and self.bot_token is not None:
+            found.append("discord")
         return found
 
     @staticmethod
@@ -645,10 +672,8 @@ class NotifyJob:
         message: dict[str, Any],
         payload: dict[str, Any],
         ttl: int = webpush.TTL,
-    ) -> str | Retry:
-        """Sends the message to the player's devices: the outcome, or when to try again. The
-        devices' rows are written once every call is over: a slow push service must not hold them,
-        while the player removes one or signs out."""
+    ) -> Record:
+        """Sends the message to the player's devices: what to write of it, and the outcome."""
         assert self.vapid is not None
         devices = conn.execute(
             "SELECT id, endpoint, p256dh, auth FROM push_subscription WHERE user_id = %s "
@@ -683,29 +708,17 @@ class NotifyJob:
                 transient += 1
                 continue
             delivered.append(device)
-        for keys in gone:  # not one the browser renewed meanwhile, under the same id
-            conn.execute(
-                "DELETE FROM push_subscription WHERE id = %s AND p256dh = %s AND auth = %s", keys
-            )
-        conn.execute(
-            "UPDATE push_subscription SET last_ok_at = now() WHERE id = ANY(%s)", (delivered,)
-        )
-        if delivered:
-            return "sent"
-        if transient:
-            retry = _after(payload, rate_limited)
-            return retry if retry is not None else "failed"
-        left = conn.execute(
-            "SELECT count(*) FROM push_subscription WHERE user_id = %s", (player.user_id,)
-        ).fetchone()
-        return "no_device" if not left or not left[0] else "failed"
 
-    def direct_message(
-        self, conn: psycopg.Connection[Any], player: Player, found: Summary, payload: dict[str, Any]
-    ) -> str | Retry:
-        """Sends the message by the Discord bot: the outcome, or when to try again."""
+        def record(conn: psycopg.Connection[Any]) -> str | Retry:
+            return _keep_push(conn, player, payload, delivered, gone, transient, rate_limited)
+
+        return record
+
+    def direct_message(self, player: Player, found: Summary, payload: dict[str, Any]) -> Record:
+        """Sends the message by the Discord bot: what to write of it, and the outcome."""
         assert self.bot_token is not None
         assert player.discord_user_id is not None
+        reached: str | Retry = "sent"
         try:
             discord_user.send_dm(
                 self.bot_token,
@@ -715,27 +728,57 @@ class NotifyJob:
             )
         except discord_user.CannotMessageError as error:
             log.info("the bot cannot write to a player on Discord (%s)", error)
-            conn.execute(
-                "UPDATE notification_setting SET discord_unreachable = true WHERE user_id = %s",
-                (player.user_id,),
-            )
-            return "unreachable"
+            reached = "unreachable"
         except discord_user.RefusedError as error:
             log.warning("Discord refuses the bot's direct message (%s)", error)
-            return "failed"
+            reached = "failed"
         except discord.RateLimitedError as error:
-            retry = _after(payload, error.retry_after)
-            return retry if retry is not None else "failed"
+            reached = _after(payload, error.retry_after) or "failed"
         except discord.DiscordError as error:
             log.warning("a Discord direct message was not sent (%s)", error)
-            retry = _after(payload, None)
-            return retry if retry is not None else "failed"
+            reached = _after(payload, None) or "failed"
+
+        def record(conn: psycopg.Connection[Any]) -> str | Retry:
+            if reached in ("sent", "unreachable"):
+                conn.execute(
+                    "UPDATE notification_setting SET discord_unreachable = %(shut)s "
+                    "WHERE user_id = %(user)s AND discord_user_id = %(account)s "
+                    "AND discord_unreachable IS DISTINCT FROM %(shut)s",
+                    {
+                        "shut": reached == "unreachable",
+                        "user": player.user_id,
+                        "account": player.discord_user_id,  # not one linked meanwhile
+                    },
+                )
+            return reached
+
+        return record
+
+
+def _keep_push(
+    conn: psycopg.Connection[Any],
+    player: Player,
+    payload: dict[str, Any],
+    delivered: list[uuid.UUID],
+    gone: list[tuple[uuid.UUID, str, str]],
+    transient: int,
+    rate_limited: float | None,
+) -> str | Retry:
+    """What the push services answered: the devices that are gone, the others' last message."""
+    for keys in gone:  # not one the browser renewed meanwhile, under the same id
         conn.execute(
-            "UPDATE notification_setting SET discord_unreachable = false "
-            "WHERE user_id = %s AND discord_unreachable",
-            (player.user_id,),
+            "DELETE FROM push_subscription WHERE id = %s AND p256dh = %s AND auth = %s", keys
         )
+    conn.execute("UPDATE push_subscription SET last_ok_at = now() WHERE id = ANY(%s)", (delivered,))
+    if delivered:
         return "sent"
+    if transient:
+        retry = _after(payload, rate_limited)
+        return retry if retry is not None else "failed"
+    left = conn.execute(
+        "SELECT count(*) FROM push_subscription WHERE user_id = %s", (player.user_id,)
+    ).fetchone()
+    return "no_device" if not left or not left[0] else "failed"
 
 
 @dataclass(frozen=True)
@@ -776,13 +819,14 @@ class NotifyTestJob:
         found = summary_of_test(player.locale)
         try:
             with conn.transaction():
-                sent = (
+                record = (
                     self.sender.push(
                         conn, player, push_message(found, "test", test_id), {}, TEST_TTL_S
                     )
                     if channel == "push"
-                    else self.sender.direct_message(conn, player, found, {})
+                    else self.sender.direct_message(player, found, {})
                 )
+                sent = record(conn)
         except Exception:
             log.exception("a test message failed")
             return "failed"

@@ -311,6 +311,25 @@ def test_a_known_demo_is_merged_into_its_match(
     assert not store.exists("demos/b.dem")
 
 
+def test_the_download_of_a_merged_match_follows_it(
+    db: psycopg.Connection[Any], tmp_path: Path, fake: FakeParser
+) -> None:
+    # Someone sent the demo first; Valve gave it to the collector later. The report of the session
+    # is due because the demo came late, which only its download says (`notify.LATE_DEMO`).
+    job = ParseJob(LocalStore(tmp_path), fake)
+    known, late = _match(db), _match(db)
+    for match_id in (known, late):
+        db.execute(
+            "INSERT INTO job (kind, payload, status, finished_at) VALUES "
+            "('download', jsonb_build_object('match_id', %s::text), 'done', now())",
+            (match_id,),
+        )
+        job(db, queue.Job(1, "parse", {"match_id": str(match_id)}, 1, 5))
+    assert db.execute("SELECT id FROM match").fetchall() == [(known,)]
+    downloads = db.execute("SELECT payload->>'match_id' FROM job WHERE kind = 'download'")
+    assert downloads.fetchall() == [(str(known),), (str(known),)]
+
+
 def test_a_demo_another_parse_waits_for_survives_a_merge(
     db: psycopg.Connection[Any], tmp_path: Path, fake: FakeParser
 ) -> None:
