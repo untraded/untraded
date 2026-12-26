@@ -149,6 +149,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--dry-run", action="store_true", help="only count what would change, write nothing"
     )
     args = parser.parse_args(argv)
+    isolated.hide_environment()  # every command: a parse may run beside it, in the same container
 
     if args.action == "vapid-keys":
         try:

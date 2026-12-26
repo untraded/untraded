@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import re
 import urllib.parse
 import uuid
 from collections.abc import Callable
@@ -56,16 +57,30 @@ from untraded_worker import (
     team_discord,
     uploads,
 )
-from untraded_worker.analysis import analyze
 from untraded_worker.credit import CONSENTS
 from untraded_worker.disk import DiskGuard, parse_min_free
 from untraded_worker.download import BlockedAddressError, DemoGone, fetch
-from untraded_worker.isolated import IsolatedParse, ParseTimeoutError
+from untraded_worker.isolated import (
+    Analysed,
+    IsolatedAnalysis,
+    IsolatedParse,
+    ParseError,
+    ParseTimeoutError,
+)
 from untraded_worker.queue import Job
-from untraded_worker.runner import DeadHandler, Handler
+from untraded_worker.runner import DeadHandler, GivenUp, Handler
 from untraded_worker.store import LocalStore
 
 Parse = Callable[..., CanonicalMatch]
+Analyze = Callable[[CanonicalMatch], Analysed]
+SENT_ATTEMPTS = 3
+"""Attempts at a demo only players or teams sent, a restart of the worker included: what fails on
+it fails again, and the others' matches wait meanwhile. Valve's have those of any job."""
+TIMEOUT_ATTEMPTS = 2
+"""Attempts at any other demo whose parse goes past its deadline, a restart included: the machine
+may have been busy the first time."""
+HASHED = re.compile(r"demos/([0-9a-f]{64})\.")
+"""The key of a demo in the store: the worker hashed it (ADR 0009)."""
 
 log = logging.getLogger("untraded.worker")
 
@@ -103,6 +118,17 @@ fewer than 3 players of the team's roster on the date of the match (registered, 
 the same side. `steam_ids` and `sides` are the demo's players, in the same order."""
 
 
+def _only_sent(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> bool:
+    """Whether uploads alone brought the match."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM match_source WHERE match_id = %s AND kind <> 'upload' LIMIT 1",
+            (match_id,),
+        ).fetchone()
+        is None
+    )
+
+
 class JobError(ValueError):
     """The job cannot succeed as it is (e.g. no demo): retrying will not help much."""
 
@@ -112,6 +138,8 @@ class ParseJob:
     store: LocalStore
     parse: Parse = field(default_factory=IsolatedParse)
     """`untraded.parsing.parse_demo` in a child process, with a deadline; tests replace it."""
+    analyze: Analyze = field(default_factory=lambda: IsolatedAnalysis())
+    """The analysis and the round replays, in a child process as well."""
     space: DiskGuard | None = None
     """Checked before the parse: the store's disk. None: no guard."""
 
@@ -119,6 +147,23 @@ class ParseJob:
         if self.space is not None:
             self.space.check()
         match_id = uuid.UUID(str(job.payload["match_id"]))
+        sent = _only_sent(conn, match_id)  # now: a failed statement ends the transaction
+        # Each attempt at a demo the parser gets stuck on holds the only worker as long again. Once
+        # the parser is fixed, `untraded-worker retry-failed` brings the match back.
+        try:
+            self._parse(conn, match_id)
+        except ParseTimeoutError as error:
+            if sent or job.attempts >= TIMEOUT_ATTEMPTS:
+                raise GivenUp(str(error)) from error
+            raise
+        except (OSError, psycopg.OperationalError):
+            raise  # the machine or the database, not the demo
+        except Exception as error:
+            if sent and job.attempts >= SENT_ATTEMPTS:
+                raise GivenUp(f"{type(error).__name__}: {error}") from error
+            raise
+
+    def _parse(self, conn: psycopg.Connection[Any], match_id: uuid.UUID) -> None:
         row = conn.execute(
             "SELECT mode::text, played_at, demo_key FROM match WHERE id = %s FOR UPDATE",
             (match_id,),
@@ -139,15 +184,6 @@ class ParseJob:
                 mode=mode,
                 played_at=played_at.date() if isinstance(played_at, dt.datetime) else None,
             )
-        except ParseTimeoutError as error:
-            # Not retried: each attempt would hold the only worker as long again. Once the parser
-            # is fixed, `untraded-worker retry-failed` brings it back.
-            conn.execute(
-                "UPDATE match SET status = 'failed', error = %s WHERE id = %s",
-                (str(error), match_id),
-            )
-            log.warning("match %s: %s", match_id, error)
-            return
         except UnsupportedModeError as error:
             conn.execute(
                 "UPDATE match_source SET rejected = 'unsupported_mode' "
@@ -156,6 +192,9 @@ class ParseJob:
             )
             self._out_of_scope(conn, match_id, demo_key, str(error))
             return
+        hashed = HASHED.match(demo_key)
+        if hashed is not None and canonical.match_id != hashed[1]:
+            raise ParseError("the parser gave another match than this demo's")
         refused = self._refuse_senders(conn, match_id, canonical)
         if refused is not None:
             self._out_of_scope(conn, match_id, demo_key, refused)
@@ -169,13 +208,16 @@ class ParseJob:
             self._merge(conn, match_id, known[0], demo_key)
             return
 
-        analysis = analyze(canonical.tables())
+        analysed = self.analyze(canonical)
+        analysis = analysed.analysis
         prefix = f"matches/{match_id}"
         self.store.write_tables(prefix, analysis.tables)
-        try:
-            replays.write_replays(self.store, prefix, analysis.tables)
-        except Exception:  # the viewer's files are derived: the analysis stands without them
-            log.exception("replays of match %s failed; `untraded-worker replays` retries", match_id)
+        if analysed.replays is not None:
+            try:
+                replays.keep(self.store, prefix, analysed.replays)
+            except Exception:  # derived too: the match stands without them
+                self.store.delete_prefix(f"{prefix}/replay")  # half of them would hide the rest
+                log.exception("the round replays are not kept; `untraded-worker replays` retries")
         load.load_match(conn, match_id, analysis)
         conn.execute(
             "UPDATE match SET status = 'ready', parquet_prefix = %s, parsed_at = now(), "
@@ -419,7 +461,10 @@ def handlers(
             uploads.max_demo_bytes(),
             space=DiskGuard(parse_min_free(min_free), (store.root,)),
         ),
-        "parse": ParseJob(store, space=DiskGuard(parse_min_free(min_free), (store.root,))),
+        "parse": ParseJob(
+            store,
+            space=DiskGuard(parse_min_free(min_free), (store.root,)),
+        ),
         "session": sessions.SessionJob(store),
         "erase_player": erase.ErasePlayerJob(store),
         "drop_team_matches": erase.DropTeamMatchesJob(store),

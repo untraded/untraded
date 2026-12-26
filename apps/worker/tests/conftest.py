@@ -16,7 +16,9 @@ import pytest
 
 from untraded import fixtures
 from untraded.parsing import CanonicalMatch
+from untraded.replay import build_replays, to_json_gz
 from untraded_worker.analysis import Analysis, analyze
+from untraded_worker.isolated import Analysed, IsolatedAnalysis
 
 URL_VARIABLE = "UNTRADED_TEST_DATABASE_URL"
 FIXTURE = Path(__file__).parents[3] / "packages/untraded-py/tests/fixtures/premier-half"
@@ -41,6 +43,21 @@ def conn(conninfo: str) -> Iterator[psycopg.Connection[Any]]:
     with psycopg.connect(conninfo, autocommit=True) as connection:
         connection.execute("TRUNCATE job")
         yield connection
+
+
+@pytest.fixture(autouse=True)
+def in_process(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    """The parse job analyses in this process: starting a child takes seconds. `test_isolated`
+    has the child."""
+    if request.module.__name__ == "test_isolated":
+        return
+
+    def analysed(_: IsolatedAnalysis, canonical: CanonicalMatch) -> Analysed:
+        analysis = analyze(canonical.tables())
+        built = build_replays(analysis.tables).items()
+        return Analysed(analysis, {number: to_json_gz(replay) for number, replay in built})
+
+    monkeypatch.setattr(IsolatedAnalysis, "__call__", analysed)
 
 
 @pytest.fixture(scope="session")

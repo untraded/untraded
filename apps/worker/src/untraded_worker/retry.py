@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """`untraded-worker retry-failed`: puts the failed matches back in the queue, after a fix.
 
-A match is `failed` when its download or its parse died (no attempt left). Once the cause is
+A match is `failed` when its download or its parse died (no attempt left,
+or given up before). Once the cause is
 fixed and deployed, its last dead job goes back in the queue with its attempts reset, and the
 match back to `downloading` or `parsing`. A parse needs its raw demo: once the retention has
 deleted it (`UNTRADED_DEMO_RETENTION_DAYS`), the match stays failed, and the player sends the

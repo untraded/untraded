@@ -38,7 +38,7 @@ after a new replay format or a new win-probability model. Both log and skip a ma
 | `UNTRADED_UPLOAD_RETENTION_DAYS` | unset | the same for the demos players send, when shorter |
 | `UNTRADED_UPLOADS_DIR` | `uploads` | where the API writes the demos players send (shared with the API) |
 | `UNTRADED_UPLOAD_MAX_DEMO_GB` | `1.5` | the largest decompressed demo a player may send |
-| `UNTRADED_PARSE_TIMEOUT_SECONDS` | `600` | a parse (in a child process) still running after this is stopped, and its job fails |
+| `UNTRADED_PARSE_TIMEOUT_SECONDS` | `600` | a parse still running after this is stopped, and so is the analysis that follows it; the match then fails, at once when only players sent it, else after a second attempt. Each runs in a child process, without the environment of the worker |
 | `UNTRADED_WORKER_MIN_FREE_GB` | `5` | `download` waits (postponed 5 minutes, no attempt used) while the store's disk has less free space, `parse` and `ingest_upload` below 2.5 GB; `0`: no guard |
 | `UNTRADED_SECRET_KEY` | unset | the API's key: opens the address of a team's Discord webhook. Unset, the teams' Discord jobs wait in the queue |
 | `UNTRADED_SITE_URL` | unset | the site's address, for the links of the messages sent |

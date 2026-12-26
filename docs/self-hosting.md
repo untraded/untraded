@@ -116,7 +116,7 @@ stack variables.
 | `UNTRADED_SITE_URL` | for the site | the site's address as browsers see it, e.g. `https://untraded.example.com` (default `http://localhost:3000`). Steam sends users back there after signing in, `https` makes the session cookie `Secure`, the share image of links is served from it, and a team's Discord report links to it (unset, the report has no link) |
 | `UNTRADED_BIND`, `UNTRADED_WEB_PORT`, `UNTRADED_API_PORT` | no | where the web and the API are published for the reverse proxy (`127.0.0.1`, ports 3000 and 8000); `172.17.0.1` lets a reverse proxy running in Docker reach them |
 | `UNTRADED_UPLOAD_MAX_MB`, `UNTRADED_UPLOAD_MAX_DEMO_GB` | no | the largest demo a player may send from the site (400 MB), and once decompressed (1.5 GB) |
-| `UNTRADED_PARSE_TIMEOUT_SECONDS`, `UNTRADED_WORKER_MEMORY` | no | a parse still running after 600 s is stopped; the worker's memory limit (`6g`): a demo that eats all the memory kills its parse, not the database |
+| `UNTRADED_PARSE_TIMEOUT_SECONDS`, `UNTRADED_WORKER_MEMORY` | no | a parse, or the analysis after it, still running after 600 s is stopped (keep it under 900 if a second worker also runs parses: a job is taken back after 30 minutes); the worker's memory limit (`6g`): a demo that eats all the memory kills its parse, not the database |
 | `UNTRADED_UPLOADS_PER_DAY`, `UNTRADED_UPLOADS_IN_FLIGHT` | no | uploads per player in 24 hours (20) and still being analysed (3); `0` lifts a limit. What failed takes none of the day's uploads (a player's expired FACEIT link or broken download, a team's refused demo), up to three times as many failures as uploads. Admins (`UNTRADED_ADMIN_STEAM_IDS`) have neither for their own uploads (a team's limits still hold) |
 | `UNTRADED_UPLOAD_MIN_FREE_GB` | no | uploads are refused when they would leave the disk less free space (5): see "Disk space" below |
 | `UNTRADED_WORKER_MIN_FREE_GB` | no | Valve downloads wait while the `store` volume's disk has less free space (5), and parses below 2.5 GB: see "Disk space" below. `0` turns the guard off |
@@ -300,7 +300,7 @@ answer is logged by the collector (`ask 3, link no, match age 1.5 h, ... present
 
 - `unavailable`: Valve still has no demo after those 48 hours or no longer has it, or the match is not a Premier match. The
   share-code chain also holds Competitive and Wingman matches, and the worker sets them aside.
-- `failed`: the job used up its attempts (it is then `dead` in `job`), and `match.error` tells
+- `failed`: the job used up its attempts, or its parse was stopped as too long (it is then `dead` in `job`), and `match.error` tells
   why. A job that fails waits and retries (`queued` again, with its `last_error`) until then.
 - For a demo a player sent: `unavailable` also when it was refused, with the reason in
   `match_source.rejected` (`not_a_demo`, `corrupt`, `too_large`, `unsupported_mode`,

@@ -18,6 +18,7 @@ import pytest
 from untraded.parsing import CanonicalMatch, UnsupportedModeError
 from untraded_worker import queue, reanalyze, replays, swings, team_stats
 from untraded_worker.analysis import Analysis
+from untraded_worker.isolated import ChildSystemError, ParseError, ParseTimeoutError
 from untraded_worker.jobs import ON_DEAD, JobError, ParseJob
 from untraded_worker.load import load_match, refresh_access, sql_frames
 from untraded_worker.runner import Worker
@@ -339,6 +340,89 @@ def test_a_dead_parse_marks_the_match_failed(
     assert row is not None
     assert row[0] == "failed"
     assert row[1].startswith(JobError.__name__)
+
+
+@pytest.mark.parametrize(
+    ("kind", "error", "attempts"),
+    [
+        ("upload", ParseTimeoutError("the parse took over 600 s: stopped"), 1),
+        ("valve_bot", ParseTimeoutError("the parse took over 600 s: stopped"), 2),
+        ("upload", ParseError("the parse died"), 3),
+        ("upload", ValueError("no round"), 3),
+        ("valve_bot", ParseError("the parse died"), 5),
+        ("upload", ChildSystemError("no space left on device"), 5),
+    ],
+)
+def test_a_parser_that_dies_does_not_hold_the_queue(
+    db: psycopg.Connection[Any], tmp_path: Path, kind: str, error: Exception, attempts: int
+) -> None:
+    def failing(path: Path, **_: Any) -> CanonicalMatch:
+        raise error
+
+    match_id = _match(db)
+    db.execute(
+        "INSERT INTO match_source (match_id, kind, external_id) VALUES (%s, %s, 'x')",
+        (match_id, kind),
+    )
+    queue.enqueue(db, "parse", {"match_id": str(match_id)})
+    worker = Worker("", {"parse": ParseJob(LocalStore(tmp_path), failing)}, on_dead=ON_DEAD)
+    ran = 0
+    while worker.step(db):
+        ran += 1
+        db.execute("UPDATE job SET run_at = now()")
+    assert ran == attempts
+    # Dead, not done: `untraded-worker retry-failed` finds it once the parser is fixed.
+    assert db.execute("SELECT status::text, attempts FROM job").fetchall() == [("dead", attempts)]
+    row = db.execute("SELECT status::text, error FROM match WHERE id = %s", (match_id,)).fetchone()
+    assert row is not None
+    assert row[0] == "failed"
+    assert str(error) in row[1]
+
+
+def test_the_parser_does_not_choose_the_match(
+    db: psycopg.Connection[Any], tmp_path: Path, canonical: CanonicalMatch
+) -> None:
+    match_id = _match(db, f"demos/{'0' * 64}.dem")
+    queue.enqueue(db, "parse", {"match_id": str(match_id)})
+    worker = Worker("", {"parse": ParseJob(LocalStore(tmp_path), lambda *_, **__: canonical)})
+    assert worker.step(db)
+    row = db.execute("SELECT last_error FROM job").fetchone()
+    assert row is not None
+    assert "another match than this demo's" in row[0]
+    assert db.execute("SELECT sha256 FROM match").fetchall() == [(None,)]
+
+
+def test_a_match_stands_without_its_replays(
+    db: psycopg.Connection[Any],
+    tmp_path: Path,
+    canonical: CanonicalMatch,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def full(store: LocalStore, prefix: str, _: Any) -> int:
+        store.write_bytes(replays.replay_key(prefix, 11), b"the first one")
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(replays, "keep", full)
+    store = LocalStore(tmp_path)
+    match_id = _match(db)
+    queue.enqueue(db, "parse", {"match_id": str(match_id)})
+    worker = Worker("", {"parse": ParseJob(store, lambda *_, **__: canonical)})
+    assert worker.step(db)
+    assert db.execute("SELECT status::text FROM match").fetchall() == [("ready",)]
+    # None left: `untraded-worker replays` writes those of the matches that have none.
+    assert not store.path(f"matches/{match_id}/replay").exists()
+
+
+def test_a_failure_with_any_text_is_recorded(db: psycopg.Connection[Any], tmp_path: Path) -> None:
+    def failing(path: Path, **_: Any) -> CanonicalMatch:
+        raise ParseError("a name\0 with \udc80")
+
+    queue.enqueue(db, "parse", {"match_id": str(_match(db))})
+    worker = Worker("", {"parse": ParseJob(LocalStore(tmp_path), failing)}, on_dead=ON_DEAD)
+    assert worker.step(db)
+    row = db.execute("SELECT last_error FROM job").fetchone()
+    assert row is not None
+    assert "ParseError: a name with ?" in row[0]
 
 
 def test_a_match_of_another_mode_is_set_aside(db: psycopg.Connection[Any], tmp_path: Path) -> None:

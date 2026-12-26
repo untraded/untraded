@@ -24,10 +24,14 @@ def replay_key(prefix: str, round_number: int) -> str:
 
 
 def write_replays(store: LocalStore, prefix: str, tables: Mapping[str, pl.DataFrame]) -> int:
-    """Writes every round's replay; returns how many."""
-    replays = build_replays(tables)
+    """Builds and writes every round's replay; returns how many."""
+    return keep(store, prefix, {n: to_json_gz(r) for n, r in build_replays(tables).items()})
+
+
+def keep(store: LocalStore, prefix: str, replays: Mapping[int, bytes]) -> int:
+    """Writes the replays the analysis made (`isolated`); returns how many."""
     for number, replay in replays.items():
-        store.write_bytes(replay_key(prefix, number), to_json_gz(replay))
+        store.write_bytes(replay_key(prefix, number), replay)
     return len(replays)
 
 

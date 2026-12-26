@@ -19,6 +19,12 @@ test "$(docker compose ps worker --format '{{.State}}')" = running
 docker compose exec -T worker ffprobe -version >/dev/null
 docker compose images
 
+echo "== The worker reads and analyses a match in its child processes"
+docker compose exec -T worker mkdir /tmp/smoke
+docker compose cp .github/scripts/isolated_smoke.py worker:/tmp/smoke/isolated_smoke.py
+docker compose cp packages/untraded-py/tests/fixtures/premier-half worker:/tmp/smoke/fixture
+docker compose exec -T worker python /tmp/smoke/isolated_smoke.py
+
 echo "== API and web answer, the web relaying /api"
 docker compose up -d web
 for _ in $(seq 60); do curl -fsS http://127.0.0.1:3000/api/health && break; sleep 2; done

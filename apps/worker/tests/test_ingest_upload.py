@@ -14,8 +14,7 @@ import pytest
 from compression import zstd
 
 from untraded.demofile import DEMO_MAGIC
-from untraded.parsing.header import DemoHeader
-from untraded_worker import queue, uploads
+from untraded_worker import queue
 from untraded_worker.disk import DiskGuard
 from untraded_worker.jobs import dead_handlers
 from untraded_worker.runner import Postponed, Worker
@@ -84,13 +83,14 @@ def test_a_demo_goes_to_the_store_and_is_parsed_next(
     assert parse.payload == {"match_id": job.payload["match_id"]}
 
 
-def test_a_demo_from_valve_servers_is_premier(
-    db: psycopg.Connection[Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    valve = DemoHeader("de_mirage", "14190", "Valve Counter-Strike 2 eu_west Server (srcds1)")
-    monkeypatch.setattr(uploads, "read_header", lambda _: valve)
+def test_a_demo_from_valve_servers_is_premier(db: psycopg.Connection[Any], tmp_path: Path) -> None:
     job = _upload(db, tmp_path / "uploads", zstd.compress(PLAIN))
-    IngestUploadJob(LocalStore(tmp_path / "store"), tmp_path / "uploads")(db, job)
+    ingest = IngestUploadJob(
+        LocalStore(tmp_path / "store"),
+        tmp_path / "uploads",
+        server=lambda _: "Valve Counter-Strike 2 eu_west Server (srcds1)",
+    )
+    ingest(db, job)
     assert _state(db, job)[:2] == ("premier", "parsing")
 
 
