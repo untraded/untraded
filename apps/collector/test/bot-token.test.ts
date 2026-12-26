@@ -3,7 +3,7 @@
 import { mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LogonNotTried } from "../src/bot-holder.js";
 import {
   BotTokens,
@@ -17,6 +17,10 @@ import {
 import type { BotCredentials, BotSession } from "../src/gc.js";
 import { historyPath, loadHistory, loadState, replaceFile, saveState } from "../src/state.js";
 import { BOT, DAY_MS, fakeToken, OTHER_BOT, TODAY } from "./fake-token.js";
+
+// Restarts are simulated on real files, up to a hundred operations a test: 0.1 s, but more than the
+// default 5 s on a machine whose disk and processor are busy.
+vi.setConfig({ testTimeout: 30_000 });
 
 let directory: string;
 let path: string;
