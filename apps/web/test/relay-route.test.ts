@@ -233,6 +233,15 @@ describe("readReplay", () => {
     expect(await readReplay(json(gzipSync(JSON.stringify(REPLAY))))).toBe("failed");
   });
 
+  it("reads replays written with the win-probability model before, and with the new one", async () => {
+    // After a new model, the matches are analysed again one by one: both kinds are served at once.
+    for (const model of ["1.0", "1.1"]) {
+      const winprob = { model, ticks: [0, 64], p_ct: [0.5, 0.4], swings: [] };
+      const replay = { ...REPLAY, winprob };
+      expect(await readReplay(json(JSON.stringify(replay)))).toEqual(replay);
+    }
+  });
+
   it("fails on another format version or an error", async () => {
     expect(await readReplay(json(JSON.stringify({ ...REPLAY, version: 1 })))).toBe("failed");
     expect(await readReplay(json("null"))).toBe("failed");

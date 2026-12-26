@@ -5,7 +5,20 @@ reanalyze`. After an update that adds metrics or new versions of them (the Untra
 matches parsed before hold none of them; this recomputes the derived tables, the metrics and the
 round replays, reloads the SQL rows, and queues the players' sessions again. The demo is not
 needed: the canonical tables are the long-term record (ADR 0009). Each match queues the sessions
-of its players, so a session of N matches is recomputed N times: the result is the same."""
+of its players, so a session of N matches is recomputed N times: the result is the same.
+
+The worker computes those sessions while the matches go by, and a reference by level (`levels`)
+only counts the matches that hold the current versions: a report compared with a level may then
+have no reference for a metric, or one drawn from a few matches. So the levels are computed again
+at the end, and the sessions compared with one queued once more.
+
+What passes on its own, meanwhile:
+- a session compared with the player's own days (`self`) mixes matches analysed before and after the
+  update until every match of its window is done: its rating is then set against credits of the
+  former model. It stays so if one of those matches fails, or if this command is not run;
+- a recent session may be announced (`notify`) before it is computed for the last time. The message
+  counts the priorities and names the first: those only move with an update that touches a metric
+  an advice rule reads, which the ratings and the swing are not."""
 
 from __future__ import annotations
 
@@ -17,7 +30,7 @@ import psycopg
 
 from untraded.metrics import REGISTRY
 from untraded.parsing.schema import TABLES as CANONICAL
-from untraded_worker import load, replays, sessions
+from untraded_worker import levels, load, replays, sessions
 from untraded_worker.analysis import analyze
 from untraded_worker.store import LocalStore
 
@@ -55,7 +68,9 @@ def reanalyze(conn: psycopg.Connection[Any], store: LocalStore, match_id: uuid.U
 
 def backfill(conn: psycopg.Connection[Any], store: LocalStore, *, force: bool = False) -> int:
     """Analyses again the ready matches that miss the current version of `MARKER` (all of them
-    with `force`); returns how many. A match that fails is logged and skipped."""
+    with `force`), then the references by level and the sessions compared with one, even when no
+    match was left to do (the command stopped before the end); returns how many matches. A match
+    that fails is logged and skipped."""
     done = 0
     rows = conn.execute(
         """
@@ -77,4 +92,8 @@ def backfill(conn: psycopg.Connection[Any], store: LocalStore, *, force: bool = 
             continue
         log.info("match %s analysed again", match_id)
         done += 1
+    levels.compute_all(conn)
+    with conn.transaction():
+        again = sessions.queue_level_sessions(conn)
+    log.info("%s session(s) compared with a level queued again", again)
     return done

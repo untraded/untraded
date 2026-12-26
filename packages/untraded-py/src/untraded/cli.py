@@ -216,7 +216,8 @@ def _parser() -> argparse.ArgumentParser:
         choices=["auto", *sorted(winprob.FEATURE_SETS)],
         default="auto",
         help="the model's features: auto keeps model 1's and each family of model 2 that earns "
-        "its place in cross-validation (default); v1 or v2 take them all",
+        "its place in cross-validation (default); v1 or v2 take them all; plant takes the "
+        "published model's, where a plant never helps the counter-terrorists",
     )
     train.add_argument(
         "--held-out", type=float, default=0.3, help="share of the newest matches held out (0.3)"
@@ -364,7 +365,12 @@ def _winprob_train(args: argparse.Namespace) -> int:
         **(
             {"select": True}
             if args.features == "auto"
-            else {"numeric": winprob.FEATURE_SETS[args.features]}
+            else {
+                "numeric": winprob.FEATURE_SETS[args.features],
+                "monotone": winprob.MONOTONE_PLANT
+                if args.features == "plant"
+                else winprob.MONOTONE,
+            }
         ),
     )
     model.save(args.out)

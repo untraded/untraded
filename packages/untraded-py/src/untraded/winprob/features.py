@@ -13,6 +13,9 @@ Model 2 adds what the living carry (AWPs, rifles, other primaries, grenades, fro
 the seconds left on it minus the time the quickest living counter-terrorist needs to reach it
 (straight-line distance at knife speed) and defuse it.
 
+The published model reads model 1's inputs with the bomb's clock rewritten (`NUMERIC_PLANT`), so
+that neither a plant nor the time after it raises the counter-terrorists' chances.
+
 `state_at` gives the same features at any tick, for the swing of an event
 (`untraded.winprob.swing`).
 """
@@ -27,6 +30,7 @@ ROUND_SECONDS = 115.0
 """Round time after freeze-time end in Premier and FACEIT (1:55)."""
 BOMB_SECONDS = 40.0
 """Bomb timer once planted."""
+SIDE_PLAYERS = 5
 RUN_SPEED = 250.0
 """Units per second, knife out: how fast a counter-terrorist runs to the bomb."""
 DEFUSE_SECONDS = 10.0
@@ -107,7 +111,26 @@ NUMERIC_V2 = [
 bends (`max(0, time_left - bend)`) and the defuse race (tens of seconds, positive when the
 quickest counter-terrorist would make it, zero before the plant)."""
 
-FEATURE_SETS: Mapping[str, list[str]] = {"v1": NUMERIC, "v2": NUMERIC_V2}
+BOMB_CLOCK = ["bomb_run", "ct_lost_run", "t_run", "defuse_short"]
+NUMERIC_PLANT = [
+    *(n for n in NUMERIC if n not in ("time_left_planted", "alive_ct_planted", "alive_t_planted")),
+    *BOMB_CLOCK,
+]
+"""The published model's inputs (since 1.1): model 1's with the bomb's terms rewritten, so that
+neither the plant nor the time that follows it raises the counter-terrorists' chances. In model
+1.0, `alive_ct_planted` weighed a player more from the very tick of the plant, so a side ahead
+gained by it: a plant helped outnumbering counter-terrorists. Here the counts weigh more as the
+bomb's clock runs (`bomb_run`, tens of seconds since the plant; `ct_lost_run`, the same times the
+counter-terrorists lost; `t_run`, times the living terrorists), all zero when the bomb goes down.
+`defuse_short` is how late the quickest of them is in the defuse race (tens of seconds, zero while
+the defuse is still possible; a defuse under way counts for what is left of it).
+`MONOTONE_PLANT` holds their signs."""
+
+FEATURE_SETS: Mapping[str, list[str]] = {
+    "v1": NUMERIC,
+    "v2": NUMERIC_V2,
+    "plant": NUMERIC_PLANT,
+}
 
 CANDIDATES: Mapping[str, list[str]] = {
     "defuse_race": ["defuse_margin"],
@@ -135,6 +158,21 @@ MONOTONE: Mapping[str, int] = {
 """Signs the model must respect (counter-terrorists' point of view): one more player, more health,
 armor, equipment, weapons or grenades never lowers their side's chances, nor does a better defuse
 race. The others are left to the data."""
+
+MONOTONE_PLANT: Mapping[str, int] = {
+    **MONOTONE,
+    "time_left": 1,
+    "planted": -1,
+    "bomb_run": -1,
+    "ct_lost_run": -1,
+    "t_run": -1,
+    "defuse_short": -1,
+}
+"""The signs of `NUMERIC_PLANT`. At the plant, `time_left` falls to zero, `planted` rises to one
+and `defuse_short` can only rise, so its effect is never above zero, whatever the state. After it,
+with the same players and nobody defusing or getting closer to the bomb, `bomb_run`,
+`ct_lost_run`, `t_run` and `defuse_short` can only rise too: the counter-terrorists' chances never
+do."""
 
 
 def _carried(ticks: pl.DataFrame, tables: Mapping[str, pl.DataFrame]) -> pl.DataFrame:
@@ -188,6 +226,61 @@ def _bomb_spots(tables: Mapping[str, pl.DataFrame]) -> pl.DataFrame:
     )
 
 
+def _defused_for(ticks: pl.DataFrame, tables: Mapping[str, pl.DataFrame]) -> pl.DataFrame:
+    """`ticks` with `defused_for`: the seconds each player has been defusing, null when they are
+    not. Counted at the state's own tick, `at` when `ticks` has it, not at the sample's: a few
+    ticks decide a defuse that ends on the wire.
+
+    A defuse is a run of `is_defusing` samples. It starts at its `defuse_begin` event, the last
+    one since the sample before the run; without one (missing, with no player, or left from an
+    attempt given up), at the run's first sample."""
+    key = ["round", "steamid"]
+    ticks = ticks.with_columns(pl.col("tick").cast(pl.Int32))
+    states = tables["player_tick"].select(*key, pl.col("tick").cast(pl.Int32), "is_defusing")
+    defusers = states.filter(pl.col("is_defusing")).select(key).unique()
+    defusing = pl.col("is_defusing")
+    runs = (
+        states.join(defusers, on=key, how="semi")
+        .sort("tick")
+        .with_columns(
+            pl.when(~defusing).then("tick").forward_fill().over(key).alias("idle"),
+            pl.when(defusing & ~defusing.shift(1).over(key).fill_null(False))
+            .then("tick")
+            .forward_fill()
+            .over(key)
+            .alias("first"),
+        )
+        .filter(defusing)
+        .with_columns(pl.lit(None, pl.Int32).alias("began"))
+    )
+    bomb = tables.get("bomb")
+    if bomb is not None and not bomb.is_empty():
+        begins = (
+            bomb.filter(
+                pl.col("type").cast(pl.String) == "defuse_begin", pl.col("player").is_not_null()
+            )
+            .select(
+                pl.col("tick").cast(pl.Int32),
+                "round",
+                pl.col("player").alias("steamid"),
+                pl.col("tick").cast(pl.Int32).alias("began"),
+            )
+            .sort("tick")
+        )
+        runs = runs.drop("began").join_asof(
+            begins, on="tick", by=key, strategy="backward", check_sortedness=False
+        )
+    of_this_run = pl.col("idle").is_null() | (pl.col("began") > pl.col("idle"))
+    began = pl.when(of_this_run).then("began").fill_null(pl.col("first"))
+    tickrate = float(tables["match"]["tickrate"][0])
+    now = pl.col("at" if "at" in ticks.columns else "tick")
+    return (
+        ticks.join(runs.select(*key, "tick", began.alias("began")), on=[*key, "tick"], how="left")
+        .with_columns(((now - pl.col("began")) / tickrate).alias("defused_for"))
+        .drop("began")
+    )
+
+
 def _per_side(
     ticks: pl.DataFrame,
     tables: Mapping[str, pl.DataFrame],
@@ -196,8 +289,11 @@ def _per_side(
     """Team totals per `keys` (a round and tick, by default), from `player_tick` rows: alive,
     health, armor, equipment and `CARRIED` items of the living, kits of living
     counter-terrorists, and the seconds the quickest of them needs to reach the bomb and defuse
-    it (null before the plant)."""
-    rows = _carried(ticks, tables).join(_bomb_spots(tables), on="round", how="left")
+    it, or to finish the defuse under way (null before the plant). `at`, when `ticks` has it, is the
+    tick of the state when it is later than its samples."""
+    rows = _defused_for(_carried(ticks, tables), tables).join(
+        _bomb_spots(tables), on="round", how="left"
+    )
     alive = pl.col("is_alive")
     ct, t = pl.col("side") == "CT", pl.col("side") == "T"
     distance = (
@@ -206,8 +302,13 @@ def _per_side(
         + (pl.col("z") - pl.col("bomb_z")) ** 2
     ).sqrt()
     defuse = pl.when(pl.col("has_defuser")).then(DEFUSE_KIT_SECONDS).otherwise(DEFUSE_SECONDS)
-    # A position the demo got wrong (NaN) does not run the race.
-    need = (distance / RUN_SPEED + defuse).fill_nan(None)
+    # What is left of a defuse under way: whoever defuses has reached the bomb, wherever its
+    # planter stood. A position the demo got wrong (NaN) does not run the race.
+    need = (
+        pl.when(pl.col("defused_for").is_not_null())
+        .then((defuse - pl.col("defused_for")).clip(0))
+        .otherwise((distance / RUN_SPEED + defuse).fill_nan(None))
+    )
     return rows.group_by(*keys).agg(
         (alive & ct).sum().alias("alive_ct"),
         (alive & t).sum().alias("alive_t"),
@@ -249,16 +350,26 @@ def _finish(frame: pl.DataFrame, tickrate: float) -> pl.DataFrame:
         pl.when(planted).then(pl.col("alive_t")).otherwise(0).alias("alive_t_planted"),
         pl.when(planted).then(margin.fill_null(0.0)).otherwise(0.0).alias("defuse_margin"),
     )
-    return finished.with_columns(
-        (pl.col("time_left") - bend).clip(0).alias(f"time_left_over_{int(bend * 10)}s")
-        for bend in TIME_BENDS
-    ).with_columns(pl.col(NUMERIC_V2).cast(pl.Float64).fill_nan(0.0))
+    run = pl.when(planted).then(BOMB_SECONDS / 10 - pl.col("time_left_planted")).otherwise(0.0)
+    return (
+        finished.with_columns(
+            (pl.col("time_left") - bend).clip(0).alias(f"time_left_over_{int(bend * 10)}s")
+            for bend in TIME_BENDS
+        )
+        .with_columns(
+            run.alias("bomb_run"),
+            (run * (SIDE_PLAYERS - pl.col("alive_ct")).clip(0)).alias("ct_lost_run"),
+            (run * pl.col("alive_t")).alias("t_run"),
+            (-pl.col("defuse_margin")).clip(0).alias("defuse_short"),
+        )
+        .with_columns(pl.col([*NUMERIC_V2, *BOMB_CLOCK]).cast(pl.Float64).fill_nan(0.0))
+    )
 
 
 def samples(tables: Mapping[str, pl.DataFrame], step: float = 1.0) -> pl.DataFrame:
     """The open states of every round of a match, one per `step` seconds: `match_id`, `map`,
-    `played_at`, `round`, `tick`, the `NUMERIC_V2` features (model 1's `NUMERIC` among them) and
-    `ct_won`."""
+    `played_at`, `round`, `tick`, the `NUMERIC_V2` features (model 1's `NUMERIC` among them),
+    `BOMB_CLOCK` and `ct_won`."""
     match = tables["match"].row(0, named=True)
     tickrate = float(match["tickrate"])
     rounds = tables["round"].filter(
@@ -302,7 +413,7 @@ def samples(tables: Mapping[str, pl.DataFrame], step: float = 1.0) -> pl.DataFra
             pl.lit(match["map"]).alias("map"),
             pl.lit(match["played_at"]).cast(pl.Date).alias("played_at"),
         )
-        .select("match_id", "map", "played_at", "round", "tick", *NUMERIC_V2, "ct_won")
+        .select("match_id", "map", "played_at", "round", "tick", *NUMERIC_V2, *BOMB_CLOCK, "ct_won")
         .sort("round", "tick")
     )
 
@@ -335,6 +446,7 @@ def state_at(
     # This round's rows only: the bomb spot is looked up for every event of a match.
     scoped = {**tables, "round": rnd, "player_tick": ticks}
     # Timed one tick before the event: a plant at `tick` is not down yet in the state before it.
-    sides = _per_side(last, scoped).with_columns(pl.lit(tick - 1).cast(pl.Int32).alias("tick"))
+    at = pl.lit(tick - 1).cast(pl.Int32)
+    sides = _per_side(last.with_columns(at.alias("at")), scoped).with_columns(at.alias("tick"))
     frame = sides.join(rnd.select("round", "freeze_end_tick", "bomb_planted_tick"), on="round")
     return _finish(frame, float(match["tickrate"])).with_columns(pl.lit(match["map"]).alias("map"))

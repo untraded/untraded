@@ -23,7 +23,7 @@ from typing import Any
 import numpy as np
 import polars as pl
 
-from untraded.winprob.features import CANDIDATES, FEATURE_SETS, NUMERIC
+from untraded.winprob.features import CANDIDATES, FEATURE_SETS, MONOTONE, NUMERIC
 from untraded.winprob.model import Model, _newton, _sigmoid, fit, round_weights
 
 CONTESTED_EQUIP = 1.5
@@ -208,11 +208,16 @@ def evaluate(
     }
     others = {"alive_only": alive_only}
     if model.numeric != FEATURE_SETS["v1"]:
-        # Same penalty and signs as the model: only the features differ.
+        # Same penalty as the model, model 1's own features and signs.
         v1 = fit(
             train,
             version="baseline",
-            **{**fit_kwargs, "numeric": FEATURE_SETS["v1"], "trained_on": None},
+            **{
+                **fit_kwargs,
+                "numeric": FEATURE_SETS["v1"],
+                "monotone": MONOTONE,
+                "trained_on": None,
+            },
         )
         report["baseline_v1_features"] = scores(y, v1.predict(test), w)
         others["v1_features"] = v1.predict(test)

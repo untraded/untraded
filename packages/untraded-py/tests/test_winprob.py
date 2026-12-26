@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import itertools
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +17,9 @@ from untraded.derive import derive
 from untraded.derive.schema import TABLES
 from untraded.metrics import Dataset, compute
 from untraded.winprob import (
+    MONOTONE_PLANT,
     NUMERIC,
+    NUMERIC_PLANT,
     NUMERIC_V2,
     Model,
     cross_fit,
@@ -27,7 +30,17 @@ from untraded.winprob import (
     swings,
     train_and_validate,
 )
-from untraded.winprob.features import BOMB_SECONDS, CANDIDATES, MONOTONE, state_at
+from untraded.winprob.features import (
+    BOMB_CLOCK,
+    BOMB_SECONDS,
+    CANDIDATES,
+    CARRIED,
+    MONOTONE,
+    _defused_for,
+    _finish,
+    state_at,
+)
+from untraded.winprob.ledger import ledger
 from untraded.winprob.swing import FLASH_SHARE
 from untraded.winprob.validation import (
     _fold,
@@ -38,6 +51,7 @@ from untraded.winprob.validation import (
     select_features,
 )
 
+SIDES = ("ct", "t")
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
@@ -65,6 +79,7 @@ def test_samples_are_open_states_one_per_second(tables: dict[str, pl.DataFrame])
         "round",
         "tick",
         *NUMERIC_V2,
+        *BOMB_CLOCK,
         "ct_won",
     ]
     assert set(NUMERIC) < set(NUMERIC_V2)
@@ -114,6 +129,214 @@ def test_what_the_living_carry_and_the_defuse_race(tables: dict[str, pl.DataFram
         state = state_at(tables, row["round"], row["tick"] + 1).row(0, named=True)
         for name in NUMERIC_V2:
             assert state[name] == pytest.approx(row[name]), name
+
+
+def test_a_plant_never_helps_the_counter_terrorists(
+    tables: dict[str, pl.DataFrame], corpus: pl.DataFrame
+) -> None:
+    model = fit(corpus, version="p", numeric=NUMERIC_PLANT, monotone=MONOTONE_PLANT)
+    # The real plants of the fixture: nothing but the clock and the bomb changes.
+    seen = 0
+    for r in tables["round"].filter(pl.col("bomb_planted_tick").is_not_null()).to_dicts():
+        before = state_at(tables, r["round"], r["bomb_planted_tick"])
+        if before["alive_ct"][0] == 0 or before["alive_t"][0] == 0:
+            continue
+        after = state_at(tables, r["round"], r["bomb_planted_tick"], planted=True)
+        assert after.select(BOMB_CLOCK).row(0) == (0.0,) * len(BOMB_CLOCK)
+        assert model.predict(after)[0] <= model.predict(before)[0]
+        seen += 1
+    assert seen > 0
+    # Every count, at any clock.
+    base = corpus.filter(pl.col("planted") == 0).head(1)
+    for ct, t, clock in itertools.product(range(1, 6), range(1, 6), (0.0, 1.0, 4.0, 11.5)):
+        state = base.with_columns(
+            alive_ct=pl.lit(float(ct)), alive_t=pl.lit(float(t)), time_left=pl.lit(clock)
+        )
+        down = state.with_columns(planted=pl.lit(1.0), time_left=pl.lit(0.0))
+        assert model.predict(down)[0] <= model.predict(state)[0]
+    # Once down, the bomb's clock runs from zero.
+    after_plant = corpus.filter(pl.col("planted") > 0)
+    assert after_plant.filter(
+        (pl.col("bomb_run") + pl.col("time_left_planted") - BOMB_SECONDS / 10).abs() > 1e-9
+    ).is_empty()
+    before_plant = corpus.filter(pl.col("planted") == 0).select(pl.col(BOMB_CLOCK).abs().max())
+    assert before_plant.row(0) == (0.0,) * len(BOMB_CLOCK)
+
+
+def test_the_published_model_never_lets_a_plant_help_the_counter_terrorists() -> None:
+    """Every count of players, with little or full health, armor, equipment and kits, at every
+    clock and on every map (one the model has not seen included): the state just after the plant
+    is never better for the counter-terrorists than the state just before it."""
+    model = default_model()
+    counts = pl.DataFrame({"n": range(1, 6)}, schema={"n": pl.Float64})
+    means = pl.DataFrame(  # per living player: health, armor, equipment in $
+        {
+            "hp": [1.0, 40.0, 100.0, 100.0, 100.0],
+            "armor": [0.0, 0.0, 0.0, 100.0, 100.0],
+            "equip": [0.0, 200.0, 1000.0, 4000.0, 9000.0],
+        }
+    )
+    side = counts.join(means, how="cross").select(
+        pl.col("n").alias("alive"), pl.col("hp", "armor", "equip") * pl.col("n")
+    )
+    # A counter-terrorist a step from the bomb, across the map, or too far to defuse in time.
+    needs = pl.DataFrame({"defuse_need": [5.0, 10.0, 30.0, 45.0, 90.0, None]})
+    clocks = pl.DataFrame({"clock": [0, 1, 5, 10, 15, 20, 25, 30, 45, 60, 75, 90, 105, 115, 200]})
+    maps = pl.DataFrame({"map": [*model.maps, "de_unseen"]})
+    states = (
+        side.rename(lambda c: f"{c}_ct")
+        .join(side.rename(lambda c: f"{c}_t"), how="cross")
+        .join(pl.DataFrame({"kitted": [0.0, 1.0]}), how="cross")
+        .with_columns((pl.col("kitted") * pl.col("alive_ct")).alias("kits"))
+        .join(clocks, how="cross")
+        .join(needs, how="cross")
+        .with_columns(
+            pl.lit(0).alias("freeze_end_tick"),
+            (pl.col("clock") * 64).alias("tick"),
+            *(pl.lit(0.0).alias(f"{name}_{s}") for name in CARRIED for s in ("ct", "t")),
+        )
+    )
+    assert states.height == 25 * 25 * 2 * 15 * 6
+    # As `state_at` builds the two states: the bomb is down at the tick itself, or not at all.
+    never = pl.lit(None, dtype=pl.Int64).alias("bomb_planted_tick")
+    before = _finish(states.with_columns(never), 64.0)
+    after = _finish(states.with_columns(pl.col("tick").alias("bomb_planted_tick")), 64.0)
+    assert before["planted"].sum() == 0
+    assert after["planted"].min() == 1
+    for name in maps["map"]:
+        on = pl.lit(name).alias("map")
+        jump = model.predict(after.with_columns(on)) - model.predict(before.with_columns(on))
+        assert jump.max() <= 0, name
+
+
+def test_the_published_signs_of_the_bomb() -> None:
+    model = default_model()
+    coef = dict(zip(model.features, model.coef, strict=True))
+    assert coef["time_left"] > 0  # the round clock falls to zero at the plant
+    for name in ("planted", "bomb_run", "ct_lost_run", "t_run", "defuse_short"):
+        assert coef[name] <= 0, name
+    assert coef["defuse_short"] < 0
+    assert set(model.numeric) == {*NUMERIC_PLANT}
+
+
+def test_the_time_after_a_plant_never_helps_the_counter_terrorists() -> None:
+    """The published model, the bomb down and nobody defusing: with the same players, wherever
+    the quickest counter-terrorist stands, every second that passes leaves the
+    counter-terrorists' chances where they were or lower."""
+    model = default_model()
+    seconds = pl.DataFrame({"since": range(0, 41)})
+    states = (
+        pl.DataFrame({"alive_ct": range(1, 6)})
+        .join(pl.DataFrame({"alive_t": range(0, 6)}), how="cross")
+        .join(pl.DataFrame({"defuse_need": [5.0, 12.0, 20.0, 35.0, None]}), how="cross")
+        .with_row_index("case")
+        .join(seconds, how="cross")
+        .with_columns(
+            *(
+                (pl.col(f"alive_{s}") * 100).alias(f"{c}_{s}")
+                for c in ("hp", "armor")
+                for s in SIDES
+            ),
+            *((pl.col(f"alive_{s}") * 4000).alias(f"equip_{s}") for s in SIDES),
+            *(pl.lit(0.0).alias(f"{name}_{s}") for name in CARRIED for s in SIDES),
+            pl.lit(0).alias("kits"),
+            pl.lit(0).alias("freeze_end_tick"),
+            pl.lit(3000).alias("bomb_planted_tick"),
+            (3000 + 64 * pl.col("since")).alias("tick"),
+            pl.lit("de_mirage").alias("map"),
+        )
+        .sort("case", "since")
+    )
+    chances = _finish(states, 64.0)
+    steps = chances.with_columns(p=pl.Series(model.predict(chances))).select(
+        pl.col("p").diff().over("case")
+    )
+    assert steps["p"].max() <= 1e-12  # type: ignore[operator]
+
+
+def test_a_plant_never_costs_its_planter(tables: dict[str, pl.DataFrame]) -> None:
+    """The published model on real plants: the swing of a plant is the planter's, never a loss."""
+    planted = derive(tables).tables()["swing"].filter(pl.col("event") == "plant")
+    assert planted.height > 0
+    assert planted["swing"].min() >= 0  # type: ignore[operator]
+
+
+def test_a_defuse_under_way_is_not_started_again(tables: dict[str, pl.DataFrame]) -> None:
+    """Round 15: a ten-second defuse that ends with 4.5 s left on the bomb. Just before it ends,
+    the race is won by those seconds; starting the defuse again would lose it."""
+    r = tables["round"].filter(pl.col("round") == 15).row(0, named=True)
+    tickrate = float(tables["match"]["tickrate"][0])
+    left = BOMB_SECONDS - (r["bomb_defused_tick"] - r["bomb_planted_tick"]) / tickrate
+    assert left == pytest.approx(4.5, abs=0.1)
+    end = state_at(tables, 15, r["bomb_defused_tick"])
+    assert end["defuse_margin"][0] == pytest.approx(left / 10, abs=0.06)
+    assert end["defuse_short"][0] == 0
+    # Without its event, it is counted from its first sample, a sample apart at most.
+    unaware = {**tables, "bomb": tables["bomb"].clear()}
+    late = state_at(unaware, 15, r["bomb_defused_tick"])
+    assert late["defuse_short"][0] == 0
+    assert 0 <= end["defuse_margin"][0] - late["defuse_margin"][0] <= 0.00625
+
+
+def _defusing(runs: list[tuple[int, int]], begins: list[tuple[int, int | None]]) -> list[float]:
+    """The seconds `_defused_for` counts at each sample (every 4 ticks, 64 ticks/s, from 0 to
+    400) of player 7, defusing within `runs` (null read as -1), with `begins` (tick, player)."""
+    ticks = pl.DataFrame({"tick": range(0, 401, 4)}, schema={"tick": pl.Int32}).with_columns(
+        pl.lit(1, pl.Int16).alias("round"),
+        pl.lit(7, pl.UInt64).alias("steamid"),
+        pl.any_horizontal(pl.col("tick").is_between(a, b) for a, b in runs).alias("is_defusing"),
+    )
+    bomb = pl.DataFrame(
+        {
+            "tick": [tick for tick, _ in begins],
+            "round": [1] * len(begins),
+            "type": ["defuse_begin"] * len(begins),
+            "player": [player for _, player in begins],
+        },
+        schema={"tick": pl.Int32, "round": pl.Int16, "type": pl.String, "player": pl.UInt64},
+    )
+    match = pl.DataFrame({"tickrate": [64.0]})
+    out = _defused_for(ticks, {"player_tick": ticks, "bomb": bomb, "match": match})
+    return out.sort("tick")["defused_for"].fill_null(-1).to_list()
+
+
+def test_a_defuse_is_counted_from_its_own_start() -> None:
+    def at(seconds: list[float], tick: int) -> float:
+        return seconds[tick // 4] * 64  # in ticks
+
+    # Its event, between the last idle sample and the first defusing one.
+    known = _defusing([(100, 200)], [(98, 7)])
+    assert (at(known, 96), at(known, 100), at(known, 200), at(known, 204)) == (-64, 2, 102, -64)
+    # No event at all, one with no player (a bot), another player's: the first sample.
+    absent: list[list[tuple[int, int | None]]] = [[], [(98, None)], [(98, 8)]]
+    for begins in absent:
+        assert at(_defusing([(100, 200)], begins), 200) == 100
+    # Given up, then taken again: the second attempt's event, or its first sample without one.
+    twice = [(100, 200), (300, 400)]
+    assert at(_defusing(twice, [(98, 7), (297, 7)]), 400) == 103
+    alone = _defusing(twice, [(98, 7)])
+    assert (at(alone, 200), at(alone, 300), at(alone, 400)) == (102, 0, 100)
+    # Given up and taken again between two samples: the last event is the one that counts.
+    assert at(_defusing([(100, 400)], [(98, 7), (202, 7)]), 400) == 198
+
+
+def test_a_defuse_that_ends_on_the_wire_is_not_late() -> None:
+    """The FACEIT fixture's round 20: a ten-second defuse, 31 units from where the planter stood,
+    done with 0.06 s left. It is in time from its first second to its last, in every reading."""
+    tables = fixtures.read(FIXTURES / "faceit-bots")
+    r = tables["round"].filter(pl.col("round") == 20).row(0, named=True)
+    begun = tables["bomb"].filter(
+        pl.col("round") == 20, pl.col("type").cast(pl.String) == "defuse_begin"
+    )["tick"][0]
+    under_way = samples(tables).filter(pl.col("round") == 20, pl.col("tick") >= begun)
+    assert under_way.height >= 9
+    assert under_way["defuse_short"].max() == 0
+    end = state_at(tables, 20, r["bomb_defused_tick"])
+    assert end["defuse_margin"][0] == pytest.approx(0.00625)
+    credits = ledger(tables, default_model()).filter(
+        pl.col("round") == 20, pl.col("event") == "defuse"
+    )
+    assert credits["p_ct_before"][0] == pytest.approx(default_model().predict(end)[0])
 
 
 def test_the_state_after_a_kill_and_a_plant(tables: dict[str, pl.DataFrame]) -> None:
@@ -238,12 +461,16 @@ def test_train_and_validate_with_selection() -> None:
         train_and_validate(frame, version="test", select=True, numeric=NUMERIC)
 
 
-def test_a_v1_model_reads_the_new_samples(tables: dict[str, pl.DataFrame]) -> None:
-    # A model 1 file names model 1's features only: it predicts from samples that have more.
-    model = default_model()
-    assert model.numeric == NUMERIC
+def test_a_model_reads_its_own_features_only(
+    tables: dict[str, pl.DataFrame], corpus: pl.DataFrame
+) -> None:
+    # A model file names its features: it predicts from samples that have more.
     frame = samples(tables)
-    assert np.allclose(model.predict(frame), model.predict(frame.select(*NUMERIC, "map")))
+    published, v1 = default_model(), fit(corpus, version="test", numeric=NUMERIC)
+    assert (published.numeric, v1.numeric) == (NUMERIC_PLANT, NUMERIC)
+    for model in (published, v1):
+        alone = frame.select(*model.numeric, "map")
+        assert np.allclose(model.predict(frame), model.predict(alone))
 
 
 def test_brier_parts_add_up() -> None:

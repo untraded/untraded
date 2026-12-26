@@ -199,8 +199,10 @@ def register_metrics(conn: psycopg.Connection[Any]) -> None:
     """Records the deployed registry: every (metric, version) the worker computes, and makes it
     the version screens read (`metric_current`).
 
-    Until matches are recomputed after a version change, older matches only hold the previous
-    version and show no value for that metric: the recompute job comes later.
+    Until matches are recomputed after a version change (`untraded-worker reanalyze`), older
+    matches only hold the previous version. Their pages show it when only the minor version moved
+    (`untraded_api.matches.READABLE`), else no value; the habits and the references by level leave
+    them out.
 
     It runs inside every match load and every session report, so it writes only when the
     registry differs from what is recorded (after an update). Rewriting identical rows would

@@ -16,7 +16,7 @@ import pytest
 from untraded import reference
 from untraded.advice import Finding
 from untraded.metrics import REGISTRY
-from untraded_worker import advice, faceit_check, queue, spread
+from untraded_worker import advice, faceit_check, levels, queue, reanalyze, spread
 from untraded_worker.analysis import Analysis
 from untraded_worker.load import load_match
 from untraded_worker.sessions import (
@@ -344,6 +344,20 @@ def test_without_history_the_level_reference_steps_in(
         """,
         (kills.id, kills.version, kast.id, kast.version),
     )
+    # The ADR's reference is another version's: it is no reference for this one.
+    db.execute(
+        "INSERT INTO metric_definition (metric_id, version, name, unit, kind, params, doc, better, "
+        "cases, signed) SELECT metric_id, '0.0.1', name, unit, kind, params, doc, better, cases, "
+        "signed FROM metric_definition WHERE metric_id = 'base.adr'"
+    )
+    db.execute(
+        """
+        INSERT INTO level_reference (mode, band_low, band_high, used_low, used_high, metric_id,
+            version, basis, value, p10, p90, player_matches, players, rounds)
+        VALUES ('premier', 17500, 20000, 15000, 22500, 'base.adr', '0.0.1', 'value', 80, 60, 100,
+                812, 140, 17000)
+        """
+    )
     run(SessionJob(store), db, match_id)
     row = db.execute(
         "SELECT reference_kind, reference_level_low, reference_level_high, reference_matches, "
@@ -360,7 +374,67 @@ def test_without_history_the_level_reference_steps_in(
     assert (basis, reference) == ("per_round", 0.5)
     assert delta == pytest.approx(session - 0.5)
     assert metrics["base.kast"][2] == 60.0
-    assert metrics["base.adr"][2] is None  # no level value for it: no reference
+    basis, session, *_ = metrics["base.adr"]
+    assert (basis, session is not None) == ("value", True)
+    assert db.execute(
+        "SELECT reference, delta, reference_p10, reference_p90 FROM play_session_metric "
+        "WHERE metric_id = 'base.adr'"
+    ).fetchone() == (None, None, None, None)
+
+
+@pytest.mark.db
+def test_reanalyze_ends_with_the_sessions_compared_with_a_level(
+    db: psycopg.Connection[Any],
+    tmp_path: Path,
+    analysis: Analysis,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A session computed while the matches were analysed again was compared with a level drawn
+    from a few of them: it is computed again once the levels are whole, and tells nobody."""
+    monkeypatch.setattr(levels, "MIN_PLAYER_MATCHES", 10)  # one match of the fixture
+    monkeypatch.setattr(levels, "MIN_PLAYERS", 10)
+    monkeypatch.setattr(levels, "MIN_ROUNDS", 5)
+    store = LocalStore(tmp_path)
+    match_id = add_match(db, store, analysis, at(20))
+    db.execute("UPDATE match_player SET rank = 18200")
+    db.execute(
+        "INSERT INTO notification_setting (user_id, push, discord, locale) "
+        "SELECT id, true, false, 'fr' FROM app_user WHERE steam_id = %s",
+        (ME,),
+    )
+    levels.compute_all(db)
+    whole = db.execute(
+        "SELECT value FROM level_reference WHERE metric_id = 'rating.untraded'"
+    ).fetchone()
+    assert whole is not None
+    db.execute("UPDATE level_reference SET value = 9 WHERE metric_id = 'rating.untraded'")
+    run(SessionJob(store), db, match_id)
+    rating = (
+        "SELECT s.id, s.reference_kind, m.reference FROM play_session s "
+        "JOIN play_session_metric m ON m.session_id = s.id AND m.metric_id = 'rating.untraded'"
+    )
+    before = db.execute(rating).fetchone()
+    assert before is not None
+    assert before[1:] == ("level", 9)
+
+    db.execute("DELETE FROM job")
+    assert reanalyze.backfill(db, store) == 0  # every match holds the current version
+    jobs = db.execute("SELECT kind, payload, priority FROM job").fetchall()
+    payload = {"steam_id": str(ME), "match_id": str(match_id), "follow": False}
+    assert jobs == [("session", payload, -1)]
+    SessionJob(store)(db, queue.Job(1, "session", payload, 1, 5))
+    after = db.execute(rating).fetchone()
+    assert after is not None
+    assert after[:2] == before[:2]  # the same session, against its level
+    assert after[2] == pytest.approx(whole[0])
+    # The player has notifications on: an old session sends none, nor does a team's channel.
+    assert db.execute("SELECT count(*) FROM job WHERE kind <> 'session'").fetchone() == (0,)
+
+    # A session against the player's own days, or nothing, is not computed again.
+    db.execute("UPDATE play_session SET reference_kind = 'none'")
+    db.execute("DELETE FROM job")
+    reanalyze.backfill(db, store)
+    assert db.execute("SELECT count(*) FROM job").fetchone() == (0,)
 
 
 def as_written_before_the_spread(db: psycopg.Connection[Any]) -> None:

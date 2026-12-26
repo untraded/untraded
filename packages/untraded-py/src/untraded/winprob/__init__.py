@@ -23,7 +23,10 @@ from untraded.winprob import ledger, rating
 from untraded.winprob.features import (
     BOMB_SECONDS,
     FEATURE_SETS,
+    MONOTONE,
+    MONOTONE_PLANT,
     NUMERIC,
+    NUMERIC_PLANT,
     NUMERIC_V2,
     ROUND_SECONDS,
     samples,
@@ -36,7 +39,10 @@ from untraded.winprob.validation import cross_fit, evaluate, split_by_time, trai
 __all__ = [
     "BOMB_SECONDS",
     "FEATURE_SETS",
+    "MONOTONE",
+    "MONOTONE_PLANT",
     "NUMERIC",
+    "NUMERIC_PLANT",
     "NUMERIC_V2",
     "ROUND_SECONDS",
     "Model",

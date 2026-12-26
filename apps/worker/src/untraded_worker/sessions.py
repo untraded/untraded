@@ -189,6 +189,30 @@ def queue_sessions(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
     return len(players)
 
 
+def queue_level_sessions(conn: psycopg.Connection[Any]) -> int:
+    """Queues, behind every match just played, the sessions compared with a level
+    (`level_reference`), once each and without the sessions after them; returns how many. For when
+    the references by level were computed again as a whole."""
+    rows = conn.execute(
+        """
+        SELECT s.steam_id, (SELECT o.match_id FROM play_session_match o WHERE o.session_id = s.id
+                            ORDER BY o.match_id LIMIT 1)
+        FROM play_session s
+        JOIN app_user u ON u.steam_id = s.steam_id AND u.deleted_at IS NULL
+        WHERE s.reference_kind = 'level'
+        """
+    ).fetchall()
+    found = [(steam_id, match_id) for steam_id, match_id in rows if match_id is not None]
+    for steam_id, match_id in found:
+        queue.enqueue(
+            conn,
+            "session",
+            {"steam_id": str(steam_id), "match_id": str(match_id), "follow": False},
+            priority=BACKFILL,
+        )
+    return len(found)
+
+
 def withdraw_sessions(
     conn: psycopg.Connection[Any],
     *match_ids: uuid.UUID,
@@ -471,12 +495,13 @@ class SessionJob:
         joined = values.join(
             level.select(
                 pl.col("metric_id").alias("metric"),
+                "version",  # another version's reference is no reference
                 "basis",
                 pl.col("value").alias("reference"),
                 pl.col("p10").alias("reference_p10"),
                 pl.col("p90").alias("reference_p90"),
             ),
-            on=["metric", "basis"],
+            on=["metric", "version", "basis"],
             how="left",
         ).with_columns(
             (pl.col("session") - pl.col("reference")).alias("delta"),
