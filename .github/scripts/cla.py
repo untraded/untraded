@@ -15,6 +15,7 @@ version of CLA.md that was signed. Python's standard library only: nothing to in
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import os
 import re
@@ -43,6 +44,10 @@ bots."""
 MAX_COMMITS = 250
 """GitHub lists no more commits of a pull request."""
 TRIES = 5
+WAITS = (2, 5, 10)
+"""Seconds before asking GitHub again after a cut, a timeout or one of `PASSING`."""
+PASSING = (502, 503, 504)
+STATUS = re.compile(r"/statuses/[0-9a-f]{40}$")
 
 CO_AUTHOR = re.compile(r"^[ \t]*co-authored-by:(.*)$", re.IGNORECASE | re.MULTILINE)
 ADDRESS = re.compile(r"<([^<>]*)>\s*$")
@@ -63,7 +68,7 @@ class IncompleteError(Exception):
 
 
 def github(token: str, api: str) -> Call:
-    def call(method: str, path: str, body: Any = None) -> Any:
+    def once(method: str, path: str, body: Any = None) -> Any:
         request = urllib.request.Request(
             f"{api}{path}",
             method=method,
@@ -76,10 +81,27 @@ def github(token: str, api: str) -> Call:
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=30) as answer:
+            with urllib.request.urlopen(request, timeout=20) as answer:
                 return json.loads(answer.read() or "null")
         except urllib.error.HTTPError as error:
             raise ApiError(error.code, method, path.split("?")[0]) from None
+
+    def call(method: str, path: str, body: Any = None) -> Any:
+        # Asked again: what can be done twice, a read or a status. A comment would be posted twice,
+        # and a signature has its own way (`Cla.sign`).
+        twice = method == "GET" or (method == "POST" and STATUS.search(path) is not None)
+        for wait in WAITS if twice else ():
+            try:
+                return once(method, path, body)
+            except ApiError as error:
+                if error.status not in PASSING:
+                    raise
+                reason = str(error.status)
+            except (OSError, http.client.HTTPException, json.JSONDecodeError) as error:
+                reason = type(error).__name__
+            print(f"{method} {path.split('?')[0]}: {reason}, asked again in {wait} s", flush=True)
+            time.sleep(wait)
+        return once(method, path, body)
 
     return call
 
