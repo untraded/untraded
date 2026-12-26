@@ -46,11 +46,28 @@ export function chanceAt(winprob: ReplayWinProb, tick: number): number {
   return found;
 }
 
+/** How far the curve's step and the credits may be apart and still tell the same move: both are
+ * rounded to three decimals. */
+const SAME = 0.005;
+
+/** What the credits say the counter-terrorists' chance moved by. Those of an action tell it twice,
+ * gained by one side and lost by the other: the losses are read, a suicide having nothing else,
+ * then the gains when nobody is debited (a plant, a defuse). */
+function credited(credits: ReplaySwing[]): number {
+  const debits = credits.filter((c) => c.swing < 0);
+  return (debits.length > 0 ? debits : credits).reduce(
+    (sum, c) => sum + (c.side === "CT" ? c.swing : -c.swing),
+    0,
+  );
+}
+
 /** The actions of the round, in order: one per tick and kind, the swings grouped under it. The
  * move is read on the curve, which steps on the event's tick: its last two points there are the
  * point before and the point after. (A once-a-second sample can fall on that tick too, first:
  * read from the players' state at that tick, it already sees the victim dead, so it is not the
- * "before".) */
+ * "before".) Unless the credits say otherwise: the round's result follows the action that ends it,
+ * on the same tick, and two actions can share one. The last two points are then not this action's,
+ * and the credits give its move. */
 export function events(winprob: ReplayWinProb): WinProbEvent[] {
   const grouped = new Map<string, WinProbEvent>();
   for (const swing of winprob.swings) {
@@ -69,13 +86,12 @@ export function events(winprob: ReplayWinProb): WinProbEvent[] {
   return [...grouped.values()]
     .map((event) => {
       const last = winprob.ticks.lastIndexOf(event.tick);
-      const ct =
+      const said = credited(event.credits);
+      const step =
         last > 0 && winprob.ticks[last - 1] === event.tick
           ? (winprob.p_ct[last] ?? 0) - (winprob.p_ct[last - 1] ?? 0)
-          : // No step on the curve: the credited side's swings say how much it moved.
-            event.credits
-              .filter((c) => c.swing > 0)
-              .reduce((sum, c) => sum + (c.side === "CT" ? c.swing : -c.swing), 0);
+          : null;
+      const ct = step !== null && Math.abs(step - said) <= SAME ? step : said;
       return {
         ...event,
         ct,

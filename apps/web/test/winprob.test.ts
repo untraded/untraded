@@ -69,6 +69,91 @@ describe("winprob", () => {
     expect(events(flat)[0]?.ct).toBeCloseTo(0.15);
   });
 
+  it("keeps the move of the action that ends the round, whose tick also holds the result", () => {
+    const defused: ReplayWinProb = {
+      model: "1.1",
+      ticks: [100, 300, 300, 500, 500, 500],
+      p_ct: [0.5, 0.5, 0.65, 0.784, 1, 1],
+      swings: [
+        { tick: 300, event: "kill", player: "1", side: "CT", swing: 0.15 },
+        { tick: 300, event: "kill", player: "6", side: "T", swing: -0.15 },
+        { tick: 500, event: "defuse", player: "1", side: "CT", swing: 0.216 },
+      ],
+    };
+    const list = events(defused);
+    expect(list.map((e) => [e.event, Number(e.ct.toFixed(3)), e.gainer])).toEqual([
+      ["kill", 0.15, "CT"],
+      ["defuse", 0.216, "CT"],
+    ]);
+    expect(keyMoments(list, 1).map((e) => e.event)).toEqual(["defuse"]);
+
+    const eliminated: ReplayWinProb = {
+      model: "1.1",
+      ticks: [100, 400, 400, 400, 400],
+      p_ct: [0.5, 0, 0.2, 0, 0], // a sample first, which sees the last CT dead
+      swings: [
+        { tick: 400, event: "kill", player: "6", side: "T", swing: 0.14 },
+        { tick: 400, event: "kill", player: "7", side: "T", swing: 0.06 },
+        { tick: 400, event: "kill", player: "1", side: "CT", swing: -0.2 },
+      ],
+    };
+    const [last] = events(eliminated);
+    expect(last?.ct).toBeCloseTo(-0.2);
+    expect(last?.gainer).toBe("T");
+  });
+
+  it("does not take the result for a move when the last kill leaves the round open", () => {
+    // The clock runs out on the tick of a kill: the CT win, though that kill cost them.
+    const timeout: ReplayWinProb = {
+      model: "1.1",
+      ticks: [100, 400, 400, 400],
+      p_ct: [0.9, 0.95, 0.8, 1],
+      swings: [
+        { tick: 400, event: "kill", player: "6", side: "T", swing: 0.15 },
+        { tick: 400, event: "kill", player: "1", side: "CT", swing: -0.15 },
+      ],
+    };
+    const [kill] = events(timeout);
+    expect(kill?.ct).toBeCloseTo(-0.15);
+    expect(kill?.gainer).toBe("T");
+  });
+
+  it("tells apart two actions on one tick", () => {
+    // A kill and the plant on tick 300, then a trade on tick 500: one step each for the first two,
+    // a single one for the two kills.
+    const shared: ReplayWinProb = {
+      model: "1.1",
+      ticks: [100, 300, 300, 300, 300, 500, 500, 800],
+      p_ct: [0.5, 0.5, 0.7, 0.7, 0.66, 0.66, 0.86, 1],
+      swings: [
+        { tick: 300, event: "kill", player: "1", side: "CT", swing: 0.2 },
+        { tick: 300, event: "kill", player: "6", side: "T", swing: -0.2 },
+        { tick: 300, event: "plant", player: "7", side: "T", swing: 0.04 },
+        { tick: 500, event: "kill", player: "2", side: "CT", swing: 0.2 },
+        { tick: 500, event: "kill", player: "7", side: "T", swing: -0.2 },
+        { tick: 500, event: "kill", player: "8", side: "T", swing: 0.12 },
+        { tick: 500, event: "kill", player: "2", side: "CT", swing: -0.12 },
+      ],
+    };
+    expect(events(shared).map((e) => [e.tick, e.event, Number(e.ct.toFixed(2)), e.gainer])).toEqual(
+      [
+        [300, "kill", 0.2, "CT"],
+        [300, "plant", -0.04, "T"],
+        [500, "kill", 0.08, "CT"],
+      ],
+    );
+  });
+
+  it("gives a suicide its cost, on the last tick too", () => {
+    const fallen: ReplayWinProb = {
+      model: "1.1",
+      ticks: [100, 400, 400, 400],
+      p_ct: [0.9, 0.9, 1, 1],
+      swings: [{ tick: 400, event: "kill", player: "6", side: "T", swing: -0.1 }],
+    };
+    expect(events(fallen)[0]?.ct).toBeCloseTo(0.1);
+  });
+
   it("marks plants, defuses and the kills that moved the chance enough", () => {
     const list = events(winprob);
     expect(marked(list).map((e) => e.tick)).toEqual([300, 500]);
