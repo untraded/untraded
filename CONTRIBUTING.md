@@ -13,7 +13,7 @@ Thanks for your interest! The project is in beta (see `docs/roadmap.md`). The me
 2. `just install`, then make your change with tests.
 3. `just check` must pass.
 4. Use [Conventional Commits](https://www.conventionalcommits.org) for commit messages and PR titles.
-5. Open a pull request. On your first PR, the CLA bot asks you to sign the [CLA](CLA.md) by posting a comment.
+5. Open a pull request. On your first PR, once the CI has run, a comment asks you to sign the [CLA](CLA.md) by posting another. If its status stays red, comment `recheck`.
 
 ## Adding or changing a metric
 

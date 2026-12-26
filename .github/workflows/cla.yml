@@ -1,33 +1,58 @@
+# The Contributor License Agreement (CLA.md): who signed, and the `cla` status of pull requests.
+#
+# Both events run this file and .github/scripts/cla.py as they are on the default branch, never as a
+# pull request has them: these jobs write, so nothing of a pull request is checked out or run here.
+# A change of either shows no effect before it is merged.
 name: CLA
 
 on:
+  # After the CI of a pull request: its own token cannot write when it comes from a fork.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
   issue_comment:
     types: [created]
-  pull_request_target:
-    types: [opened, closed, synchronize]
 
-permissions:
-  actions: write
-  contents: write
-  pull-requests: write
-  statuses: write
+permissions: {}
 
 jobs:
-  cla:
+  check:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
-    if: >-
-      github.event_name == 'pull_request_target' ||
-      github.event.comment.body == 'recheck' ||
-      github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA'
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
     steps:
-      # Archived upstream since 2026: pinned to the commit of its last release, so that moving the tag
-      # does not change what runs with write access to this repository.
-      - uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - run: python3 -I .github/scripts/cla.py check
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # The script reads the comment from the event's file and wants the exact sentence: its text never
+  # reaches a command line.
+  sign:
+    if: >-
+      github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+      (contains(github.event.comment.body, 'I hereby sign the CLA') ||
+       contains(github.event.comment.body, 'recheck'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # the cla-signatures branch
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path-to-document: https://github.com/untraded/untraded/blob/main/CLA.md
-          path-to-signatures: signatures/v1/cla.json
-          branch: cla-signatures
-          # Maintainers and bots do not need to sign. Add the maintainers' GitHub logins here.
-          allowlist: GirardotN,dependabot[bot]
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - run: python3 -I .github/scripts/cla.py sign
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
