@@ -40,7 +40,6 @@ async function html(): Promise<string> {
 }
 
 const DISCORD = "https://discord.gg/example";
-const PRIVACY = "https://www.noesis.gg/privacy/";
 
 describe("/from-noesis", () => {
   beforeEach(() => {
@@ -75,18 +74,20 @@ describe("/from-noesis", () => {
       texts.save.title,
       texts.save.notesText,
       texts.have.team,
+      texts.have.priorities,
       texts.have.overlay,
       texts.have.teamNote,
       texts.missing.opponents,
-      texts.missing.overlay,
+      texts.missing.history,
       texts.notAffiliated,
     ]) {
       expect(page).toContain(text);
     }
-    // Positions laid over the radar are among the team tools, before "What Untraded does not have".
+    // Rounds laid over the radar are among the team tools, before "What Untraded does not have".
     expect(page.indexOf(texts.have.overlay)).toBeGreaterThan(page.indexOf(texts.have.team));
     expect(page.indexOf(texts.have.overlay)).toBeLessThan(page.indexOf(texts.missing.title));
-    expect(page).toContain(`href="${PRIVACY}"`);
+    // No link to Noesis's own site.
+    expect(page).not.toContain("noesis.gg");
     expect(await generateMetadata()).toEqual({
       title: texts.title,
       description: texts.description,
@@ -107,8 +108,6 @@ describe("/from-noesis", () => {
     expect(page).toContain(texts.save.notesAfterText);
     expect(page).not.toContain(texts.lead);
     expect(page).not.toContain(texts.save.title);
-    // Nobody may answer there any more.
-    expect(page).not.toContain(PRIVACY);
   });
 
   it("speaks of Discord only when the instance has a server", async () => {
@@ -120,20 +119,47 @@ describe("/from-noesis", () => {
   });
 
   it("offers the demo when the instance has one, and says how the beta lets people in", async () => {
-    expect(await html()).not.toContain("/api/auth/demo");
-    expect(await html()).toContain(english.landing.betaOpen);
+    const without = await html();
+    expect(without).not.toContain("/api/auth/demo");
+    expect(without).not.toContain(english.comingFrom.have.teamDemo);
+    expect(without).toContain(english.landing.betaOpen);
     vi.stubEnv("UNTRADED_DEMO_STEAM_ID", "76561190000100001");
     now.signup = { mode: "invite", full: false };
     const page = await html();
     expect(page).toContain('href="/api/auth/demo"');
+    expect(page).toContain(english.comingFrom.demo);
+    expect(page).toContain(english.comingFrom.have.teamDemo);
     expect(page).toContain(english.landing.betaNote);
   });
 
+  it.each([
+    [{ mode: "open", full: false }, true],
+    [{ mode: "open", full: true }, false],
+    [{ mode: "invite", full: false }, false],
+  ])("offers to sign in, and to join only when anyone can (%o)", async (signup, joins) => {
+    now.signup = signup;
+    const page = await html();
+    expect(page).toContain('href="/api/auth/steam"');
+    expect(page).toContain(english.home.signIn);
+    expect(page.includes(english.home.signInJoin)).toBe(joins);
+  });
+
+  it("keeps one main button: the demo's, or Steam's without a demo", async () => {
+    const main = (page: string) =>
+      [...page.matchAll(/<a [^>]*>/g)].map(([tag]) => tag).filter((tag) => /bg-primary/.test(tag));
+    expect(main(await html())).toEqual([expect.stringContaining('href="/api/auth/steam"')]);
+    vi.stubEnv("UNTRADED_DEMO_STEAM_ID", "76561190000100001");
+    expect(main(await html())).toEqual([expect.stringContaining('href="/api/auth/demo"')]);
+  });
+
   it("leaves the ways in out for a signed-in player", async () => {
+    vi.stubEnv("UNTRADED_DEMO_STEAM_ID", "76561190000100001");
     now.me = { display_name: "Ada" };
     const page = await html();
     expect(page).toContain(english.comingFrom.title);
-    expect(page).not.toContain(english.landing.betaOpen);
+    expect(page).not.toContain(english.landing.betaOpenNote);
+    expect(page).not.toContain("/api/auth/");
+    expect(page).not.toContain(english.comingFrom.have.teamDemo);
     expect(page).not.toContain('action="/locale"');
   });
 });

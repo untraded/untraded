@@ -3224,8 +3224,8 @@
   "comingFrom": {
     "title": "Tu viens de Noesis ?",
     "description": "Ce qu'il faut garder de tes démos et de tes notes, et ce qu'Untraded sait faire aujourd'hui.",
-    "lead": "Noesis ferme le 31 décembre 2026. Son équipe a beaucoup apporté à la review sur CS. Voici ce qu'il faut sauver d'ici là, et ce qu'Untraded sait faire aujourd'hui.",
-    "leadAfter": "Noesis avait annoncé sa fermeture pour le 31 décembre 2026. Son équipe a beaucoup apporté à la review sur CS. Voici ce qu'il faut garder, et ce qu'Untraded sait faire aujourd'hui.",
+    "lead": "Noesis ferme le 31 décembre 2026. Son équipe a beaucoup apporté à la review sur CS. Voici ce qu'il faut sauver d'ici là, et ce qu'Untraded sait faire aujourd'hui : c'est une bêta gratuite, et ses espaces d'équipe ne sont pas encore ouverts.",
+    "leadAfter": "Noesis avait annoncé sa fermeture pour le 31 décembre 2026. Son équipe a beaucoup apporté à la review sur CS. Voici ce qu'il faut garder, et ce qu'Untraded sait faire aujourd'hui : c'est une bêta gratuite, et ses espaces d'équipe ne sont pas encore ouverts.",
     "save": {
       "title": "Avant le 31 décembre",
       "titleAfter": "À garder chez toi",
@@ -3234,33 +3234,33 @@
       "notes": "Recopie tes notes et tes stratégies",
       "notesText": "Dans un document à toi : Untraded ne sait pas les importer.",
       "notesAfter": "Garde tes notes et tes stratégies",
-      "notesAfterText": "Si tu les as recopiées, garde-les dans un document à toi : Untraded ne sait pas les importer.",
-      "data": "Demande tes données à Noesis",
-      "dataText": "Sa <link>page de confidentialité</link> dit à quelle adresse écrire pour y avoir accès."
+      "notesAfterText": "Si tu les as recopiées, garde-les dans un document à toi : Untraded ne sait pas les importer."
     },
     "have": {
       "title": "Ce que tu trouves ici",
       "now": "Sur ton compte",
       "viewer": "Le replay 2D de tes rounds, avec la probabilité de gagner à chaque instant.",
-      "priorities": "Après chaque session, jusqu'à trois priorités, avec les rounds qui les prouvent.",
+      "priorities": "Après chaque session, jusqu'à trois priorités, avec les rounds qui les prouvent. En ESEA et en scrim, la plupart demandent au moins 5 matchs et 100 rounds, tous modes confondus, dans les 30 jours d'avant.",
       "formulas": "Une <link>formule publique</link> pour chaque métrique.",
       "code": "Un <link>code ouvert</link>, que tu peux héberger toi-même.",
       "team": "En équipe : pas encore ouvert",
       "rounds": "Les rounds de plusieurs matchs, filtrés par carte, côté, achat ou situation.",
-      "overlay": "Les positions des joueurs dans ces rounds, superposées sur le radar.",
+      "overlay": "Les positions des joueurs, les grenades, ou les kills et les morts de ces rounds, superposés sur le radar.",
       "comments": "Les commentaires à l'instant près, et les playlists de rounds.",
       "stratbook": "Un stratbook : lineups, strats et execs, avec des clips.",
-      "teamNote": "Ces outils existent, mais on ne peut pas encore créer d'équipe ici. Quand les espaces d'équipe ouvriront, ce sera d'abord pour quelques équipes."
+      "teamNote": "Ces outils existent, mais on ne peut pas encore créer d'équipe ici.",
+      "teamDemo": "Tu peux déjà essayer les stats, les rounds et le radar dans le compte de démonstration, en lecture seule : choisis « Demo Esports » dans le sélecteur tout en haut. Son stratbook est vide."
     },
     "missing": {
       "title": "Ce qu'Untraded n'a pas",
       "board": "Le tableau de dessin et les heatmaps.",
-      "opponents": "Les démos d'adversaires ou de pros : toi ou ton équipe devez avoir joué le match.",
-      "csgo": "Les démos de CS:GO : seules celles de CS2 passent.",
-      "share": "Le partage d'un match par un lien public.",
-      "overlay": "Les grenades et les kills de plusieurs rounds, superposés sur le radar."
+      "opponents": "Les démos d'adversaires ou de pros : tu dois avoir joué le match (pour une équipe, trois de ses joueurs du même côté).",
+      "history": "Les anciens matchs de ton équipe : une équipe ne compte que ceux joués une fois trois de ses joueurs inscrits à son roster. Un joueur peut lui partager les anciens matchs envoyés sur son compte, mais ils n'entrent pas dans ses stats.",
+      "csgo": "Les démos de CS:GO, et celles de CS2 en Compétitif ou en Wingman : elles sont refusées.",
+      "share": "Le partage d'un match par un lien public."
     },
     "discord": "Ton équipe cherche une suite ? <link>Écris-nous sur Discord</link> : ta carte la plus jouée, et comment tu fais tes reviews.",
+    "demo": "Essayer le compte de démonstration",
     "home": "Découvrir Untraded",
     "notAffiliated": "Untraded n'est pas lié à Noesis."
   }

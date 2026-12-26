@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-import { Play } from "lucide-react";
+import { LogIn, Play } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -19,7 +19,6 @@ import { noesisClosed, noesisPageEnabled } from "@/lib/noesis";
 import { demoEnabled, discordUrl } from "@/lib/site";
 
 const GITHUB = "https://github.com/untraded/untraded";
-const NOESIS_PRIVACY = "https://www.noesis.gg/privacy/";
 
 /** The share image comes from the root (`app/opengraph-image.png`). */
 export async function generateMetadata(): Promise<Metadata> {
@@ -53,38 +52,31 @@ function Bullets({ items }: { items: { key: string; text: ReactNode }[] }) {
 
 /**
  * For players who leave Noesis, a demo review tool that announced its end for 31 December 2026:
- * what to save first, then what Untraded does today and what it does not. Public, and served only
- * where `UNTRADED_NOESIS_PAGE` is on.
+ * what to save first, then what Untraded does today and what it does not, then the ways in: the
+ * demo account first, then signing in with Steam. Public, and served only where
+ * `UNTRADED_NOESIS_PAGE` is on.
  */
 export default async function FromNoesis() {
   if (!noesisPageEnabled()) notFound();
-  const [me, signup, locale, timeZone, t, landing, settings] = await Promise.all([
+  const [me, signup, locale, timeZone, t, landing, home, settings] = await Promise.all([
     getMe(),
     getSignup(),
     getLocale(),
     getTimeZone(),
     getTranslations("comingFrom"),
     getTranslations("landing"),
+    getTranslations("home"),
     getTranslations("settings"),
   ]);
   const closed = noesisClosed(new Date(), timeZone);
   const demo = demoEnabled();
+  const joins = signup.mode === "open" && !signup.full;
   const discord = discordUrl();
   const steps = [
     { key: "demos", title: t("save.demos"), text: t("save.demosText") },
     closed
       ? { key: "notes", title: t("save.notesAfter"), text: t("save.notesAfterText") }
       : { key: "notes", title: t("save.notes"), text: t("save.notesText") },
-    // Once Noesis is closed, nobody may answer, and its page may be gone.
-    ...(closed
-      ? []
-      : [
-          {
-            key: "data",
-            title: t("save.data"),
-            text: t.rich("save.dataText", { link: external(NOESIS_PRIVACY) }),
-          },
-        ]),
   ];
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6 pb-10">
@@ -152,12 +144,14 @@ export default async function FromNoesis() {
             }))}
           />
           <p className="text-sm text-muted-foreground">{t("have.teamNote")}</p>
+          {/* Only beside the demo's button, below. */}
+          {demo && !me && <p className="text-sm">{t("have.teamDemo")}</p>}
         </div>
       </Panel>
 
       <Panel title={t("missing.title")}>
         <Bullets
-          items={(["board", "opponents", "csgo", "share", "overlay"] as const).map((key) => ({
+          items={(["board", "opponents", "history", "csgo", "share"] as const).map((key) => ({
             key,
             text: t(`missing.${key}`),
           }))}
@@ -174,10 +168,28 @@ export default async function FromNoesis() {
             {demo && (
               <a href={`${PUBLIC_API_PATH}/auth/demo`} className={cn(buttonVariants(), "gap-1.5")}>
                 <Play aria-hidden="true" />
-                {landing("demo")}
+                {t("demo")}
               </a>
             )}
-            <Link href="/" className={buttonVariants({ variant: demo ? "outline" : "default" })}>
+            {/* As on the landing page: the longer words do not fit a phone, the note says it there. */}
+            <a
+              href={`${PUBLIC_API_PATH}/auth/steam`}
+              className={cn(buttonVariants({ variant: demo ? "outline" : "default" }), "gap-1.5")}
+            >
+              <LogIn aria-hidden="true" />
+              {joins ? (
+                <>
+                  <span className="sm:hidden">{home("signIn")}</span>
+                  <span className="max-sm:hidden">{home("signInJoin")}</span>
+                </>
+              ) : (
+                home("signIn")
+              )}
+            </a>
+            <Link
+              href="/"
+              className="inline-flex h-9 items-center text-sm text-link underline underline-offset-3"
+            >
               {t("home")}
             </Link>
           </div>
