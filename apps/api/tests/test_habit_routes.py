@@ -15,7 +15,7 @@ from collections.abc import Iterator
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from helpers import add_user
+from helpers import add_user, follow
 from psycopg.types.json import Jsonb
 
 from untraded_api import habits
@@ -150,6 +150,7 @@ def session_id() -> uuid.UUID:
                 (band, band + 250, band, band + 250, TRADED),
             )
         TOKENS.update({s: add_user(conn, s) for s in (ME, STRANGER, DEMO, FAN)})
+        follow(conn, ME)
         # FAN sent their FACEIT matches themselves.
         conn.execute(
             """

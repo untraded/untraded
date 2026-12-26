@@ -14,8 +14,8 @@ step with the first, for the matches FACEIT confirmed:
   ones whose reference held it, are computed again without it. A match nobody has any more, its
   sender's account erased, is deleted.
 
-A match Valve served, which the bot found for someone else after a player withdrew their consent
-(`credit.SERVED`), is settled the same way: out of their account, and in it once they agree again.
+A match Valve served, which the bot found for someone else while a player did not consent
+(`credit.SERVED`), is settled the same way: out of their account, and in it once they agree.
 
 `Spread` runs when the worker is idle, `BATCH` matches at a time, the latest first. It finds what
 is out of step whatever the cause: a match just confirmed, a player who signed up or consented
@@ -45,49 +45,73 @@ log = logging.getLogger("untraded.worker")
 BATCH = 20
 """Matches settled per idle turn of the worker, at most."""
 
-OUT_OF_STEP = f"""
-SELECT q.id FROM (
+BEFORE_ANSWER = """EXISTS (
+    SELECT 1 FROM match_source early_ms
+    WHERE early_ms.match_id = {match} AND early_ms.kind = 'valve_bot'
+      AND early_ms.rejected IS NULL AND early_ms.received_at >= u.created_at
+      AND early_ms.received_at < (SELECT min(early_c.recorded_at) FROM consent early_c
+                                  WHERE early_c.user_id = u.id AND early_c.analysis))"""
+"""A SQL condition (`match`, and the player's `app_user u`): Valve served the match, and the bot
+found it after they signed up, before they first agreed."""
+
+
+def _step(players: str, where: str) -> str:
+    return f"""
     SELECT m.id, m.played_at, {credited("mp.match_id", "mp.steam_id")} AS counts,
            EXISTS (SELECT 1 FROM workspace_match wm
                    WHERE wm.workspace_id = w.id AND wm.match_id = m.id
-                     AND wm.reason = 'own') AS held,
-           true AS may_gain
-    FROM faceit_match_check c
+                     AND wm.reason = 'own') AS held
+    FROM {players}
+    JOIN workspace w ON w.created_by = u.id AND w.kind = 'personal'
+    WHERE {where}"""
+
+
+_FACEIT = _step(
+    """faceit_match_check c
     JOIN match m ON m.id = c.match_id AND m.status = 'ready'
     JOIN match_player mp ON mp.match_id = m.id
-    JOIN app_user u ON u.steam_id = mp.steam_id AND u.deleted_at IS NULL
-    JOIN workspace w ON w.created_by = u.id AND w.kind = 'personal'
-    WHERE c.verified
-    UNION ALL
-    SELECT m.id, m.played_at, {credited("mp.match_id", "mp.steam_id")},
-           EXISTS (SELECT 1 FROM workspace_match wm
-                   WHERE wm.workspace_id = w.id AND wm.match_id = m.id
-                     AND wm.reason = 'own'),
-           {CONSENTS.format(steam_id="u.steam_id")}
-    FROM (SELECT DISTINCT user_id FROM consent WHERE NOT analysis) left_once
+    JOIN app_user u ON u.steam_id = mp.steam_id AND u.deleted_at IS NULL""",
+    "c.verified",
+)
+_LEFT_ONCE = _step(
+    """(SELECT DISTINCT user_id FROM consent WHERE NOT analysis) left_once
     JOIN app_user u ON u.id = left_once.user_id AND u.deleted_at IS NULL
-    JOIN workspace w ON w.created_by = u.id AND w.kind = 'personal'
     JOIN match_player mp ON mp.steam_id = u.steam_id
-    JOIN match m ON m.id = mp.match_id AND m.status = 'ready'
-    WHERE EXISTS (SELECT 1 FROM match_source ms
-                  WHERE ms.match_id = m.id AND ms.kind = 'valve_bot' AND ms.rejected IS NULL)
+    JOIN match m ON m.id = mp.match_id AND m.status = 'ready'""",
+    """EXISTS (SELECT 1 FROM match_source ms
+                  WHERE ms.match_id = m.id AND ms.kind = 'valve_bot' AND ms.rejected IS NULL)""",
+)
+_ANSWERED_LATE = _step(
+    """app_user u
+    JOIN match_player mp ON mp.steam_id = u.steam_id
+    JOIN match m ON m.id = mp.match_id AND m.status = 'ready'""",
+    f"u.deleted_at IS NULL AND {BEFORE_ANSWER.format(match='m.id')}",
+)
+
+OUT_OF_STEP = f"""
+SELECT q.id FROM ({_FACEIT}
+    UNION ALL{_LEFT_ONCE}
+    UNION ALL{_ANSWERED_LATE}
 ) q
-WHERE q.counts <> q.held AND (q.held OR q.may_gain)
+WHERE q.counts <> q.held
 GROUP BY q.id, q.played_at
 ORDER BY q.played_at DESC NULLS LAST, q.id
 LIMIT %s
 """
 """The matches FACEIT confirmed that count for a player without being in their list, or the
-reverse; and those Valve served, for the players who withdrew their consent once (`credit.SERVED`):
-those added to their list before this was the rule leave it, and those found meanwhile come in when
-they agree again."""
+reverse; and those Valve served (`credit.SERVED`):
+- for the players who withdrew their consent once: those added to their list before this was the
+  rule leave it, and those found meanwhile come in when they agree again;
+- for those who first agreed some time after they signed up: the ones found in between."""
 
 CAME_BACK = f"""
 SELECT u.steam_id FROM app_user u
-WHERE u.steam_id = ANY(%s) AND {CONSENTS.format(steam_id="u.steam_id")} AND EXISTS (
-    SELECT 1 FROM consent c WHERE c.user_id = u.id AND NOT c.analysis)
+WHERE u.steam_id = ANY(%(players)s) AND {CONSENTS.format(steam_id="u.steam_id")} AND (
+    EXISTS (SELECT 1 FROM consent c WHERE c.user_id = u.id AND NOT c.analysis)
+    OR {BEFORE_ANSWER.format(match="%(match)s")})
 """
-"""Of these players, those who withdrew their consent once and agreed again."""
+"""Of these players, those who agreed again after they withdrew their consent once, or first agreed
+after the bot found the match."""
 
 
 def _holders(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> set[int]:
@@ -106,8 +130,9 @@ def settle(conn: psycopg.Connection[Any], match_ids: Sequence[uuid.UUID]) -> int
     """Locks the matches in a stable order, then recomputes who sees each (`load.refresh_access`)
     and, for those FACEIT confirmed or Valve served, the sessions of the players who gain or lose
     one; returns how many still exist. A served match gives sessions here only to a player who
-    withdrew their consent and agreed again (`credit.SERVED`): a new player's are computed when
-    they are followed (the collector's `joinKnownMatches`). Runs in the caller's transaction."""
+    agreed to the analysis after it was found, or again (`CAME_BACK`): a new player's are computed
+    when they are followed (the collector's `joinKnownMatches`). Runs in the caller's
+    transaction."""
     locked = conn.execute(
         "SELECT id FROM match WHERE id = ANY(%s) ORDER BY id FOR UPDATE", (list(match_ids),)
     ).fetchall()
@@ -139,7 +164,8 @@ def settle(conn: psycopg.Connection[Any], match_ids: Sequence[uuid.UUID]) -> int
         lost += [(steam_id, match_id) for steam_id in sorted(before - now)]
         new = now - before
         if new and match_id not in confirmed:
-            new = {int(row[0]) for row in conn.execute(CAME_BACK, (sorted(new),)).fetchall()}
+            back = conn.execute(CAME_BACK, {"players": sorted(new), "match": match_id})
+            new = {int(row[0]) for row in back.fetchall()}
         for steam_id in sorted(new):
             gained.setdefault(steam_id, []).append(str(match_id))
         if before and not now:

@@ -924,6 +924,11 @@ who agreed to `1` or `2` need nothing.
 If a player withdrew their consent on your instance, the Valve matches found since then for other
 players leave their account by themselves in the minutes after the update, when the worker is idle:
 their list, and the reports that hold them, with their votes. A match nobody else has is deleted.
+A player who never answered the consent question gets the Valve matches found for others only if the
+collector follows them (`add-source`), or once they agree; they keep those they have. Those found
+while their source was paused, or before they were added when all are more than 30 days old, come
+with `untraded-worker refresh-access`. Before `remove-source`, let their matches on the way be
+analysed, or have them agree on the site: one analysed afterwards would not reach their list.
 
 **If you use FACEIT** (`FACEIT_API_KEY` or `UNTRADED_FACEIT_LINKS=on`), check
 `UNTRADED_CONSENT_VERSION` in your `.env`. The texts `1` and `2` describe neither the extension nor

@@ -7,7 +7,7 @@
 its members, a player's sharing choice or consent can change afterwards: the database functions
 behind those changes (migration 0016) queue this job for the player concerned, and it recomputes
 every match of theirs. An erasure does the same within its own transaction (`erase`). For a
-FACEIT match another player sent, or one Valve served after a withdrawal, a consent given or
+FACEIT match another player sent, or one Valve served while they did not consent, a consent given or
 withdrawn also changes the player's own list and sessions (`lobby`).
 
 Matches are locked in the order of their ids, as one statement, before any is recomputed: the

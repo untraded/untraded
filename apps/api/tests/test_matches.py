@@ -16,7 +16,7 @@ from pathlib import Path
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from helpers import add_user
+from helpers import add_user, follow
 
 from untraded import fixtures
 from untraded.metrics import REGISTRY
@@ -55,6 +55,7 @@ def match_id() -> uuid.UUID:
         )
         load_match(conn, match_id, analysis)
         tokens = {steam_id: add_user(conn, steam_id) for steam_id in (ME, STRANGER)}
+        follow(conn, ME)
         refresh_access(conn, match_id)
     _TOKENS.update(tokens)
     return match_id
