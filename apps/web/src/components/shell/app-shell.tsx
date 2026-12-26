@@ -11,6 +11,7 @@ import { roleLabel } from "@/components/teams/role-label";
 import type { Me, WorkspaceRef } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { initials, PERSONAL_SPACE } from "@/lib/space";
+import { awaitsAgreement, teamEntry } from "@/lib/team-agreement";
 import { allows, readsMatches, teamHref, teamsOf } from "@/lib/teams";
 import { AccountMenu } from "./account-menu";
 import { MoreSheet } from "./more-sheet";
@@ -194,80 +195,92 @@ export async function AppShell({
             teams={Object.fromEntries(
               teams.map((w) => [
                 w.slug,
-                <>
+                // Until they answer its agreement, the team has one page for them.
+                awaitsAgreement(w) ? (
                   <NavLink
-                    section="home"
-                    href={teamHref(w.slug)}
-                    exact
-                    label={t("teamHome")}
-                    short={t("short.teamHome")}
+                    key={w.slug}
+                    section="teams"
+                    href={teamEntry(w)}
+                    label={t("teamAgreement")}
+                    short={t("short.teamAgreement")}
                     place="rail"
                   />
-                  {readsMatches(w.permissions) && (
+                ) : (
+                  <>
                     <NavLink
-                      section="matches"
-                      href={teamHref(w.slug, "matches")}
-                      label={t("teamMatches")}
-                      short={t("short.teamMatches")}
+                      section="home"
+                      href={teamHref(w.slug)}
+                      exact
+                      label={t("teamHome")}
+                      short={t("short.teamHome")}
                       place="rail"
                     />
-                  )}
-                  {readsMatches(w.permissions) && (
-                    <NavLink
-                      section="stats"
-                      href={teamHref(w.slug, "stats")}
-                      label={t("teamStats")}
-                      short={t("short.teamStats")}
-                      place="rail"
-                    />
-                  )}
-                  {readsMatches(w.permissions) && (
-                    <NavLink
-                      section="rounds"
-                      href={teamHref(w.slug, "rounds")}
-                      label={t("teamRounds")}
-                      short={t("short.teamRounds")}
-                      place="rail"
-                    />
-                  )}
-                  {readsMatches(w.permissions) && (
-                    <NavLink
-                      section="review"
-                      href={teamHref(w.slug, "review")}
-                      label={t("teamReview")}
-                      short={t("short.teamReview")}
-                      place="rail"
-                    />
-                  )}
-                  {readsMatches(w.permissions) && (
-                    <NavLink
-                      section="stratbook"
-                      href={teamHref(w.slug, "stratbook")}
-                      label={stratbookT("nav")}
-                      short={stratbookT("navShort")}
-                      place="rail"
-                    />
-                  )}
-                  {sendsMatches(w) && (
-                    <NavLink
-                      section="upload"
-                      href={teamHref(w.slug, "upload")}
-                      label={t("teamUpload")}
-                      short={t("short.upload")}
-                      place="rail"
-                    />
-                  )}
-                  <div className="mt-auto flex flex-col gap-0.5">
-                    <NavLink
-                      section="teams"
-                      href={teamHref(w.slug, "members")}
-                      also={teamHref(w.slug, "roles")}
-                      label={t("teamMembers")}
-                      short={t("short.teamMembers")}
-                      place="rail"
-                    />
-                  </div>
-                </>,
+                    {readsMatches(w.permissions) && (
+                      <NavLink
+                        section="matches"
+                        href={teamHref(w.slug, "matches")}
+                        label={t("teamMatches")}
+                        short={t("short.teamMatches")}
+                        place="rail"
+                      />
+                    )}
+                    {readsMatches(w.permissions) && (
+                      <NavLink
+                        section="stats"
+                        href={teamHref(w.slug, "stats")}
+                        label={t("teamStats")}
+                        short={t("short.teamStats")}
+                        place="rail"
+                      />
+                    )}
+                    {readsMatches(w.permissions) && (
+                      <NavLink
+                        section="rounds"
+                        href={teamHref(w.slug, "rounds")}
+                        label={t("teamRounds")}
+                        short={t("short.teamRounds")}
+                        place="rail"
+                      />
+                    )}
+                    {readsMatches(w.permissions) && (
+                      <NavLink
+                        section="review"
+                        href={teamHref(w.slug, "review")}
+                        label={t("teamReview")}
+                        short={t("short.teamReview")}
+                        place="rail"
+                      />
+                    )}
+                    {readsMatches(w.permissions) && (
+                      <NavLink
+                        section="stratbook"
+                        href={teamHref(w.slug, "stratbook")}
+                        label={stratbookT("nav")}
+                        short={stratbookT("navShort")}
+                        place="rail"
+                      />
+                    )}
+                    {sendsMatches(w) && (
+                      <NavLink
+                        section="upload"
+                        href={teamHref(w.slug, "upload")}
+                        label={t("teamUpload")}
+                        short={t("short.upload")}
+                        place="rail"
+                      />
+                    )}
+                    <div className="mt-auto flex flex-col gap-0.5">
+                      <NavLink
+                        section="teams"
+                        href={teamHref(w.slug, "members")}
+                        also={teamHref(w.slug, "roles")}
+                        label={t("teamMembers")}
+                        short={t("short.teamMembers")}
+                        place="rail"
+                      />
+                    </div>
+                  </>
+                ),
               ]),
             )}
           />
@@ -338,53 +351,74 @@ export async function AppShell({
             teams={Object.fromEntries(
               teams.map((w) => [
                 w.slug,
-                <div
-                  key={w.slug}
-                  className={cn(
-                    "grid",
-                    readsMatches(w.permissions) ? "grid-cols-4" : "grid-cols-3",
-                  )}
-                >
-                  <NavLink
-                    section="home"
-                    href={teamHref(w.slug)}
-                    exact
-                    label={t("teamHome")}
-                    place="tab"
-                  />
-                  {readsMatches(w.permissions) && (
+                awaitsAgreement(w) ? (
+                  <div key={w.slug} className="grid grid-cols-2">
                     <NavLink
-                      section="matches"
-                      href={teamHref(w.slug, "matches")}
-                      label={t("teamMatches")}
+                      section="teams"
+                      href={teamEntry(w)}
+                      label={t("teamAgreement")}
                       place="tab"
                     />
-                  )}
-                  <NavLink
-                    section="teams"
-                    href={teamHref(w.slug, "members")}
-                    also={teamHref(w.slug, "roles")}
-                    label={t("teamMembers")}
-                    place="tab"
-                  />
-                  <MoreSheet
-                    labels={{
-                      ...moreLabels,
-                      progress: null,
-                      habits: null,
-                      stats: readsMatches(w.permissions) ? t("teamStats") : null,
-                      rounds: readsMatches(w.permissions) ? t("teamRounds") : null,
-                      upload: sendsMatches(w) ? t("teamUpload") : null,
-                      review: readsMatches(w.permissions) ? t("teamReview") : null,
-                      stratbook: readsMatches(w.permissions) ? stratbookT("nav") : null,
-                    }}
-                    uploadHref={teamHref(w.slug, "upload")}
-                    statsHref={teamHref(w.slug, "stats")}
-                    roundsHref={teamHref(w.slug, "rounds")}
-                    reviewHref={teamHref(w.slug, "review")}
-                    stratbookHref={teamHref(w.slug, "stratbook")}
-                  />
-                </div>,
+                    <MoreSheet
+                      labels={{
+                        ...moreLabels,
+                        progress: null,
+                        habits: null,
+                        upload: null,
+                        review: null,
+                        stratbook: null,
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <div
+                    key={w.slug}
+                    className={cn(
+                      "grid",
+                      readsMatches(w.permissions) ? "grid-cols-4" : "grid-cols-3",
+                    )}
+                  >
+                    <NavLink
+                      section="home"
+                      href={teamHref(w.slug)}
+                      exact
+                      label={t("teamHome")}
+                      place="tab"
+                    />
+                    {readsMatches(w.permissions) && (
+                      <NavLink
+                        section="matches"
+                        href={teamHref(w.slug, "matches")}
+                        label={t("teamMatches")}
+                        place="tab"
+                      />
+                    )}
+                    <NavLink
+                      section="teams"
+                      href={teamHref(w.slug, "members")}
+                      also={teamHref(w.slug, "roles")}
+                      label={t("teamMembers")}
+                      place="tab"
+                    />
+                    <MoreSheet
+                      labels={{
+                        ...moreLabels,
+                        progress: null,
+                        habits: null,
+                        stats: readsMatches(w.permissions) ? t("teamStats") : null,
+                        rounds: readsMatches(w.permissions) ? t("teamRounds") : null,
+                        upload: sendsMatches(w) ? t("teamUpload") : null,
+                        review: readsMatches(w.permissions) ? t("teamReview") : null,
+                        stratbook: readsMatches(w.permissions) ? stratbookT("nav") : null,
+                      }}
+                      uploadHref={teamHref(w.slug, "upload")}
+                      statsHref={teamHref(w.slug, "stats")}
+                      roundsHref={teamHref(w.slug, "rounds")}
+                      reviewHref={teamHref(w.slug, "review")}
+                      stratbookHref={teamHref(w.slug, "stratbook")}
+                    />
+                  </div>
+                ),
               ]),
             )}
           />
@@ -447,10 +481,11 @@ function spacesOf(
         menuName: w.name,
         badge: initials(w.name),
         team: true,
-        // The role alone ("Owner"): the line fits the unfolded rail.
-        line: role,
-        role,
-        href: teamHref(w.slug),
+        // The role alone ("Owner"): the line fits the unfolded rail. While the team waits for the
+        // player's agreement, that instead.
+        line: awaitsAgreement(w) ? t("switcher.waiting") : role,
+        role: awaitsAgreement(w) ? t("switcher.waiting") : role,
+        href: teamEntry(w),
         label: t("switcher.switch", { name: w.name }),
       };
     }),

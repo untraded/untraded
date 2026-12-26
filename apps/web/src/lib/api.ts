@@ -5,7 +5,7 @@
 // security in the database decides what comes back (apps/api).
 
 import { cookies } from "next/headers";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getLocale } from "next-intl/server";
 import { cache } from "react";
 import { refusedAddress } from "@/lib/address";
@@ -21,6 +21,7 @@ import {
 import { filterParams, type MatchFilters, type MatchMode } from "@/lib/match-filters";
 import type { Notifications } from "@/lib/notifications";
 import { previousMatches } from "@/lib/self-norm";
+import { agreementAsked } from "@/lib/team-agreement";
 import {
   type DiscordLocale,
   type DiscordMode,
@@ -89,8 +90,11 @@ export interface WorkspaceRef {
   /** The role's name: `owner`, `coach`, `player` and `viewer` are translated, any other shows
    * as is. */
   role: string;
-  /** The role's permissions; `*` stands for all of them. */
+  /** The role's permissions; `*` stands for all of them. None while `agreement_required`. */
   permissions: string[];
+  /** The team waits for the player's agreement to its text: its pages are closed to them until
+   * then (`/teams/{slug}/agreement`). Absent from an API that predates it. */
+  agreement_required?: boolean;
 }
 
 /** A named permission of a team role (`*` grants them all). */
@@ -124,6 +128,24 @@ export interface TeamMember {
   /** Whether the player shares their solo matches with the team: set for the player themself
    * only, `null` for everyone else. */
   share_solo: boolean | null;
+  /** Whether they accepted the team's agreement: until then they see nothing of the team and count
+   * for none of its matches. Told to who manages the members or the roster; `null` for the
+   * others, who read `Team.waiting`. Absent from an API that predates it. */
+  agreed?: boolean | null;
+}
+
+/** What a team asks its member to agree to: all they see of it until they do. */
+export interface TeamAgreement {
+  team_name: string;
+  /** The player's role there. */
+  role: string;
+  /** The version of the text to agree to (`teamAgreement.v<version>` in the messages). */
+  text_version: string;
+  /** The version they agreed to before; null when they never did. */
+  agreed_version: string | null;
+  required: boolean;
+  /** Whether they share their solo matches with the team, which they may stop without agreeing. */
+  share_solo?: boolean;
 }
 
 export interface Team {
@@ -135,6 +157,8 @@ export interface Team {
   roles: Role[];
   /** The roster first (starters, then stand-ins), then the other members, by name. */
   members: TeamMember[];
+  /** How many of them have yet to accept the team's agreement. */
+  waiting?: number;
 }
 
 export interface TeamInvitation {
@@ -153,6 +177,8 @@ export interface InvitationPreview {
   team_name: string;
   role: string;
   expires_at: string;
+  /** The version of the team's agreement that joining accepts. */
+  text_version: string;
 }
 
 export interface AdminTeam {
@@ -667,7 +693,9 @@ export type UploadRefusal =
   /** A team's only: the member's role may not send (`matches.upload`). */
   | "forbidden"
   /** A team's only: fewer than 3 consenting registered players were ever on its roster. */
-  | "not_enough_roster";
+  | "not_enough_roster"
+  /** A team's only: 3 were, but fewer than 3 of them accepted the team's agreement. */
+  | "roster_not_agreed";
 
 /** A demo the player sent, and what became of it. */
 export interface UploadLine {
@@ -681,10 +709,11 @@ export interface UploadLine {
   /** `fetching`: the server is downloading it from FACEIT (a link the extension sent). */
   state: "fetching" | "processing" | "ready" | "refused" | "failed";
   /** Why it was refused or failed: `expired`, `download_failed` (FACEIT links), `not_a_demo`, `corrupt`, `too_large`, `unsupported_mode`,
-   * `not_a_player`, `parse_failed`; for a team's, `not_enough_roster` instead of `not_a_player`. */
+   * `not_a_player`, `parse_failed`; for a team's, `not_enough_roster` or
+   * `roster_not_agreed` instead of `not_a_player`. */
   reason: string | null;
-  /** Who sent a team's upload, read in a team's history only: null there once the sender's
-   * account is erased; always null in the player's own list. */
+  /** Who sent a team's upload, read in a team's history only: null there when the sender does
+   * not consent to the analysis, or has no account; always null in the player's own list. */
   sent_by?: string | null;
 }
 
@@ -738,7 +767,8 @@ export class ApiError extends Error {}
 
 /**
  * GET from the API. `null` when not signed in; `notFound()` on 404, and on an address the API
- * cannot read (`refusedAddress`). Called once per path within
+ * cannot read (`refusedAddress`); on a team that waits for the player's agreement, leads to it
+ * (`agreementAsked`). Called once per path within
  * one request: the layout, the page and its metadata all ask for `/me`, the page and its metadata
  * for the match (React `cache`, which lives as long as the request: nothing is kept for another
  * user).
@@ -752,6 +782,10 @@ export const apiGet = cache(async function apiGet<T>(path: string): Promise<T | 
   if (response.status === 404) notFound();
   if (response.status === 422 && refusedAddress(422, await response.json().catch(() => null))) {
     notFound();
+  }
+  if (response.status === 403) {
+    const agreement = agreementAsked(path, 403, await response.json().catch(() => null));
+    if (agreement) redirect(agreement);
   }
   if (!response.ok) throw new ApiError(`API ${path}: HTTP ${response.status}`);
   return (await response.json()) as T;
@@ -1519,6 +1553,14 @@ async function reviewTexts(slug: string): Promise<DemoTexts | null> {
   const [me, locale] = await Promise.all([getMe().catch(() => null), getLocale()]);
   return demoTexts(locale, me?.demo === true, slug);
 }
+
+/** The team's agreement for the signed-in member, whether they gave it or not. */
+export async function getTeamAgreement(slug: string): Promise<TeamAgreement | null> {
+  return apiGet<TeamAgreement>(`/teams/${encodeURIComponent(slug)}/agreement`);
+}
+/** The same, for a page that does without it: `null` on any failure. */
+export const findTeamAgreement = (slug: string) =>
+  apiGetOptional<TeamAgreement>(`/teams/${encodeURIComponent(slug)}/agreement`);
 
 /**
  * What an invitation link leads to, read without signing in: its preview, or `null` when the

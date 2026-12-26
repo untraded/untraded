@@ -5,9 +5,10 @@
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { apiSend, findTeam, getMe, refusalCode, refusedField } from "@/lib/api";
+import { apiSend, getMe, type Me, refusalCode, refusedField } from "@/lib/api";
 import { GO_COOKIE } from "@/lib/go";
-import { joinPath, teamHref, validToken } from "@/lib/teams";
+import { AGREEMENT_REQUIRED, agreedVersion, awaitsAgreement } from "@/lib/team-agreement";
+import { joinPath, teamHref, teamsOf, validToken } from "@/lib/teams";
 
 // The team's writes, as `docs/contrat-api-equipes.md` (HQ) names them. Every input is checked
 // here before it reaches an API path; the API checks the permissions. A refusal comes back in the
@@ -22,6 +23,7 @@ const KNOWN = new Set([
   "forbidden",
   "role_too_high",
   "last_owner",
+  "member_must_agree",
   "not_a_member",
   "team_not_found",
   "read_only",
@@ -83,21 +85,27 @@ export async function removeMember(formData: FormData): Promise<void> {
   back(slug, result.ok ? { done: "removed" } : { error: errorOf(result) });
 }
 
-/** Leaves the team: the player removes themself (read here, never from the form), then lands
- * on their own space. */
+/** Whether the team waits for the player's agreement: they have no members page to go back to. */
+function waitsFor(me: Me | null, slug: string): boolean {
+  return me !== null && teamsOf(me).some((w) => w.slug === slug && awaitsAgreement(w));
+}
+
+/** Leaves the team, its agreement given or not: the player removes themself (read here, never from
+ * the form), then reads that it is done (`/teams?done=left`). */
 export async function leaveTeam(formData: FormData): Promise<void> {
   const slug = slugOf(formData);
   if (!slug) return;
-  const [me, team] = await Promise.all([getMe(), findTeam(slug)]);
-  const self = me && team?.members.find((m) => m.steam_id === me.steam_id);
-  if (!self) back(slug, { error: "failed" });
-  const result = await apiSend(
-    `/teams/${slug}/members/${encodeURIComponent(self.user_id)}`,
-    "DELETE",
-  );
-  if (!result.ok) back(slug, { error: errorOf(result) });
+  const me = await getMe();
+  if (!me) redirect("/");
+  const result = await apiSend(`/teams/${slug}/members/${encodeURIComponent(me.id)}`, "DELETE");
+  if (!result.ok) {
+    if (waitsFor(me, slug)) {
+      redirect(`${teamHref(slug, "agreement")}?leave=${errorOf(result)}#leave`);
+    }
+    back(slug, { error: errorOf(result) });
+  }
   revalidatePath("/", "layout");
-  redirect("/");
+  redirect("/teams?done=left");
 }
 
 /** Hands the team over to another member, who becomes its owner. */
@@ -126,15 +134,20 @@ export async function renameTeam(formData: FormData): Promise<void> {
   );
 }
 
-/** Deletes the team (`team.delete`), after the page's confirmation, then lands on the player's
- * own space. */
+/** Deletes the team (`team.delete`, its owner without agreeing to its text), after the page's
+ * confirmation, then the player reads that it is done (`/teams?done=deleted`). */
 export async function deleteTeam(formData: FormData): Promise<void> {
   const slug = slugOf(formData);
   if (!slug) return;
   const result = await apiSend(`/teams/${slug}`, "DELETE");
-  if (!result.ok) back(slug, { error: errorOf(result) });
+  if (!result.ok) {
+    if (waitsFor(await getMe(), slug)) {
+      redirect(`${teamHref(slug, "agreement")}?delete=failed#delete`);
+    }
+    back(slug, { error: errorOf(result) });
+  }
   revalidatePath("/", "layout");
-  redirect("/");
+  redirect("/teams?done=deleted");
 }
 
 /** Puts a member on the roster (`starter` or `standin`), or takes them off it (`off`). */
@@ -192,7 +205,7 @@ export async function createInvitation(
     : { path: null, error: "failed" };
 }
 
-/** Shares the player's solo matches with a team, or stops. */
+/** Shares the player's solo matches with a team, or stops, which takes no agreement. */
 export async function setShareSolo(formData: FormData): Promise<void> {
   const slug = slugOf(formData);
   const share = field(formData, "share");
@@ -202,12 +215,36 @@ export async function setShareSolo(formData: FormData): Promise<void> {
   redirect(result.ok ? "/settings#teams" : "/settings?share=failed#teams");
 }
 
-/** Joins the team an invitation link leads to, on the player's explicit click. */
+/** Agrees to a team's text, by the box and the version the player read: the team then opens. */
+export async function agreeToTeam(formData: FormData): Promise<void> {
+  const slug = slugOf(formData);
+  if (!slug) return;
+  const here = teamHref(slug, "agreement");
+  const version = agreedVersion(formData);
+  if (!version) redirect(`${here}?error=agree#answer`);
+  const result = await apiSend(`/teams/${slug}/agreement`, "POST", { text_version: version });
+  if (!result.ok) {
+    const code = refusalCode(result);
+    if (code === "consent_required") redirect("/welcome");
+    const error =
+      code === AGREEMENT_REQUIRED ? "version" : code === "demo" ? "read_only" : errorOf(result);
+    redirect(`${here}?error=${error}#answer`);
+  }
+  revalidatePath("/", "layout");
+  redirect(teamHref(slug));
+}
+
+/** Joins the team an invitation link leads to, on the player's explicit click: the box ticked, for
+ * the version of the team's text they read. */
 export async function acceptInvitation(formData: FormData): Promise<void> {
   const token = field(formData, "token");
   if (!validToken(token)) return;
-  const result = await apiSend(`/team-invitations/${encodeURIComponent(token)}/accept`, "POST");
   const here = joinPath(token);
+  const version = agreedVersion(formData);
+  if (!version) redirect(`${here}?error=agree#answer`);
+  const result = await apiSend(`/team-invitations/${encodeURIComponent(token)}/accept`, "POST", {
+    text_version: version,
+  });
   if (!result.ok) {
     const code = refusalCode(result);
     const error =
@@ -216,10 +253,12 @@ export async function acceptInvitation(formData: FormData): Promise<void> {
       code === "consent_required" ||
       code === "teams_closed"
         ? code
-        : code === "demo"
-          ? "read_only"
-          : "failed";
-    redirect(`${here}?error=${error}`);
+        : code === AGREEMENT_REQUIRED
+          ? "version"
+          : code === "demo"
+            ? "read_only"
+            : "failed";
+    redirect(`${here}?error=${error}${error === "version" ? "#answer" : ""}`);
   }
   // They came for the team: the next sign-in no longer leads to the FACEIT steps (`lib/go.ts`).
   (await cookies()).delete(GO_COOKIE);

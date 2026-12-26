@@ -27,6 +27,8 @@ const TEAM_ERRORS = [
   "busy",
   "forbidden",
   "not_enough_roster",
+  "roster_not_agreed",
+  "team_consent_required",
   "team_not_found",
 ] as const satisfies readonly SendError[];
 

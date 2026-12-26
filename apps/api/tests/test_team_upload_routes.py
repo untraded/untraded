@@ -17,7 +17,7 @@ import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from helpers import add_user
+from helpers import add_user, agree
 
 from untraded_api.app import COOKIE, create_app
 from untraded_api.settings import Settings
@@ -83,6 +83,7 @@ class Team:
                 "WHERE u.steam_id = %s AND r.workspace_id = %s AND r.name = %s",
                 (self.id, steam_id, self.id, role),
             )
+        agree(db, self.id, OWNER, COACH, VIEWER, *ROSTER)
         self.roster(ROSTER)
 
     def roster(self, players: list[int]) -> None:
@@ -148,6 +149,27 @@ def test_a_coach_who_did_not_play_sends_a_match_for_the_team(
     assert len(client(settings, VIEWER).get("/teams/TEAM-ONE/uploads").json()["items"]) == 1
 
 
+def test_the_history_names_only_a_sender_who_consents_to_the_analysis(
+    db: psycopg.Connection[Any], settings: Settings, client: Any, team: Team
+) -> None:
+    player = client(settings, ROSTER[0])
+    assert player.post("/uploads", params=PARAMS, content=ZSTD).status_code == 202
+    owner = client(settings, OWNER)
+
+    def senders() -> list[str | None]:
+        return [i["sent_by"] for i in owner.get("/teams/team-one/uploads").json()["items"]]
+
+    assert senders() == ["u"]
+    me = db.execute("SELECT id FROM app_user WHERE steam_id = %s", (ROSTER[0],)).fetchone()
+    assert me is not None
+    # Leaving the team does not take the name off; withdrawing the consent does.
+    assert player.delete(f"/teams/team-one/members/{me[0]}").status_code == 204
+    assert senders() == ["u"]
+    withdraw = {"text_version": "3", "analysis": False, "research_corpus": False}
+    assert player.post("/me/consent", json=withdraw).status_code == 204
+    assert senders() == [None]
+
+
 def test_who_may_send_for_the_team(settings: Settings, client: Any, team: Team) -> None:
     viewer = client(settings, VIEWER)
     assert viewer.get("/teams/team-one/uploads").json()["refusal"] == "forbidden"
@@ -184,6 +206,26 @@ def test_a_roster_that_cannot_pass_the_rule_is_said_first(
     assert coach.get("/teams/team-one/uploads").json()["refusal"] == "not_enough_roster"
 
 
+def test_a_roster_that_has_yet_to_agree_is_said_apart(
+    db: psycopg.Connection[Any], settings: Settings, client: Any, team: Team
+) -> None:
+    db.execute(
+        "DELETE FROM team_agreement WHERE user_id = (SELECT id FROM app_user WHERE steam_id = %s)",
+        (ROSTER[0],),
+    )
+    coach = client(settings, COACH)
+    assert coach.get("/teams/team-one/uploads").json()["refusal"] == "roster_not_agreed"
+    refused = coach.post("/uploads", params=PARAMS, content=ZSTD)
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409,
+        {"reason": "roster_not_agreed"},
+    )
+    agree(db, team.id, ROSTER[0])  # as agreed before: nothing to write
+    db.execute("UPDATE membership SET agreed_version = NULL")
+    agree(db, team.id, COACH, *ROSTER)
+    assert coach.get("/teams/team-one/uploads").json()["refusal"] is None
+
+
 def test_the_limits_are_counted_per_team(
     db: psycopg.Connection[Any], settings: Settings, client: Any, team: Team
 ) -> None:
@@ -216,13 +258,19 @@ def test_a_refused_demo_takes_no_upload_of_the_teams_day(
         return int(sent.status_code)
 
     assert left() == 2
-    for reason in ("not_enough_roster", "not_a_demo", "corrupt", "not_a_player", "too_large"):
+    for reason in (
+        "not_enough_roster",
+        "roster_not_agreed",
+        "not_a_demo",
+        "corrupt",
+        "not_a_player",
+    ):
         assert send(reason) == 202
         assert left() == 2
     assert send(None) == 202
     assert left() == 1
     # Three times the day's uploads refused: enough for today.
-    assert send("not_a_demo") == 202
+    assert send("too_large") == 202
     assert left() == 0
     assert coach.get("/teams/team-one/uploads").json()["refusal"] == "quota"
     assert send(None) == 429

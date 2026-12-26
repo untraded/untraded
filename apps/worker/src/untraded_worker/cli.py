@@ -90,8 +90,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     run.add_argument(
         "--no-housekeeping",
         action="store_true",
-        help="no periodic tasks (levels, retention, the demo's dates): for a second worker, the "
-        "first one runs them",
+        help="no periodic tasks (levels, retention, the demo's dates) nor check of the teams' "
+        "access at the start: for a second worker, the first one runs them",
     )
     run.add_argument("--once", action="store_true", help="stop when no job is ready")
     run.add_argument(
@@ -125,6 +125,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     demo_parser.add_argument("directory", type=Path, help="written by `untraded demo build`")
     demo_parser.add_argument("--name", default="Demo")
     demo_parser.add_argument("--consent-version", default="3", help="the site's consent text")
+    demo_parser.add_argument(
+        "--team-consent-version", default="1", help="the site's team agreement text"
+    )
     demo_parser.add_argument(
         "--team", type=Path, help="and the demo's team (written by `untraded demo team`)"
     )
@@ -226,6 +229,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     args.team,
                     owner_steam_id=PROTAGONIST,
                     consent_version=args.consent_version,
+                    team_consent_version=args.team_consent_version,
                 )
                 logging.info("%s demo team match(es) loaded", done)
         return 0
@@ -303,6 +307,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         logging.warning("no free space guard (%s=0): a full disk stops the database", disk.VARIABLE)
     if isolated.sweep_leftovers():
         logging.info("temporary files of interrupted parses deleted")
+    if not args.no_housekeeping:
+        try:
+            with psycopg.connect(conninfo(), autocommit=True) as conn:
+                late = team_access.settle_unagreed(conn)
+            if late:
+                logging.info("access to the matches of %s player(s) to recompute", late)
+        except Exception:  # the jobs run all the same; the next start looks again
+            logging.exception("looking for the players who have not agreed to a team failed")
     processed = worker.run(once=args.once)
     logging.info("stopped after %s job(s)", processed)
     return 0

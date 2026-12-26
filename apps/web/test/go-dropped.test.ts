@@ -36,6 +36,8 @@ vi.mock("../src/lib/api", () => ({
 const invitation = () => {
   const form = new FormData();
   form.set("token", "a".repeat(43));
+  form.set("text_version", "1");
+  form.set("agree", "on");
   return form;
 };
 

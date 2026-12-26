@@ -185,6 +185,8 @@ INSERT INTO workspace_role (id, workspace_id, name, permissions) VALUES
 INSERT INTO membership (workspace_id, user_id, role_id) VALUES
     ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000f2'),
     ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000f3');
+SELECT record_team_agreement('00000000-0000-0000-0000-0000000000f1', id, '1', 'test')
+FROM app_user WHERE steam_id IN (101, 102);
 INSERT INTO workspace_player (workspace_id, steam_id) VALUES
     ('00000000-0000-0000-0000-0000000000f1', 101);
 INSERT INTO metric_aggregate (steam_id, selection_hash, selection, metric_id, version, params_hash,
@@ -226,6 +228,8 @@ INSERT INTO workspace_role (id, workspace_id, name, permissions) VALUES
     ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000e1', 'owner', '{*}');
 INSERT INTO membership (workspace_id, user_id, role_id) VALUES
     ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-00000000000c', '00000000-0000-0000-0000-0000000000e2');
+SELECT record_team_agreement('00000000-0000-0000-0000-0000000000e1',
+    '00000000-0000-0000-0000-00000000000c', '1', 'test');
 INSERT INTO workspace_match (workspace_id, match_id, reason) VALUES
     ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-000000000001', 'roster'),
     ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-000000000001', 'roster');
@@ -712,6 +716,58 @@ SET LOCAL ROLE untraded_api;
 SELECT count_signup_step('landing');
 SELECT expect('the totals are not readable', denied('SELECT 1 FROM signup_count'), 1);
 SELECT expect('nor writable', denied('UPDATE signup_count SET total = 1'), 1);
+RESET ROLE;
+
+-- A team's own agreement (migration 0037): Dave holds the owner's role (`*`) in team f1 and has
+-- not agreed to its text. He reads its name and his role through `my_workspaces`, and no row of it
+-- by any other way; he writes nothing there, his agreement included, except by the functions.
+INSERT INTO app_user (id, steam_id, display_name) VALUES
+    ('00000000-0000-0000-0000-00000000000d', 104, 'dave');
+INSERT INTO membership (workspace_id, user_id, role_id) VALUES
+    ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-00000000000d',
+     '00000000-0000-0000-0000-0000000000f2');
+SET LOCAL ROLE untraded_api;
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000d';  -- Dave
+SELECT expect('the team Dave has yet to agree to', (SELECT count(*) FROM my_workspaces()
+    WHERE name = 'team' AND permissions = '{}' AND agreed_version IS NULL), 1);
+SELECT expect('is not a workspace he reads', (SELECT count(*) FROM workspace), 0);
+SELECT expect('nor its members', (SELECT count(*) FROM membership), 0);
+SELECT expect('nor its roles', (SELECT count(*) FROM workspace_role), 0);
+SELECT expect('nor its matches', (SELECT count(*) FROM match), 0);
+SELECT expect('nor their rows', (SELECT count(*) FROM workspace_match), 0);
+SELECT expect('nor their players', (SELECT count(*) FROM match_player), 0);
+SELECT expect('nor its comments', (SELECT count(*) FROM review_comment), 0);
+SELECT expect('nor its clips', (SELECT count(*) FROM team_clip), 0);
+SELECT expect('nor its strats', (SELECT count(*) FROM team_strat), 0);
+SELECT expect('nor who agreed', (SELECT count(*) FROM team_agreement), 0);
+SELECT expect('not by the function either',
+    (SELECT count(*) FROM agreed_players('00000000-0000-0000-0000-0000000000f1')), 0);
+SELECT expect('Dave has no permission',
+    has_permission('00000000-0000-0000-0000-0000000000f1', 'matches.read')::int, 0);
+SELECT expect('Dave renames the team', (refusal(
+    $q$SELECT rename_team('00000000-0000-0000-0000-0000000000f1', 'x')$q$)
+    = 'team_consent_required')::int, 1);
+SELECT expect('Dave writes his agreement', denied(
+    $q$INSERT INTO team_agreement (user_id, workspace_id, text_version, accepted, recorded_by)
+       VALUES ('00000000-0000-0000-0000-00000000000d', '00000000-0000-0000-0000-0000000000f1',
+               '1', true, 'x')$q$), 1);
+SELECT expect('or his membership', denied($q$UPDATE membership SET agreed_version = '1'$q$), 1);
+SELECT expect('or calls what records it', denied(
+    $q$SELECT record_team_agreement('00000000-0000-0000-0000-0000000000f1',
+        '00000000-0000-0000-0000-00000000000d', '1', 'x')$q$), 1);
+SELECT expect('Dave ends a membership', denied(
+    $q$SELECT end_team_membership('00000000-0000-0000-0000-0000000000f1',
+        '00000000-0000-0000-0000-00000000000a', 'x')$q$), 1);
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000b';  -- Bob, who agreed
+SELECT expect('Bob reads his own agreements only', (SELECT count(*) FROM team_agreement), 1);
+SELECT expect('Bob erases one', denied('DELETE FROM team_agreement'), 1);
+-- Alice agreed too, and does not consent to the analysis: she is not named.
+SELECT expect('who agreed and consents, for a member who did',
+    (SELECT count(*) FROM agreed_players('00000000-0000-0000-0000-0000000000f1')), 1);
+SELECT expect('nothing of a team Bob is not in',
+    (SELECT count(*) FROM agreed_players('00000000-0000-0000-0000-0000000000e1')), 0);
+SET LOCAL app.user_id = '00000000-0000-0000-0000-0000000000ff';  -- nobody
+SELECT expect('workspaces of nobody', (SELECT count(*) FROM my_workspaces()), 0);
 RESET ROLE;
 ROLLBACK;
 

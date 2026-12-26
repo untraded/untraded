@@ -124,7 +124,12 @@ def test_the_demo_team_is_loaded_once(
 
     def load() -> int:
         return import_demo_team(
-            db, store, tmp_path / "team", owner_steam_id=demo.PROTAGONIST, consent_version="3"
+            db,
+            store,
+            tmp_path / "team",
+            owner_steam_id=demo.PROTAGONIST,
+            consent_version="3",
+            team_consent_version="1",
         )
 
     assert load() == 2
@@ -148,6 +153,16 @@ def test_the_demo_team_is_loaded_once(
         (w, team.matches[0].played_at.date()),
     ).fetchone()
     assert roster == (sum(p.roster is not None for p in demo_team.PEOPLE),)
+    # They agreed to the team, once each, however often the import runs.
+    agreements = (
+        "SELECT u.steam_id, a.text_version, a.accepted, a.recorded_by, m.active "
+        "FROM team_agreement a JOIN app_user u ON u.id = a.user_id "
+        "JOIN membership m ON m.workspace_id = a.workspace_id AND m.user_id = a.user_id "
+        "WHERE a.workspace_id = %s ORDER BY u.steam_id"
+    )
+    everyone = sorted(p.steam_id for p in demo_team.PEOPLE)
+    agreed = db.execute(agreements, (w,)).fetchall()
+    assert agreed == [(steam, "1", True, "demo import", True) for steam in everyone]
     # The fake accounts consent to the analysis only, and stay out of the references.
     consents = db.execute(
         "SELECT count(*) FROM app_user u JOIN consent_current c ON c.user_id = u.id "
@@ -231,6 +246,7 @@ def test_the_demo_team_is_loaded_once(
         {"w": w},
     ).fetchone()
     assert again == (*counts, len(demo_team.PEOPLE), 1)
+    assert db.execute(agreements, (w,)).fetchall() == agreed
 
     # Removed: the team, the matches sent for it (a job), and its invented members (erased).
     assert remove_demo_team(db, owner_steam_id=demo.PROTAGONIST, slug=demo_team.TEAM_SLUG) == (
@@ -289,7 +305,12 @@ def test_the_demo_team_never_takes_over_another_team(
     )
     with pytest.raises(RuntimeError, match="does not own it"):
         import_demo_team(
-            db, store, tmp_path / "team", owner_steam_id=demo.PROTAGONIST, consent_version="3"
+            db,
+            store,
+            tmp_path / "team",
+            owner_steam_id=demo.PROTAGONIST,
+            consent_version="3",
+            team_consent_version="1",
         )
 
 

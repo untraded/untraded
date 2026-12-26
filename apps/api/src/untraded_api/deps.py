@@ -132,14 +132,26 @@ def is_demo_seen(conn: psycopg.Connection[Any], settings: Settings, user: uuid.U
 
 
 def one_at_a_time(conn: psycopg.Connection[Any], user: uuid.UUID) -> None:
-    """A player's consent, their codes and their source change one after the other, until the
-    transaction ends: each reads what the one before left, so that nobody who withdrew is
-    followed. Taken first in the transaction, before any row (the collector's
+    """A player's consent, their codes, their source and their agreements to teams change one after
+    the other, until the transaction ends: each reads what the one before left, so that nothing
+    asked before a withdrawal follows them or opens a team after it. Taken first in the
+    transaction, before any row (migration 0037 gives the order of the locks; the collector's
     `add-source` only holds the account it just wrote)."""
     conn.execute(
         "SELECT pg_advisory_xact_lock(hashtextextended('consent:' || %s::text, 0))", (user,)
     )
 
+
+MUST_AGREE = """(w.kind = 'team' AND (
+    w.agreed_version IS NULL
+    OR w.agreed_version IS DISTINCT FROM current_setting('app.team_text', true)
+    AND NOT EXISTS (
+        SELECT 1 FROM app_user demo
+        WHERE demo.id = current_app_user()
+          AND demo.steam_id::text = current_setting('app.demo_steam_id', true))))"""
+"""A SQL condition on a row `w` of `my_workspaces()`: the signed-in member has yet to agree to the
+current text of this team (`Settings.team_consent_version`): they never did, or it was another
+text. The public demo, which only reads, is not asked about a new one."""
 
 REFUSAL = "UT001"
 """The SQLSTATE of the database's refusals (migration 0016): the message is a stable code."""
@@ -158,6 +170,8 @@ REFUSAL_STATUS = {
     "forbidden": status.HTTP_403_FORBIDDEN,
     "role_too_high": status.HTTP_403_FORBIDDEN,
     "consent_required": status.HTTP_403_FORBIDDEN,
+    "team_consent_required": status.HTTP_403_FORBIDDEN,
+    "member_must_agree": status.HTTP_409_CONFLICT,
     "last_owner": status.HTTP_409_CONFLICT,
     "not_a_member": status.HTTP_409_CONFLICT,
     "already_member": status.HTTP_409_CONFLICT,

@@ -55,7 +55,11 @@ __all__ = ["COOKIE", "create_app"]
 
 
 def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) -> FastAPI:
-    db = Database(settings.database_url)
+    db = Database(
+        settings.database_url,
+        team_text=settings.team_consent_version,
+        demo_steam_id=settings.demo_steam_id,
+    )
     client = steam_client or httpx.Client()
     downloads = Downloads()
     if (settings.faceit_links or settings.faceit_api_key) and not tells_of_faceit(

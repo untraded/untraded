@@ -12,7 +12,9 @@ withdrawn also changes the player's own list and sessions (`lobby`).
 
 Matches are locked in the order of their ids, as one statement, before any is recomputed: the
 analysis holds a match's row while it writes, so two jobs never wait on each other in a circle.
-`untraded-worker refresh-access` recomputes every match, one transaction each.
+`untraded-worker refresh-access` recomputes every match, one transaction each. The worker queues
+the job itself as it starts, for the players of a team's matches who have not agreed to it
+(`settle_unagreed`).
 """
 
 from __future__ import annotations
@@ -51,6 +53,33 @@ def refresh_player(conn: psycopg.Connection[Any], steam_id: int) -> int:
 def refresh_team_access(conn: psycopg.Connection[Any], job: Job) -> None:
     done = refresh_player(conn, int(job.payload["steam_id"]))
     log.info("access to %s match(es) recomputed", done)
+
+
+UNAGREED = """
+SELECT DISTINCT p.steam_id
+FROM (SELECT r.workspace_id, rm.steam_id
+      FROM roster r JOIN roster_member rm ON rm.roster_id = r.id
+      UNION
+      SELECT workspace_id, steam_id FROM workspace_player) p
+JOIN workspace w ON w.id = p.workspace_id AND w.kind = 'team'
+WHERE EXISTS (SELECT 1 FROM workspace_match wm
+              JOIN match_player mp ON mp.match_id = wm.match_id AND mp.steam_id = p.steam_id
+              WHERE wm.workspace_id = w.id AND wm.reason IN ('roster', 'shared'))
+  AND NOT EXISTS (SELECT 1 FROM team_agreement a JOIN app_user u ON u.id = a.user_id
+                  WHERE a.workspace_id = w.id AND a.accepted AND u.steam_id = p.steam_id)
+  AND NOT EXISTS (SELECT 1 FROM job
+                  WHERE kind = 'refresh_team_access' AND status = 'queued'
+                    AND payload->>'steam_id' = p.steam_id::text)"""
+"""The players of a team's roster (past or present) or followed by it who never agreed to it, and
+are in a match it sees through its players; but for those whose job is queued already."""
+
+
+def settle_unagreed(conn: psycopg.Connection[Any]) -> int:
+    """Queues `refresh_team_access` for the players a team follows without their agreement; returns
+    how many. Run as the worker starts: whatever wrote the rows, a team sees a match only by the
+    rule of now. A match may well rest on three others who agreed: it then stays, and its player is
+    looked at again at the next start."""
+    return conn.execute(f"SELECT queue_team_access(late.steam_id) FROM ({UNAGREED}) late").rowcount
 
 
 def refresh_all(conn: psycopg.Connection[Any]) -> int:

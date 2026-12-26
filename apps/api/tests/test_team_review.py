@@ -12,6 +12,7 @@ from typing import Any
 import psycopg
 import pytest
 import test_team_routes as base
+from helpers import AGREED
 from test_team_matches import VIEWER, add_match, roster_since, setup_team
 from test_team_routes import (
     ADMIN,
@@ -71,6 +72,7 @@ def team_two(people: People) -> dict[str, Any]:
         json={"name": "Team Two", "slug": "team-two", "owner_steam_id": str(OTHER)},
     )
     assert created.status_code == 201, created.text
+    assert people.call(OTHER, "POST", f"{TWO}/agreement", json=AGREED).status_code == 204
     team: dict[str, Any] = people.call(OTHER, "GET", TWO).json()
     for steam_id, role_name in ((LATECOMER, "player"), (THIRD, "player"), (VIEWER, "viewer")):
         invited = people.call(
@@ -80,7 +82,12 @@ def team_two(people: People) -> dict[str, Any]:
             json={"role_id": role(team, role_name), "max_uses": 1},
         )
         token = invited.json()["token"]
-        assert people.call(steam_id, "POST", f"/team-invitations/{token}/accept").status_code == 200
+        assert (
+            people.call(
+                steam_id, "POST", f"/team-invitations/{token}/accept", json=AGREED
+            ).status_code
+            == 200
+        )
     for steam_id in (OTHER, LATECOMER, THIRD):
         put = people.call(OTHER, "PUT", f"{TWO}/roster/{steam_id}", json={"role": "starter"})
         assert put.status_code == 200, put.text

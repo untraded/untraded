@@ -635,6 +635,31 @@ def test_a_step_is_given_to_a_player_of_the_roster_only(people: People) -> None:
     assert detail(back) == (422, "who_invalid")
 
 
+def test_a_step_is_given_to_a_player_who_agreed_to_the_team(people: People) -> None:
+    setup_team(people)
+    name(people.db, MEMBER, "Member")
+    member = people.user_id(MEMBER)
+
+    def given(title: str) -> dict[str, Any]:
+        who = {"kind": "player", "user_id": member}
+        return strat(title=title, steps=[{"who": who, "text": "x"}])
+
+    def offered(reader: int) -> set[str]:
+        return {p["user_id"] for p in people.call(reader, "GET", BOOK).json()["roster"]}
+
+    made = post(people, OWNER, f"{BOOK}/strats", given("one"))
+    assert member in offered(OWNER)
+    assert offered(VIEWER) == set()  # listed to those who may write
+    people.db.execute("UPDATE membership SET agreed_version = NULL WHERE user_id = %s", (member,))
+    assert offered(OWNER) == {people.user_id(OWNER), people.user_id(NEWCOMER)}
+    fresh = people.call(OWNER, "POST", f"{BOOK}/strats", json=given("two"))
+    assert detail(fresh) == (422, "who_invalid")
+    # The step already theirs stays, through later writes.
+    kept = people.call(OWNER, "PUT", f"{BOOK}/strats/{made['id']}", json=given("renamed"))
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["steps"][0]["who"]["user_id"] == member
+
+
 # ===========================================================================================
 # Execs
 # ===========================================================================================

@@ -28,7 +28,17 @@ API_ROLE = "untraded_api"
 
 
 class Database:
-    def __init__(self, url: str, *, max_size: int = 10) -> None:
+    def __init__(
+        self,
+        url: str,
+        *,
+        max_size: int = 10,
+        team_text: str = "1",
+        demo_steam_id: int | None = None,
+    ) -> None:
+        """`team_text` (`Settings.team_consent_version`) and `demo_steam_id` go with every
+        transaction, for the one check of a member's agreement to their team (`deps.MUST_AGREE`)."""
+        self.context = (team_text, "" if demo_steam_id is None else str(demo_steam_id))
         self.pool: ConnectionPool[psycopg.Connection[Any]] = ConnectionPool(
             url, min_size=1, max_size=max_size, open=False
         )
@@ -49,7 +59,12 @@ class Database:
         with self.pool.connection(timeout=timeout) as conn:
             conn.execute(f"SET LOCAL ROLE {API_ROLE}")
             if user is not None:
-                conn.execute("SELECT set_config('app.user_id', %s, true)", (str(user),))
+                conn.execute(
+                    "SELECT set_config('app.user_id', %s, true), "
+                    "set_config('app.team_text', %s, true), "
+                    "set_config('app.demo_steam_id', %s, true)",
+                    (str(user), *self.context),
+                )
             yield conn
 
     @contextmanager

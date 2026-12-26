@@ -2,20 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 "use client";
 
-import { Check, Copy } from "lucide-react";
-import { useActionState, useEffect, useId, useState } from "react";
+import { useActionState, useId } from "react";
 import { createInvitation, type InviteLinkState } from "@/app/teams/actions";
+import { CopyLink, type CopyLinkLabels } from "@/components/teams/copy-link";
 import { Button } from "@/components/ui/button";
 
-export interface InviteLinkLabels {
+export interface InviteLinkLabels extends CopyLinkLabels {
   role: string;
   uses: string;
   usesHint: string;
   create: string;
   ready: string;
-  link: string;
-  copy: string;
-  copied: string;
   errors: Record<string, string>;
 }
 
@@ -37,13 +34,7 @@ export function InviteLinkForm({
   labels: InviteLinkLabels;
 }) {
   const [state, action, pending] = useActionState(createInvitation, START);
-  // Which link was copied: a new link is not copied yet.
-  const [copiedPath, setCopiedPath] = useState<string | null>(null);
-  const [origin, setOrigin] = useState("");
   const id = useId();
-  useEffect(() => setOrigin(window.location.origin), []);
-  const copied = state.path !== null && copiedPath === state.path;
-  const link = state.path ? `${origin}${state.path}` : null;
   const control = "h-9 rounded-md border border-input bg-card px-2.5 text-sm";
   return (
     <div className="flex flex-col gap-3">
@@ -96,44 +87,11 @@ export function InviteLinkForm({
           <p className="text-sm text-destructive">
             {labels.errors[state.error] ?? labels.errors.failed}
           </p>
-        ) : link ? (
+        ) : state.path ? (
           <div className="flex flex-col gap-2 rounded-md border border-border border-l-[3px] border-l-highlight bg-background p-3">
             <p className="text-sm font-medium">{labels.ready}</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <label htmlFor={`${id}-link`} className="sr-only">
-                {labels.link}
-              </label>
-              <input
-                id={`${id}-link`}
-                readOnly
-                value={link}
-                spellCheck={false}
-                translate="no"
-                onFocus={(e) => e.currentTarget.select()}
-                className={`${control} min-w-0 flex-1 basis-64 font-mono text-[0.8125rem]`}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  const select = () => {
-                    setCopiedPath(null);
-                    const input = document.getElementById(`${id}-link`);
-                    if (input instanceof HTMLInputElement) input.select();
-                  };
-                  // No clipboard outside a secure context (a server on plain http).
-                  if (!navigator.clipboard) return select();
-                  navigator.clipboard.writeText(link).then(() => setCopiedPath(state.path), select);
-                }}
-              >
-                {copied ? (
-                  <Check data-icon="inline-start" aria-hidden="true" />
-                ) : (
-                  <Copy data-icon="inline-start" aria-hidden="true" />
-                )}
-                {copied ? labels.copied : labels.copy}
-              </Button>
-            </div>
+            {/* By its path: a new link is not copied yet. */}
+            <CopyLink key={state.path} path={state.path} labels={labels} />
           </div>
         ) : null}
       </div>

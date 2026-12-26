@@ -32,7 +32,8 @@
       "teamStats": "Stats",
       "teamRounds": "Rounds",
       "teamReview": "Review",
-      "teamMembers": "Members"
+      "teamMembers": "Members",
+      "teamAgreement": "Agreement"
     },
     "teamHome": "Home",
     "teamMatches": "Matches",
@@ -40,7 +41,8 @@
     "teamRounds": "Rounds",
     "teamReview": "Review",
     "teamUpload": "Send a match",
-    "teamMembers": "Members"
+    "teamMembers": "Members",
+    "teamAgreement": "Team agreement"
   },
   "dashboard": {
     "title": "Home",
@@ -143,6 +145,7 @@
       "not_a_player": "You do not play in this match: only your own matches are analysed.",
       "parse_failed": "The analysis failed. You can send it again; if it happens again, report it.",
       "not_enough_roster": "Fewer than 3 players on the team's roster at the date given played on the same side. Check the roster and the date, then send it again.",
+      "roster_not_agreed": "At least 3 players of the roster played on the same side, but fewer than 3 of them accepted the team's agreement. Send the demo again once they have.",
       "expired": "The FACEIT link expired before the download. Start the import again from the extension.",
       "download_failed": "The demo could not be downloaded from FACEIT. Start the import again from the extension, or send the file.",
       "bad_link": "This link does not lead to a FACEIT demo.",
@@ -365,6 +368,7 @@
     "rule": "3 players of the roster, same side",
     "readOnly": "Your role reads the team's uploads but does not send them. Ask a coach or the owner.",
     "openRoster": "Open the roster",
+    "openMembers": "See the members",
     "dateHint": "The date is filled in from the file: often the download date, not the match's. The roster is read at this date: fix it if needed.",
     "dateFaceit": "Date taken from FACEIT. The roster is read at this date.",
     "done": "Demo received. The analysis takes a few minutes: follow it in the team's uploads, below.",
@@ -375,6 +379,14 @@
       "not_enough_roster": {
         "title": "The roster needs at least 3 players",
         "text": "A match counts for the team when 3 players of its roster played it on the same side. Add the players to the roster first; they must have joined the team and accepted the analysis."
+      },
+      "roster_not_agreed": {
+        "title": "Fewer than 3 players of the roster accepted the agreement",
+        "titleNone": "None of the 3 players needed has accepted the agreement",
+        "titleCount": "{count, plural, one {1 of the 3 players needed has accepted the agreement} other {# of the 3 players needed have accepted the agreement}}",
+        "text": "A match counts for the team when 3 players of its roster, who accepted the team's agreement, played it on the same side.",
+        "missing": "Not accepted yet: {names}.",
+        "todo": "Send them this address: the text shows there, once signed in to Untraded. It takes 3 agreements in all, not necessarily everyone's."
       },
       "quota": {
         "title": "The team reached today's upload limit",
@@ -390,6 +402,8 @@
       "busy": "Too many of the team's demos are being analysed. Wait for one to finish.",
       "forbidden": "Your role does not allow sending matches for the team.",
       "not_enough_roster": "The roster needs at least 3 players who joined the team and accepted the analysis.",
+      "roster_not_agreed": "Fewer than 3 players of the roster accepted the team's agreement. Whoever manages the members sees which ones on the Members page.",
+      "team_consent_required": "The team's agreement has changed: open one of the team's pages to read the new version and answer.",
       "team_not_found": "You are no longer a member of this team."
     }
   },
@@ -509,9 +523,9 @@
     "eraseConfirm": "Delete your account and your data for good?",
     "eraseYes": "Yes, delete everything",
     "eraseFailed": "The deletion could not start. Try again in a moment, or write to the site's operator.",
-    "eraseOwner": "You own a team: hand it over to another member (team page, Members) before erasing your account. Nothing was erased.",
+    "eraseOwner": "You own a team. Before erasing your account, hand the team over or delete it, from its Members page. If you have not accepted its agreement, delete it from the agreement's page. Nothing was erased.",
     "withdrawTeams": "You also leave your teams.",
-    "withdrawOwner": "You own a team: hand it over to another member (team page, Members) before withdrawing your consent. Nothing changed.",
+    "withdrawOwner": "You own a team. Before withdrawing your consent, hand the team over or delete it, from its Members page. If you have not accepted the team's text, delete it from the page that asks you to. Nothing changed.",
     "giveCodes": "Give my codes",
     "withdrawFailed": "Your consent could not be withdrawn: nothing changed. Try again in a moment."
   },
@@ -1686,7 +1700,7 @@
     "noTeams": "No teams yet.",
     "errorTeamName": "Give a name of 1 to 64 characters.",
     "eraseOwner": "This player owns a team: they must hand it over to another member first. Nothing was erased.",
-    "teamsClosed": "Team mode is off on this site (UNTRADED_TEAMS=off): no team is created and nobody joins one. Existing teams stay readable. Turn it on only once the consent covers teams.",
+    "teamsClosed": "Team mode is off on this site (UNTRADED_TEAMS=off): no team is created and nobody joins one. Existing teams stay readable by their members. Before turning it on, read the team agreement each member accepts on joining (UNTRADED_TEAM_CONSENT_VERSION).",
     "deleteTeam": "Delete",
     "deleteTeamOf": "Delete {name}",
     "deleteTeamConfirm": "Delete {name}? {members, plural, one {# member loses} other {# members lose}} access. Going: its roles, roster, links, review, playlists, clips, and {sent, plural, one {# match} other {# matches}} the team sent, except those that count for a registered player. The members' accounts and own matches stay. This cannot be undone.",
@@ -2097,7 +2111,7 @@
     "apply": "Apply",
     "roleOf": "Role of {name}",
     "remove": "Remove",
-    "removeConfirm": "Remove {name} from the team?",
+    "removeConfirm": "Remove {name} from the team? The current invitation links will be cancelled.",
     "removeYes": "Yes, remove",
     "cancel": "Cancel",
     "makeStarter": "Starter",
@@ -2109,7 +2123,7 @@
       "standin": "Stand-in"
     },
     "invitations": "Invitations",
-    "invitationsLead": "Anyone with the link can join after signing in with Steam and accepting the consent. A link lasts 7 days.",
+    "invitationsLead": "Anyone with the link can join after signing in with Steam and accepting the consent, then the team's agreement. A link lasts 7 days. It does not bring anyone back: whoever left the team needs a new link.",
     "inviteRole": "Role given",
     "inviteUses": "Uses",
     "inviteUsesHint": "1 to 20 people",
@@ -2124,10 +2138,10 @@
     "revokeConfirm": "Revoke this link? It stops working at once.",
     "revokeYes": "Yes, revoke",
     "leave": "Leave the team",
-    "leaveLead": "You lose access to the team at once. To come back, you need a new invitation.",
+    "leaveLead": "You lose access to the team at once. Your solo matches leave it once that is worked out again, unless another member shares them. It keeps the matches you played together up to today, those sent for it, and what you wrote there, signed with your name. To come back, you need a new invitation.",
     "leaveConfirm": "Leave {team}?",
     "leaveYes": "Yes, leave",
-    "lastOwner": "You are the team's only owner: hand the team over to another member before leaving.",
+    "lastOwner": "You are the team's only owner: hand it over to another member, or delete it, before leaving.",
     "handOver": "Hand the team over",
     "handOverLead": "The member you choose becomes the owner, and you take their former role.",
     "handOverTo": "New owner",
@@ -2138,7 +2152,7 @@
     "readOnly": "The public demo is read-only: nothing can be changed here.",
     "done": {
       "role": "Role changed.",
-      "removed": "Member removed.",
+      "removed": "Member removed. The current invitation links are cancelled: create new ones if you need them.",
       "roster": "Roster updated.",
       "revoked": "Link revoked.",
       "owner": "The team has a new owner.",
@@ -2147,12 +2161,12 @@
     "errors": {
       "forbidden": "Your role does not allow this.",
       "role_too_high": "You cannot give a role stronger than yours, nor the owner's.",
-      "last_owner": "The team needs an owner: hand it over first.",
+      "last_owner": "The team needs an owner: hand it over or delete it.",
       "not_a_member": "This person is not a member of the team.",
       "team_not_found": "This team does not exist, or you are not a member.",
       "read_only": "The public demo is read-only: nothing can be changed here.",
       "max_uses": "Choose between 1 and 20 uses.",
-      "invitation_invalid": "This link no longer works: it expired, was used up or was revoked.",
+      "invitation_invalid": "This link no longer works: it expired, was used up or was revoked, or it dates from before you left the team. Ask for a new one.",
       "already_member": "You are already a member of this team.",
       "consent_required": "Accept the consent first.",
       "slug_taken": "This address is already taken.",
@@ -2160,14 +2174,17 @@
       "owner_unknown": "No player with this SteamID has signed in yet.",
       "failed": "That did not work. Try again in a moment.",
       "teams_closed": "Team mode is not open on this site: teams cannot be created or joined yet.",
-      "name": "Give a name of 1 to 64 characters."
+      "name": "Give a name of 1 to 64 characters.",
+      "agree": "Tick the box to say that you agree to the text.",
+      "version": "The text changed while you were reading: read it again, then tick the box again.",
+      "member_must_agree": "This person has not accepted the team's agreement yet: they need to do that first."
     },
     "join": {
       "title": "Team invitation",
       "invited": "You are invited to join {team}.",
       "roleLine": "Role: {role}",
       "expires": "The link works until {date}.",
-      "lead": "Joining is up to you: nothing happens until you press the button.",
+      "lead": "Joining is up to you: nothing happens until you tick the box and press the button.",
       "signIn": "Sign in with Steam",
       "signInLead": "Sign in with Steam first. You come back to this page to confirm.",
       "consentLead": "Before joining, read and accept the consent: it says what Untraded does with your matches.",
@@ -2176,22 +2193,26 @@
       "demo": "The public demo cannot join a team.",
       "already": "You are already a member of this team.",
       "invalidTitle": "This link no longer works",
-      "invalidText": "It expired, was used up or was revoked. Ask the team for a new one.",
+      "invalidText": "It expired, was used up or was revoked, or it dates from before you left the team. Ask for a new one.",
       "home": "Back to the home page",
       "closedTitle": "Team mode is not open",
-      "closedText": "Teams cannot be created or joined on this site yet: it opens once the consent covers teams. Keep the link, or ask for a new one later."
+      "closedText": "Teams cannot be created or joined on this site for now. Keep the link, or ask for a new one later."
     },
     "share": {
       "title": "Teams",
-      "lead": "Your matches played with the team's roster count for it anyway. Your solo matches are shared only if you choose to.",
+      "lead": "Once you have accepted a team's agreement, your matches played with its roster count for it. Your solo matches, past ones included, are shared only if you choose to.",
       "hint": "{team} will see your solo matches as a player of the match would. Never your sessions, advice, votes or averages.",
+      "waitingHint": "Your solo matches are shared with it: you can stop without agreeing to the text.",
       "failed": "The setting could not be saved.",
-      "labelFor": "Share my solo matches with {team}"
+      "labelFor": "Share my solo matches with {team}",
+      "stop": "Stop sharing",
+      "stopFor": "Stop sharing with {team}"
     },
     "switcher": {
       "title": "Workspaces",
       "personal": "My space",
-      "switch": "Switch workspace: {name}"
+      "switch": "Switch workspace: {name}",
+      "waiting": "Agreement needed"
     },
     "handOverPick": "Choose a member",
     "recent": "Latest matches",
@@ -2204,7 +2225,12 @@
     "rename": "Team name",
     "renameButton": "Rename",
     "deleteTeam": "Delete the team",
-    "deleteLead": "Everything the team holds goes: members, roles, roster, invitation links, review, playlists and clips. The matches the team sent itself go too, unless they count for a registered player. The members' own matches stay theirs. This cannot be undone.",
+    "gone": {
+      "left": { "title": "You left the team", "text": "Done. Your account is still there, and so are your own matches. Those sent for the team stay with it." },
+      "deleted": { "title": "The team is deleted", "text": "Done. Your account is still there, and so are your own matches." },
+      "home": "Go to my space"
+    },
+    "deleteLead": "Everything the team holds goes: members, roles, roster, invitation links, review, playlists and clips. The matches the team sent itself go too, unless they count for a registered player. The members' accounts and own matches stay, yours too. This cannot be undone.",
     "deleteConfirm": "Delete {team} for good?",
     "deleteYes": "Delete the team",
     "selfRoleHint": "Another owner remains: you may take a weaker role.",
@@ -2276,6 +2302,94 @@
         "read_only": "The public demo is read-only: nothing can be changed here.",
         "failed": "That did not work. Try again in a moment."
       }
+    },
+    "pending": {
+      "badge": "Hasn't accepted yet",
+      "title": "Waiting for an agreement: {names}.",
+      "count": "{count, plural, one {# member has not accepted the team's agreement yet.} other {# members have not accepted the team's agreement yet.}}",
+      "effect": "Until a member accepts the team's agreement, they do not see the team and do not count towards the 3 roster players a match needs.",
+      "todo": "Send this address to whoever has not accepted: the text shows there, once signed in to Untraded. No new invitation link is needed.",
+      "until": "Until a member accepts, you can neither add them to the roster nor hand the team over to them. If they are already on the roster, they stay on it, without counting.",
+      "roster": "{count, plural, one {{names} has not accepted the team's agreement yet and does not count.} other {{names} have not accepted the team's agreement yet and do not count.}}",
+      "openMembers": "See what to do",
+      "address": "The team's address",
+      "copyAddress": "Copy the address",
+      "handOver": "No other member has accepted the team's agreement yet: you can hand the team over once one of them has."
+    }
+  },
+  "teamAgreement": {
+    "title": "Team agreement",
+    "open": "Every member of {team} has to answer this text, even those who were already in it. Until then, its pages are closed to you and your matches do not count for it, but the others still see your name and your role. You do not agree? You can leave the team below.",
+    "renew": "The text has changed since you agreed (version {old}). Until you answer, {team}'s pages stay closed to you, and your earlier agreement stands: your matches still count for the team.",
+    "full": "Read the full text",
+    "decline": "No thanks",
+    "declineHint": "Your refusal is not recorded, and the team is not told.",
+    "textLabel": "The text of the agreement",
+    "decide": "Your answer",
+    "accept": "Agree and open the team",
+    "consentFirst": "Read and accept the consent first: it says what Untraded does with your matches. You then read {team}'s agreement. Leaving the team, below, takes neither.",
+    "later": "Later: go to my space",
+    "refuseLead": "You do not agree? Leave the team: your account and your own matches stay as they are. The team keeps its matches, and what you wrote there, under your name. To come back, you need a new invitation.",
+    "refuseOwner": "You own the team: you can only leave it if another owner has already accepted its agreement. Otherwise, delete it below without accepting anything, or accept the text to hand it over.",
+    "lastOwner": "No other owner can keep the team: delete it below without accepting anything, or accept the text, then hand it over.",
+    "unknownText": "This site does not know the team agreement text “{version}”. Tell the operator at {email}.",
+    "waiting": "{team} is waiting for your agreement",
+    "waitingHint": "You do not see the team until you answer.",
+    "read": "Read and answer",
+    "v1": {
+      "title": "What {team} sees, and what the team keeps",
+      "short": {
+        "i1": "<b>It sees</b> the matches where at least three players of its roster played on the same side, and those sent for it, even played before you joined: names, Steam IDs, Premier rank, statistics, ratings and replay. Its statistics may name you, for instance to say who trades whom.",
+        "i2": "<b>Your solo matches</b> stay yours, unless you turn sharing on, or a member who played the same match shares theirs.",
+        "i3": "<b>It does not see</b> your sessions, your priorities, your habits, your feedback on the advice, or your personal averages.",
+        "i4": "<b>It may post</b> a summary of its matches on its Discord, with no player named.",
+        "i5": "<b>If you leave</b>, it keeps the matches you played together, those sent for it, and what you wrote there, under your name.",
+        "i6": "<b>You can refuse</b> and keep your account: you do not enter the team, or you leave it if you are already a member. You can leave whenever you want."
+      },
+      "lead": "This text adds to the consent you already gave to Untraded. You can refuse it and keep your account.",
+      "s1": {
+        "title": "The team sees",
+        "i1": "matches where at least three players of its roster played on the same side, if one of them sent it or Valve provided it;",
+        "i2": "matches its members send for the team, even those played before you joined;",
+        "i3": "your solo matches, if you turn sharing on in your Settings, or if a member who played the same match shares theirs. Your sharing is off at first. Once on, it covers your past matches too.",
+        "after": "In them it sees what a demo shows, for all ten players: names, Steam IDs, Premier rank, statistics, ratings and replay. Its statistics may name you, for instance to say who trades whom."
+      },
+      "s2": {
+        "title": "Its members also see",
+        "body": "your name, your Steam ID, your role, your place on the roster, the date you joined and the demos you send for the team. Those who manage the members or the roster see whether you agreed to this text; we tell the others only how many members have not.",
+        "after": "If you are already a member of the team, the others already see, even without your agreement: your name, your Steam profile, your role, the date you joined, your place on the roster, and your name on the demos you sent for the team and on what you already wrote there. If you are already on the roster, your agreement also makes the matches played since you joined it count. A match the team sees without you shows your statistics, like those of any player in the demo."
+      },
+      "s3": {
+        "title": "It does not see",
+        "body": "your sessions, your priorities, your habits, your feedback on the advice, or your personal averages."
+      },
+      "s4": {
+        "title": "Matches sent for the team",
+        "body": "They count for the team only: not in your reports, the references (the averages players compare themselves to) or the research corpus (the demos kept to calibrate the tool), unless the same match also arrives another way."
+      },
+      "s5": {
+        "title": "What you write",
+        "body": "Your comments, your clips, what you add to the stratbook and the steps in your name stay with the team, under your name, if you leave or withdraw your consent to Untraded. If you delete your account, the signature becomes “former member” and your steps become the whole team's; the rest is not changed, but what is attached to a deleted match goes with it. Your name shows for 30 days next to the demos you sent for the team, unless you withdraw your consent or delete your account."
+      },
+      "s6": {
+        "title": "Discord",
+        "body": "The team may post a summary of its matches in a Discord channel, with no player named. Everyone with access to the channel can read it."
+      },
+      "s7": {
+        "title": "Leaving",
+        "lead": "Whenever you want, from the Members page, or from this agreement's page as long as you have not agreed. The last owner hands the team over first, or deletes it.",
+        "i1": "Your solo matches leave the team as soon as the server has taken it into account. Those another member shares, or where three players of the roster played on the same side, stay.",
+        "i2": "It keeps the matches you played together up to the day you leave, even those added later, and those sent for it. Its statistics on these matches still name you.",
+        "i3": "Withdrawing your consent to Untraded, or deleting your account, makes you leave all your teams. Their pages do not count you among their players, even for past matches. They keep the matches sent for them, where your name shows as any player's in the demo does.",
+        "i4": "In both cases, the team keeps the matches it sent itself. Another match played with you stays with it only if it also counts without you: three other players of the roster, who agreed, played it on the same side, and one of them sent it or Valve provided it; or another member shares it.",
+        "i5": "To come back, you need an invitation made after you left."
+      },
+      "s8": {
+        "title": "If this text changes",
+        "body": "We ask for your agreement again. Until your new answer, your matches still count for the team, as you had agreed, but its pages are closed to you."
+      },
+      "box": "I agree that {team} sees these matches and keeps what I write there, as the summary and the full text above say.",
+      "version": "Text version 1, 26/12/2026."
     }
   },
   "teamMatches": {
@@ -2975,6 +3089,7 @@
         "demo": "The demo is read-only: no clip can be sent to it.",
         "team_not_found": "You are no longer a member of this team.",
         "forbidden": "Your role may not send a clip.",
+        "team_consent_required": "The team's agreement has changed: open one of the team's pages to read the new version and answer.",
         "too_large": "The file is over {max}.",
         "not_a_video": "This file is not an MP4 or WebM video.",
         "too_long": "The clip is longer than {seconds} s. Shorten it, then send it again.",

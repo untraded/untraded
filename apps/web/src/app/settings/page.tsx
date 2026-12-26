@@ -43,6 +43,7 @@ import {
   findNotifications,
   findReferencesSetting,
   findTeam,
+  findTeamAgreement,
   findUploads,
   getMe,
   type HabitsReport,
@@ -61,6 +62,7 @@ import {
   storedHabitSettings,
 } from "@/lib/habits";
 import { onboardingStep } from "@/lib/onboarding";
+import { awaitsAgreement, teamEntry } from "@/lib/team-agreement";
 import { teamsOf } from "@/lib/teams";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -561,12 +563,23 @@ async function FollowPanel({ me }: { me: Me }) {
 
 /**
  * Whether each of the player's teams sees their solo matches, team by team (off by default). The
- * value is read from each team; a team the API cannot give is left out.
+ * value is read from each team; a team the API cannot give is left out. One that waits for their
+ * agreement links to it instead, with the way to stop sharing, which takes none.
  */
 async function TeamsPanel({ me, failed }: { me: Me; failed: boolean }) {
   const t = await getTranslations("teams");
   const s = await getTranslations("settings");
-  const teams = await Promise.all(teamsOf(me).map((w) => findTeam(w.slug)));
+  const agreement = await getTranslations("teamAgreement");
+  const waiting = await Promise.all(
+    teamsOf(me)
+      .filter(awaitsAgreement)
+      .map(async (w) => ({ ...w, shared: (await findTeamAgreement(w.slug))?.share_solo === true })),
+  );
+  const teams = await Promise.all(
+    teamsOf(me)
+      .filter((w) => !awaitsAgreement(w))
+      .map((w) => findTeam(w.slug)),
+  );
   const segment =
     "h-7 rounded-sm px-2.5 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground";
   return (
@@ -578,6 +591,44 @@ async function TeamsPanel({ me, failed }: { me: Me; failed: boolean }) {
             {t("share.failed")}
           </p>
         )}
+        {waiting.map((w) => (
+          <div
+            key={w.id}
+            className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3"
+          >
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold break-words">
+                {agreement("waiting", { team: w.name })}
+              </h3>
+              <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
+                {agreement("waitingHint")}
+                {w.shared && <> {t("share.waitingHint")}</>}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {w.shared && (
+                <form action={setShareSolo}>
+                  <input type="hidden" name="slug" value={w.slug} />
+                  <Button
+                    type="submit"
+                    name="share"
+                    value="off"
+                    variant="outline"
+                    aria-label={t("share.stopFor", { team: w.name })}
+                  >
+                    {t("share.stop")}
+                  </Button>
+                </form>
+              )}
+              <Link
+                href={teamEntry(w)}
+                className={cn(buttonVariants({ variant: "outline" }), "w-fit")}
+              >
+                {agreement("read")}
+              </Link>
+            </div>
+          </div>
+        ))}
         {teams.map((team) => {
           const shared = team?.members.find((m) => m.steam_id === me.steam_id)?.share_solo;
           if (!team || shared === null || shared === undefined) return null;

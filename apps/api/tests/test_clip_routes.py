@@ -17,7 +17,7 @@ import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from helpers import add_user
+from helpers import add_user, agree
 
 from untraded_api.app import COOKIE, create_app
 from untraded_api.settings import Settings
@@ -78,12 +78,14 @@ class Team:
                 "WHERE u.steam_id = %s AND r.workspace_id = %s AND r.name = %s",
                 (self.id, steam_id, self.id, role),
             )
+        agree(db, self.id, COACH, PLAYER, VIEWER)
         self.other = self.create("team-two", OUTSIDER)
         self.demo = self.create("demo-team", DEMO)
 
     def create(self, slug: str, owner: int) -> uuid.UUID:
         row = self.db.execute("SELECT create_team('T', %s, %s)", (slug, owner)).fetchone()
         assert row is not None
+        agree(self.db, row[0], owner)
         return uuid.UUID(str(row[0]))
 
     def ready_clip(self, store: LocalClipStore, team: uuid.UUID | None = None) -> uuid.UUID:

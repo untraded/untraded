@@ -16,7 +16,7 @@ import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from helpers import add_user
+from helpers import add_user, agree
 from test_app import STATE, steam_answer
 
 from untraded_api.app import COOKIE, create_app
@@ -87,7 +87,9 @@ def test_anyone_opens_the_demo_read_only(db: psycopg.Connection[Any], tmp_path: 
 
 def test_the_demo_owns_its_team_read_only(db: psycopg.Connection[Any], tmp_path: Path) -> None:
     add_user(db, DEMO)
-    db.execute("SELECT create_team('Demo Esports', 'demo-esports', %s)", (DEMO,))
+    made = db.execute("SELECT create_team('Demo Esports', 'demo-esports', %s)", (DEMO,)).fetchone()
+    assert made is not None
+    agree(db, made[0], DEMO)
     demo_user = db.execute("SELECT id FROM app_user WHERE steam_id = %s", (DEMO,)).fetchone()
     assert demo_user is not None
     team = "/teams/demo-esports"

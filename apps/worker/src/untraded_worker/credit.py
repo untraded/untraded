@@ -60,6 +60,20 @@ CONSENTS_TO_LOBBY = _consents(
 """A SQL condition: `CONSENTS`, by a text that covers the matches other players send."""
 
 
+def agreed_to_team(team: str, steam_id: str) -> str:
+    """A SQL condition: the player is a live user who consents to the analysis (`CONSENTS`) and
+    agreed to share their matches with this team (`team_agreement`, migration 0037). Every rule
+    that counts a team's players asks it. Agreed once, not still: the matches they played with the
+    team before leaving it stay the team's. `team` (a workspace id) and `steam_id` are SQL
+    expressions of the enclosing query (trusted constants, never input)."""
+    return f"""{CONSENTS.format(steam_id=steam_id)}
+      AND EXISTS (
+        SELECT 1 FROM team_agreement agreed_a
+        JOIN app_user agreed_u ON agreed_u.id = agreed_a.user_id
+        WHERE agreed_a.workspace_id = {team} AND agreed_u.steam_id = {steam_id}
+          AND agreed_a.accepted)"""
+
+
 def _sent_alone(match: str) -> str:
     return f"""EXISTS (
         SELECT 1 FROM match_source alone_ms

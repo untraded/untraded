@@ -100,6 +100,9 @@ export type SendError =
    * sender is no longer a member. */
   | "forbidden"
   | "not_enough_roster"
+  /** Fewer than 3 of the roster accepted the team's agreement; or the sender has yet to. */
+  | "roster_not_agreed"
+  | "team_consent_required"
   | "team_not_found";
 
 const REASONS = new Set<string>([
@@ -111,6 +114,8 @@ const REASONS = new Set<string>([
   "disk_full",
   "forbidden",
   "not_enough_roster",
+  "roster_not_agreed",
+  "team_consent_required",
   "team_not_found",
 ]);
 

@@ -21,7 +21,9 @@ the team's roster on the date of the match, on the same side (`not_enough_roster
 The limits are counted per team. What failed takes none of the day's uploads (an expired FACEIT link
 or a broken download for a player, a refused demo for a team), up to three times as many failures
 as uploads (`uploads_left`, migration 0035). More refusals then: `team_not_found` (not a member),
-`forbidden` (no `matches.upload`), `not_enough_roster` (the roster could never pass the rule).
+`forbidden` (no `matches.upload`), `not_enough_roster` (the roster could never pass the rule),
+`roster_not_agreed` (it has 3 players, but fewer than 3 agreed to share their matches with the
+team), `team_consent_required` (the sender has yet to).
 `GET /teams/{slug}/uploads` lists the team's uploads, with who sent each.
 
 An admin (`UNTRADED_ADMIN_STEAM_IDS`) has neither the daily limit nor the one on demos still
@@ -75,7 +77,9 @@ LIMIT_STATUS = {
     "busy": status.HTTP_429_TOO_MANY_REQUESTS,
     "forbidden": status.HTTP_403_FORBIDDEN,
     "not_enough_roster": status.HTTP_409_CONFLICT,
+    "roster_not_agreed": status.HTTP_409_CONFLICT,
     "team_not_found": status.HTTP_404_NOT_FOUND,
+    "team_consent_required": status.HTTP_403_FORBIDDEN,
 }
 RECEIVING = transfers.Places(16, 2)
 """Files being received now: 16 at once, 2 per player (for a team too). Those received, the database
@@ -116,8 +120,8 @@ class UploadList(BaseModel):
     items: list[UploadLine]
     refusal: str | None
     """Why a demo sent now would be refused (`off`, `disk_full`, `consent`, `quota`, `busy`; for
-    a team also `forbidden` and `not_enough_roster`), or null: the site says so before sending
-    hundreds of megabytes the API would not read."""
+    a team also `forbidden`, `not_enough_roster` and `roster_not_agreed`), or null: the site says so
+    before sending hundreds of megabytes the API would not read."""
     left: int | None = None
     """How many demos may still be sent today; null without a daily limit, and for a member who may
     not send for the team."""
@@ -183,11 +187,11 @@ def _left(
 
 
 def _team(conn: psycopg.Connection[Any], slug: str) -> uuid.UUID:
-    """The team of `?team=`, as the upload's refusal (`team_not_found`) when it is not one."""
+    """The team of `?team=`, or the upload's refusal: `team_not_found`, `team_consent_required`."""
     try:
         return team_id(conn, slug)
-    except HTTPException:
-        raise Refused(status.HTTP_404_NOT_FOUND, "team_not_found") from None
+    except HTTPException as error:
+        raise Refused(error.status_code, str(error.detail)) from None
 
 
 def _refusal(

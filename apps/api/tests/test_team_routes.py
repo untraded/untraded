@@ -17,7 +17,7 @@ import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from helpers import add_user
+from helpers import AGREED, add_user
 from psycopg.types.json import Jsonb
 from test_app import STATE, steam_answer
 
@@ -25,6 +25,8 @@ from untraded_api import steam as steam_signin
 from untraded_api.app import COOKIE, create_app
 from untraded_api.deps import token_hash
 from untraded_api.settings import Settings
+from untraded_worker.erase import erase_player
+from untraded_worker.store import LocalStore
 
 URL = os.environ.get("UNTRADED_TEST_DATABASE_URL", "").replace(
     "postgresql+psycopg://", "postgresql://", 1
@@ -109,6 +111,9 @@ def make_team(people: People) -> dict[str, Any]:
         json={"name": " Team  One ", "slug": "Team-One", "owner_steam_id": str(OWNER)},
     )
     assert created.status_code == 201, created.text
+    # The owner an admin named agrees to the team's text first, as anyone.
+    agreed = people.call(OWNER, "POST", "/teams/team-one/agreement", json=AGREED)
+    assert agreed.status_code == 204, agreed.text
     return team_of(people, OWNER)
 
 
@@ -136,7 +141,7 @@ def invite(people: People, team: dict[str, Any], role_name: str, uses: int = 1) 
 
 def join(people: People, steam_id: int, team: dict[str, Any], role_name: str) -> None:
     token = invite(people, team, role_name)
-    accepted = people.call(steam_id, "POST", f"/team-invitations/{token}/accept")
+    accepted = people.call(steam_id, "POST", f"/team-invitations/{token}/accept", json=AGREED)
     assert accepted.status_code == 200, accepted.text
 
 
@@ -265,9 +270,9 @@ def test_a_member_joins_by_link_after_confirming(people: People) -> None:
     stored = people.db.execute("SELECT token_hash, uses FROM team_invitation").fetchone()
     assert stored == (token_hash(token), 0)  # only the hash is kept
 
-    joined = people.call(MEMBER, "POST", f"/team-invitations/{token}/accept")
+    joined = people.call(MEMBER, "POST", f"/team-invitations/{token}/accept", json=AGREED)
     assert joined.json() == {"slug": "team-one"}
-    again = people.call(MEMBER, "POST", f"/team-invitations/{token}/accept")
+    again = people.call(MEMBER, "POST", f"/team-invitations/{token}/accept", json=AGREED)
     assert (again.status_code, again.json()["detail"]) == (409, "already_member")
     me = people.call(MEMBER, "GET", "/me").json()
     assert [(w["slug"], w["role"], w["permissions"]) for w in me["workspaces"]][1] == (
@@ -283,7 +288,7 @@ def test_consent_comes_before_joining(people: People) -> None:
     team = make_team(people)
     people.add(NEWCOMER, consents=False)
     token = invite(people, team, "player")
-    refused = people.call(NEWCOMER, "POST", f"/team-invitations/{token}/accept")
+    refused = people.call(NEWCOMER, "POST", f"/team-invitations/{token}/accept", json=AGREED)
     assert (refused.status_code, refused.json()["detail"]) == (403, "consent_required")
     assert people.client.get(f"/team-invitations/{token}").status_code == 200  # not used up
     people.db.execute(
@@ -291,7 +296,7 @@ def test_consent_comes_before_joining(people: People) -> None:
         "SELECT id, '1', true, false, 'test' FROM app_user WHERE steam_id = %s",
         (NEWCOMER,),
     )
-    refused = people.call(NEWCOMER, "POST", f"/team-invitations/{token}/accept")
+    refused = people.call(NEWCOMER, "POST", f"/team-invitations/{token}/accept", json=AGREED)
     assert refused.json()["detail"] == "consent_required"  # an older text
     agreed = people.call(
         NEWCOMER,
@@ -300,7 +305,10 @@ def test_consent_comes_before_joining(people: People) -> None:
         json={"text_version": "3", "analysis": True, "research_corpus": False},
     )
     assert agreed.status_code == 204
-    assert people.call(NEWCOMER, "POST", f"/team-invitations/{token}/accept").status_code == 200
+    assert (
+        people.call(NEWCOMER, "POST", f"/team-invitations/{token}/accept", json=AGREED).status_code
+        == 200
+    )
 
 
 def test_expired_used_up_and_revoked_links_are_refused(people: People) -> None:
@@ -311,7 +319,10 @@ def test_expired_used_up_and_revoked_links_are_refused(people: People) -> None:
         "UPDATE team_invitation SET expires_at = now() - interval '1 second' WHERE token_hash = %s",
         (token_hash(expired),),
     )
-    assert people.call(MEMBER, "POST", f"/team-invitations/{used}/accept").status_code == 200
+    assert (
+        people.call(MEMBER, "POST", f"/team-invitations/{used}/accept", json=AGREED).status_code
+        == 200
+    )
     listed = people.call(OWNER, "GET", "/teams/team-one/invitations").json()
     revoked_id = next(
         i["id"]
@@ -328,7 +339,7 @@ def test_expired_used_up_and_revoked_links_are_refused(people: People) -> None:
     for token in (expired, used, revoked, "x" * 43):
         preview = people.client.get(f"/team-invitations/{token}")
         assert (preview.status_code, preview.json()["detail"]) == (404, "invitation_invalid")
-        accepted = people.call(NEWCOMER, "POST", f"/team-invitations/{token}/accept")
+        accepted = people.call(NEWCOMER, "POST", f"/team-invitations/{token}/accept", json=AGREED)
         assert (accepted.status_code, accepted.json()["detail"]) == (404, "invitation_invalid")
     assert people.call(OWNER, "GET", "/teams/team-one/invitations").json() == []
 
@@ -342,11 +353,11 @@ def test_the_last_use_of_a_link_goes_to_one_person_only(people: People) -> None:
 
     def accept_second() -> None:
         results["second"] = outcome(
-            second, "SELECT accept_team_invitation(%s, '3')", (token_hash(token),)
+            second, "SELECT accept_team_invitation(%s, '3', '1')", (token_hash(token),)
         )
 
     with as_api(first) as conn:
-        conn.execute("SELECT accept_team_invitation(%s, '3')", (token_hash(token),))
+        conn.execute("SELECT accept_team_invitation(%s, '3', '1')", (token_hash(token),))
         racer = threading.Thread(target=accept_second)
         racer.start()
         time.sleep(0.5)
@@ -524,6 +535,29 @@ def test_the_last_owner_stays_until_they_hand_over(people: People) -> None:
     assert people.call(OWNER, "GET", "/teams/team-one").status_code == 404
 
 
+@pytest.mark.parametrize("path", ["settings", "admin"])
+@pytest.mark.parametrize("state", ["member", "left"])
+def test_an_erasure_revokes_the_links_of_the_players_team(
+    people: People, tmp_path: Path, path: str, state: str
+) -> None:
+    team = make_team(people)
+    join(people, MEMBER, team, "player")
+    token = invite(people, team, "player", uses=5)
+    if state == "left":
+        left = people.call(MEMBER, "DELETE", f"/teams/team-one/members/{people.user_id(MEMBER)}")
+        assert left.status_code == 204
+    assert people.client.get(f"/team-invitations/{token}").status_code == 200
+    asked = (
+        people.call(MEMBER, "POST", "/me/erase", json={"confirm": True})
+        if path == "settings"
+        else people.call(ADMIN, "DELETE", f"/admin/players/{MEMBER}")
+    )
+    assert asked.status_code == 202, asked.text
+    erase_player(people.db, LocalStore(tmp_path), MEMBER)
+    assert people.client.get(f"/team-invitations/{token}").status_code == 404
+    assert people.call(OWNER, "GET", "/teams/team-one/invitations").json() == []
+
+
 def test_an_owner_is_not_erased_before_handing_over(people: People) -> None:
     make_team(people)
     erased = people.call(OWNER, "POST", "/me/erase", json={"confirm": True})
@@ -566,6 +600,7 @@ def test_the_roster_holds_members_only_and_queues_the_access(people: People) -> 
         OWNER, "PUT", f"/teams/team-one/roster/{OTHER}", json={"role": "starter"}
     )
     assert (outsider.status_code, outsider.json()["detail"]) == (409, "not_a_member")
+    people.db.execute("DELETE FROM job")  # those of the two who agreed
     put = people.call(OWNER, "PUT", f"/teams/team-one/roster/{MEMBER}", json={"role": "starter"})
     assert put.status_code == 200
     assert put.json()["roster"] == "starter"
@@ -707,14 +742,25 @@ def test_withdrawing_the_consent_leaves_every_team(people: People) -> None:
     assert people.call(MEMBER, "POST", "/me/consent", json=withdraw).status_code == 204
     assert [m["steam_id"] for m in team_of(people, OWNER)["members"]] == [str(OWNER)]
     assert people.db.execute(
-        "SELECT count(*) FROM roster_member WHERE steam_id = %s AND valid_to IS NULL", (MEMBER,)
-    ).fetchone() == (0,)
+        "SELECT count(*) FROM roster_member WHERE steam_id = %s", (MEMBER,)
+    ).fetchone() == (0,)  # its history included
     assert people.db.execute(
         "SELECT count(*) FROM workspace_player WHERE steam_id = %s", (MEMBER,)
     ).fetchone() == (0,)
     assert people.db.execute("SELECT kind, payload->>'steam_id' FROM job").fetchall() == [
         ("refresh_team_access", str(MEMBER))
     ]
+
+
+def test_removing_a_member_revokes_the_teams_links(people: People) -> None:
+    team = make_team(people)
+    join(people, MEMBER, team, "player")
+    token = invite(people, team, "player")
+    assert people.client.get(f"/team-invitations/{token}").status_code == 200
+    removed = people.call(OWNER, "DELETE", f"/teams/team-one/members/{people.user_id(MEMBER)}")
+    assert removed.status_code == 204
+    assert people.call(OWNER, "GET", "/teams/team-one/invitations").json() == []
+    assert people.client.get(f"/team-invitations/{token}").status_code == 404
 
 
 def test_a_removed_coachs_links_stop_working(people: People) -> None:
@@ -733,7 +779,7 @@ def test_a_removed_coachs_links_stop_working(people: People) -> None:
     removed = people.call(OWNER, "DELETE", f"/teams/team-one/members/{people.user_id(MEMBER)}")
     assert removed.status_code == 204
     assert people.client.get(f"/team-invitations/{token}").status_code == 404
-    again = people.call(MEMBER, "POST", f"/team-invitations/{token}/accept")
+    again = people.call(MEMBER, "POST", f"/team-invitations/{token}/accept", json=AGREED)
     assert (again.status_code, again.json()["detail"]) == (404, "invitation_invalid")
 
 
@@ -801,7 +847,7 @@ def test_team_mode_is_off_by_default_and_refuses_creating_and_joining(
     assert (preview.status_code, preview.json()["detail"]) == (403, "teams_closed")
     unknown = closed.client.get(f"/team-invitations/{'b' * 43}")
     assert (unknown.status_code, unknown.json()["detail"]) == (403, "teams_closed")
-    accepted = closed.call(OTHER, "POST", f"/team-invitations/{token}/accept")
+    accepted = closed.call(OTHER, "POST", f"/team-invitations/{token}/accept", json=AGREED)
     assert (accepted.status_code, accepted.json()["detail"]) == (403, "teams_closed")
     made = closed.call(
         OWNER,
@@ -1248,6 +1294,8 @@ def test_a_roles_name_is_clean_free_and_not_the_owners(people: People) -> None:
         json={"name": "Two", "slug": "team-two", "owner_steam_id": str(OWNER)},
     )
     assert other.status_code == 201, other.text
+    agreed = people.call(OWNER, "POST", "/teams/team-two/agreement", json=AGREED)
+    assert agreed.status_code == 204, agreed.text
     again = people.call(
         OWNER, "POST", "/teams/team-two/roles", json={"name": "x" * 32, "permissions": []}
     )
@@ -1285,7 +1333,9 @@ def test_a_link_stops_working_when_its_role_outgrows_its_creator(people: People)
     grown = change_role(people, OWNER, viewer, permissions=["matches.read", "settings.edit"])
     assert grown.status_code == 200, grown.text
     assert refusal(people.client.get(f"/team-invitations/{token}")) == (404, "invitation_invalid")
-    assert refusal(people.call(OTHER, "POST", f"/team-invitations/{token}/accept")) == (
+    assert refusal(
+        people.call(OTHER, "POST", f"/team-invitations/{token}/accept", json=AGREED)
+    ) == (
         404,
         "invitation_invalid",
     )

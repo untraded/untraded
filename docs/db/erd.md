@@ -42,6 +42,7 @@ Every table and column is shown. Solid lines are foreign keys; dotted lines are 
 | 0039 notification test | `notification_test` (the test message a player sends themselves, and how it went); `ask_notification_test()`, which queues it (`notify_test`) |
 | 0042 match followers | `match_follower` (the other followed players of a match not analysed yet, each with its sealed share code); `hand_over_match()`, which gives the match to one of them when its player leaves |
 | 0040 extension mark | function only: `my_extension_token()` also gives `mark`, a digest of the token's hash that the site hands to the extension to check that both hold the same link |
+| 0037 team agreement | `team_agreement`; `membership.agreed_version` and `membership.active` (set by a trigger); `my_workspaces`, `agreed_players`, `agree_to_team`; every access function counts active memberships only; joining again takes an invitation link made since the departure (ADR 0012) |
 
 ## Tenancy and players
 
@@ -60,6 +61,8 @@ erDiagram
     app_user |o..o| player : "same steam_id"
     app_user |o--o{ invitation : invited
     app_user ||--o{ consent : gives
+    app_user ||--o{ team_agreement : gives
+    workspace ||--o{ team_agreement : "is agreed to"
     app_user ||--o{ auth_session : "signs in with"
     app_user ||--o| extension_token : "links the extension with"
     workspace ||--o{ team_invitation : invites
@@ -99,6 +102,8 @@ erDiagram
         uuid user_id PK, FK
         uuid role_id FK
         timestamptz joined_at
+        text agreed_version "null: a team not agreed to yet"
+        boolean active "personal, or agreed to; set by a trigger"
     }
     workspace_player {
         uuid workspace_id PK, FK
@@ -140,6 +145,15 @@ erDiagram
         timestamptz recorded_at
         text recorded_by
     }
+    team_agreement {
+        bigint id PK "identity"
+        uuid user_id FK "cascade"
+        uuid workspace_id FK "cascade"
+        text text_version
+        boolean accepted "false: left or removed"
+        timestamptz recorded_at
+        text recorded_by
+    }
     auth_session {
         bytea token_hash PK "sha256 of the cookie token"
         uuid user_id FK
@@ -174,6 +188,7 @@ erDiagram
 ```
 
 - `consent` is never updated: a player's consent is their latest row, which the view `consent_current` (`user_id`, `text_version`, `analysis`, `research_corpus`, `recorded_at`) returns.
+- `team_agreement` is never updated either: one row per agreement to a team's text and per departure. The agreement in force is on the membership (`agreed_version`), written with it in one transaction.
 - An invited Steam account becomes a user, with a personal workspace (slug `u-{steam_id}`) and an `owner` role (`*`), at its first sign-in (`open_auth_session`); so does a new account that signs in with a valid team invitation link (each counts against the link's uses).
 - A team (ADR 0012) has no `created_by`, a slug `[a-z0-9-]{3,32}` never of the form `u-<digits>`, one roster, and default roles `owner` (`*`), `coach`, `player`, `viewer`. A member's role belongs to their workspace (`(role_id, workspace_id)` foreign key). Its members are followed players (`workspace_player`, which holds their own `share_solo`); a player is on its roster once at a time (closed rows are the history).
 
@@ -302,7 +317,7 @@ erDiagram
     }
 ```
 
-`match_source.rejected` is a stable code: `not_a_demo`, `corrupt`, `too_large`, `unsupported_mode`, `not_a_player`, `not_enough_roster` (a team's upload: fewer than 3 players of its roster on the date of the match on the same side), `expired` and `download_failed` (a FACEIT link).
+`match_source.rejected` is a stable code: `not_a_demo`, `corrupt`, `too_large`, `unsupported_mode`, `not_a_player`, `not_enough_roster` (a team's upload: fewer than 3 players of its roster on the date of the match on the same side), `roster_not_agreed` (3 did, and fewer than 3 of them agreed to the team), `expired` and `download_failed` (a FACEIT link).
 
 ## Canonical events and the round model
 
@@ -865,12 +880,12 @@ The API runs each transaction as `untraded_api` (no `BYPASSRLS`) with `app.user_
 |---|---|
 | a match one of the user's workspaces sees, where their role grants `matches.read` (`visible_match`, migration 0021) | `match`, `match_player` (never `faceit_elo`, `faceit_elo_at`), `faceit_match_check`, `round`, `kill`, `damage`, `blind`, `grenade`, `economy`, `round_player`, `metric_value`, `metric_table_value`, `team_metric_value`, `workspace_match`, `match_source` |
 | through such a match, or a player followed by one of the user's workspaces (`visible_player`) | `player` |
-| the user's workspaces (`is_member`) | `workspace`, `membership`, `workspace_role`, `workspace_player`, `roster`, `roster_member` |
+| the user's workspaces (`is_member`: a team only once they agreed to it) | `workspace`, `membership`, `workspace_role`, `workspace_player`, `roster`, `roster_member` |
 | the user's own player only (`own_player`), whichever workspace follows them | `play_session`, `play_session_match`, `play_session_metric`, `metric_aggregate`, `advice` (and one of the user's workspaces) |
 | the teams where the user may manage members (`has_permission`) | `team_invitation` (never `token_hash`) |
 | a team the user reads the matches of (`matches.read`), for a match the team itself sees (`review_readable`) | `review_comment`, `review_tag`, `review_playlist_round`; `review_playlist` (the team only) |
 | the teams whose matches the user reads (`matches.read`) | `team_clip`, `team_lineup`, `team_strat`, `team_strat_step`, `team_exec`, `team_exec_task` |
-| the user's own rows | `ingest_source`, `advice_feedback`, `consent`, `notification_test`; `app_user` (and the users they share a workspace with) |
+| the user's own rows | `ingest_source`, `advice_feedback`, `consent`, `notification_test`, `team_agreement`; `app_user` (and the users they share a workspace with) |
 | none (functions only) | `auth_session`, `upload_sender`, `team_clip_sent`, `extension_token`, `upload_faceit`, `faceit_elo`, `demo_request` and `match_follower` (the services only), `signup_count` |
 | no row-level security | `metric_definition`, `metric_current`, `level_reference`, `invitation`, `invitation_request`, `job` |
 
@@ -882,7 +897,7 @@ The API runs each transaction as `untraded_api` (no `BYPASSRLS`) with `app.user_
   - uploads: `my_upload_refusal`, `my_uploads_left` and `team_uploads_left` (0035), `add_my_upload` (a pending `match`, its `match_source` and an `ingest_upload` job), `my_uploads`;
   - the browser extension (0026): `set_my_extension_token`, `my_extension_token` (with the link's `mark` since 0040, never the hash), `drop_my_extension_token`, `extension_token_user`; `begin_my_faceit_link` (an upload being downloaded, with the limits of an upload), `finish_my_faceit_link` (then an `ingest_upload` job), `fail_my_faceit_link`, `my_faceit_link`, `settle_faceit_links`; `my_faceit_imports`, `note_my_faceit_upload`;
   - notifications (0039): `ask_notification_test` (the channel must be on, one test at a time, so many an hour), with the `UT001` refusals of the teams;
-  - teams (0016, ADR 0012), each checking the caller's permission and raising a stable code with SQLSTATE `UT001`: `has_permission`, `my_permissions`, `rename_team`, `delete_team`, `set_member_role`, `remove_member`, `transfer_team_ownership`, `create_team_invitation`, `revoke_team_invitation`, `team_invitation_preview`, `accept_team_invitation`, `set_roster_member`, `remove_roster_member`, `set_my_share_solo`, `queue_my_team_access`, `leave_my_teams` (a withdrawn consent leaves every team; the last owner is refused). `create_team` is for the admin routes only (the services' role). `request_erasure` refuses a team's owner (`owner_must_hand_over`) before closing anything.
+  - teams (0016, ADR 0012), each checking the caller's permission and raising a stable code with SQLSTATE `UT001`: `has_permission`, `my_permissions`, `rename_team`, `delete_team`, `set_member_role`, `remove_member`, `transfer_team_ownership`, `create_team_invitation`, `revoke_team_invitation`, `team_invitation_preview`, `accept_team_invitation`, `set_roster_member`, `remove_roster_member`, `set_my_share_solo`, `queue_my_team_access`, `leave_my_teams` (a withdrawn consent leaves every team and its roster's history; the last owner is refused). A member who has not agreed to the team (0037) is refused by all but `my_workspaces`, `agree_to_team`, leaving (`remove_member` on themself), stopping to share their solo matches (`set_my_share_solo`) and, for the owner, `delete_team`; `agreed_players` lists the players a team's pages may name. `create_team` is for the admin routes only (the services' role). `request_erasure` refuses a team's owner (`owner_must_hand_over`) before closing anything.
   - team review (0019): `add_review_comment`, `edit_review_comment` (its author only), `delete_review_comment` (its author, or `review.manage`), `set_review_tags`, `create_review_playlist`, `update_review_playlist`, `delete_review_playlist`, `add_review_playlist_round`, `remove_review_playlist_round`, `order_review_playlist`; each checks the team sees the match and the limits, with the same `UT001` refusals.
   - a team's own roles (0028): `create_team_role`, `update_team_role`, `delete_team_role`; `roles.manage`, no permission the caller lacks, no role stronger than theirs, never their own nor the owner's, with the same `UT001` refusals.
   - team clips (0022): `team_clip_refusal`, `add_team_clip` (a pending clip, the day's count and an `ingest_clip` job), `delete_team_clip`; `stratbook.edit` and the quotas, with the same `UT001` refusals.
