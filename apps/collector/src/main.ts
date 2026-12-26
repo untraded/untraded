@@ -11,10 +11,10 @@
 //                  code is asked on the terminal (or PLAYER_AUTH_CODE)
 //                  --text-version V [--corpus] records their consent at the same time
 //   consent        records a player's consent: --steam-id, --text-version, --corpus (box 2);
-//                  --withdraw withdraws it (then remove-source stops following them)
+//                  --withdraw withdraws it, pauses their source and leaves their teams
 //   sources        lists the followed players (never their authentication code)
 //   update-source  --share-code to restart the chain there, --auth-code to type a new code
-//   pause-source, resume-source
+//   pause-source, resume-source (refused for a player who withdrew their consent)
 //   remove-source  --yes: stops following the player and deletes their authentication code
 //                  (their matches and their access to the site stay)
 //
@@ -159,7 +159,11 @@ async function main(): Promise<void> {
         analysis: !values.withdraw,
         researchCorpus: !values.withdraw && values.corpus,
       });
-      console.log(values.withdraw ? "consent withdrawn" : "consent recorded");
+      console.log(
+        values.withdraw
+          ? "consent withdrawn: their source is paused, and they are in no team any more"
+          : "consent recorded (a paused source stays paused: resume-source)",
+      );
     } else if (command === "sources") {
       for (const line of formatSources(await store.listSources())) console.log(line);
     } else if (command === "update-source") {

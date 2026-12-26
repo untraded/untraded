@@ -53,6 +53,8 @@ const ERASE_NOTES = {
   failed: "eraseFailed",
 } as const;
 
+const RESUME_NOTES = { consent: "resumeRefused", failed: "resumeFailed" } as const;
+
 const REQUEST_NOTES = {
   name: "requestName",
   exists: "requestExists",
@@ -67,12 +69,18 @@ const REQUEST_NOTES = {
 export default async function AdminPlayers({
   searchParams,
 }: {
-  searchParams: Promise<{ erased?: string; erase?: string; request?: string; demo?: string }>;
+  searchParams: Promise<{
+    erased?: string;
+    erase?: string;
+    resume?: string;
+    request?: string;
+    demo?: string;
+  }>;
 }) {
   const me = await getMe();
   if (!me) redirect("/");
   if (!me.admin) notFound();
-  const { erased, erase, request, demo } = await searchParams;
+  const { erased, erase, resume, request, demo } = await searchParams;
   // The demo's invented accounts are hidden unless asked for: the admin shows them to erase the
   // demo user when rebuilding the demo.
   const showDemo = demo === "1";
@@ -89,7 +97,11 @@ export default async function AdminPlayers({
       ? REQUEST_NOTES[request as keyof typeof REQUEST_NOTES]
       : null;
   const refused =
-    erase && erase in ERASE_NOTES ? ERASE_NOTES[erase as keyof typeof ERASE_NOTES] : null;
+    erase && erase in ERASE_NOTES
+      ? ERASE_NOTES[erase as keyof typeof ERASE_NOTES]
+      : resume && resume in RESUME_NOTES
+        ? RESUME_NOTES[resume as keyof typeof RESUME_NOTES]
+        : null;
   return (
     <>
       <AdminHeader current="players">
@@ -183,6 +195,7 @@ export default async function AdminPlayers({
                     player={player}
                     self={player.steam_id === me.steam_id}
                     showDemo={showDemo}
+                    noted={resume !== undefined}
                   />
                 ))}
               </ul>
@@ -198,10 +211,13 @@ async function PlayerRow({
   player,
   self,
   showDemo,
+  noted,
 }: {
   player: AdminPlayer;
   self: boolean;
   showDemo: boolean;
+  /** The page says that a source could not resume. */
+  noted: boolean;
 }) {
   const t = await getTranslations("admin");
   const locale = (await getLocale()) as Locale;
@@ -279,7 +295,7 @@ async function PlayerRow({
         )}
       </div>
       <div className="flex flex-col items-start gap-2">
-        <Actions player={player} />
+        <Actions player={player} self={self} noted={noted} />
         {self ? (
           <p className="text-xs text-muted-foreground">
             {t("you")} ·{" "}
@@ -305,7 +321,15 @@ async function PlayerRow({
   );
 }
 
-async function Actions({ player }: { player: AdminPlayer }) {
+async function Actions({
+  player,
+  self,
+  noted,
+}: {
+  player: AdminPlayer;
+  self: boolean;
+  noted: boolean;
+}) {
   const t = await getTranslations("admin");
   const { source } = player;
   if (player.state === "invited") {
@@ -319,19 +343,22 @@ async function Actions({ player }: { player: AdminPlayer }) {
     );
   }
   if (!source) return null;
+  // As the API decides: only an admin who never answered resumes without a consent, for themself.
+  const mayResume = player.consent?.analysis ?? self;
   return (
     <form action={changeSource} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="source" value={source.id} />
+      {noted && <input type="hidden" name="noted" value="1" />}
       {source.enabled ? (
         <Button type="submit" variant="outline" size="sm" name="intent" value="pause">
           {t("pause")}
         </Button>
+      ) : mayResume ? (
+        <Button type="submit" variant="outline" size="sm" name="intent" value="resume">
+          {t("resume")}
+        </Button>
       ) : (
-        player.state !== "withdrawn" && (
-          <Button type="submit" variant="outline" size="sm" name="intent" value="resume">
-            {t("resume")}
-          </Button>
-        )
+        <p className="text-xs text-muted-foreground">{t("resumeNeedsConsent")}</p>
       )}
       <ConfirmSubmit
         size="sm"

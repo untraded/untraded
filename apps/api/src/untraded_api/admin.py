@@ -22,7 +22,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 
 from untraded_api.auth import LastError
-from untraded_api.deps import AdminDep, SettingsDep, UserDep, refusals
+from untraded_api.deps import AdminDep, SettingsDep, UserDep, one_at_a_time, refusals
 from untraded_api.settings import FIRST_REAL_STEAM_ID
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -288,7 +288,21 @@ def pause(source_id: uuid.UUID, conn: AdminDep) -> None:
 
 
 @router.post("/sources/{source_id}/resume", status_code=status.HTTP_204_NO_CONTENT)
-def resume(source_id: uuid.UUID, conn: AdminDep) -> None:
+def resume(source_id: uuid.UUID, conn: AdminDep, user: UserDep) -> None:
+    """Follows a paused player again. 409 `no_consent` when they do not consent to the analysis;
+    an admin who never answered may resume their own (the owner of a self-hosted instance, added
+    by the collector's command)."""
+    owner = conn.execute(
+        "SELECT user_id FROM ingest_source WHERE id = %s AND workspace_id IS NULL", (source_id,)
+    ).fetchone()
+    if owner is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such source")
+    one_at_a_time(conn, owner[0])
+    consent = conn.execute(
+        "SELECT analysis FROM consent_current WHERE user_id = %s", owner
+    ).fetchone()
+    if not (consent[0] if consent else owner[0] == user):
+        raise HTTPException(status.HTTP_409_CONFLICT, "no_consent")
     _source(
         conn,
         source_id,

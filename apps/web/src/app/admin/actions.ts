@@ -74,17 +74,26 @@ export async function dismissRequest(formData: FormData): Promise<void> {
 
 const SOURCE = /^[0-9a-f-]{36}$/;
 
-/** Pauses, resumes or removes how the collector follows a player (`intent` in the form). */
+/**
+ * Pauses, resumes or removes how the collector follows a player (`intent` in the form). Says in
+ * the page's address when a source could not be resumed: `resume=consent` (409 `no_consent`: the
+ * player withdrew it meanwhile, say) or `failed`; the next action that works clears it (`noted`).
+ */
 export async function changeSource(formData: FormData): Promise<void> {
   const id = String(formData.get("source"));
   const intent = String(formData.get("intent"));
   if (!SOURCE.test(id)) return;
   if (intent === "pause" || intent === "resume") {
-    await apiSend(`/admin/sources/${id}/${intent}`, "POST");
+    const result = await apiSend(`/admin/sources/${id}/${intent}`, "POST");
+    if (intent === "resume" && !result.ok) {
+      revalidatePath("/admin");
+      redirect(`/admin?resume=${refusalCode(result) === "no_consent" ? "consent" : "failed"}`);
+    }
   } else if (intent === "remove") {
     await apiSend(`/admin/sources/${id}`, "DELETE");
   }
   revalidatePath("/admin");
+  if (formData.get("noted") === "1") redirect("/admin");
 }
 
 const STEAM_ID = /^\d{17}$/;

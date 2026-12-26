@@ -144,13 +144,15 @@ and cannot give their codes before box 1.
 ```bash
 pnpm start add-source --steam-id 7656119... --name p1 --share-code CSGO-... --text-version 3 --corpus
 pnpm start consent --steam-id 7656119... --text-version 3            # box 1 only
-pnpm start consent --steam-id 7656119... --withdraw                  # then remove-source
+pnpm start consent --steam-id 7656119... --withdraw                  # pauses their source, leaves their teams
 ```
 
 Each record is a new row of `consent`, never changed, so the history stays; a player's consent
-is their latest one (`consent_current`). `sources` shows it. The collector does not check it
-when it walks the chain (only before it asks again for a demo): `consent --withdraw` does not stop following the player, so run
-`remove-source` (or `pause-source`) after it. Withdrawing on the site pauses their source.
+is their latest one (`consent_current`). `sources` shows it. A player who withdrew is not followed:
+`consent --withdraw` pauses their source and leaves their teams, as withdrawing on the site does (a
+team's last owner hands it over, or deletes it, first), and `resume-source` and `add-source` are
+refused until they agree again (`consent --text-version`, then `resume-source`). A player who never
+answered is followed: you, on your own instance, for one.
 
 ### Managing the followed players
 
@@ -168,7 +170,8 @@ pnpm start remove-source --steam-id 7656119... --yes
 source's last error, so the next round tries it: that is the fix for a broken chain (412: the
 known code is more than a month old; 403: the player changed their authentication code; `unreadable`: give `--auth-code` again).
 `remove-source` deletes the source and its encrypted code; the player's matches, user and access
-to the site stay. Admins can also pause, resume and remove a source from the site's admin page.
+to the site stay. Admins can also pause, resume and remove a source from the site's admin page;
+there, they can resume only the players who consent, and their own source when they never answered.
 
 | Variable | Role |
 |---|---|

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -219,6 +220,52 @@ def test_a_withdrawal_stops_the_source(db: psycopg.Connection[Any], tmp_path: Pa
         assert me["consent"]["analysis"] is False
         assert me["consent"]["research_corpus"] is False
         assert me["source"]["enabled"] is False
+
+
+def test_an_admin_resumes_only_those_who_consent(
+    db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    def source(steam_id: int) -> str:
+        row = db.execute(
+            "INSERT INTO ingest_source (user_id, kind, enabled) "
+            "SELECT id, 'valve_bot', false FROM app_user WHERE steam_id = %s RETURNING id",
+            (steam_id,),
+        ).fetchone()
+        assert row is not None
+        return f"/admin/sources/{row[0]}/resume"
+
+    def answers(steam_id: int, analysis: bool) -> None:
+        db.execute(
+            "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by, "
+            "recorded_at) SELECT id, '3', %s, false, 'test', clock_timestamp() FROM app_user "
+            "WHERE steam_id = %s",
+            (analysis, steam_id),
+        )
+
+    def enabled() -> list[tuple[int]]:
+        return db.execute(
+            "SELECT u.steam_id FROM ingest_source s JOIN app_user u ON u.id = s.user_id "
+            "WHERE s.enabled ORDER BY 1"
+        ).fetchall()
+
+    with app(tmp_path) as client:
+        add_user(db, PLAYER)
+        client.cookies.set(COOKIE, add_user(db, ADMIN))
+        theirs, own = source(PLAYER), source(ADMIN)
+        # Never answered: the admin decides for themself only.
+        refused = client.post(theirs)
+        assert (refused.status_code, refused.json()["detail"]) == (409, "no_consent")
+        assert client.post(own).status_code == 204
+        assert enabled() == [(ADMIN,)]
+
+        answers(PLAYER, True)
+        assert client.post(theirs).status_code == 204
+        db.execute("UPDATE ingest_source SET enabled = false")
+        for steam_id, url in ((PLAYER, theirs), (ADMIN, own)):
+            answers(steam_id, False)
+            assert client.post(url).status_code == 409
+        assert enabled() == []
+        assert client.post(f"/admin/sources/{uuid.uuid4()}/resume").status_code == 404
 
 
 def test_an_earlier_text_can_be_withdrawn_without_agreeing_to_the_new_one(

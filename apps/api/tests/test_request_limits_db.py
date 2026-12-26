@@ -25,6 +25,7 @@ from test_team_routes import OWNER, URL, People
 from untraded_api import onboarding
 from untraded_api.app import COOKIE, create_app
 from untraded_api.db import Database
+from untraded_api.deps import one_at_a_time
 from untraded_api.settings import Settings
 
 client, db, people = base.client, base.db, base.people
@@ -142,10 +143,10 @@ def test_consents_and_codes_change_one_after_the_other(db: psycopg.Connection[An
         assert user is not None
         with ThreadPoolExecutor(1) as other:
             with app.state.db.transaction(user[0]) as conn:
-                onboarding._one_at_a_time(conn, user[0])
+                one_at_a_time(conn, user[0])
                 with app.state.db.transaction(uuid.uuid4()) as free:
                     free.execute("SET LOCAL lock_timeout = '1s'")
-                    onboarding._one_at_a_time(free, uuid.uuid4())
+                    one_at_a_time(free, uuid.uuid4())
                 conn.execute(
                     "INSERT INTO consent (user_id, text_version, analysis, research_corpus, "
                     "recorded_by) VALUES (%s, '3', false, false, 'site')",
@@ -166,7 +167,7 @@ def test_a_withdrawal_follows_an_agreement_under_way(db: psycopg.Connection[Any]
         assert api.post("/me/consent", json=WITHDRAW).status_code == 204
         with ThreadPoolExecutor(1) as other:
             with app.state.db.transaction(user[0]) as conn:
-                onboarding._one_at_a_time(conn, user[0])
+                one_at_a_time(conn, user[0])
                 conn.execute(
                     "INSERT INTO consent (user_id, text_version, analysis, research_corpus, "
                     "recorded_by) VALUES (%s, '3', true, false, 'site')",

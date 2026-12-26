@@ -31,6 +31,7 @@ from untraded_api.deps import (
     DatabaseDep,
     SettingsDep,
     UserDep,
+    one_at_a_time,
     refusals,
 )
 from untraded_api.secrets_box import encrypt
@@ -119,7 +120,7 @@ class SourceIn(BaseModel):
 def give_consent(body: ConsentIn, conn: ConnDep, user: UserDep, settings: SettingsDep) -> None:
     if body.analysis and body.text_version != settings.consent_version:
         raise HTTPException(status.HTTP_409_CONFLICT, "this is not the current consent text")
-    _one_at_a_time(conn, user)
+    one_at_a_time(conn, user)
     if not body.analysis:
         # Withdrawing leaves every team, before anything is recorded: a team's last owner hands
         # it over first (409 `owner_must_hand_over`).
@@ -158,14 +159,6 @@ def give_consent(body: ConsentIn, conn: ConnDep, user: UserDep, settings: Settin
     if not same:
         # Only consenting players count for a roster or share their matches: their teams follow.
         conn.execute("SELECT queue_my_team_access()")
-
-
-def _one_at_a_time(conn: Connection[Any], user: uuid.UUID) -> None:
-    """A player's consent and their codes change one after the other, until the transaction ends:
-    each reads what the one before left, so that nobody who withdrew is followed."""
-    conn.execute(
-        "SELECT pg_advisory_xact_lock(hashtextextended('consent:' || %s::text, 0))", (user,)
-    )
 
 
 def _consenting(conn: Connection[Any], user: uuid.UUID) -> int:
@@ -223,7 +216,7 @@ def set_source(
                 status.HTTP_503_SERVICE_UNAVAILABLE, "Steam did not answer"
             ) from error
     with db.transaction(user) as conn:
-        _one_at_a_time(conn, user)
+        one_at_a_time(conn, user)
         _consenting(conn, user)  # they may have withdrawn, or erased, while Steam answered
         # ingest_source is out of the API role's reach: its own functions read and write it.
         found = conn.execute("SELECT id FROM my_source()").fetchone()
