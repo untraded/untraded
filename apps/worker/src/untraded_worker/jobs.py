@@ -337,8 +337,8 @@ class ParseJob:
         conn.execute(
             "UPDATE match_source SET match_id = %s WHERE match_id = %s", (known, duplicate)
         )
-        # Its download too: a demo Valve gave late is known by it (`notify.LATE_DEMO`), and its
-        # session's report would never leave.
+        # Its download too: `notify.LATE_DEMO` knows by it, and by the source above, that Valve gave
+        # the demo late, and the session's report leaves.
         conn.execute(
             "UPDATE job SET payload = jsonb_set(payload, '{match_id}', to_jsonb(%s::text)) "
             "WHERE kind = 'download' AND status = 'done' AND payload->>'match_id' = %s",

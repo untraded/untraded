@@ -1039,8 +1039,9 @@ def downloaded(
     db.execute(
         "WITH src AS (INSERT INTO ingest_source (user_id, kind, created_at) "
         "SELECT id, 'valve_bot', now() - %s FROM app_user WHERE steam_id = %s RETURNING id) "
-        "UPDATE match_source SET source_id = src.id FROM src WHERE match_id = %s",
-        (followed, ME, match_id),
+        "UPDATE match_source SET source_id = src.id, received_at = now() - %s FROM src "
+        "WHERE match_id = %s",
+        (followed, ME, found, match_id),
     )
     db.execute("UPDATE match SET created_at = now() - %s WHERE id = %s", (found, match_id))
     db.execute(

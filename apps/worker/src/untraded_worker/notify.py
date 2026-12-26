@@ -290,14 +290,15 @@ EXISTS (
         AND src.created_at < coalesce(m.ended_at, m.played_at)
     JOIN job j ON j.kind = 'download' AND j.payload->>'match_id' = m.id::text
     WHERE sm.session_id = s.id
-      AND m.created_at < coalesce(m.ended_at, m.played_at) + %(recent)s
+      AND ms.received_at < coalesce(m.ended_at, m.played_at) + %(recent)s
       AND j.status = 'done' AND j.finished_at > now() - %(just_given)s
       AND j.finished_at > coalesce(m.ended_at, m.played_at) + %(close)s)
 """
 """A SQL condition: Valve has just given the demo of a match of the session `s`, too late for its
 report to leave on time, though the collector had found the match soon after it was played. Not a
 new player's past matches (played before the collector followed them, even if it followed someone
-they played with), nor the demo of a match analysed again (it is not new)."""
+they played with), nor the demo of a match analysed again (it is not new). By the date of the
+collector's source, not the match's: somebody may have sent the demo later, and the two merged."""
 REPORTABLE = f"""
 (s.ended_at > now() - %(recent)s OR (s.ended_at > now() - %(late)s AND {LATE_DEMO}))
 """
@@ -484,6 +485,12 @@ class NotifyJob:
         retries: list[Retry] = []
         answers: list[tuple[str, Record]] = []
         for channel in due:
+            # Read again: the calls before this one take a while, and the player may have turned
+            # the channel off or unlinked their account, which the site then confirmed.
+            now_player = self._player(conn, steam_id)
+            if now_player is None or channel not in self._channels(now_player):
+                continue
+            player = now_player
             try:
                 with conn.transaction():
                     record = (
@@ -525,9 +532,8 @@ class NotifyJob:
             _queue(conn, steam_id, {}, delay=RECHECK)
 
     def _channels(self, player: Player) -> list[str]:
-        # The app first: if the worker dies before the job ends, both are sent again. A device
-        # shows one notification for a session, whatever the number received; Discord would show
-        # a second message.
+        # The app first: if the worker dies before the job ends, what was sent is sent again. On a
+        # device, the second takes the place of the first; Discord would show two messages.
         found = []
         if player.push and self.vapid is not None:
             found.append("push")
@@ -736,8 +742,13 @@ class NotifyJob:
             if reached in ("sent", "unreachable"):
                 conn.execute(
                     "UPDATE notification_setting SET discord_unreachable = %(shut)s "
-                    "WHERE user_id = %(user)s AND discord_unreachable IS DISTINCT FROM %(shut)s",
-                    {"shut": reached == "unreachable", "user": player.user_id},
+                    "WHERE user_id = %(user)s AND discord_user_id = %(account)s "
+                    "AND discord_unreachable IS DISTINCT FROM %(shut)s",
+                    {
+                        "shut": reached == "unreachable",
+                        "user": player.user_id,
+                        "account": player.discord_user_id,  # not one linked meanwhile
+                    },
                 )
             return reached
 

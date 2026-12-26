@@ -18,7 +18,9 @@ export interface TestLabels {
 export function SendTest({ channel, labels }: { channel: TestChannel; labels: TestLabels }) {
   const router = useRouter();
   const [sending, setSending] = useState(false);
-  const [result, setResult] = useState<TestResult | null>(null);
+  // In the words of the moment it was sent: “not to this device” must not become “sent” because
+  // the devices change on the page.
+  const [answer, setAnswer] = useState<{ result: TestResult; text: string } | null>(null);
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
@@ -29,10 +31,10 @@ export function SendTest({ channel, labels }: { channel: TestChannel; labels: Te
 
   const send = async () => {
     setSending(true);
-    setResult(null);
+    setAnswer(null);
     const found = await sendTest(channel, () => here.current);
     if (!here.current) return;
-    setResult(found);
+    setAnswer({ result: found, text: labels.results[found] });
     setSending(false);
     // The devices' last message, one that is gone, Discord's refusal: the server knows more now.
     // Not when it is out of reach: Next.js would load the whole page again, without the answer. Nor
@@ -57,11 +59,11 @@ export function SendTest({ channel, labels }: { channel: TestChannel; labels: Te
         role="status"
         className={cn(
           "max-w-prose text-[0.8125rem]",
-          result === "sent" ? "text-muted-foreground" : "text-destructive",
-          !result && "sr-only",
+          answer?.result === "sent" ? "text-muted-foreground" : "text-destructive",
+          !answer && "sr-only",
         )}
       >
-        {result && labels.results[result]}
+        {answer?.text}
       </p>
     </div>
   );
