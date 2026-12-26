@@ -168,7 +168,7 @@ def faceit_match(db: psycopg.Connection[Any], *, faceit_id: str | None = FACEIT_
     assert user is not None
     db.execute(
         "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
-        "VALUES (%s, '2', true, false, 'test')",
+        "VALUES (%s, '3', true, false, 'test')",
         (user[0],),
     )
     row = db.execute(
@@ -318,7 +318,7 @@ def test_a_verified_match_queues_the_reports_left_without_a_reference(
     if not consents:
         db.execute(
             "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
-            "SELECT id, '2', false, false, 'test' FROM app_user WHERE steam_id = %s",
+            "SELECT id, '3', false, false, 'test' FROM app_user WHERE steam_id = %s",
             (STEAM,),
         )
     db.execute("TRUNCATE level_reference")
@@ -463,6 +463,100 @@ def test_a_match_faceit_keeps_erring_about_is_put_aside(db: psycopg.Connection[A
     assert stuck is not None
 
 
+def agrees_to(db: psycopg.Connection[Any], version: str) -> None:
+    db.execute(
+        "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
+        "SELECT id, %s, true, false, 'test' FROM app_user",
+        (version,),
+    )
+
+
+@pytest.mark.db
+def test_faceit_is_not_asked_without_a_consent_that_says_so(
+    db: psycopg.Connection[Any],
+) -> None:
+    match_id = faceit_match(db)
+    agrees_to(db, "2")
+    fake = FakeFaceit(stats_of_the_match(), {STEAM: 2100})
+    # Neither their match nor their ELO, and nothing is recorded: the match waits.
+    assert faceit_check.Checker(db, fake).run() == {}  # type: ignore[arg-type]
+    assert fake.calls == []
+    assert db.execute("SELECT count(*) FROM faceit_match_check").fetchone() == (0,)
+    # The turn after they agree to the next text checks it.
+    agrees_to(db, "3")
+    assert faceit_check.Checker(db, fake).run() == {"verified": 1}  # type: ignore[arg-type]
+    assert db.execute("SELECT match_id, verified FROM faceit_match_check").fetchall() == [
+        (match_id, True)
+    ]
+
+
+@pytest.mark.db
+def test_one_sender_whose_consent_says_so_is_enough(db: psycopg.Connection[Any]) -> None:
+    match_id = faceit_match(db)
+    agrees_to(db, "2")
+    other = db.execute(
+        "INSERT INTO app_user (steam_id, display_name) VALUES (%s, 'v') RETURNING id", (STEAM + 1,)
+    ).fetchone()
+    assert other is not None
+    db.execute(
+        "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
+        "VALUES (%s, 'club-1', true, false, 'test')",  # an instance's own text
+        other,
+    )
+    external = str(uuid.uuid4())
+    db.execute(
+        "INSERT INTO match_source (match_id, kind, external_id) VALUES (%s, 'upload', %s)",
+        (match_id, external),
+    )
+    db.execute(
+        "INSERT INTO upload_faceit (external_id, user_id, faceit_id) VALUES (%s, %s, %s)",
+        (external, other[0], FACEIT_ID),
+    )
+    fake = FakeFaceit(stats_of_the_match(), {})
+    done = faceit_check.Checker(db, fake).run()  # type: ignore[arg-type]
+    assert done["verified"] == 1
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    ("consent", "kept"),
+    [
+        (None, False),
+        (("2", True), False),
+        (("3", False), False),
+        (("3", True), True),
+        (("club-1", True), True),  # an instance's own text
+    ],
+    ids=["none", "older-text", "withdrawn", "present-text", "own-text"],
+)
+def test_another_s_match_keeps_no_elo_of_a_user_outside_it_without_their_consent(
+    db: psycopg.Connection[Any], consent: tuple[str, bool] | None, kept: bool
+) -> None:
+    match_id = faceit_match(db)  # sent by the first player
+    other = db.execute(
+        "INSERT INTO app_user (steam_id, display_name) VALUES (%s, 'v') RETURNING id", (STEAM + 1,)
+    ).fetchone()
+    assert other is not None
+    if consent is not None:
+        db.execute(
+            "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
+            "VALUES (%s, %s, %s, false, 'test')",
+            (other[0], *consent),
+        )
+    fake = FakeFaceit(stats_of_the_match(), {STEAM: 2100, STEAM + 1: 2400, STEAM + 2: 1800})
+    done = faceit_check.Checker(db, fake).run()  # type: ignore[arg-type]
+    assert done["verified"] == 1
+    # The match takes it either way, as for the players without an account.
+    elos = db.execute(
+        "SELECT steam_id, faceit_elo FROM match_player WHERE match_id = %s "
+        "AND faceit_elo IS NOT NULL ORDER BY steam_id",
+        (match_id,),
+    ).fetchall()
+    assert elos == [(STEAM, 2100), (STEAM + 1, 2400), (STEAM + 2, 1800)]
+    cached = db.execute("SELECT elo FROM faceit_elo WHERE steam_id = %s", (STEAM + 1,)).fetchall()
+    assert cached == ([(2400,)] if kept else [])
+
+
 @pytest.mark.db
 def test_a_user_gets_their_current_elo(db: psycopg.Connection[Any]) -> None:
     faceit_match(db, faceit_id=None)
@@ -478,7 +572,7 @@ def test_a_user_gets_their_current_elo(db: psycopg.Connection[Any]) -> None:
     db.execute("UPDATE faceit_elo SET read_at = now() - interval '25 hours'")
     db.execute(
         "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
-        "SELECT id, '2', false, false, 'test' FROM app_user"
+        "SELECT id, '3', false, false, 'test' FROM app_user"
     )
     assert faceit_check.Checker(db, fake).run().get("users") is None  # type: ignore[arg-type]
     # The cache forgets what is old.

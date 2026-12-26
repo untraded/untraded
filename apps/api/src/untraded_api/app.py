@@ -13,6 +13,7 @@ routes are the exception (`deps.admin`).
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -48,6 +49,7 @@ from untraded_api.deps import BODY_MAX, COOKIE, refuse_demo_writes
 from untraded_api.faceit_fetch import Downloads
 from untraded_api.settings import Settings
 from untraded_store import discord, discord_user
+from untraded_store.consent import tells_of_faceit
 
 __all__ = ["COOKIE", "create_app"]
 
@@ -56,6 +58,15 @@ def create_app(settings: Settings, *, steam_client: httpx.Client | None = None) 
     db = Database(settings.database_url)
     client = steam_client or httpx.Client()
     downloads = Downloads()
+    if (settings.faceit_links or settings.faceit_api_key) and not tells_of_faceit(
+        settings.consent_version
+    ):
+        logging.getLogger("untraded.api").warning(
+            "UNTRADED_CONSENT_VERSION=%s: this text does not say that FACEIT is asked about the "
+            "players' matches, so importing from it is off, and the matches of those who agree to "
+            "it are not checked with FACEIT (docs/self-hosting.md)",
+            settings.consent_version,
+        )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

@@ -3,11 +3,12 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
+import { ConsentNotice } from "@/components/consent-notice";
 import { Pager } from "@/components/pager";
 import { SessionRow, SessionRowsHeader } from "@/components/session-row";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
-import { getSessions, SESSION_LIST_PAGE } from "@/lib/api";
+import { getMe, getSessions, SESSION_LIST_PAGE } from "@/lib/api";
 import { byWeek, localDate, monday, shortDay } from "@/lib/format";
 import { offsetParam, pageOf } from "@/lib/paging";
 
@@ -22,7 +23,7 @@ export default async function Sessions({
   searchParams: Promise<{ offset?: string }>;
 }) {
   const offset = offsetParam((await searchParams).offset);
-  const list = await getSessions(offset);
+  const [list, me] = await Promise.all([getSessions(offset), getMe()]);
   if (!list) redirect("/");
   const page = pageOf(list.items, offset, SESSION_LIST_PAGE);
   const t = await getTranslations("sessions");
@@ -44,6 +45,7 @@ export default async function Sessions({
         <h1 className="text-2xl font-semibold md:text-[1.75rem]">{t("title")}</h1>
         <p className="mt-0.5 text-sm text-muted-foreground">{t("lead")}</p>
       </header>
+      <ConsentNotice me={me} kept={page.items.length > 0} />
       {page.items.length === 0 && (
         <p className="rounded-lg border border-border bg-card px-3.5 py-3 text-sm text-muted-foreground">
           {page.beyond ? t("noMore") : t("empty")}

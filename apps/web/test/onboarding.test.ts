@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { MatchList, Me, UploadList } from "../src/lib/api";
 import {
+  consentGap,
   hasArrivals,
   onboardingStep,
   readPlay,
@@ -26,6 +27,22 @@ const me: Me = {
   source: { enabled: true, last_success_at: null, last_error: null },
   can_add_source: true,
 };
+
+describe("consentGap", () => {
+  it("tells a text that changed from a consent withdrawn", () => {
+    expect(consentGap({ ...me, consent_version: "2" })).toBe("outdated");
+    const withdrawn = { ...consent, analysis: false };
+    expect(consentGap({ ...me, consent: withdrawn })).toBe("withdrawn");
+    expect(consentGap({ ...me, consent: withdrawn, consent_version: "2" })).toBe("withdrawn");
+  });
+
+  it("says nothing of a consent that stands, never given, or of the demo", () => {
+    expect(consentGap(me)).toBeNull();
+    expect(consentGap({ ...me, source: null })).toBeNull();
+    expect(consentGap({ ...me, consent: null })).toBeNull();
+    expect(consentGap({ ...me, demo: true, consent_version: "2" })).toBeNull();
+  });
+});
 
 describe("onboardingStep", () => {
   it("asks for the consent first: missing, withdrawn, or to an older text", () => {

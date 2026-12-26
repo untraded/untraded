@@ -12,7 +12,9 @@ database keeps the hash. It opens the routes marked so below, and no other: ever
 the session cookie alone. Sending a link takes the token, never the cookie.
 
 Refusals are `{"reason": code}`: `off`, `bad_link`, `already`, `consent`, `quota`, `busy`,
-`disk_full`, `not_found`.
+`disk_full`, `not_found`. `consent` also when the player agreed to a text that does not say FACEIT
+is asked (`untraded_store.consent`): the site then has them read the present one. Where the
+instance's present text does not say it either, importing is `off`: no agreement would do.
 """
 
 # No `from __future__ import annotations`: FastAPI reads the dependencies from the annotations.
@@ -37,13 +39,23 @@ from untraded_api.deps import (
     ConnDep,
     DatabaseDep,
     SettingsDep,
+    UserDep,
     current_user,
     is_demo,
     token_hash,
 )
 from untraded_api.faceit_fetch import SETTLED_WITHIN, Downloads, FetchError, Link, fetch, read_link
 from untraded_api.settings import Settings
-from untraded_api.uploads import LIMIT_STATUS, Refused, bounds, disk_full, limits, outcome
+from untraded_api.uploads import (
+    LIMIT_STATUS,
+    Refused,
+    bounds,
+    disk_full,
+    limits,
+    outcome,
+    told_of_faceit,
+)
+from untraded_store.consent import tells_of_faceit
 
 router = APIRouter(tags=["extension"])
 log = logging.getLogger("untraded.api")
@@ -94,7 +106,11 @@ DownloadsDep = Annotated[Downloads, Depends(downloads)]
 
 
 def enabled(settings: Settings) -> bool:
-    return settings.faceit_links and settings.uploads_dir is not None
+    return (
+        settings.faceit_links
+        and settings.uploads_dir is not None
+        and tells_of_faceit(settings.consent_version)
+    )
 
 
 class Install(BaseModel):
@@ -160,10 +176,14 @@ def extension_state(conn: ConnDep, settings: SettingsDep) -> ExtensionState:
 
 
 @router.post("/extension/token", status_code=status.HTTP_201_CREATED)
-def link_extension(conn: ConnDep, settings: SettingsDep, response: Response) -> TokenOut:
+def link_extension(
+    conn: ConnDep, user: UserDep, settings: SettingsDep, response: Response
+) -> TokenOut:
     """A new token for the extension; the previous one stops working."""
     if not enabled(settings):
         raise Refused(status.HTTP_503_SERVICE_UNAVAILABLE, "off")
+    if not told_of_faceit(conn, user):
+        raise Refused(LIMIT_STATUS["consent"], "consent")
     token = "utx_" + secrets.token_urlsafe(32)
     row = conn.execute("SELECT set_my_extension_token(%s)", (token_hash(token),)).fetchone()
     if row and row[0] is not None:
@@ -185,8 +205,8 @@ def _refusal(
         return "off"
     # Before the disk: whether FACEIT may be asked depends on the consent.
     refusal = limits(conn, settings, user, None)
-    if refusal == "consent":
-        return refusal
+    if refusal == "consent" or not told_of_faceit(conn, user):
+        return "consent"
     if disk_full(settings.uploads_dir, settings):
         return "disk_full"
     if refusal is None and not running.free(user):
@@ -206,8 +226,9 @@ def faceit_matches(
     token or session. A match another player sent leaves the list once it counts for this one
     too: FACEIT confirmed it, and their consent covers it. A best-of-three stays while
     one of its maps is missing, when FACEIT says how many it has; when it does not, it leaves with
-    its first map. FACEIT is asked only about a player who consents and has linked the extension,
-    while links are on, and never for the public demo: `faceit` is `off` otherwise."""
+    its first map. FACEIT is asked only about a player who agreed to a text that says so and has
+    linked the extension, while links are on, and never for the public demo: `faceit` is `off`
+    otherwise."""
     with db.transaction(user) as conn:
         conn.execute("SELECT settle_faceit_links()")
         refusal = _refusal(conn, settings, running, user)
@@ -293,6 +314,8 @@ def _begin(
     db: Database, user: uuid.UUID, settings: Settings, upload: uuid.UUID, link: Link
 ) -> str | None:
     with db.transaction(user) as conn:
+        if not told_of_faceit(conn, user):
+            return "consent"
         row = conn.execute(
             "SELECT begin_my_faceit_link(%s, %s, %s::smallint, %s, %s, %s)",
             (upload, link.faceit_id, link.map, SETTLED_WITHIN, *bounds(conn, settings, user)),
@@ -325,7 +348,9 @@ def _download(
         )
         now = dt.datetime.now(dt.UTC)
         played = None
-        if settings.faceit_api_key:
+        with db.transaction(user) as conn:  # it may have been withdrawn during the download
+            told = told_of_faceit(conn, user)
+        if settings.faceit_api_key and told:
             played = faceit.started_at(client, settings.faceit_api_key, link.faceit_id)
         # Without FACEIT's date: the file's, written when the match ended, rather than today's.
         if played is None and modified is not None and modified <= now:

@@ -174,6 +174,56 @@ def test_the_token(db: psycopg.Connection[Any], settings: Settings, start: Any) 
     assert me.web.get("/extension").json()["linked_at"] is None
 
 
+def agreed_to(db: psycopg.Connection[Any], version: str) -> None:
+    """The only player's agreement, to that version of the text."""
+    db.execute(
+        "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
+        "SELECT id, %s, true, false, 'test' FROM app_user",
+        (version,),
+    )
+
+
+def test_a_consent_that_says_nothing_of_faceit(
+    db: psycopg.Connection[Any], settings: Settings, start: Any, fetch: Fetch
+) -> None:
+    """Linked under an earlier text: `consent`, which every version of the extension knows, until
+    they agree to one that says FACEIT is asked. Their files are still taken."""
+    calls: list[str] = []
+    me = start(dataclasses.replace(settings, faceit_api_key="key"), client=history([1], calls))
+    me.link()
+    agreed_to(db, "2")
+    assert me.web.get("/extension").json()["linked_at"] is not None
+    assert me.ext.get("/faceit/matches").json() == {
+        "faceit": "off",
+        "refusal": "consent",
+        "items": [],
+    }
+    assert refusal(me.ext.post("/faceit/links", json=link(1))) == (409, {"reason": "consent"})
+    assert refusal(me.web.post("/extension/token")) == (409, {"reason": "consent"})
+    assert db.execute("SELECT count(*) FROM match").fetchone() == (0,)
+    assert (calls, fetch.links) == ([], [])
+    assert me.web.get("/uploads").json()["refusal"] is None
+    # The site asks them again; the token they had then works, without linking again.
+    assert me.web.post("/me/consent", json=CONSENT).status_code == 204
+    assert me.ext.get("/faceit/matches").json()["faceit"] == "ok"
+    assert me.ext.post("/faceit/links", json=link(1)).status_code == 202
+
+
+@pytest.mark.parametrize(("version", "on"), [("2", False), ("3", True), ("club-1", True)])
+def test_the_text_of_the_instance(
+    settings: Settings, start: Any, caplog: pytest.LogCaptureFixture, version: str, on: bool
+) -> None:
+    """Where the present text says nothing of FACEIT, importing is off: agreeing again would not
+    help. A text of the instance's own is taken as saying it."""
+    me = start(dataclasses.replace(settings, consent_version=version, faceit_api_key="key"))
+    given = me.web.post("/me/consent", json={**CONSENT, "text_version": version})
+    assert given.status_code == 204
+    assert me.web.get("/extension").json()["enabled"] is on
+    assert me.web.get("/uploads").json()["faceit_checked"] is on
+    assert me.web.post("/extension/token").status_code == (201 if on else 503)
+    assert ("UNTRADED_CONSENT_VERSION=2" in caplog.text) is not on
+
+
 def test_the_token_opens_its_routes_only(settings: Settings, start: Any) -> None:
     me = start(settings)
     token = me.link()
@@ -272,6 +322,21 @@ def test_the_date_is_faceits(
     fetch.modified = dt.datetime(2026, 12, 1, 20, tzinfo=dt.UTC)
     me.settled(me.ext.post("/faceit/links", json=link(1)).json()["upload_id"])
     assert db.execute("SELECT played_at FROM match").fetchone() == (started,)
+
+
+def test_a_consent_withdrawn_during_the_download_stops_the_question_to_faceit(
+    settings: Settings, start: Any, fetch: Fetch
+) -> None:
+    calls: list[str] = []
+    me = start(dataclasses.replace(settings, faceit_api_key="key"), client=history([1], calls))
+    me.link()
+    fetch.gate.clear()
+    upload = me.ext.post("/faceit/links", json=link(1)).json()["upload_id"]
+    withdrawn = {**CONSENT, "analysis": False}
+    assert me.web.post("/me/consent", json=withdrawn).status_code == 204
+    fetch.gate.set()
+    me.settled(upload)
+    assert calls == []
 
 
 @pytest.mark.parametrize(
@@ -512,6 +577,10 @@ def test_the_matches_to_import(
     off = {"faceit": "off", "refusal": "consent", "items": []}
     assert me.web.get("/faceit/matches").json() == off
     assert me.web.post("/me/consent", json=CONSENT).status_code == 204
+    # Agreed to a text that says nothing of FACEIT: it comes back to them, and FACEIT is not asked.
+    agreed_to(db, "2")
+    assert me.web.get("/faceit/matches").json() == off
+    agreed_to(db, "3")
     # Not linked: FACEIT is not told about the player.
     assert me.web.get("/faceit/matches").json() == {**off, "refusal": None}
     assert calls == []

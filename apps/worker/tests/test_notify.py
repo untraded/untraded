@@ -665,6 +665,14 @@ def publish_faceit_band(db: Any) -> None:
     )
 
 
+def agree(db: Any, user: Any, version: str = "3") -> None:
+    db.execute(
+        "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
+        "VALUES (%s, %s, true, false, 'test')",
+        (user, version),
+    )
+
+
 def check_faceit(db: Any, match: uuid.UUID) -> None:
     db.execute(
         "INSERT INTO faceit_match_check (match_id, verified, reason) "
@@ -683,6 +691,7 @@ def test_a_faceit_session_waits_for_the_level_it_is_compared_with(db: Any) -> No
     # minute later, gives it its reference and its priorities.
     user = add_player(db, discord=False)
     add_device(db, user)
+    agree(db, user)
     publish_faceit_band(db)
     session, matches = add_session(db, dt.timedelta(hours=5), mode="faceit", reference="none")
     check_faceit(db, matches[0])  # the other one is not checked yet
@@ -703,6 +712,7 @@ def test_a_faceit_session_waits_for_the_level_it_is_compared_with(db: Any) -> No
 def test_the_wait_for_faceit_is_short(db: Any) -> None:
     user = add_player(db, discord=False)
     add_device(db, user)
+    agree(db, user)
     publish_faceit_band(db)
     add_session(db, dt.timedelta(hours=5), mode="faceit", reference="none")
     push = FakePush()
@@ -722,11 +732,21 @@ def test_the_wait_for_faceit_is_short(db: Any) -> None:
 
 @pytest.mark.db
 @pytest.mark.parametrize(
-    "why", ["no-key", "compared", "premier", "mixed", "all-checked", "no-band-published"]
+    "why",
+    [
+        "no-key",
+        "compared",
+        "premier",
+        "mixed",
+        "all-checked",
+        "no-band-published",
+        "text-without-faceit",
+    ],
 )
 def test_nothing_to_wait_for_from_faceit(db: Any, why: str) -> None:
     user = add_player(db, discord=False)
     add_device(db, user)
+    agree(db, user, "2" if why == "text-without-faceit" else "3")
     if why != "no-band-published":
         publish_faceit_band(db)
     _, matches = add_session(

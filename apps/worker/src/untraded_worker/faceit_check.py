@@ -10,6 +10,9 @@ counts. For each FACEIT match parsed (`ready`) and not checked yet:
 - its FACEIT id comes from the uploads that brought it (`upload_faceit`, with the demo's number in
   a best-of). The file name is not kept, so a match sent before the id was noted (December 2026)
   has none: `no_faceit_id`, checked again if another upload of the same demo brings one;
+- FACEIT is asked only about a match one of whose senders agrees now to a consent text that says
+  so (`untraded_store.consent`). Until then the match waits, not recorded: the turn after they
+  agree checks it;
 - FACEIT is asked who played it (`/matches/{id}`: FACEIT id → Steam ID) and its statistics
   (`/matches/{id}/stats`), then `compare` checks the map, the ten players, each team's final score
   and each player's kills and deaths. A kill or a death counts as the scoreboard may count it (a
@@ -23,11 +26,14 @@ counts. For each FACEIT match parsed (`ready`) and not checked yet:
   agree gets the first `reason` found, and stays its players' match: it only counts for no
   reference.
 
-The users who consent to the analysis and played a FACEIT match in the last 30 days also get
+The users who agreed to such a text and played a FACEIT match in the last 30 days also get
 their current ELO (`faceit_elo`), which places them in a FACEIT band (`my_faceit_elo`): their own,
 for their own comparison, even if they opted out of the references (as their Premier rating is).
- Every answer about a player is kept a day
+Every answer about a player is kept a day
 (`faceit_elo`, by Steam ID) and asked again after: a player of many matches costs one call a day.
+Not the answer about a user who does not agree then to such a text (one kept before goes with
+age): a match another player sent still takes their ELO, as it takes the one of a player without
+an account, and nothing else does.
 
 FACEIT limits each key: the calls go one at a time, at most one a second (`faceit_data.PACE_S`).
 The worker checks when it is idle, `BUDGET_S` at a time; after a 429 it waits what FACEIT asks,
@@ -48,6 +54,7 @@ from typing import Any, Literal
 
 import psycopg
 
+from untraded_store.consent import tells_of_faceit_sql
 from untraded_worker import faceit_data, queue
 from untraded_worker.faceit_data import MapStats, MatchInfo
 
@@ -230,9 +237,9 @@ def queue_leveled(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
     return len(players)
 
 
-PENDING = """
+PENDING = f"""
 SELECT m.id, m.map, m.score_a, m.score_b,
-       (SELECT coalesce(array_agg(DISTINCT f.faceit_id || '/' || f.map), '{}')
+       (SELECT coalesce(array_agg(DISTINCT f.faceit_id || '/' || f.map), '{{}}')
         FROM match_source ms
         JOIN upload_faceit f ON f.kind = ms.kind AND f.external_id = ms.external_id
         WHERE ms.match_id = m.id AND ms.rejected IS NULL)
@@ -248,9 +255,24 @@ WHERE m.mode = 'faceit' AND m.status = 'ready'
       OR (c.reason = 'not_found' AND c.checked_at < now() - %(retry)s
           AND m.created_at > now() - %(until)s)
   )
+  AND (
+      NOT EXISTS (
+          SELECT 1 FROM match_source ms
+          JOIN upload_faceit f ON f.kind = ms.kind AND f.external_id = ms.external_id
+          WHERE ms.match_id = m.id AND ms.rejected IS NULL)
+      OR EXISTS (
+          SELECT 1 FROM match_source ms
+          JOIN upload_faceit f ON f.kind = ms.kind AND f.external_id = ms.external_id
+          JOIN app_user u ON u.id = f.user_id AND u.deleted_at IS NULL
+          JOIN consent_current cc ON cc.user_id = u.id AND cc.analysis
+          WHERE ms.match_id = m.id AND ms.rejected IS NULL
+            AND {tells_of_faceit_sql("cc.text_version")})
+  )
 ORDER BY m.created_at DESC, m.id
 LIMIT %(batch)s
 """
+"""The matches to check, the latest first. One whose FACEIT id only senders whose text does not say
+that FACEIT is asked gave is not among them; one without an id is, and FACEIT is not asked."""
 
 ERASED = (
     "(p.benchmark_opt_out AND NOT EXISTS (SELECT 1 FROM app_user u "
@@ -258,6 +280,14 @@ ERASED = (
 )
 """An erased player, for `player p`: opted out of the references, and no user any more. FACEIT
 is not asked about them, nor their ELO kept. A user who only opted out is not one."""
+
+UNTOLD = f"""EXISTS (
+    SELECT 1 FROM app_user u
+    LEFT JOIN consent_current cc ON cc.user_id = u.id
+    WHERE u.steam_id = p.steam_id AND u.deleted_at IS NULL
+      AND NOT coalesce(cc.analysis AND {tells_of_faceit_sql("cc.text_version")}, false))"""
+"""A user who does not agree now to a text that says FACEIT is asked, for `player p`: their ELO is
+read for a match only, and not added to the cache."""
 
 PLAYERS = f"""
 SELECT mp.steam_id, mp.team, {ERASED},
@@ -276,10 +306,11 @@ GROUP BY mp.steam_id, mp.team, p.steam_id
 """The players of the demo, with what the scoreboard may show; one who played no round (a coach,
 a spectator on a team) is not one of FACEIT's ten."""
 
-USERS = """
+USERS = f"""
 SELECT u.steam_id
 FROM app_user u
 JOIN consent_current cc ON cc.user_id = u.id AND cc.analysis
+  AND {tells_of_faceit_sql("cc.text_version")}
 WHERE u.deleted_at IS NULL AND u.steam_id >= %(first)s
   AND EXISTS (
       SELECT 1 FROM match_player mp JOIN match m ON m.id = mp.match_id
@@ -447,15 +478,15 @@ class Checker:
         self._in_time()
         elo = self.client.elo(steam)
         read_at = self.now()
-        # Kept unless the player was erased meanwhile (opted out, and no user any more): read
-        # once an erasure under way is done.
+        # Kept unless the player was erased meanwhile (opted out, and no user any more), read
+        # once an erasure under way is done, or is a user whose agreement does not say it.
         with self.conn.transaction():
             self.conn.execute("SELECT pg_advisory_xact_lock(%s)", (ELO_LOCK,))
-            erased = self.conn.execute(
-                f"SELECT {ERASED} FROM player p WHERE p.steam_id = %s",
+            left_out = self.conn.execute(
+                f"SELECT {ERASED} OR {UNTOLD} FROM player p WHERE p.steam_id = %s",
                 (steam,),
             ).fetchone()
-            if erased is not None and not erased[0]:
+            if left_out is not None and not left_out[0]:
                 self.conn.execute(
                     """
                     INSERT INTO faceit_elo (steam_id, elo, read_at) VALUES (%s, %s, %s)

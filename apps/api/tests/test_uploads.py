@@ -241,3 +241,27 @@ def test_a_faceit_demo_takes_the_date_of_its_match(
         upload = me.post("/uploads", params=named, content=ZSTD).json()["upload_id"]
     played = db.execute("SELECT played_at FROM match WHERE id = %s", (upload,)).fetchone()
     assert played == (started,)
+
+
+def test_faceit_is_not_asked_without_a_consent_that_says_so(
+    db: psycopg.Connection[Any], settings: Settings
+) -> None:
+    """The demo is taken as before, dated as its sender says; the worker takes FACEIT's date when
+    it checks the match, once they agreed to a text that says so."""
+
+    def never(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"FACEIT was asked: {request.url.path}")
+
+    faceit_id = "1-0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4e"
+    old = dataclasses.replace(settings, faceit_api_key="key", consent_version="2")
+    token = add_user(db, PLAYER)
+    client = httpx.Client(transport=httpx.MockTransport(never))
+    with TestClient(create_app(old, steam_client=client)) as me:
+        me.cookies.set(COOKIE, token)
+        assert me.post("/me/consent", json={**CONSENT, "text_version": "2"}).status_code == 204
+        assert me.get(f"/uploads/faceit/{faceit_id}").json() == {"played_at": None}
+        named = {**PARAMS, "name": f"{faceit_id}-1-1.dem.zst"}
+        sent = me.post("/uploads", params=named, content=ZSTD)
+        assert sent.status_code == 202
+    played = db.execute("SELECT played_at FROM match").fetchone()
+    assert played == (dt.datetime(2026, 10, 24, 18, tzinfo=dt.UTC),)
