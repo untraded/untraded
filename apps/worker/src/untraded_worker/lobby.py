@@ -14,6 +14,9 @@ step with the first, for the matches FACEIT confirmed:
   ones whose reference held it, are computed again without it. A match nobody has any more, its
   sender's account erased, is deleted.
 
+A match Valve served, which the bot found for someone else after a player withdrew their consent
+(`credit.SERVED`), is settled the same way: out of their account, and in it once they agree again.
+
 `Spread` runs when the worker is idle, `BATCH` matches at a time, the latest first. It finds what
 is out of step whatever the cause: a match just confirmed, a player who signed up or consented
 after it was, or agreed to the text that covers it, the matches confirmed before this existed. So a
@@ -35,7 +38,7 @@ from typing import Any
 import psycopg
 
 from untraded_worker import load, queue, sessions
-from untraded_worker.credit import credited
+from untraded_worker.credit import CONSENTS, credited
 
 log = logging.getLogger("untraded.worker")
 
@@ -47,21 +50,44 @@ SELECT q.id FROM (
     SELECT m.id, m.played_at, {credited("mp.match_id", "mp.steam_id")} AS counts,
            EXISTS (SELECT 1 FROM workspace_match wm
                    WHERE wm.workspace_id = w.id AND wm.match_id = m.id
-                     AND wm.reason = 'own') AS held
+                     AND wm.reason = 'own') AS held,
+           true AS may_gain
     FROM faceit_match_check c
     JOIN match m ON m.id = c.match_id AND m.status = 'ready'
     JOIN match_player mp ON mp.match_id = m.id
     JOIN app_user u ON u.steam_id = mp.steam_id AND u.deleted_at IS NULL
     JOIN workspace w ON w.created_by = u.id AND w.kind = 'personal'
     WHERE c.verified
+    UNION ALL
+    SELECT m.id, m.played_at, {credited("mp.match_id", "mp.steam_id")},
+           EXISTS (SELECT 1 FROM workspace_match wm
+                   WHERE wm.workspace_id = w.id AND wm.match_id = m.id
+                     AND wm.reason = 'own'),
+           {CONSENTS.format(steam_id="u.steam_id")}
+    FROM (SELECT DISTINCT user_id FROM consent WHERE NOT analysis) left_once
+    JOIN app_user u ON u.id = left_once.user_id AND u.deleted_at IS NULL
+    JOIN workspace w ON w.created_by = u.id AND w.kind = 'personal'
+    JOIN match_player mp ON mp.steam_id = u.steam_id
+    JOIN match m ON m.id = mp.match_id AND m.status = 'ready'
+    WHERE EXISTS (SELECT 1 FROM match_source ms
+                  WHERE ms.match_id = m.id AND ms.kind = 'valve_bot' AND ms.rejected IS NULL)
 ) q
-WHERE q.counts <> q.held
+WHERE q.counts <> q.held AND (q.held OR q.may_gain)
 GROUP BY q.id, q.played_at
 ORDER BY q.played_at DESC NULLS LAST, q.id
 LIMIT %s
 """
 """The matches FACEIT confirmed that count for a player without being in their list, or the
-reverse."""
+reverse; and those Valve served, for the players who withdrew their consent once (`credit.SERVED`):
+those added to their list before this was the rule leave it, and those found meanwhile come in when
+they agree again."""
+
+CAME_BACK = f"""
+SELECT u.steam_id FROM app_user u
+WHERE u.steam_id = ANY(%s) AND {CONSENTS.format(steam_id="u.steam_id")} AND EXISTS (
+    SELECT 1 FROM consent c WHERE c.user_id = u.id AND NOT c.analysis)
+"""
+"""Of these players, those who withdrew their consent once and agreed again."""
 
 
 def _holders(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> set[int]:
@@ -78,8 +104,10 @@ def _holders(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> set[int]:
 
 def settle(conn: psycopg.Connection[Any], match_ids: Sequence[uuid.UUID]) -> int:
     """Locks the matches in a stable order, then recomputes who sees each (`load.refresh_access`)
-    and, for those FACEIT confirmed, the sessions of the players who gain or lose one; returns how
-    many still exist. Runs in the caller's transaction."""
+    and, for those FACEIT confirmed or Valve served, the sessions of the players who gain or lose
+    one; returns how many still exist. A served match gives sessions here only to a player who
+    withdrew their consent and agreed again (`credit.SERVED`): a new player's are computed when
+    they are followed (the collector's `joinKnownMatches`). Runs in the caller's transaction."""
     locked = conn.execute(
         "SELECT id FROM match WHERE id = ANY(%s) ORDER BY id FOR UPDATE", (list(match_ids),)
     ).fetchall()
@@ -90,18 +118,30 @@ def settle(conn: psycopg.Connection[Any], match_ids: Sequence[uuid.UUID]) -> int
             (list(match_ids),),
         ).fetchall()
     }
+    served = {
+        row[0]
+        for row in conn.execute(
+            "SELECT match_id FROM match_source WHERE kind = 'valve_bot' AND rejected IS NULL "
+            "AND match_id = ANY(%s)",
+            (list(match_ids),),
+        ).fetchall()
+    }
     gained: dict[int, list[str]] = {}
     lost: list[tuple[int, uuid.UUID]] = []
     unheld: list[str] = []
     for (match_id,) in locked:
-        before = _holders(conn, match_id) if match_id in confirmed else set()
+        watched = match_id in confirmed or match_id in served
+        before = _holders(conn, match_id) if watched else set()
         load.refresh_access(conn, match_id)
-        if match_id not in confirmed:
+        if not watched:
             continue
         now = _holders(conn, match_id)
-        for steam_id in sorted(now - before):
-            gained.setdefault(steam_id, []).append(str(match_id))
         lost += [(steam_id, match_id) for steam_id in sorted(before - now)]
+        new = now - before
+        if new and match_id not in confirmed:
+            new = {int(row[0]) for row in conn.execute(CAME_BACK, (sorted(new),)).fetchall()}
+        for steam_id in sorted(new):
+            gained.setdefault(steam_id, []).append(str(match_id))
         if before and not now:
             unheld.append(str(match_id))
     if lost:
@@ -124,4 +164,4 @@ class Spread:
             if not found:
                 return
             settle(conn, found)
-        log.info("%d confirmed FACEIT match(es) settled for their players", len(found))
+        log.info("%d match(es) settled for their players", len(found))

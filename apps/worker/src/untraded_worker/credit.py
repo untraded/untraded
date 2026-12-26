@@ -5,7 +5,8 @@ anyone can edit a demo before sending it: adding a Steam ID must not put a match
 account. So a match counts for a player when:
 
 - it came from a source that vouches for everyone in it: a demo Valve served to the collector
-  (`valve_bot`), or the demo account's own import (an `upload` with a `demo:` id, which only
+  (`valve_bot`), unless this player had withdrawn their consent when it was found (`SERVED`), or
+  the demo account's own import (an `upload` with a `demo:` id, which only
   `untraded-worker import-demo` writes: a sent demo's id is a UUID the API draws);
 - or that player sent it themselves (whatever else it names, they answer for it);
 - or FACEIT confirmed it (`faceit_check`: the map, the ten players, the score, each one's kills and
@@ -106,15 +107,32 @@ of it without them sending it.
   query, instead of looking for a copy of each (no index holds the FACEIT id)."""
 
 
+SERVED = """credit_ms.kind = 'valve_bot' AND NOT EXISTS (
+    SELECT 1 FROM app_user served_u
+    JOIN consent served_w ON served_w.user_id = served_u.id
+      AND NOT served_w.analysis AND served_w.recorded_at <= credit_ms.received_at
+    WHERE served_u.steam_id = {steam_id} AND served_u.deleted_at IS NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM consent served_a
+          WHERE served_a.user_id = served_u.id AND served_a.analysis
+            AND (served_a.recorded_at, served_a.id) > (served_w.recorded_at, served_w.id)))"""
+"""A SQL condition on the source `credit_ms` (`steam_id`): Valve served the match, and this player
+had not withdrawn their consent when the bot found it. The bot may find their match for another
+player it follows: it is not added to theirs. Those found before the withdrawal count, even when
+their demo comes later, as the rest of their data stays; and all of them do once they agree again.
+A second withdrawal in a row changes nothing: the first one's date holds. As for the collector, a
+player who never answered withdrew nothing: a self-hosted instance's owner, for one."""
+
+
 def vouched(match: str, steam_id: str) -> str:
-    """A SQL condition: the match counts for the player by its source: Valve served it, or they
-    sent it."""
+    """A SQL condition: the match counts for the player by its source: Valve served it
+    (`SERVED`), or they sent it."""
     return f"""EXISTS (
         SELECT 1 FROM match_source credit_ms
         LEFT JOIN ingest_source credit_s ON credit_s.id = credit_ms.source_id
         LEFT JOIN app_user credit_u ON credit_u.id = credit_s.user_id
         WHERE credit_ms.match_id = {match} AND credit_ms.rejected IS NULL
-          AND (credit_ms.kind = 'valve_bot'
+          AND (({SERVED.format(steam_id=steam_id)})
                OR (credit_ms.kind = 'upload' AND starts_with(credit_ms.external_id, 'demo:'))
                OR credit_u.steam_id = {steam_id}))"""
 

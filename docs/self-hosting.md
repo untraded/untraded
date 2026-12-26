@@ -904,6 +904,10 @@ a player's latest consent names that version: a published image does not have it
 text that says it under a new version: each player gets these matches once they agree to it. Players
 who agreed to `1` or `2` need nothing.
 
+If a player withdrew their consent on your instance, the Valve matches found since then for other
+players leave their account by themselves in the minutes after the update, when the worker is idle:
+their list, and the reports that hold them, with their votes. A match nobody else has is deleted.
+
 The replays carry the swings, read from the `swing` table: after a new model, run `swings
 --force` first, then `replays --force`.
 
