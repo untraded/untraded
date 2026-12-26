@@ -36,8 +36,10 @@ export interface ReplayPlayer {
 
 export interface ReplayKill {
   tick: number;
+  /** Null for the bomb, the map, and a bot. */
   attacker: string | null;
-  victim: string;
+  /** Null for a bot nobody controlled, whose place is then unknown too. */
+  victim: string | null;
   assister: string | null;
   weapon: string;
   headshot: boolean;
@@ -47,9 +49,9 @@ export interface ReplayKill {
   attacker_x: number | null;
   attacker_y: number | null;
   attacker_z: number | null;
-  victim_x: number;
-  victim_y: number;
-  victim_z: number;
+  victim_x: number | null;
+  victim_y: number | null;
+  victim_z: number | null;
 }
 
 export type GrenadeType = "flash" | "he" | "smoke" | "molotov" | "incendiary" | "decoy";
@@ -378,6 +380,15 @@ export function startTick(
 }
 
 /**
+ * Whether a kill of the round is the death of a bot. Either the victim has no id, or the player
+ * had already died in the round: nobody comes back within a round, so they had taken over a bot of
+ * their team, and it is the bot that dies (`docs/canonical-tables.md`, `victim_bot`).
+ */
+function isBotDeath<K extends Pick<ReplayKill, "victim">>(kills: readonly K[], kill: K): boolean {
+  return kill.victim === null || kills.find((k) => k.victim === kill.victim) !== kill;
+}
+
+/**
  * The kill at a moment to review, if it is one: the highlighted player's kill or death within a
  * second of `moment`. Null otherwise: the moment is something else (a flash on a teammate, a
  * position), and a nearby kill of others would read as the wrong proof.
@@ -387,17 +398,24 @@ export function momentKill(
   moment: number,
   focus: string | null,
 ): ReplayKill | null {
+  if (focus === null) return null;
   const near = replay.kills
     .filter((kill) => Math.abs(kill.tick - moment) <= replay.tickrate)
     .sort((a, b) => Math.abs(a.tick - moment) - Math.abs(b.tick - moment));
-  return near.find((kill) => kill.victim === focus || kill.attacker === focus) ?? null;
+  return (
+    near.find((kill) =>
+      // The death of a bot they had taken over is not theirs, even by its own hand.
+      kill.victim === focus ? !isBotDeath(replay.kills, kill) : kill.attacker === focus,
+    ) ?? null
+  );
 }
 
 /** How a kill reads: the player killed someone, was killed by someone, died of the bomb or the
- * map (no attacker), or by their own hand (their grenade, a fall). */
+ * map (no attacker), of something the replay does not tell (no cause), or by their own hand (their
+ * grenade, a fall). */
 export type KillStory =
   | { kind: "kills" | "killed" }
-  | { kind: "dies"; cause: "bomb" | "world" }
+  | { kind: "dies"; cause: "bomb" | "world" | null }
   | { kind: "suicide"; grenade: boolean };
 
 export function killStory(
@@ -408,10 +426,31 @@ export function killStory(
     return { kind: "suicide", grenade: /grenade|inferno|molotov/.test(kill.weapon) };
   }
   const bomb = weaponKind(kill.weapon) === "c4";
-  if (kill.attacker === null || kill.weapon === "world" || bomb) {
+  if (bomb || kill.weapon === "world") {
     return { kind: "dies", cause: bomb ? "bomb" : "world" };
   }
-  return { kind: kill.attacker === focus ? "kills" : "killed" };
+  // A gun or a knife needs a hand: with no attacker, a bot's. A grenade or a fire does not say
+  // whose it was.
+  if (kill.attacker === null && !isHeld(kill.weapon)) return { kind: "dies", cause: null };
+  return { kind: kill.attacker !== null && kill.attacker === focus ? "kills" : "killed" };
+}
+
+/** Who a kill of the round names, in words. A player without an id is a bot, never the map; the
+ * killer is null when the replay does not tell who or what killed: only the death is said. */
+export function killNames<K extends Pick<ReplayKill, "attacker" | "victim" | "weapon">>(
+  kills: readonly K[],
+  kill: K,
+  name: (steamid: string) => string,
+  labels: { bot: string; world: string },
+): { attacker: string | null; victim: string } {
+  const victim = kill.victim === null || isBotDeath(kills, kill) ? labels.bot : name(kill.victim);
+  if (kill.attacker !== null) {
+    // By their own hand: the same one twice, a bot taken over included.
+    return { attacker: kill.attacker === kill.victim ? victim : name(kill.attacker), victim };
+  }
+  const story = killStory(kill, null);
+  if (story.kind !== "dies") return { attacker: labels.bot, victim };
+  return { attacker: story.cause === null ? null : labels.world, victim };
 }
 
 /** The weapons the viewer names in the player's language; the guns keep their own name. */
@@ -474,6 +513,17 @@ const KILL_WEAPONS: Record<string, string> = {
   taser: "Zeus x27",
 };
 
+/** A gun's name from its internal one, with its silencer off (`usp_silencer_off`) or on. */
+function gunName(weapon: string): string | null {
+  const gun = weapon.replace(/_silencer_off$/, "_silencer");
+  return Object.hasOwn(KILL_WEAPONS, gun) ? (KILL_WEAPONS[gun] ?? null) : null;
+}
+
+/** Whether a kill's weapon is a gun or a knife, one we know: nothing is said of the others. */
+function isHeld(weapon: string): boolean {
+  return gunName(weapon) !== null || weaponKind(weapon) === "knife";
+}
+
 /** A weapon as the viewer writes it, in hand or of a kill; `null` for none, or for the map's own
  * kills (a fall). */
 export function weaponName(
@@ -482,5 +532,5 @@ export function weaponName(
 ): string | null {
   if (!name || name === "world") return null;
   const kind = weaponKind(name);
-  return kind ? labels[kind] : (KILL_WEAPONS[name] ?? name);
+  return kind ? labels[kind] : (gunName(name) ?? name);
 }

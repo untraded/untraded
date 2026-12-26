@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from "vitest";
+import english from "../messages/en.json";
+import french from "../messages/fr.json";
 import {
   angleBetween,
   between,
@@ -10,6 +12,7 @@ import {
   focusLast,
   frameOf,
   hasLevels,
+  killNames,
   killStory,
   levelAt,
   levelOf,
@@ -140,6 +143,8 @@ describe("replay", () => {
     ]);
     expect(names("C4 Explosive", "planted_c4")).toEqual(["C4", "C4"]);
     expect(names("AK-47", "ak47", "new_gun")).toEqual(["AK-47", "AK-47", "new_gun"]);
+    // The silencer taken off is the same gun.
+    expect(names("m4a1_silencer_off", "usp_silencer_off")).toEqual(["M4A1-S", "USP-S"]);
     expect(names(null, "", "world")).toEqual([null, null, null]);
   });
 
@@ -183,6 +188,92 @@ describe("momentKill", () => {
   it("is null when the player is not in a kill within a second of the moment", () => {
     expect(momentKill(replay, 7000, "nobody")).toBeNull();
     expect(momentKill(replay, 5000, "me")).toBeNull();
+  });
+
+  it("is never the kill of a bot when no player is highlighted", () => {
+    const bots = { tickrate: 64, kills: [{ tick: 1000, attacker: "a", victim: null } as never] };
+    expect(momentKill(bots, 1000, null)).toBeNull();
+    expect(momentKill(bots, 1000, "a")).toMatchObject({ tick: 1000, victim: null });
+  });
+
+  it("is not the death of a bot the player had taken over", () => {
+    const twice = { tickrate: 64, kills: [kill(1000, "a", "me"), kill(3000, "b", "me")] };
+    expect(momentKill(twice, 1000, "me")).toMatchObject({ tick: 1000 });
+    expect(momentKill(twice, 3000, "me")).toBeNull();
+    expect(momentKill(twice, 3000, "b")).toMatchObject({ tick: 3000 });
+    // Nor when that bot dies by its own hand.
+    const fall = { tickrate: 64, kills: [kill(1000, "a", "me"), kill(3000, "me", "me")] };
+    expect(momentKill(fall, 3000, "me")).toBeNull();
+    expect(momentKill({ ...fall, kills: [kill(3000, "me", "me")] }, 3000, "me")).not.toBeNull();
+  });
+});
+
+describe("killNames", () => {
+  type Named = Parameters<typeof killNames>[1];
+  const said = (kills: Named[], { viewer } = french) =>
+    kills.map((kill) => {
+      const { attacker, victim } = killNames(kills, kill, (id) => `P${id}`, viewer);
+      return [attacker, victim];
+    });
+
+  it("says a bot for a victim without an id, not the map", () => {
+    // From the public fixture `faceit-bots`, round 21.
+    const kills = [
+      { tick: 143278, attacker: "1", victim: "8", weapon: "ak47" },
+      { tick: 143291, attacker: "3", victim: null, weapon: "ak47" },
+      { tick: 144913, attacker: "3", victim: "9", weapon: "ak47" },
+    ];
+    expect(said(kills)).toEqual([
+      ["P1", "P8"],
+      ["P3", "un bot"],
+      ["P3", "P9"],
+    ]);
+    expect(said(kills, english)[1]).toEqual(["P3", "a bot"]);
+  });
+
+  it("says a bot for a killer without an id, with a gun or a knife", () => {
+    for (const weapon of ["ak47", "usp_silencer_off", "taser", "knife_t"]) {
+      expect(said([{ attacker: null, victim: "1", weapon }])).toEqual([["un bot", "P1"]]);
+      expect(killStory({ attacker: null, victim: "1", weapon }, "1")).toEqual({ kind: "killed" });
+      expect(killStory({ attacker: null, victim: "1", weapon }, null)).toEqual({ kind: "killed" });
+    }
+    expect(said([{ attacker: null, victim: null, weapon: "ak47" }])).toEqual([
+      ["un bot", "un bot"],
+    ]);
+  });
+
+  it("names no killer for a grenade or a fire without one, nor for a weapon it does not know", () => {
+    for (const weapon of ["hegrenade", "inferno", "new_thing"]) {
+      expect(said([{ attacker: null, victim: "1", weapon }])).toEqual([[null, "P1"]]);
+      expect(killStory({ attacker: null, victim: "1", weapon }, "1")).toEqual({
+        kind: "dies",
+        cause: null,
+      });
+    }
+  });
+
+  it("says a bot for a player's second death in the round: they had taken it over", () => {
+    // From the public fixture `faceit-bots`, round 23: 8 dies, kills with the bot, the bot dies.
+    const kills = [
+      { attacker: "1", victim: "8", weapon: "awp" },
+      { attacker: "8", victim: "5", weapon: "awp" },
+      { attacker: "2", victim: "8", weapon: "ak47" },
+    ];
+    expect(said(kills)).toEqual([
+      ["P1", "P8"],
+      ["P8", "P5"],
+      ["P2", "un bot"],
+    ]);
+    const fall = { attacker: "8", victim: "8", weapon: "world" };
+    expect(said([...kills.slice(0, 2), fall])[2]).toEqual(["un bot", "un bot"]);
+  });
+
+  it("still says the map for the bomb and a fall", () => {
+    for (const weapon of ["planted_c4", "world"]) {
+      expect(said([{ attacker: null, victim: "1", weapon }])).toEqual([["le décor", "P1"]]);
+      expect(said([{ attacker: null, victim: "1", weapon }], english)).toEqual([["the map", "P1"]]);
+    }
+    expect(said([{ attacker: "1", victim: "1", weapon: "world" }])).toEqual([["P1", "P1"]]);
   });
 });
 

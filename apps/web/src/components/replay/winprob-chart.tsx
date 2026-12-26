@@ -5,7 +5,7 @@
 import { ExternalLink } from "lucide-react";
 import { memo, type PointerEvent, useMemo, useState } from "react";
 import { cn } from "@/lib/cn";
-import type { Replay, ReplayWinProb } from "@/lib/replay";
+import { killNames, type Replay, type ReplayWinProb } from "@/lib/replay";
 import {
   chanceAt,
   curve,
@@ -25,6 +25,10 @@ export interface WinProbLabels {
   moments: string;
   /** `{attacker}` and `{victim}`. */
   kill: string;
+  /** `{victim}`, when the replay does not tell the killer. */
+  dies: string;
+  /** A player without an id. */
+  bot: string;
   /** `{player}`. */
   plant: string;
   defuse: string;
@@ -78,10 +82,13 @@ function describe(
     const kill =
       replay.kills.find((k) => k.tick === event.tick && k.victim === victim?.player) ??
       replay.kills.find((k) => k.tick === event.tick);
-    what = fill(labels.kill, {
-      attacker: kill?.attacker ? name(kill.attacker) : "?",
-      victim: kill ? name(kill.victim) : "?",
-    });
+    const names = kill
+      ? killNames(replay.kills, kill, name, { bot: labels.bot, world: "?" })
+      : { attacker: "?", victim: "?" };
+    what =
+      names.attacker === null
+        ? fill(labels.dies, { victim: names.victim })
+        : fill(labels.kill, { attacker: names.attacker, victim: names.victim });
   }
   const gain = fill(labels.forSide, { points: points(Math.abs(event.ct)), side: event.gainer });
   const time = roundTime(event.tick);

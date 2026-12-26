@@ -23,6 +23,7 @@ import {
   clock,
   clockText,
   hasLevels,
+  killNames,
   killStory,
   type Level,
   levelAt,
@@ -31,6 +32,7 @@ import {
   playbackStep,
   RADAR_MAPS,
   type Replay,
+  type ReplayKill,
   radarSrc,
   readReplay,
   replayPath,
@@ -70,6 +72,9 @@ export interface ViewerLabels {
   noKills: string;
   headshot: string;
   world: string;
+  /** A player without an id; `{victim}` dies, when the replay does not tell of what. */
+  bot: string;
+  dies: string;
   weapons: Record<WeaponKind, string>;
   /** Over the question the moment is to be watched with. */
   watch: string;
@@ -95,6 +100,7 @@ export interface ViewerLabels {
   momentSuicide: string;
   /** `{attacker}`, `{victim}` and `{time}` are replaced by the viewer. */
   markKill: string;
+  markDies: string;
   winprob: WinProbLabels;
   /** Said instead of the curve for a round the model does not cover. */
   noWinprob: string;
@@ -143,29 +149,33 @@ const shareOf = (replay: Replay, t: number) =>
 const TimelineMarks = memo(function TimelineMarks({
   replay,
   focusTick,
-  name,
+  names,
   roundTime,
   labels,
 }: {
   replay: Replay;
   focusTick: number | null;
-  name: (steamid: string | null) => string;
+  names: (kill: ReplayKill) => ReturnType<typeof killNames>;
   roundTime: (tick: number) => string;
   labels: ViewerLabels;
 }) {
   const marks = useMemo(() => {
     const sides = new Map(replay.players.map((p) => [p.steamid, p.side]));
     return {
-      kills: replay.kills.map((kill) => ({
-        key: `${kill.tick}-${kill.victim}`,
-        title: fill(labels.markKill, {
-          attacker: name(kill.attacker),
-          victim: name(kill.victim),
-          time: roundTime(kill.tick),
-        }),
-        ct: sides.get(kill.attacker ?? "") === "CT",
-        left: shareOf(replay, kill.tick),
-      })),
+      kills: replay.kills.map((kill, index) => {
+        const { attacker, victim } = names(kill);
+        const time = roundTime(kill.tick);
+        return {
+          // Its place in the round: two bots without an id may die on the same tick.
+          key: index,
+          title:
+            attacker === null
+              ? fill(labels.markDies, { victim, time })
+              : fill(labels.markKill, { attacker, victim, time }),
+          ct: sides.get(kill.attacker ?? "") === "CT",
+          left: shareOf(replay, kill.tick),
+        };
+      }),
       plants: replay.bomb.events
         .filter((event) => event.type === "planted")
         .map((event) => ({
@@ -174,7 +184,7 @@ const TimelineMarks = memo(function TimelineMarks({
           left: shareOf(replay, event.tick),
         })),
     };
-  }, [replay, name, roundTime, labels]);
+  }, [replay, names, roundTime, labels]);
   return (
     <>
       {marks.kills.map((kill) => (
@@ -490,10 +500,10 @@ export function ReplayViewer({
     (t: number) => (replay ? clockText(clock(replay, t).seconds) : ""),
     [replay],
   );
-  const name = useCallback(
-    (steamid: string | null) =>
-      steamid === null ? labels.world : (byId.get(steamid)?.name ?? "?"),
-    [byId, labels.world],
+  const name = useCallback((steamid: string) => byId.get(steamid)?.name ?? "?", [byId]);
+  const names = useCallback(
+    (kill: ReplayKill) => killNames(replay?.kills ?? [kill], kill, name, labels),
+    [replay, name, labels],
   );
   // The event of the moment to review: from the link, else 5 s after the opening (reports open
   // 5 s before, unless the demo starts later). Only within the round.
@@ -543,11 +553,13 @@ export function ReplayViewer({
   const weapon = (index: number | null) =>
     weaponName(index === null ? null : replay?.weapons[index], labels.weapons) ?? "–";
   /** A kill in words: who killed whom with what, or how the player died. */
-  const killText = (kill: NonNullable<typeof focusKill>) => {
+  const killText = (kill: ReplayKill) => {
     const story = killStory(kill, focus);
+    const { attacker, victim } = names(kill);
+    if (attacker === null) return fill(labels.dies, { victim });
     const values = {
-      attacker: name(kill.attacker),
-      victim: name(kill.victim),
+      attacker,
+      victim,
       weapon: weaponName(kill.weapon, labels.weapons) ?? "–",
     };
     if (story.kind === "dies")
@@ -748,7 +760,7 @@ export function ReplayViewer({
                   <TimelineMarks
                     replay={replay}
                     focusTick={focusTick}
-                    name={name}
+                    names={names}
                     roundTime={roundTime}
                     labels={labels}
                   />
@@ -842,30 +854,44 @@ export function ReplayViewer({
                 {killed.length > 0 ? (
                   <ol>
                     {killed.map((kill) => {
+                      const { attacker, victim } = names(kill);
+                      // A bot without an id has no side in the replay: no side's colour.
+                      const bot = kill.attacker === null && attacker !== labels.world;
                       const how = [
                         weaponName(kill.weapon, labels.weapons),
                         kill.headshot ? labels.headshot : null,
                       ].filter(Boolean);
                       return (
                         <li
-                          key={`${kill.tick}-${kill.victim}`}
+                          key={replay.kills.indexOf(kill)}
                           className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-2 px-3 py-1 text-[0.8125rem]"
                         >
                           <time className="font-mono text-xs text-muted-foreground">
                             {roundTime(kill.tick)}
                           </time>
                           <span>
-                            <span className={cn("font-semibold", sideClass(kill.attacker))}>
-                              {name(kill.attacker)}
-                            </span>{" "}
-                            {how.length > 0 && (
-                              <span className="text-xs text-muted-foreground">
-                                {how.join(", ")}{" "}
-                              </span>
+                            {attacker !== null && (
+                              <>
+                                <span
+                                  className={cn("font-semibold", !bot && sideClass(kill.attacker))}
+                                >
+                                  {attacker}
+                                </span>{" "}
+                                {how.length > 0 && (
+                                  <span className="text-xs text-muted-foreground">
+                                    {how.join(", ")}{" "}
+                                  </span>
+                                )}
+                                <span aria-hidden="true">→</span>{" "}
+                              </>
                             )}
-                            <span aria-hidden="true">→</span>{" "}
-                            <span className={cn("font-semibold", sideClass(kill.victim))}>
-                              {name(kill.victim)}
+                            <span
+                              className={cn(
+                                "font-semibold",
+                                kill.victim !== null && sideClass(kill.victim),
+                              )}
+                            >
+                              {attacker === null ? fill(labels.dies, { victim }) : victim}
                             </span>
                           </span>
                         </li>
