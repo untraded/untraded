@@ -2,23 +2,39 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 "use client";
 
-import { Check, Copy, ExternalLink, Eye, EyeOff } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type SubmitEvent, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ConfirmSubmit } from "@/components/confirm-submit";
+import { CopyField } from "@/components/extension/copy-field";
+import { ImportWays, type ImportWaysLabels } from "@/components/extension/import-ways";
+import { SendLink, type SendLinkLabels } from "@/components/extension/send-link";
+import { useBrowser } from "@/components/extension/use-browser";
+import { useExtension } from "@/components/extension/use-extension";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PUBLIC_API_PATH } from "@/lib/api-path";
 import { cn } from "@/lib/cn";
-import { extensionMessage, type LinkError, linkError, readToken } from "@/lib/extension";
+import {
+  extensionMessage,
+  type Install,
+  isExtensionSite,
+  isMissing,
+  type LinkError,
+  linkError,
+  linksByHand,
+  readToken,
+  reloadsOnReturn,
+  SHOP_NAMES,
+  setUp,
+} from "@/lib/extension";
+import { SEND_FILES } from "@/lib/upload";
 
-/** When the page asks whether the extension is there: its script may start after the page. */
-const HELLO_MS = [0, 300, 1000, 2000];
-/** Past this, no answer means no extension in this browser. */
-const ABSENT_MS = 2500;
 /** How long the extension has to say it took the token. */
 const LINKED_MS = 3000;
+/** How long the extension has to answer a player who comes back from installing it. */
+const BACK_MS = 1000;
 
 export interface ExtensionLabels {
   browser: string;
@@ -27,15 +43,22 @@ export interface ExtensionLabels {
   /** With `{version}`. */
   foundVersion: string;
   absent: string;
-  noInstall: string;
+  absentUsed: string;
+  /** On a site the extension was not told of. */
+  absentSite: string;
+  byHand: string;
+  byHandLead: string;
   reload: string;
-  installFirefox: string;
-  installChrome: string;
+  /** With `{browser}`. */
+  installFor: string;
+  /** The same, for a browser that is not this one. */
+  installOther: string;
   newTab: string;
   account: string;
   off: string;
   notLinked: string;
   justLinked: string;
+  codeWaiting: string;
   link: string;
   getCode: string;
   relink: string;
@@ -52,14 +75,19 @@ export interface ExtensionLabels {
   unlinked: string;
   seeMatches: string;
   otherBrowser: string;
+  codeFold: string;
+  codeFoldHint: string;
   codeHint: string;
   address: string;
   code: string;
   copyAddress: string;
   copyCode: string;
   copied: string;
+  copyByHand: string;
   showCode: string;
   hideCode: string;
+  ways: ImportWaysLabels;
+  computer: SendLinkLabels;
   errors: Record<LinkError, string>;
 }
 
@@ -88,76 +116,152 @@ async function call(method: "POST" | "DELETE"): Promise<Answer> {
   }
 }
 
+/** Whether the extension used the link at least once; `false` when the server does not say. */
+async function wasLinkUsed(): Promise<boolean> {
+  try {
+    const response = await fetch(`${PUBLIC_API_PATH}/extension`, { cache: "no-store" });
+    if (!response.ok) return false;
+    const state = (await response.json()) as { last_used_at?: unknown };
+    return typeof state.last_used_at === "string";
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Linking the FACEIT extension to the account: whether it is in this browser (it answers the
- * page's `untraded:hello`), then the account's link. Linking asks the API for a new token and
- * hands it to the extension through this window, to this origin only, and only when the extension
- * is there. The token lives in this component's state alone: leaving the page loses it, and no
- * live region reads it out.
+ * Bringing one's FACEIT matches in, from the browser the page is in. With the extension there (it
+ * answers the page's `untraded:hello`), linking it to the account. Without it: installing it where
+ * this browser has a link for it, or else what works right now, and nothing to install that does
+ * not exist. A code to link by hand is folded: it installs nothing. But on a site the extension was
+ * not told of, that is the way: the page cannot see it before, so it is said openly.
+ *
+ * Linking asks the API for a new token and hands it to the extension through this window, to this
+ * origin only, and only when the extension is there. The token lives in this component's state
+ * alone: leaving the page loses it, and no live region reads it out.
  */
 export function ExtensionLink({
   enabled,
   linked: wasLinked,
+  used: wasUsed,
   status: before,
   install,
+  uploadsOff,
+  intro,
+  privacy,
+  skeleton,
+  alone,
   labels,
 }: {
   enabled: boolean;
   linked: boolean;
+  /** The linked extension asked for something at least once: it is installed somewhere. */
+  used: boolean;
   /** Linked since when and last used, already worded. */
   status: string;
-  install: { firefox: string | null; chrome: string | null };
+  install: Install;
+  /** This server takes no demo files. */
+  uploadsOff: boolean;
+  /** What the extension does, for whom may have it here. */
+  intro: ReactNode;
+  /** What linking makes the server do. */
+  privacy: string;
+  /** Until the browser is known. */
+  skeleton: ReactNode;
+  /** Nothing else to lose on the page: it may reload by itself. */
+  alone: boolean;
   labels: ExtensionLabels;
 }) {
   const router = useRouter();
-  const [found, setFound] = useState<"checking" | "absent" | { version: string | null }>(
-    "checking",
-  );
+  const browser = useBrowser();
+  const { found, present } = useExtension();
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   /** The code to copy: an error later leaves it, as it still works. */
   const [code, setCode] = useState<{ token: string; by: By } | null>(null);
   /** What linking or unlinking here changed since the page was rendered. */
   const [changed, setChanged] = useState<boolean | null>(null);
   const linked = changed ?? wasLinked;
-  const status = changed === null ? before : changed ? labels.justLinked : labels.notLinked;
+  /** The extension used the link since the page was rendered. */
+  const [seen, setSeen] = useState(false);
+  const used = seen || (changed === null && wasUsed);
+  const status =
+    changed === null
+      ? before
+      : !changed
+        ? labels.notLinked
+        : seen || code?.by === "extension"
+          ? labels.justLinked
+          : labels.codeWaiting;
   /** Counts the outcomes, so that a confirmation starts closed again after each. */
   const [turn, setTurn] = useState(0);
-  /** Read after a wait, when the extension may have been found meanwhile. */
-  const present = useRef(false);
-  const onLinked = useRef<(() => void) | null>(null);
   const message = useRef<HTMLParagraphElement>(null);
+  /** When the player left for the shop by an install button. */
+  const leftAt = useRef<number | null>(null);
   const working = phase.kind === "working";
   const here = typeof found === "object";
+  const way = browser && setUp(browser, install);
+  const missing = isMissing(found, way);
+  // The server does not know the browser, and renders nothing that depends on this.
+  const knownSite = browser !== null && isExtensionSite(window.location.origin);
+  const byHand = missing && linksByHand(way, knownSite);
+  const onComputer = way?.kind === "computer" && !here;
 
+  // Back from the shop: see `reloadsOnReturn`. A code shown or a call under way drops the wait.
+  const busy = code !== null || working;
   useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      const said = extensionMessage(event, { origin: window.location.origin, window });
-      if (said?.type === "untraded:extension") {
-        present.current = true;
-        // The same answer again changes nothing.
-        setFound((f) =>
-          typeof f === "object" && f.version === said.version ? f : { version: said.version },
-        );
-      }
-      if (said?.type === "untraded:linked") onLinked.current?.();
+    let timer = 0;
+    const onBack = () => {
+      if (document.hidden || leftAt.current === null) return;
+      const now = Date.now();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const facts = {
+          leftAt: leftAt.current,
+          now,
+          answered: present.current,
+          busy,
+          alone: alone && knownSite,
+        };
+        if (document.hidden || !reloadsOnReturn(facts)) return;
+        leftAt.current = null;
+        window.location.reload();
+      }, BACK_MS);
     };
-    const hello = () => window.postMessage({ type: "untraded:hello" }, window.location.origin);
-    // Back from installing it in another tab.
-    const onShow = () => {
-      if (!document.hidden) hello();
-    };
-    window.addEventListener("message", onMessage);
-    document.addEventListener("visibilitychange", onShow);
-    const timers = HELLO_MS.map((ms) => window.setTimeout(hello, ms));
-    timers.push(
-      window.setTimeout(() => setFound((f) => (f === "checking" ? "absent" : f)), ABSENT_MS),
-    );
+    document.addEventListener("visibilitychange", onBack);
+    window.addEventListener("focus", onBack);
     return () => {
-      window.removeEventListener("message", onMessage);
-      document.removeEventListener("visibilitychange", onShow);
-      for (const timer of timers) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onBack);
+      window.removeEventListener("focus", onBack);
+      window.clearTimeout(timer);
     };
-  }, []);
+  }, [busy, alone, knownSite, present]);
+
+  // A code is used in the extension, away from this page: on coming back, ask whether it was. The
+  // code is then of no use any more. Not when the extension took the link itself: the code shown
+  // is for another browser.
+  const waits = enabled && linked && !used && !working && code?.by !== "extension";
+  useEffect(() => {
+    if (!waits) return;
+    let asking = false;
+    let over = false;
+    const onBack = async () => {
+      if (document.hidden || asking) return;
+      asking = true;
+      const usedNow = await wasLinkUsed();
+      asking = false;
+      if (over || !usedNow) return;
+      setSeen(true);
+      setCode(null);
+      setPhase({ kind: "linked", by: "extension" });
+      router.refresh();
+    };
+    document.addEventListener("visibilitychange", onBack);
+    window.addEventListener("focus", onBack);
+    return () => {
+      over = true;
+      document.removeEventListener("visibilitychange", onBack);
+      window.removeEventListener("focus", onBack);
+    };
+  }, [waits, router]);
 
   // The page streams in, so the browser looked for `#extension` before this panel was there.
   useEffect(() => {
@@ -171,11 +275,15 @@ export function ExtensionLink({
     return new Promise((resolve) => {
       const end = (taken: boolean) => {
         window.clearTimeout(timer);
-        onLinked.current = null;
+        window.removeEventListener("message", onMessage);
         resolve(taken);
       };
+      const onMessage = (event: MessageEvent) => {
+        const said = extensionMessage(event, { origin: window.location.origin, window });
+        if (said?.type === "untraded:linked") end(true);
+      };
       const timer = window.setTimeout(() => end(false), LINKED_MS);
-      onLinked.current = () => end(true);
+      window.addEventListener("message", onMessage);
       window.postMessage({ type: "untraded:link", token }, window.location.origin);
     });
   }
@@ -201,6 +309,7 @@ export function ExtensionLink({
     if (!token) return settle({ kind: "error", error: "unknown" });
     const by = !present.current ? "code" : (await hand(token)) ? "extension" : "silent";
     setCode({ token, by });
+    setSeen(false);
     setChanged(true);
     settle({ kind: "linked", by }, by === "extension");
   }
@@ -211,6 +320,7 @@ export function ExtensionLink({
     const answer = await call("DELETE");
     if ("error" in answer) return settle({ kind: "error", error: answer.error });
     setCode(null);
+    setSeen(false);
     setChanged(false);
     settle({ kind: "unlinked" }, true);
   }
@@ -231,95 +341,170 @@ export function ExtensionLink({
             ? outcome[phase.by]
             : null;
   const bad = phase.kind === "error" || (phase.kind === "linked" && phase.by === "silent");
-  const shops = [
-    { href: install.firefox, label: labels.installFirefox },
-    { href: install.chrome, label: labels.installChrome },
-  ].flatMap(({ href, label }) => (href ? [{ href, label }] : []));
+  const relink = (label: string) => (
+    <form key={`link-${turn}`} onSubmit={confirmed(link)}>
+      <ConfirmSubmit
+        label={label}
+        question={labels.relinkAsk}
+        confirm={labels.relinkYes}
+        cancel={labels.cancel}
+      />
+    </form>
+  );
+  const getCode = linked ? (
+    relink(labels.getCode)
+  ) : (
+    <Button type="button" variant="outline" disabled={working} onClick={() => void link()}>
+      {labels.getCode}
+    </Button>
+  );
   const row =
-    "flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3";
+    "flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3 first:border-t-0";
 
   return (
     <>
-      {enabled && (
-        <div className={row}>
-          <div className="min-w-0 flex-1 basis-64">
-            <h3 className="text-sm font-semibold">{labels.browser}</h3>
-            <p aria-live="polite" className="text-[0.8125rem] text-muted-foreground">
-              {found === "checking"
-                ? labels.checking
-                : found === "absent"
-                  ? shops.length > 0
-                    ? labels.absent
-                    : labels.noInstall
-                  : found.version
+      {!enabled ? (
+        intro
+      ) : !browser ? (
+        skeleton
+      ) : onComputer ? (
+        <div className="px-3.5 py-3">
+          <SendLink labels={labels.computer} />
+        </div>
+      ) : missing && way?.kind === "elsewhere" ? (
+        <ImportWays
+          browser={browser.name}
+          shops={way.shops}
+          used={used}
+          uploadHref={uploadsOff ? null : SEND_FILES}
+          labels={labels.ways}
+        />
+      ) : (
+        <>
+          {intro}
+          <div className={row}>
+            <div className="min-w-0 flex-1 basis-64">
+              <h3 className="text-sm font-semibold">{labels.browser}</h3>
+              <p aria-live="polite" className="text-[0.8125rem] text-muted-foreground">
+                {here
+                  ? found.version
                     ? labels.foundVersion.replace("{version}", found.version)
-                    : labels.found}
-            </p>
-          </div>
-          {found === "absent" && (
-            <div className="flex flex-wrap gap-2">
-              {shops.map((shop) => (
+                    : labels.found
+                  : missing
+                    ? used
+                      ? labels.absentUsed
+                      : byHand
+                        ? labels.absentSite
+                        : labels.absent
+                    : labels.checking}
+              </p>
+            </div>
+            {missing && way?.kind === "install" && (
+              <div className="flex flex-wrap items-center gap-2">
                 <a
-                  key={shop.label}
-                  href={shop.href}
+                  href={install[way.shop] ?? undefined}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={cn(buttonVariants({ variant: linked ? "outline" : "default" }))}
+                  onClick={() => {
+                    leftAt.current = Date.now();
+                  }}
+                  className={buttonVariants({ variant: used ? "outline" : "default" })}
                 >
-                  {shop.label}
+                  {labels.installFor.replace("{browser}", browser.name ?? SHOP_NAMES[way.shop])}
                   <ExternalLink data-icon="inline-end" aria-hidden="true" />
-                  <span className="sr-only">{labels.newTab}</span>
+                  <span className="sr-only"> {labels.newTab}</span>
                 </a>
-              ))}
-              {/* Not while a code is shown: reloading would lose it. */}
-              {!code && (
-                <Button type="button" variant="outline" onClick={() => window.location.reload()}>
-                  {labels.reload}
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
+                {/* Not while a code is shown: reloading would lose it. Nor where it would not show
+                    the extension either. */}
+                {!code && knownSite && (
+                  <Button type="button" variant="outline" onClick={() => window.location.reload()}>
+                    {labels.reload}
+                  </Button>
+                )}
+                {way.other && (
+                  <a
+                    href={install[way.other] ?? undefined}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="basis-full text-[0.8125rem] text-link underline underline-offset-3 hover:decoration-2"
+                  >
+                    {labels.installOther.replaceAll("{browser}", SHOP_NAMES[way.other])}
+                    <span className="sr-only"> {labels.newTab}</span>
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        </>
       )}
-      <div className={row}>
-        <div className="min-w-0 flex-1 basis-64">
-          <h3 className="text-sm font-semibold">{labels.account}</h3>
-          <p className="text-[0.8125rem] text-muted-foreground">{status}</p>
-          {!enabled && <p className="text-[0.8125rem] text-muted-foreground">{labels.off}</p>}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {enabled &&
-            (linked ? (
-              <form key={`link-${turn}`} onSubmit={confirmed(link)}>
+      {(linked || here || !enabled) && (
+        <div className={row}>
+          <div className="min-w-0 flex-1 basis-64">
+            <h3 className="text-sm font-semibold">{labels.account}</h3>
+            <p className="text-[0.8125rem] text-muted-foreground">{status}</p>
+            {!enabled && <p className="text-[0.8125rem] text-muted-foreground">{labels.off}</p>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {enabled && linked && (here || used) && !code && (
+              <Link href="/upload#faceit" className={buttonVariants({ variant: "outline" })}>
+                {labels.seeMatches}
+              </Link>
+            )}
+            {enabled &&
+              here &&
+              (linked ? (
+                relink(labels.relink)
+              ) : (
+                <Button type="button" disabled={working} onClick={() => void link()}>
+                  {labels.link}
+                </Button>
+              ))}
+            {linked && (
+              <form key={`unlink-${turn}`} onSubmit={confirmed(unlink)}>
                 <ConfirmSubmit
-                  label={here ? labels.relink : labels.getCode}
-                  question={labels.relinkAsk}
-                  confirm={labels.relinkYes}
+                  label={labels.unlink}
+                  question={labels.unlinkAsk}
+                  confirm={labels.unlinkYes}
                   cancel={labels.cancel}
                 />
               </form>
-            ) : (
-              <Button
-                type="button"
-                variant={here ? "default" : "outline"}
-                disabled={working}
-                onClick={() => void link()}
-              >
-                {here ? labels.link : labels.getCode}
-              </Button>
-            ))}
-          {linked && (
-            <form key={`unlink-${turn}`} onSubmit={confirmed(unlink)}>
-              <ConfirmSubmit
-                label={labels.unlink}
-                question={labels.unlinkAsk}
-                confirm={labels.unlinkYes}
-                cancel={labels.cancel}
-              />
-            </form>
-          )}
+            )}
+          </div>
         </div>
-      </div>
+      )}
+      {enabled && byHand && !code && (
+        <section className="flex flex-col items-start gap-2.5 border-t border-line-soft px-3.5 py-3">
+          <h3 className="text-sm font-semibold">{labels.byHand}</h3>
+          <p className="max-w-prose text-[0.8125rem] text-muted-foreground">{labels.byHandLead}</p>
+          {way?.kind === "elsewhere" && (
+            <p className="max-w-prose text-[0.8125rem] text-muted-foreground">{privacy}</p>
+          )}
+          <div className="w-full max-w-md">
+            <CopyField
+              label={labels.address}
+              value={window.location.origin}
+              copy={labels.copyAddress}
+              copied={labels.copied}
+              byHand={labels.copyByHand}
+            />
+          </div>
+          {getCode}
+        </section>
+      )}
+      {enabled && missing && !byHand && !onComputer && (
+        <details className="border-t border-line-soft">
+          <summary className="cursor-pointer px-3.5 py-2.5 text-[0.8125rem] font-medium hover:bg-muted">
+            {labels.codeFold}
+          </summary>
+          <div className="flex flex-col items-start gap-2.5 px-3.5 pt-1 pb-3">
+            <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
+              {labels.codeFoldHint}
+            </p>
+            <p className="max-w-prose text-[0.8125rem] text-muted-foreground">{privacy}</p>
+            {getCode}
+          </div>
+        </details>
+      )}
       {/* Always there, so that a change in it is read out; the token stays outside it. */}
       <div className={cn(said && "px-3.5 pb-3")}>
         <p
@@ -362,6 +547,7 @@ export function ExtensionLink({
                 value={window.location.origin}
                 copy={labels.copyAddress}
                 copied={labels.copied}
+                byHand={labels.copyByHand}
               />
               <CopyField
                 label={labels.code}
@@ -369,6 +555,7 @@ export function ExtensionLink({
                 value={code.token}
                 copy={labels.copyCode}
                 copied={labels.copied}
+                byHand={labels.copyByHand}
                 secret={{ show: labels.showCode, hide: labels.hideCode }}
               />
             </div>
@@ -376,85 +563,5 @@ export function ExtensionLink({
         </div>
       )}
     </>
-  );
-}
-
-/** A value to copy into the extension, selected whole when the browser gives no clipboard. A
- * `secret` one stays hidden until asked for (a stream, a shared screen); copying works either way. */
-function CopyField({
-  label,
-  value,
-  copy,
-  copied,
-  secret,
-}: {
-  label: string;
-  value: string;
-  copy: string;
-  copied: string;
-  secret?: { show: string; hide: string };
-}) {
-  const id = useId();
-  const input = useRef<HTMLInputElement>(null);
-  const [done, setDone] = useState(false);
-  const [hidden, setHidden] = useState(secret !== undefined);
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-[0.8125rem] font-medium">
-        {label}
-      </label>
-      <div className="flex items-center gap-2">
-        <input
-          ref={input}
-          id={id}
-          readOnly
-          value={hidden ? "•".repeat(24) : value}
-          autoComplete="off"
-          spellCheck={false}
-          translate="no"
-          onFocus={(event) => event.currentTarget.select()}
-          onCopy={(event) => {
-            // The value itself, whatever shows.
-            event.preventDefault();
-            event.clipboardData.setData("text/plain", value);
-          }}
-          className="h-9 min-w-0 flex-1 rounded-md border border-input bg-card px-2.5 font-mono text-[0.8125rem]"
-        />
-        {secret && (
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            aria-label={hidden ? secret.show : secret.hide}
-            title={hidden ? secret.show : secret.hide}
-            onClick={() => setHidden(!hidden)}
-          >
-            {hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
-          </Button>
-        )}
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          aria-label={copy}
-          title={copy}
-          onClick={() => {
-            const select = () => {
-              // Shown first: the dots are of no use to copy.
-              flushSync(() => setHidden(false));
-              input.current?.select();
-            };
-            // No clipboard outside a secure context (a server on plain http).
-            if (!navigator.clipboard) return select();
-            navigator.clipboard.writeText(value).then(() => setDone(true), select);
-          }}
-        >
-          {done ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-        </Button>
-        <span aria-live="polite" className="sr-only">
-          {done ? copied : ""}
-        </span>
-      </div>
-    </div>
   );
 }

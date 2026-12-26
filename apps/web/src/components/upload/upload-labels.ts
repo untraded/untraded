@@ -69,7 +69,7 @@ export async function uploadLabels(max: string, team: boolean): Promise<UploadLa
     received: plural("received"),
     refused: plural("refused"),
     unsent: plural("unsent"),
-    follow: q("follow"),
+    follow: team ? own("follow") : q("follow"),
     again: q("again"),
     leave: q("leave"),
     errors: {

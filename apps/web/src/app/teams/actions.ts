@@ -3,8 +3,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { apiSend, findTeam, getMe, refusalCode, refusedField } from "@/lib/api";
+import { GO_COOKIE } from "@/lib/go";
 import { joinPath, teamHref, validToken } from "@/lib/teams";
 
 // The team's writes, as `docs/contrat-api-equipes.md` (HQ) names them. Every input is checked
@@ -219,6 +221,8 @@ export async function acceptInvitation(formData: FormData): Promise<void> {
           : "failed";
     redirect(`${here}?error=${error}`);
   }
+  // They came for the team: the next sign-in no longer leads to the FACEIT steps (`lib/go.ts`).
+  (await cookies()).delete(GO_COOKIE);
   revalidatePath("/", "layout");
   const slug = (result.data as { slug?: unknown } | null)?.slug;
   redirect(typeof slug === "string" && SLUG.test(slug) ? teamHref(slug) : "/");

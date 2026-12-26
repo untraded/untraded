@@ -192,9 +192,17 @@ describe("a session without a priority", () => {
   it("does not mistake a missing reference for a quiet session", async () => {
     const text = await panel(report({ reference: NO_REFERENCE, follow_up: [followed] }));
     expect(text).toContain("Your priorities come with your reference");
-    expect(text).toContain("2 matches (it takes 5) and 44 rounds (it takes 100)");
+    expect(text).toContain("it takes at least 5, and 100 rounds");
+    expect(text).toContain("You have 2 for now (44 rounds)");
     expect(text).not.toContain("beyond chance");
     expect(text).not.toContain('href="#follow-up"');
+  });
+
+  it("tells a first session that the matches before it are missing, not its own", async () => {
+    const reference = { ...NO_REFERENCE, matches: 0, rounds: 0 };
+    const text = await panel(report({ reference }));
+    expect(text).toContain("You have 0 for now (0 rounds)");
+    expect(text).toContain("matches will count for your sessions of the days after");
   });
 });
 

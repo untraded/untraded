@@ -17,6 +17,7 @@ import { Panel } from "@/components/ui/panel";
 import { findExtension, findUploads, getMe, type Me } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { agreedToAnother } from "@/lib/consent";
+import { faceitWay, SHOP_NAMES, safeInstall, shopsOf } from "@/lib/extension";
 import { onboardingStep, readPlay } from "@/lib/onboarding";
 import { operator } from "@/lib/site";
 import { findArrivals } from "@/lib/start";
@@ -118,12 +119,29 @@ async function PlayStep({ me }: { me: Me }) {
     findExtension(),
     findUploads(),
   ]);
-  const byFile = uploads?.refusal === "off" ? "chooseFaceitNone" : "chooseFaceitFile";
+  // Asked of a player who has nothing yet: a link the extension never used changes nothing.
+  const fresh = extension && { ...extension, linked_at: null };
+  const way = faceitWay(fresh, uploads?.refusal === "off");
+  const [shop] = extension ? shopsOf(safeInstall(extension.install)) : [];
+  const browser = shop ? SHOP_NAMES[shop] : "";
   const choices = [
     {
       play: "faceit",
       name: "FACEIT",
-      text: t(extension?.enabled ? "chooseFaceit" : byFile),
+      text:
+        way === "either"
+          ? t("chooseFaceitEither", { browser })
+          : way === "only"
+            ? t("chooseFaceitOnly", { browser })
+            : t(
+                way === "none"
+                  ? "chooseFaceitNone"
+                  : way === "file"
+                    ? "chooseFaceitFile"
+                    : way === "ask"
+                      ? "wayAsk"
+                      : "chooseFaceit",
+              ),
     },
     {
       play: "premier",
@@ -169,7 +187,7 @@ async function FaceitPlay({ me }: { me: Me }) {
   ]);
   return (
     <>
-      <FaceitStep extension={extension} uploadsOff={uploads?.refusal === "off"} />
+      <FaceitStep extension={extension} uploads={uploads} />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
         <StartLater>{t("home")}</StartLater>
         {me.source === null && me.can_add_source && (

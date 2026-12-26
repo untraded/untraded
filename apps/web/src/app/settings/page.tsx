@@ -43,6 +43,7 @@ import {
   findNotifications,
   findReferencesSetting,
   findTeam,
+  findUploads,
   getMe,
   type HabitsReport,
   type Me,
@@ -85,19 +86,31 @@ export default async function Settings({
     notifications?: string;
   }>;
 }) {
-  const [me, t, advice, store, locale, params, extension, habits, references, notifications] =
-    await Promise.all([
-      getMe(),
-      getTranslations("settings"),
-      getTranslations("advice"),
-      cookies(),
-      getLocale(),
-      searchParams,
-      findExtension(),
-      findHabits(),
-      findReferencesSetting(),
-      findNotifications(),
-    ]);
+  const [
+    me,
+    t,
+    advice,
+    store,
+    locale,
+    params,
+    extension,
+    uploads,
+    habits,
+    references,
+    notifications,
+  ] = await Promise.all([
+    getMe(),
+    getTranslations("settings"),
+    getTranslations("advice"),
+    cookies(),
+    getLocale(),
+    searchParams,
+    findExtension(),
+    findUploads(),
+    findHabits(),
+    findReferencesSetting(),
+    findNotifications(),
+  ]);
   if (!me) redirect("/");
   const [demo, install] = await Promise.all([getTranslations("demo"), getTranslations("install")]);
   return (
@@ -164,7 +177,7 @@ export default async function Settings({
           {teamsOf(me).length > 0 && <TeamsPanel me={me} failed={params.share === "failed"} />}
         </>
       )}
-      <ExtensionPanel extension={extension} demo={me.demo === true} />
+      <ExtensionPanel extension={extension} demo={me.demo === true} uploads={uploads} />
       <Panel title={t("account")}>
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <p className="min-w-0 text-sm break-words text-muted-foreground">

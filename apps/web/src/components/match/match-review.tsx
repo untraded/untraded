@@ -22,8 +22,10 @@ export async function MatchReview({
 }: {
   match: MatchDetail;
   priorities: PriorityInMatch[];
-  /** The report the priorities come from; `null` when the match is in no session yet. */
-  session: { id: string; day: string } | null;
+  /** The report the priorities come from; `null` when the match is in no session yet. `lacks`: why
+   * the session has no priorities yet, FACEIT's answer (`level`) or earlier matches to compare
+   * with; `null` when it was compared, or has priorities all the same. */
+  session: { id: string; day: string; lacks: "level" | "matches" | null } | null;
 }) {
   const t = await getTranslations("match");
   const a = await getTranslations("advice");
@@ -44,7 +46,9 @@ export async function MatchReview({
     >
       {priorities.length === 0 ? (
         <p className="px-3.5 py-3 text-sm text-muted-foreground">
-          {session ? t("noPriority") : t("noSession")}
+          {session?.lacks === "level"
+            ? a("levelPending")
+            : t(session ? (session.lacks ? "noPriorityYet" : "noPriority") : "noSession")}
         </p>
       ) : (
         <>

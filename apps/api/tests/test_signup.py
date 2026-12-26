@@ -18,7 +18,7 @@ from helpers import add_user
 
 from untraded_api import steam
 from untraded_api.app import COOKIE, create_app
-from untraded_api.auth import REQUEST_COOKIE
+from untraded_api.auth import GO_COOKIE, REQUEST_COOKIE
 from untraded_api.settings import FIRST_REAL_STEAM_ID, Settings
 
 URL = os.environ.get("UNTRADED_TEST_DATABASE_URL", "").replace(
@@ -62,9 +62,14 @@ def app(*, open_signup: bool, max_users: int | None = None) -> TestClient:
     return TestClient(create_app(settings, steam_client=steam_names()), follow_redirects=False)
 
 
-def sign_in(client: TestClient, monkeypatch: pytest.MonkeyPatch, steam_id: int) -> httpx.Response:
-    """Signs in through `/auth/steam` and its callback, as `steam_id` (Steam stood in for)."""
+def sign_in(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, steam_id: int, go: str | None = None
+) -> httpx.Response:
+    """Signs in through `/auth/steam` and its callback, as `steam_id` (Steam stood in for). `go`:
+    where the web said to go on (`GO_COOKIE`)."""
     client.cookies.clear()
+    if go is not None:
+        client.cookies.set(GO_COOKIE, go)
     started = client.get("/auth/steam")
     state = started.cookies["untraded_signin"]
     monkeypatch.setattr(steam, "verify", lambda *_: steam_id)
@@ -122,6 +127,26 @@ def test_open_mode_creates_the_account_which_must_consent_first(
         again = sign_in(client, monkeypatch, FIRST)
         assert COOKIE in again.cookies
         assert users(db) == [(FIRST, "Newcomer")]
+
+
+def test_the_faceit_steps_go_on_after_signing_in(
+    db: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with app(open_signup=True) as client:
+        # A new account and one that comes back.
+        for _ in range(2):
+            joined = sign_in(client, monkeypatch, FIRST, go="faceit")
+            assert joined.status_code == 303
+            assert joined.headers["location"] == "http://web/faceit"
+            assert COOKIE in joined.cookies
+        # One known value: nothing else moves the destination.
+        for other in ("", "FACEIT", "settings", "//evil.test", "https://evil.test/faceit"):
+            assert outcome(sign_in(client, monkeypatch, FIRST, go=other)) == ""
+    # Not let in: the reason first, as for anyone.
+    with app(open_signup=False) as client:
+        refused = sign_in(client, monkeypatch, SECOND, go="faceit")
+        assert outcome(refused) == "?signin=not_invited"
+        assert COOKIE not in refused.cookies
 
 
 def test_open_mode_refuses_an_account_being_erased_and_a_fake_id(

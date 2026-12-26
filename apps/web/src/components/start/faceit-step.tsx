@@ -1,75 +1,63 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-import { Monitor } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { ExtensionPanel } from "@/components/extension/extension-panel";
+import { FormClosed } from "@/components/extension/import-ways";
+import { SendLink } from "@/components/extension/send-link";
+import { setUpLabels } from "@/components/extension/setup-labels";
 import { buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
-import type { ExtensionState } from "@/lib/api";
-import { cn } from "@/lib/cn";
-import { safeLink } from "@/lib/extension";
+import type { ExtensionState, UploadList } from "@/lib/api";
+import { SEND_FILES } from "@/lib/upload";
 
 /**
- * Bringing one's FACEIT matches in, on `/welcome`: the extension, installed and linked on the spot
- * (the settings' own panel). On a phone, only that it happens on a computer. Without an install
- * address, or where the instance does not take the extension's links, sending the file instead.
+ * Bringing one's FACEIT matches in, on `/welcome`: the settings' own panel, which knows the
+ * browser (the extension installed and linked on the spot, or what works without it). On a phone,
+ * the way to a computer. Where the instance does not take the extension's links, the file.
  */
 export async function FaceitStep({
   extension,
-  uploadsOff,
+  uploads,
 }: {
   extension: ExtensionState | null;
-  /** This server takes no demo at all. */
-  uploadsOff: boolean;
+  uploads: UploadList | null;
 }) {
-  const t = await getTranslations("start");
-  const file = (
-    <Link
-      href="/upload"
-      className={cn(buttonVariants({ variant: extension?.enabled ? "outline" : "default" }))}
-    >
-      {t("sendDemo")}
-    </Link>
-  );
+  const [t, setUp] = await Promise.all([getTranslations("start"), setUpLabels(uploads)]);
+  const uploadsOff = uploads?.refusal === "off";
   if (!extension?.enabled) {
     return (
       <Panel title={t("faceitFile")} bodyClassName="flex flex-col items-start gap-3">
         <p className="max-w-prose text-[0.9375rem]">
           {t(uploadsOff ? "faceitNone" : "faceitFileLead")}
         </p>
-        {!uploadsOff && file}
+        {!uploadsOff &&
+          (setUp.ways.closed ? (
+            <FormClosed closed={setUp.ways.closed} />
+          ) : (
+            <Link href={SEND_FILES} className={buttonVariants()}>
+              {t("sendDemo")}
+            </Link>
+          ))}
       </Panel>
     );
   }
-  const { install, linked_at } = extension;
-  const noInstall = !safeLink(install.firefox) && !safeLink(install.chrome);
   return (
     <>
-      {/* A phone cannot run the extension: a narrow window with a mouse still can. */}
+      {/* A phone is known by its screen from the first paint; the panel itself tells a tablet. */}
       <div className="hidden pointer-coarse:max-md:block">
-        <Panel title={t("onComputer")} bodyClassName="flex items-start gap-3">
-          <Monitor aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
-          <p className="max-w-prose text-[0.9375rem]">{t("onComputerLead")}</p>
+        <Panel title={setUp.computer.title}>
+          <SendLink labels={setUp.computer} />
         </Panel>
       </div>
-      <div className="flex flex-col gap-3.5 pointer-coarse:max-md:hidden">
-        <p className="max-w-prose text-[0.9375rem]">{t("faceitLead")}</p>
-        <ExtensionPanel extension={extension} demo={false} />
-        {linked_at && (
-          <Link
-            href="/upload#faceit"
-            className={cn(buttonVariants({ variant: "outline" }), "w-fit")}
-          >
-            {t("seeMatches")}
-          </Link>
-        )}
-        {noInstall && !linked_at && (
-          <Panel title={t("noInstall")} bodyClassName="flex flex-col items-start gap-3">
-            <p className="max-w-prose text-sm text-muted-foreground">{t("noInstallLead")}</p>
-            {file}
-          </Panel>
-        )}
+      <div className="pointer-coarse:max-md:hidden">
+        <ExtensionPanel
+          extension={extension}
+          demo={false}
+          uploads={uploads}
+          title={t("faceitTitle")}
+          alone
+        />
       </div>
     </>
   );

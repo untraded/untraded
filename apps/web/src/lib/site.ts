@@ -38,6 +38,9 @@ export function operator(env: Record<string, string | undefined> = process.env):
 export const STEAM_CODES_HELP =
   "https://help.steampowered.com/wizard/HelpWithGameIssue/?appid=730&issueid=128";
 
+/** Where players find their FACEIT matches: this site does not know their profile's address. */
+export const FACEIT_SITE = "https://www.faceit.com/";
+
 /** `UNTRADED_DEMO_STEAM_ID`, as the API reads it: set, `/api/auth/demo` opens the demo account
  * read-only and the landing page offers it; unset (the default), no demo. */
 export function demoEnabled(env: Record<string, string | undefined> = process.env): boolean {

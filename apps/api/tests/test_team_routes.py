@@ -21,6 +21,7 @@ from helpers import add_user
 from psycopg.types.json import Jsonb
 from test_app import STATE, steam_answer
 
+from untraded_api import steam as steam_signin
 from untraded_api.app import COOKIE, create_app
 from untraded_api.deps import token_hash
 from untraded_api.settings import Settings
@@ -821,6 +822,22 @@ def test_team_mode_is_off_by_default_and_refuses_creating_and_joining(
     renamed = closed.call(OWNER, "PATCH", "/teams/team-one", json={"name": "Team Uno"})
     assert (renamed.status_code, renamed.json()["name"]) == (200, "Team Uno")
     assert [t["slug"] for t in closed.call(ADMIN, "GET", "/admin/teams").json()] == ["team-one"]
+
+
+def test_a_team_link_comes_before_the_faceit_steps(
+    people: People, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(steam_signin, "verify", lambda *_: NEWCOMER)
+    team = make_team(people)
+    token = invite(people, team, "player")
+    people.client.cookies.clear()
+    people.client.cookies.set("untraded_signin", f"{STATE}.{token}")
+    people.client.cookies.set("untraded_go", "faceit")
+    back = people.client.get(
+        "/auth/steam/callback", params=steam_answer(NEWCOMER), follow_redirects=False
+    )
+    assert back.status_code == 303
+    assert back.headers["location"] == f"http://web/join/{token}"
 
 
 def test_with_team_mode_off_a_link_lets_nobody_sign_in(people: People, closed: People) -> None:

@@ -51,7 +51,17 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 const sessionOf = cache(async (matchId: string, playedAt: string | null) => {
   const summary = await findSessionOf(matchId, playedAt);
   const report = summary ? await findSession(summary.id) : null;
-  return { summary, priorities: report ? prioritiesIn(report.advice, matchId) : [] };
+  return {
+    summary,
+    priorities: report ? prioritiesIn(report.advice, matchId) : [],
+    // Without a reference, most priorities cannot exist: having none says nothing of the match.
+    lacks:
+      !report || report.advice.length > 0 || report.reference.kind !== "none"
+        ? null
+        : report.reference.level_pending
+          ? ("level" as const)
+          : ("matches" as const),
+  };
 });
 
 /** No round flagged, while the session's report is on its way. */
@@ -218,13 +228,15 @@ async function Review({
   locale: Locale;
   timeZone: string;
 }) {
-  const { summary, priorities } = await sessionOf(match.id, match.played_at);
+  const { summary, priorities, lacks } = await sessionOf(match.id, match.played_at);
   return (
     <MatchReview
       match={match}
       priorities={priorities}
       session={
-        summary ? { id: summary.id, day: shortDay(summary.started_at, locale, timeZone) } : null
+        summary
+          ? { id: summary.id, day: shortDay(summary.started_at, locale, timeZone), lacks }
+          : null
       }
     />
   );
