@@ -14,7 +14,10 @@ the channel on.
 - `GET /me/notifications/discord/link`: to Discord, which asks the player to share their
   account's id (`identify` only); back on `/me/notifications/discord/callback`, then on the
   site's settings (`?discord=linked`, `denied`, `expired`, `unavailable` or `error`);
-  `DELETE /me/notifications/discord`: the link goes.
+  `DELETE /me/notifications/discord`: the link goes;
+- `POST /me/notifications/test` `{"channel": "push" | "discord"}`: a test message on a channel that
+  is on; `GET /me/notifications/test/{id}`: how it went. The worker sends it, as it alone holds the
+  keys: it answers within `TEST_SECONDS`, or the test has expired.
 
 The OAuth2 `state` is signed, expires after `STATE_SECONDS`, names the account that started the
 link and holds a nonce kept in a cookie of the browser that started it: the callback refuses it
@@ -41,7 +44,7 @@ from fastapi import APIRouter, Header, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from untraded_api.deps import ConnDep, DatabaseDep, SettingsDep, UserDep, is_demo
+from untraded_api.deps import ConnDep, DatabaseDep, SettingsDep, UserDep, is_demo, refusals
 from untraded_api.settings import Settings
 from untraded_store import discord, discord_user, webpush
 
@@ -53,6 +56,10 @@ MAX_DEVICES = 10
 """Devices kept per player: past it, the oldest go."""
 STATE_SECONDS = 10 * 60
 """How long the player has at Discord to accept the link."""
+TESTS_PER_HOUR = 3
+"""Test messages a player may ask for in an hour, both channels together."""
+TEST_SECONDS = 120
+"""How long a test may wait for the worker, busy with a match perhaps: the player is watching."""
 _RANDOM_KEY = secrets.token_bytes(32)
 """Signs the `state` without UNTRADED_SECRET_KEY: a link started before a restart then fails."""
 
@@ -117,6 +124,20 @@ class SubscriptionIn(BaseModel):
 
 class Created(BaseModel):
     id: uuid.UUID
+
+
+class TestIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    channel: Literal["push", "discord"]
+
+
+class TestState(BaseModel):
+    outcome: Literal["sent", "no_device", "unreachable", "unavailable", "failed", "expired"] | None
+    """Null while the worker has not answered. `sent`: the push service or Discord took it;
+    `no_device`: every device was gone; `unreachable`: Discord refused the direct message;
+    `unavailable`: the worker has no key for this channel; `expired`: it did not answer in time
+    (a message it was sending just then may still arrive)."""
 
 
 def _refuse(code: str, code_status: int = status.HTTP_409_CONFLICT) -> HTTPException:
@@ -234,6 +255,36 @@ def remove_device(device: uuid.UUID, conn: ConnDep, user: UserDep) -> None:
     ).rowcount
     if not gone:
         raise _refuse("device_not_found", status.HTTP_404_NOT_FOUND)
+
+
+@router.post("/notifications/test", status_code=status.HTTP_202_ACCEPTED)
+def ask_test(body: TestIn, conn: ConnDep, user: UserDep, settings: SettingsDep) -> Created:
+    """Asks the worker for a test message on a channel. 409 `push_unavailable` or
+    `discord_unavailable` (this instance does not offer it), `channel_off`, or `test_waiting`
+    (another one has not been answered yet); 429 `rate_limited`."""
+    offered = settings.vapid_public_key if body.channel == "push" else settings.discord_oauth
+    if offered is None:
+        raise _refuse(f"{body.channel}_unavailable")
+    with refusals():
+        row = conn.execute(
+            "SELECT ask_notification_test(%s, %s, %s)",
+            (body.channel, TESTS_PER_HOUR, TEST_SECONDS),
+        ).fetchone()
+    assert row is not None
+    return Created(id=row[0])
+
+
+@router.get("/notifications/test/{test}")
+def test_state(test: uuid.UUID, conn: ConnDep, user: UserDep) -> TestState:
+    """How a test message of the player went (404 `test_not_found`)."""
+    row = conn.execute(
+        "SELECT coalesce(outcome, CASE WHEN expires_at <= now() THEN 'expired' END) "
+        "FROM notification_test WHERE id = %s AND user_id = %s",
+        (test, user),
+    ).fetchone()
+    if row is None:
+        raise _refuse("test_not_found", status.HTTP_404_NOT_FOUND)
+    return TestState(outcome=row[0])
 
 
 # ===========================================================================================

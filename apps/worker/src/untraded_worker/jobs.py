@@ -410,6 +410,7 @@ def handlers(
     secret = team_discord.key_from_env()
     if secret is None:
         log.warning("no UNTRADED_SECRET_KEY: the teams' Discord reports are not run here")
+    notifier = notify.NotifyJob.from_env(team_discord.site_url())
     found: dict[str, Handler] = {
         "download": DownloadJob(store, space=DiskGuard(min_free, (store.root,))),
         "ingest_upload": uploads.IngestUploadJob(
@@ -423,7 +424,8 @@ def handlers(
         "erase_player": erase.ErasePlayerJob(store),
         "drop_team_matches": erase.DropTeamMatchesJob(store),
         "refresh_team_access": team_access.refresh_team_access,
-        "notify_session": notify.NotifyJob.from_env(team_discord.site_url()),
+        "notify_session": notifier,
+        "notify_test": notify.NotifyTestJob(notifier),
     }
     if secret is not None:
         found["discord_post"] = team_discord.PostJob(secret, team_discord.site_url())

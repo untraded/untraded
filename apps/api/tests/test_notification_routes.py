@@ -381,3 +381,99 @@ def test_the_link_cookie_over_https(db: psycopg.Connection[Any], tmp_path: Path)
         assert "Max-Age=0" in gone
         assert "Secure" in gone
         assert "Path=/" in gone
+
+
+# ===========================================================================================
+# The test message
+# ===========================================================================================
+
+
+def ask(people: People, steam_id: int, channel: str = "push") -> httpx.Response:
+    found: httpx.Response = people.call(
+        steam_id, "POST", "/me/notifications/test", json={"channel": channel}
+    )
+    return found
+
+
+def outcome_of(people: People, steam_id: int, test: str) -> tuple[int, Any]:
+    found = people.call(steam_id, "GET", f"/me/notifications/test/{test}")
+    body = found.json()
+    return found.status_code, body.get("outcome", body.get("detail"))
+
+
+@pytest.mark.db
+@NEEDS_DB
+def test_a_test_message_goes_through_the_worker(
+    people: People, db: psycopg.Connection[Any]
+) -> None:
+    assert people.call(ME, "PUT", "/me/notifications", json={"push": True}).status_code == 204
+    asked = ask(people, ME)
+    assert asked.status_code == 202, asked.text
+    test = asked.json()["id"]
+    jobs = db.execute("SELECT kind, payload, max_attempts FROM job").fetchall()
+    assert jobs == [("notify_test", {"test_id": test}, 1)]
+    assert outcome_of(people, ME, test) == (200, None)
+    assert outcome_of(people, OTHER, test) == (404, "test_not_found")
+    # One at a time.
+    again = ask(people, ME)
+    assert (again.status_code, again.json()["detail"]) == (409, "test_waiting")
+    db.execute("UPDATE notification_test SET outcome = 'unavailable'")
+    assert outcome_of(people, ME, test) == (200, "unavailable")
+    assert ask(people, ME).status_code == 202
+
+
+@pytest.mark.db
+@NEEDS_DB
+def test_a_test_nobody_answers_expires(people: People, db: psycopg.Connection[Any]) -> None:
+    people.call(ME, "PUT", "/me/notifications", json={"push": True})
+    test = ask(people, ME).json()["id"]
+    db.execute(
+        "UPDATE notification_test SET asked_at = asked_at - interval '3 minutes', "
+        "expires_at = expires_at - interval '3 minutes'"
+    )
+    assert outcome_of(people, ME, test) == (200, "expired")
+    assert ask(people, ME).status_code == 202  # it holds nothing back
+
+
+@pytest.mark.db
+@NEEDS_DB
+def test_the_tests_of_an_hour_are_counted_per_player(
+    people: People, db: psycopg.Connection[Any]
+) -> None:
+    for steam_id in (ME, OTHER):
+        people.call(steam_id, "PUT", "/me/notifications", json={"push": True})
+    for _ in range(notifications.TESTS_PER_HOUR):
+        assert ask(people, ME).status_code == 202
+        db.execute("UPDATE notification_test SET outcome = 'sent'")
+    refused = ask(people, ME)
+    assert (refused.status_code, refused.json()["detail"]) == (429, "rate_limited")
+    assert ask(people, OTHER).status_code == 202
+    db.execute(
+        "UPDATE notification_test SET asked_at = asked_at - interval '61 minutes', "
+        "expires_at = expires_at - interval '61 minutes'"
+    )
+    assert ask(people, ME).status_code == 202
+
+
+@pytest.mark.db
+@NEEDS_DB
+def test_a_channel_that_is_off_or_the_demo_sends_no_test(
+    people: People, db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    for channel in ("push", "discord"):
+        off = ask(people, ME, channel)
+        assert (off.status_code, off.json()["detail"]) == (409, "channel_off")
+    assert ask(people, ME, "email").status_code == 422
+    db.execute("INSERT INTO notification_setting (user_id, push) SELECT id, true FROM app_user")
+    demo = ask(people, DEMO)
+    assert (demo.status_code, demo.json()["detail"]) == (403, "demo")
+    assert db.execute("SELECT count(*) FROM job").fetchone() == (0,)
+    for client in client_of(tmp_path, settings_of(vapid_public_key=None, discord_oauth=None)):
+        bare = People(db, client)
+        bare.tokens.update(people.tokens)
+        for channel in ("push", "discord"):
+            refused = ask(bare, ME, channel)
+            assert (refused.status_code, refused.json()["detail"]) == (
+                409,
+                f"{channel}_unavailable",
+            )

@@ -648,6 +648,29 @@ SELECT expect('the demo requests are not readable', denied('SELECT 1 FROM demo_r
 SELECT expect('nor removable', denied('DELETE FROM demo_request'), 1);
 RESET ROLE;
 
+-- The test messages (migration 0039): asked for through the function, on one's own channels that
+-- are on, and read by the one who asked. Alice's app notifications are on, Bob has nothing.
+SET LOCAL ROLE untraded_api;
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000a';  -- Alice
+SELECT expect('Alice tests her channel',
+    (SELECT count(ask_notification_test('push', 3, 60))), 1);
+SELECT expect('Alice reads her test', (SELECT count(*) FROM notification_test), 1);
+SELECT expect('one at a time',
+    (SELECT (refusal($q$SELECT ask_notification_test('push', 3, 60)$q$) = 'test_waiting')::int), 1);
+SELECT expect('nor a channel that is off',
+    (SELECT (refusal($q$SELECT ask_notification_test('discord', 3, 60)$q$) = 'channel_off')::int), 1);
+SELECT expect('nobody writes a test, nor its answer', denied(
+    $q$UPDATE notification_test SET outcome = 'sent'$q$), 1);
+SELECT expect('nor adds one', denied(
+    $q$INSERT INTO notification_test (user_id, channel, expires_at)
+       VALUES ('00000000-0000-0000-0000-00000000000a', 'push', now() + interval '1 hour')$q$), 1);
+SELECT expect('nor removes one', denied('DELETE FROM notification_test'), 1);
+SET LOCAL app.user_id = '00000000-0000-0000-0000-00000000000b';  -- Bob
+SELECT expect('Bob does not see it', (SELECT count(*) FROM notification_test), 0);
+SELECT expect('Bob has no channel to test',
+    (SELECT (refusal($q$SELECT ask_notification_test('push', 3, 60)$q$) = 'channel_off')::int), 1);
+RESET ROLE;
+
 -- One FACEIT import for the lobby (migration 0035): a confirmed match of the player's own list
 -- leaves the ones to import, whoever sent it, and nobody reads who did. Both matches above are
 -- confirmed; Bob's list has the first only, and Alice sent neither.

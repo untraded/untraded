@@ -6,12 +6,14 @@ import { setDiscordMessages, unlinkDiscord } from "@/app/actions";
 import { KeptHeading } from "@/components/notifications/kept-heading";
 import { LinkOutcome } from "@/components/notifications/link-outcome";
 import { PushSetting } from "@/components/notifications/push-setting";
+import { SendTest, type TestLabels } from "@/components/notifications/send-test";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
 import { cn } from "@/lib/cn";
 import { safeLink } from "@/lib/extension";
 import { shortDay } from "@/lib/format";
+import type { TestChannel } from "@/lib/notification-test";
 import { discordLinkHref, discordOutcome, type Notifications } from "@/lib/notifications";
 
 /**
@@ -97,6 +99,8 @@ export async function NotificationsPanel({
               devices: t("push.devices"),
               here: t("push.here"),
               remove: t("push.remove"),
+              test: await testLabels("push"),
+              testElsewhere: t("test.push.sentElsewhere"),
             }}
           />
         )}
@@ -112,6 +116,26 @@ export async function NotificationsPanel({
       </Panel>
     </section>
   );
+}
+
+async function testLabels(channel: TestChannel): Promise<TestLabels> {
+  const t = await getTranslations("notifications.test");
+  return {
+    send: t(`${channel}.send`),
+    sending: t("sending"),
+    results: {
+      sent: t(`${channel}.sent`),
+      no_device: t("no_device"),
+      unreachable: t("unreachable"),
+      unavailable: t("unavailable"),
+      failed: t("failed"),
+      expired: t("expired"),
+      waiting: t("waiting"),
+      limited: t("limited"),
+      off: t("off"),
+      offline: t("offline"),
+    },
+  };
 }
 
 /** The direct messages of the instance's Discord bot: linking the account turns them on. */
@@ -132,7 +156,9 @@ async function DiscordSetting({
   const server = safeLink(discord.server_url);
   const status =
     discord.linked && discord.linked_at
-      ? t(discord.enabled ? "on" : "off", { date: shortDay(discord.linked_at, locale, timeZone) })
+      ? t(!discord.enabled ? "off" : discord.unreachable ? "onUnreachable" : "on", {
+          date: shortDay(discord.linked_at, locale, timeZone),
+        })
       : t("hint");
   const join = server && (
     <a
@@ -203,6 +229,7 @@ async function DiscordSetting({
           </p>
         )
       )}
+      {discord.enabled && <SendTest channel="discord" labels={await testLabels("discord")} />}
     </div>
   );
 }

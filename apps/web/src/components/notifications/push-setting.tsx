@@ -4,8 +4,10 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { SendTest, type TestLabels } from "@/components/notifications/send-test";
 import { usePushSupport } from "@/components/notifications/use-push-support";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/cn";
 import { install } from "@/lib/install";
 import { NO_OFFER_MEMORY, writeOfferMemory } from "@/lib/notifications";
 import {
@@ -44,6 +46,9 @@ export interface PushLabels {
   devices: string;
   here: string;
   remove: string;
+  test: TestLabels;
+  /** A test that left for the other devices only. */
+  testElsewhere: string;
 }
 
 interface Device {
@@ -164,6 +169,7 @@ export function PushSetting({
         : devices.length > 0
           ? labels.elsewhere
           : labels.nowhere;
+  const elsewhere = { ...labels.test.results, sent: labels.testElsewhere };
   const hurdle = HURDLES.find((known) => known === support) ?? null;
   return (
     <div className="flex flex-col gap-2.5 border-t border-line-soft px-3.5 py-3">
@@ -182,18 +188,7 @@ export function PushSetting({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {enabled && (
-            <Button
-              variant={here === null ? "ghost" : "outline"}
-              disabled={busy}
-              focusableWhenDisabled
-              aria-label={devices.length > 1 ? undefined : labels.disableFor}
-              onClick={() => run(turnOff)}
-              className="aria-disabled:opacity-50"
-            >
-              {devices.length > 1 ? labels.disableAll : labels.disable}
-            </Button>
-          )}
+          {/* This device first: it is what the player came for. */}
           {!(enabled && here !== null) && !hurdle && (
             <Button
               variant={primary ? "default" : "outline"}
@@ -206,6 +201,18 @@ export function PushSetting({
               {working ? labels.working : enabled ? labels.add : labels.enable}
             </Button>
           )}
+          {enabled && (
+            <Button
+              variant={here === null ? "ghost" : "outline"}
+              disabled={busy}
+              focusableWhenDisabled
+              aria-label={devices.length > 1 ? undefined : labels.disableFor}
+              onClick={() => run(turnOff)}
+              className="aria-disabled:opacity-50"
+            >
+              {devices.length > 1 ? labels.disableAll : labels.disable}
+            </Button>
+          )}
           {hurdle === "ios" && (
             <Button variant={primary ? "default" : "outline"} onClick={() => void install()}>
               {labels.install}
@@ -214,7 +221,14 @@ export function PushSetting({
         </div>
       </div>
       {hurdle && (
-        <p id="push-hurdle" className="max-w-prose text-[0.8125rem] text-muted-foreground">
+        <p
+          id="push-hurdle"
+          className={cn(
+            "max-w-prose text-[0.8125rem]",
+            // Blocked, the player can act on it, and nothing will come here until they do.
+            hurdle === "blocked" ? "font-medium text-foreground" : "text-muted-foreground",
+          )}
+        >
           {labels[hurdle]}
         </p>
       )}
@@ -222,6 +236,15 @@ export function PushSetting({
         <p role="alert" className="max-w-prose text-sm text-destructive">
           {labels[problem]}
         </p>
+      )}
+      {/* Before the list, next to what was just turned on. Stays when the test finds the last device
+          gone: the answer says so. */}
+      {enabled && (
+        <SendTest
+          channel="push"
+          // Sent, but not here: without it, the player waits for it on this screen.
+          labels={here === null ? { ...labels.test, results: elsewhere } : labels.test}
+        />
       )}
       {devices.length > 0 && (
         <ul aria-label={labels.devices} className="flex flex-col rounded-md border border-border">

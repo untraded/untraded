@@ -634,8 +634,17 @@ notification of the installed app and by a direct message of your Discord bot. N
 unless the player turns a channel on in their settings; each channel is off on the instance
 until you give it its variables. A session is reported about two and a half hours after its
 last match ended (the time a next match may start, be played and reach the instance), once per
-session and channel; a session that ended more than 24 hours ago is never reported, so analysing
-old matches again (`untraded-worker reanalyze`) sends nothing.
+session and channel. A match that arrives later joins the report, under the same address and
+without a new message. A session that ended more than 24 hours ago is not reported, so analysing
+old matches again (`untraded-worker reanalyze`) or importing past ones sends nothing; the one
+exception is a match Valve gave no demo of at first, whose report leaves when the demo comes, up to
+three days after the session.
+
+Once a channel is on, its "Send a test" button in the settings sends a message at once and says how
+it went: use it to check your keys. "This site cannot send on this channel" means that the worker
+has none (the site offers a channel from the API's variables, the worker sends with its own). A
+wrong key or token shows as a failed test: the reason is in the worker's log
+(`docker compose logs worker`).
 
 **App notifications** (Web Push, for the site installed as an app or open in a browser that
 supports it): generate the instance's VAPID keys once,
@@ -687,7 +696,8 @@ followed by the collector. The worker's `erase_player` job then deletes:
   still asked for included), consents, sign-in sessions, votes, invitation and personal workspace;
 - the extension's token, and which FACEIT matches they imported;
 - their habit settings;
-- their notifications: switches, app devices, Discord link, and the record of what was sent;
+- their notifications: switches, app devices, Discord link, test messages, and the record of what
+  was sent;
 - their play sessions, advice and aggregates;
 - their FACEIT ELO, in the matches that stay and in the worker's cache of FACEIT's answers (FACEIT
   is not asked about them again);
@@ -870,7 +880,7 @@ on the disk until `docker image prune`.
 new matches arrive. The files derived from the Parquet are not rewritten by themselves: after an
 update that changes them, write them for the matches parsed before. Each command skips the
 matches that already have them; `--force` rewrites every match. Recomputing a session keeps
-its address, as long as its matches are the same, and the votes on the findings that still fire,
+its address, even when a match joins it, and the votes on the findings that still fire,
 at the same rule version; a finding that no longer fires, a new version of its rule, or a session
 withdrawn because one of its matches no longer counts for the player, loses its votes.
 

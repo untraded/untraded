@@ -106,7 +106,7 @@ after a new replay format or a new win-probability model. Both log and skip a ma
   two sessions merges them. Its report (`play_session_metric`) compares it with the player's
   30 days before (`untraded.reference`), recomputed from the Parquet tables: those of the
   session's mode when they are enough, else of every mode, else its level in that mode
-  (`docs/advice.md`, "References"). Computed again with the same matches, it keeps its id. A match
+  (`docs/advice.md`, "References"). Computed again, even grown by a match, it keeps its id. A match
   is also in the reference of the sessions of the 30 days after it: when it arrives late (a demo
   sent days later), those sessions are recomputed too.
 - `advice.py`: the session's findings, right after its report: the rules of `untraded.advice`
@@ -119,7 +119,8 @@ after a new replay format or a new win-probability model. Both log and skip a ma
 - `faceit_check.py`: when idle, compares each FACEIT match with FACEIT's own statistics and reads
   the players' ELO (`docs/habits.md`, ADR 0014).
 - `notify.py`: the `notify_session` job, a summary of a player's report sent once their session is over, by app
-  notification and Discord direct message, on the channels they turned on.
+  notification and Discord direct message, on the channels they turned on; the `notify_test` job, the
+  test message they send themselves from the settings.
 - `team_access.py`: the `refresh_team_access` job, which teams see a player's matches after a
   change of roster, membership, sharing or consent.
 - `team_discord.py`: the `discord_post` and `discord_remove` jobs, a team's report in its Discord

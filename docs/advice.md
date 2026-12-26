@@ -34,7 +34,7 @@ A session is compared with, in this order:
 
 **A FACEIT ELO comes after the report**: the worker reads it from FACEIT once it has checked the match, when it is idle. A session that has no reference by then is computed again, once, as the match is checked, if the band of that ELO is published then. `untraded-worker reanalyze --force` does it for the matches checked before. A match FACEIT did not confirm gives no ELO, so no level. The report names the band pooled, as the habits do, never the player's ELO.
 
-A session computed again with the same matches keeps its id (a link to its report still works) and its votes, as below.
+A session computed again, even grown by a late match, keeps its id (a link to its report still works) and its votes, as below. When a match joins two sessions, the id kept is that of the one whose report was sent to the player, else of the earliest.
 
 Each metric of the report also carries the **spread** of its reference, `reference_p10` and `reference_p90` (same unit and basis as `reference`): the range of an ordinary match, from the per-match values of the player's own matches (at least 10), or of the level's pooled rows. It is `null` when the reference is not shown or rests on too few matches. Findings do not use it. A session is about two matches and so less dispersed than one match: read its place in the band with care.
 

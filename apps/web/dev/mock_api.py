@@ -4133,6 +4133,17 @@ NOTIFY_KEY = (
     "BHzYzSlBbBXMw_KCFWGw5ktWN8SjcBGeTSahWUKBYqu6GCpq37MuVW_fMnl-HDVd4n3saZAKqhHWEyLoyPtzS1Q"
 )
 NOTIFY: dict[str, Any] = {}
+# The test messages asked for: how each will go, and how many more times it is asked for before the
+# answer comes. `on` sends; `nodevice` and `unreachable` say so; `unlinked` is a worker without the
+# keys; `elsewhere` fails. The fourth is one too many, until the state is set again.
+NOTIFY_TESTS: dict[str, dict[str, Any]] = {}
+NOTIFY_TEST_OUTCOMES = {
+    "nodevice": "no_device",
+    "unreachable": "unreachable",
+    "noserver": "unreachable",
+    "unlinked": "unavailable",
+    "elsewhere": "failed",
+}
 
 
 def set_notifications(state: str) -> None:
@@ -4153,9 +4164,11 @@ def set_notifications(state: str) -> None:
         "unlinked": [phone, unknown],
     }.get(state, [])
     linked = state in ("on", "paused", "unreachable", "noserver")
+    NOTIFY_TESTS.clear()
     NOTIFY.clear()
     NOTIFY.update(
         locale="en",
+        test=NOTIFY_TEST_OUTCOMES.get(state, "sent"),
         push={
             "available": state not in ("discordonly", "off"),
             "enabled": state in ("on", "elsewhere", "nodevice", "unlinked"),
@@ -4186,7 +4199,34 @@ def notifications_request(
     device = re.fullmatch(r"/push/([0-9a-f-]{36})", rest)
     if (method, rest) == ("GET", ""):
         key = NOTIFY_KEY if push["available"] else None
-        handler.reply(200, NOTIFY | {"push": push | {"public_key": key}})
+        shown = {name: value for name, value in NOTIFY.items() if name != "test"}
+        handler.reply(200, shown | {"push": push | {"public_key": key}})
+    elif (method, rest) == ("POST", "/test"):
+        channel = body.get("channel")
+        if channel not in ("push", "discord"):
+            handler.reply(422, {"detail": "invalid"})
+        elif not NOTIFY[channel]["available"]:
+            refused(handler, 409, f"{channel}_unavailable")
+        elif not NOTIFY[channel]["enabled"]:
+            refused(handler, 409, "channel_off")
+        elif any(test["left"] > 0 for test in NOTIFY_TESTS.values()):
+            refused(handler, 409, "test_waiting")
+        elif len(NOTIFY_TESTS) >= 3:
+            refused(handler, 429, "rate_limited")
+        else:
+            kept = str(uuid.uuid4())
+            outcome = NOTIFY["test"]
+            if channel == "push" and outcome == "unreachable":  # Discord's answer only
+                outcome = "sent" if push["devices"] else "no_device"
+            NOTIFY_TESTS[kept] = {"outcome": outcome, "left": 2}
+            handler.reply(202, {"id": kept})
+    elif method == "GET" and rest.startswith("/test/"):
+        test = NOTIFY_TESTS.get(rest.removeprefix("/test/"))
+        if test is None:
+            refused(handler, 404, "test_not_found")
+        else:
+            test["left"] = max(0, test["left"] - 1)
+            handler.reply(200, {"outcome": None if test["left"] else test["outcome"]})
     elif (method, rest) == ("GET", "/discord/link"):
         # The demo account, or an instance without the application, comes back at once.
         outcome = "unavailable"
