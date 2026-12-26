@@ -1057,6 +1057,39 @@ def test_a_slow_discord_holds_no_device(db: Any, conninfo: str) -> None:
 
 
 @pytest.mark.db
+def test_the_app_comes_before_discord_and_no_call_holds_the_settings(
+    db: Any, conninfo: str
+) -> None:
+    # In that order: a worker that dies before the end sends both again, and only the app replaces
+    # a message by the next one about the same session.
+    user = add_player(db)
+    add_device(db, user)
+    add_session(db, CLOSE_AFTER + dt.timedelta(minutes=1))
+    push, chat = FakePush(PushReply(410)), FakeDiscord(DiscordReply(403, b'{"code": 50007}'))
+    calls: list[str] = []
+
+    def change_settings(channel: str) -> None:
+        calls.append(channel)
+        with psycopg.connect(conninfo, autocommit=True) as other:
+            other.execute("SET lock_timeout = '1s'")
+            other.execute("UPDATE notification_setting SET locale = 'en'")
+            other.execute("UPDATE push_subscription SET label = 'x'")
+
+    def slow_push(host: str, path: str, headers: Mapping[str, str], body: bytes) -> PushReply:
+        change_settings("push")
+        return push(host, path, headers, body)
+
+    def slow_discord(*args: Any, **kwargs: Any) -> Any:
+        change_settings("discord")
+        return chat(*args, **kwargs)
+
+    run(db, NotifyJob(VAPID, "bot", push_transport=slow_push, discord_transport=slow_discord))
+    assert calls == ["push", "discord"]
+    assert sent(db) == [("discord", "unreachable"), ("push", "no_device")]
+    assert db.execute("SELECT discord_unreachable FROM notification_setting").fetchone()[0]
+
+
+@pytest.mark.db
 def test_a_test_says_why_nothing_came(db: Any) -> None:
     user = add_player(db)
     device = add_device(db, user)
