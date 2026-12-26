@@ -212,8 +212,10 @@ def test_everyone_signs_for_themselves() -> None:
     assert hub.state == "failure"
     assert "`bob`" in hub.ours[0]
     assert "`ann`" not in hub.ours[0]
+    before = list(hub.writes)
     hub.says({"id": 33, "login": "passer-by"}, cla.PHRASE)
     assert hub.signed == [11]
+    assert hub.writes == before
     hub.says(BOB, cla.PHRASE)
     assert hub.state == "success"
 
@@ -292,8 +294,10 @@ def test_only_the_opener_and_the_maintainers_ask_for_a_check() -> None:
     hub = GitHub(ANN, commit(ANN))
     hub.says(BOB, "recheck", role="CONTRIBUTOR")
     assert hub.writes == []
-    hub.says(MAINTAINER, "recheck", role="MEMBER")
-    assert hub.state == "failure"
+    for who, role in ((MAINTAINER, "CONTRIBUTOR"), (BOB, "MEMBER")):
+        hub.statuses.clear()
+        hub.says(who, "recheck", role=role)
+        assert hub.state == "failure"
 
 
 def test_two_pull_requests_at_one_commit_share_its_status() -> None:
@@ -339,7 +343,7 @@ def test_the_first_signature_makes_the_file() -> None:
     assert hub.signed == [11]
 
 
-@pytest.mark.parametrize("where", ["/contents/", "/commits?", "/comments"])
+@pytest.mark.parametrize("where", ["/pulls?", "/contents/", "/commits?", "/comments"])
 def test_an_api_that_fails_is_not_green(where: str) -> None:
     hub = GitHub(ANN, commit(ANN))
     hub.fails = where
@@ -379,6 +383,20 @@ def test_commits_that_cannot_all_be_read_are_not_green() -> None:
     with pytest.raises(cla.IncompleteError):
         moved.after_ci()
     assert moved.state == "error"
+
+
+def test_a_push_during_the_check_does_not_make_the_former_commit_green() -> None:
+    hub = GitHub(MAINTAINER, commit(ANN))
+
+    def call(method: str, path: str, body: Any = None) -> Any:
+        if path.endswith("/pulls/7"):  # pushed to since the list was read
+            return hub.pull | {"head": {"sha": "b" * 40}}
+        return hub(method, path, body)
+
+    hub.commits = [commit(MAINTAINER, sha="b" * 40)]
+    with pytest.raises(cla.IncompleteError):
+        cla.Cla(call, "o/r").check(HEAD)
+    assert hub.state == "error"
 
 
 def test_a_commit_that_is_no_longer_the_last_one_is_left_alone() -> None:

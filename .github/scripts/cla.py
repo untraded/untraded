@@ -212,18 +212,20 @@ class Cla:
         """Sets the status of a commit; returns the open pull requests it is the last one of. The
         status is the commit's, not a pull request's: green once all of them are signed. Asked from
         the list, as GitHub does not name the pull request of a fork after its CI."""
-        found = [
-            pull["number"]
-            for pull in pages(self.call, f"{self.repo}/pulls?state=open")
-            if pull["head"]["sha"] == sha
-        ]
-        if not found:
-            return []
         try:
+            found = [
+                pull["number"]
+                for pull in pages(self.call, f"{self.repo}/pulls?state=open")
+                if pull["head"]["sha"] == sha
+            ]
+            if not found:
+                return []
             for _ in range(TRIES):
                 content, version = self.signatures()
                 signed = {int(s["id"]) for s in content["signedContributors"]}
-                green = [self.check_pull(number, signed) for number in found]  # a comment on each
+                green = [
+                    self.check_pull(number, sha, signed) for number in found
+                ]  # a comment on each
                 if all(green):
                     self.status(sha, "success", "Everyone has signed the CLA")
                     break
@@ -236,9 +238,12 @@ class Cla:
             raise
         return found
 
-    def check_pull(self, number: int, signed: set[int]) -> bool:
+    def check_pull(self, number: int, sha: str, signed: set[int]) -> bool:
         # Read one by one: the list does not give the number of commits.
-        people, unknown = self.contributors(self.call("GET", f"{self.repo}/pulls/{number}"))
+        pull = self.call("GET", f"{self.repo}/pulls/{number}")
+        if pull["head"]["sha"] != sha:
+            raise IncompleteError("pushed to in between")  # its commits are not those of `sha`
+        people, unknown = self.contributors(pull)
         missing = sorted(name for i, name in people.items() if i not in signed)
         if missing or unknown:
             self.comment(number, self.request(missing, unknown), only_edit=False)
@@ -279,8 +284,12 @@ def after_comment(cla: Cla, event: dict[str, Any]) -> None:
     """Records the signature of whoever wrote exactly `PHRASE`, for themselves, then checks."""
     issue, comment = event["issue"], event["comment"]
     said = comment["body"].strip()
+    user = comment["user"]["id"]
+    # By id too: GitHub may not say that someone is a member when they keep it private.
     may_ask = (
-        comment["user"]["id"] == issue["user"]["id"] or comment["author_association"] in MAINTAINERS
+        user == issue["user"]["id"]
+        or user in EXEMPT
+        or comment["author_association"] in MAINTAINERS
     )
     if "pull_request" not in issue or not (said == PHRASE or (said == RECHECK and may_ask)):
         print("nothing to do")
@@ -293,10 +302,10 @@ def after_comment(cla: Cla, event: dict[str, Any]) -> None:
     if said == PHRASE:
         try:
             people, _ = cla.contributors(pull)
-            if comment["user"]["id"] in people:
-                cla.sign(comment, pull, event["repository"]["id"])
-            else:
+            if user not in people:
                 print("not asked to sign here: nothing recorded")
+                return
+            cla.sign(comment, pull, event["repository"]["id"])
         except Exception:
             cla.failed(sha)
             raise
