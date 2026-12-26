@@ -75,11 +75,12 @@ first one, with the password and a Steam Guard code; then it renews itself (`src
   most, restarts included. Steam decides when it gives one, and does not document it. Once it has, it
   refuses the former token. So nothing is asked for while nothing can be written in
   `COLLECTOR_DATA_DIR`, nor when the new token would replace a kept one of another account that still
-  works. The bot only logs on when there is a match to ask for: an instance that collects nothing
+  works, or a file the system refuses to read (a damaged one is replaced). The bot only logs on when there is a match to ask for: an instance that collects nothing
   during those 60 days does not renew its token.
 - **Stopping.** A collector told to stop while it waits for a new token, or writes it, finishes
-  first; otherwise it leaves at once. Docker kills a container 10 seconds after asking it to stop:
-  an answer that takes longer is lost, and with it the token if Steam had renewed it.
+  first, two minutes at most; otherwise it leaves at once. The `compose.yaml` of the repository gives
+  it that time (`stop_grace_period`). With Docker's own 10 seconds, or `docker stop` with a shorter
+  `-t`, an answer that takes longer is lost, and with it the token if Steam had renewed it.
 - **Which token is used.** Of the kept one (`.state.json`) and `BOT_REFRESH_TOKEN`, the last one Steam
   issued, by the date inside the token; the kept one if they are equal. An expired or unreadable
   token is never used. So a renewed token wins over the one it came from, still in the environment;

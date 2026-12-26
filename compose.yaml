@@ -188,12 +188,16 @@ services:
   collector:
     image: ${UNTRADED_IMAGE_REGISTRY:-ghcr.io/untraded}/collector:${UNTRADED_IMAGE_TAG:-main}
     restart: unless-stopped
+    # Time to receive and write the bot's new token when it is being renewed (it leaves at once
+    # otherwise): Docker's 10 seconds could lose it, and the bot with it.
+    stop_grace_period: 2m30s
     environment:
       <<: *database-url
       UNTRADED_SECRET_KEY: ${UNTRADED_SECRET_KEY:?set UNTRADED_SECRET_KEY}
       STEAM_WEB_API_KEY: ${STEAM_WEB_API_KEY:?set STEAM_WEB_API_KEY}
       BOT_ACCOUNT_NAME: ${BOT_ACCOUNT_NAME:?set BOT_ACCOUNT_NAME}
-      # Seeds the bot state on a fresh volume: a container cannot prompt for Steam Guard.
+      # A token to start from: the service cannot prompt for Steam Guard. The collector renews it
+      # and keeps the new one in its volume; of the two, the one issued last is used.
       BOT_REFRESH_TOKEN: ${BOT_REFRESH_TOKEN:-}
       COLLECTOR_INTERVAL_SECONDS: ${COLLECTOR_INTERVAL_SECONDS:-3600}
       MAX_MATCHES_PER_RUN: ${MAX_MATCHES_PER_RUN:-20}

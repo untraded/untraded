@@ -8,7 +8,7 @@ import type { BotTokens } from "./bot-token.js";
 /**
  * What `run` does when it is told to stop: it leaves at once, unless Steam is being asked for a new
  * refresh token or one is being written (losing it would lose the bot). A second signal does not
- * wait. Docker kills 10 seconds after the first one.
+ * wait. Docker kills after `stop_grace_period` (compose.yaml; 10 seconds without it).
  */
 export function stopper(
   tokens: Pick<BotTokens, "settled">,
