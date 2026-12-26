@@ -50,6 +50,7 @@ from untraded_worker import (
     faceit_links,
     isolated,
     levels,
+    load,
     lobby,
     notify,
     reanalyze,
@@ -263,6 +264,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     periodic = [
         Periodic(levels.EVERY, levels.compute_all),
         Periodic(RETENTION_EVERY, retention.purge_sessions),
+        Periodic(RETENTION_EVERY, load.forget_names),
         Periodic(RETENTION_EVERY, notify.forget),
         Periodic(demo_dates.EVERY, demo_dates.shift),
         Periodic(disk.SWEEP_EVERY, disk.SweepIncoming(store)),

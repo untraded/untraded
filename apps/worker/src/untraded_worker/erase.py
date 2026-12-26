@@ -32,8 +32,9 @@ Afterwards the player is what any non-registered player of a match is:
   remains one of the ten players there, never shown outside the match, and is left out of the
   level references from now on (`benchmark_opt_out`);
 - with no match left, only their Steam ID stays, with no name or statistics, as that refusal: a
-  match parsed later for someone else may name them, and must not bring them back into the
-  references. No such row is created for someone who only had an invitation;
+  match parsed later for someone else may name them, and must not bring their name back
+  in `player` (`load.load_match`) nor put them in the references. No such row is created for
+  someone who only had an invitation;
 - the jobs naming them or their deleted matches go: their payloads hold the Steam ID, or a demo's
   address. A job running elsewhere stays; a `session` job then removes itself.
 

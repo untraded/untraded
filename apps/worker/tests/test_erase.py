@@ -4,16 +4,20 @@
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from pathlib import Path
 from typing import Any
 
+import polars as pl
 import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
 from untraded_worker import queue
+from untraded_worker.analysis import Analysis
 from untraded_worker.erase import ErasePlayerJob, erase_player
+from untraded_worker.load import forget_names, load_match
 from untraded_worker.store import LocalStore
 
 pytestmark = pytest.mark.db
@@ -174,7 +178,7 @@ def test_with_no_match_left_only_the_refusal_stays(
         "SELECT last_name, benchmark_opt_out FROM player WHERE steam_id = %s", (GONE,)
     ).fetchone() == ("", True)
 
-    # A match parsed later for someone else names them, as `load_match` writes it.
+    # A match parsed later for someone else named them, as `load_match` used to.
     db.execute(
         "INSERT INTO player (steam_id, last_name) VALUES (%s, 'back') "
         "ON CONFLICT (steam_id) DO UPDATE SET last_name = EXCLUDED.last_name",
@@ -183,12 +187,64 @@ def test_with_no_match_left_only_the_refusal_stays(
     assert db.execute(
         "SELECT benchmark_opt_out FROM player WHERE steam_id = %s", (GONE,)
     ).fetchone() == (True,)
+    assert forget_names(db) == 1
+    assert forget_names(db) == 0
+    assert db.execute(
+        "SELECT last_name, benchmark_opt_out FROM player WHERE steam_id = %s", (GONE,)
+    ).fetchone() == ("", True)
 
     # Again, once the account is gone: the same.
+    db.execute("UPDATE player SET last_name = 'back' WHERE steam_id = %s", (GONE,))
     erase_player(db, store, GONE)
     assert db.execute(
         "SELECT last_name, benchmark_opt_out FROM player WHERE steam_id = %s", (GONE,)
     ).fetchone() == ("", True)
+
+
+def test_a_match_loaded_again_does_not_bring_the_name_back(
+    db: psycopg.Connection[Any], tmp_path: Path, analysis: Analysis
+) -> None:
+    store = LocalStore(tmp_path)
+    gone, out, stranger = 1, 2, 3  # players of the fixture
+    user(db, gone)
+    user(db, out)
+    shared = match(db, store, [], "demos/a.dem.bz2")
+    load_match(db, shared, analysis)
+    # Out of the references, and still a user: not erased.
+    db.execute("UPDATE player SET benchmark_opt_out = true WHERE steam_id = %s", (out,))
+
+    def names() -> dict[int, str]:
+        rows = db.execute(
+            "SELECT steam_id, last_name FROM player WHERE steam_id = ANY(%s)",
+            ([gone, out, stranger],),
+        ).fetchall()
+        return dict(rows)
+
+    before = names()
+    assert all(before.values())
+    assert erase_player(db, store, gone).matches == 0  # the other user's match
+    after = {**before, gone: ""}
+    assert names() == after
+
+    load_match(db, shared, analysis)  # `reanalyze`
+    assert names() == after
+    # Another shared match (its demo has a hash of its own).
+    tables = dict(analysis.tables)
+    tables["match"] = tables["match"].with_columns(pl.lit("cd" * 32).alias("match_id"))
+    another = match(db, store, [], "demos/b.dem.bz2")
+    load_match(db, another, dataclasses.replace(analysis, tables=tables))
+    assert names() == after
+    assert forget_names(db) == 0
+    assert names() == after
+    # In the match itself, they are one of the ten players, under the demo's name.
+    assert db.execute(
+        "SELECT name FROM match_player WHERE match_id = %s AND steam_id = %s", (shared, gone)
+    ).fetchone() == (before[gone],)
+
+    # They sign up again: a player like any other.
+    user(db, gone)
+    load_match(db, shared, analysis)
+    assert names() == before
 
 
 def test_a_player_without_a_match_keeps_the_refusal(
