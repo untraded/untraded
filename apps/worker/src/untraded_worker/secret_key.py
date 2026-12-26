@@ -69,6 +69,13 @@ SEALED = (
         "match_id",
         "match_id",
     ),
+    Sealed(
+        "share codes of matches other players wait for",
+        "match_follower",
+        "sealed_code",
+        "id",
+        "match_id",
+    ),
 )
 """Everything the key encrypts in the database, in the order the tables are locked. A test compares
 it with the schema: a new `bytea` column has to be listed here, or known not to be sealed."""

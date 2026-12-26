@@ -227,7 +227,7 @@ describe("BotHolder", () => {
         recorded.push(match);
         source.knownShareCode = match.shareCode;
       },
-      advance: async () => undefined,
+      joinMatch: async () => "unknown",
       sourceDone: async () => undefined,
       demosToAsk: async () => [],
       demoAnswered: async () => "changed",

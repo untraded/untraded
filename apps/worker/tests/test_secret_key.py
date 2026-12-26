@@ -26,7 +26,7 @@ from untraded_worker.secret_key import FORMER, NEW, SEALED, ChangeError, Counts,
 OLD_KEY, NEW_KEY, OTHER_KEY = bytes(range(32)), bytes(range(32, 64)), bytes(32)
 HOOK = Webhook("123456789012345678", "aB3_-" * 13 + "xyz")
 SHARE_CODE = "CSGO-aaaaa-bbbbb-ccccc-ddddd-eeeee"
-CODES, HOOKS, FORMER_HOOKS, SHARES = (s.what for s in SEALED)
+CODES, HOOKS, FORMER_HOOKS, SHARES, FOLLOWED = (s.what for s in SEALED)
 
 
 def _encoded(key: bytes) -> str:
@@ -126,7 +126,19 @@ def _fill(db: psycopg.Connection[Any], first: int, key: bytes) -> dict[str, Any]
         "VALUES (%s, %s, %s, now())",
         (match[0], source, encrypt(key, SHARE_CODE, str(match[0]))),
     )
-    return {CODES: source, HOOKS: team, FORMER_HOOKS: removal[0], SHARES: match[0]}
+    follower = db.execute(
+        "INSERT INTO match_follower (match_id, source_id, sealed_code) VALUES (%s, %s, %s) "
+        "RETURNING id",
+        (match[0], source, encrypt(key, SHARE_CODE, str(match[0]))),
+    ).fetchone()
+    assert follower is not None
+    return {
+        CODES: source,
+        HOOKS: team,
+        FORMER_HOOKS: removal[0],
+        SHARES: match[0],
+        FOLLOWED: follower[0],
+    }
 
 
 def _stored(db: psycopg.Connection[Any]) -> dict[str, dict[Any, tuple[str, bytes]]]:
@@ -141,7 +153,7 @@ def _opened(db: psycopg.Connection[Any], key: bytes) -> dict[str, dict[Any, str 
 
 
 def _all(counts: Counts) -> dict[str, Counts]:
-    return dict.fromkeys((CODES, HOOKS, FORMER_HOOKS, SHARES), counts)
+    return dict.fromkeys((CODES, HOOKS, FORMER_HOOKS, SHARES, FOLLOWED), counts)
 
 
 @pytest.mark.db
@@ -174,6 +186,7 @@ def test_everything_moves_to_the_new_key_and_back(db: psycopg.Connection[Any]) -
         HOOKS: {rows[HOOKS]: HOOK.address},
         FORMER_HOOKS: {rows[FORMER_HOOKS]: HOOK.address},
         SHARES: {rows[SHARES]: SHARE_CODE},
+        FOLLOWED: {rows[FOLLOWED]: SHARE_CODE},
     }
     assert change(db, OLD_KEY, NEW_KEY) == _all(Counts(changed=1))
     assert _opened(db, NEW_KEY) == plain

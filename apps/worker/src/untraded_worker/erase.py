@@ -14,7 +14,8 @@ Afterwards the player is what any non-registered player of a match is:
   and the teams' access to the matches that stay is recomputed. An owner must hand their teams
   over first: `request_erasure` refuses them before closing the account, and this job too;
 - the matches that count for no other user (`credit`) are deleted whole: rows, Parquet and raw
-  demo, and so are the matches their sources brought that were never parsed (waiting, or failed).
+  demo, and so are the matches their sources brought that were never parsed (waiting, or failed),
+  unless another followed player's chain reached them too (`match_follower`): they are theirs then.
   A demo they sent goes even if it names other users: it was never on those users' accounts. A
   FACEIT match they sent that FACEIT confirmed counts for those users too (`lobby`): it stays
   theirs, with no trace of who sent it;
@@ -196,7 +197,14 @@ def erase_player(conn: psycopg.Connection[Any], store: LocalStore, steam_id: int
         # Every match before any row of the players in it, as an analysis takes them: each of the
         # two would hold what the other waits for. Those not parsed yet first: a parse holds its
         # match, then the one it merges into (`jobs.ParseJob`).
-        conn.execute(THEIR_PENDING, (steam_id,))
+        waiting = [row[0] for row in conn.execute(THEIR_PENDING, (steam_id,)).fetchall()]
+        # Another followed player's chain reached some of them too: they are that player's now.
+        conn.execute(
+            "DELETE FROM match_follower f USING ingest_source s, app_user u "
+            "WHERE s.id = f.source_id AND u.id = s.user_id AND u.steam_id = %s",
+            (steam_id,),
+        )
+        conn.execute("SELECT hand_over_match(id) FROM unnest(%s::uuid[]) id", (waiting,))
         conn.execute(THEIR_PLAYED, (steam_id,))
         own = conn.execute(OWN_MATCHES, {"steam": steam_id}).fetchall()
         if own:

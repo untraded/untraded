@@ -330,11 +330,13 @@ async function collectSource(source: Source, deps: Deps, limits: Limits): Promis
   let unanswered = limited === true;
   for (const shareCode of codes) {
     const matchId = decodeMatchShareCode(shareCode).matchId.toString();
-    if (await deps.store.hasMatch(matchId)) {
-      await deps.store.advance(source, shareCode); // brought by another followed player
-      continue;
-    }
     try {
+      const joined = await deps.store.joinMatch(source, shareCode, matchId);
+      if (joined === "joined") continue; // brought by another followed player
+      if (joined === "busy") {
+        unanswered = true; // as when Steam does not answer: this match again, next round
+        break;
+      }
       const session = await deps.gc();
       const info = await session.requestMatch(shareCode);
       const match = foundMatch(shareCode, info);

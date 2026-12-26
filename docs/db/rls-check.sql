@@ -646,6 +646,9 @@ RESET ROLE;
 SET LOCAL ROLE untraded_api;
 SELECT expect('the demo requests are not readable', denied('SELECT 1 FROM demo_request'), 1);
 SELECT expect('nor removable', denied('DELETE FROM demo_request'), 1);
+SELECT expect('nor are the followers of a match', denied('SELECT 1 FROM match_follower'), 1);
+SELECT expect('and a match is not handed over',
+    denied($q$SELECT hand_over_match('00000000-0000-0000-0000-000000000000')$q$), 1);
 RESET ROLE;
 
 -- The test messages (migration 0039): asked for through the function, on one's own channels that

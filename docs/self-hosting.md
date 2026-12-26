@@ -90,7 +90,7 @@ stack variables.
 | Variable | Required | Role |
 |---|---|---|
 | `UNTRADED_DB_PASSWORD` | yes | PostgreSQL password (letters and digits: it goes into a URL) |
-| `UNTRADED_SECRET_KEY` | yes | 32 random bytes, base64 (`openssl rand -base64 32`): encrypts the authentication codes in the database, those of `add-source` (collector) and those players give on the site (API), the share codes of the matches whose demo is still asked for, and the address of a team's Discord webhook (API, worker). Losing it means players giving their codes, and teams linking their channels, again. To change it, one command re-encrypts them: see [Changing the secret key](#changing-the-secret-key) |
+| `UNTRADED_SECRET_KEY` | yes | 32 random bytes, base64 (`openssl rand -base64 32`): encrypts the authentication codes in the database, those of `add-source` (collector) and those players give on the site (API), the share codes of the matches whose demo is still asked for or being analysed, and the address of a team's Discord webhook (API, worker). Losing it means players giving their codes, and teams linking their channels, again. To change it, one command re-encrypts them: see [Changing the secret key](#changing-the-secret-key) |
 | `STEAM_WEB_API_KEY` | yes | Steam Web API key: the collector walks the share-code chains with it, and the API checks the codes players give |
 | `BOT_ACCOUNT_NAME` | yes | the bot's account name |
 | `BOT_REFRESH_TOKEN` | first start | the bot's refresh token, if you have one (see below). Used unless the collector keeps one issued later: a renewed token wins over it, and a newer one you put here wins over the kept one |
@@ -776,7 +776,7 @@ to do:
 - the players' authentication codes;
 - the addresses of the teams' Discord webhooks, and those kept while a former channel's messages are
   being deleted;
-- the share codes of the matches whose demo Valve did not give yet.
+- the share codes of the matches whose demo Valve did not give yet, or that another followed player waits for (until the match is analysed).
 
 Nothing else depends on the key, except a Discord account being linked at that very moment (the
 player starts again). **If the key leaked, re-encrypting is not enough**: see
