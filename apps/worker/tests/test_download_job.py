@@ -83,6 +83,21 @@ def test_the_demo_is_stored_by_its_sha256_and_parsed_next(
     assert job.payload == {"match_id": str(match_id)}
 
 
+def test_a_match_erased_during_its_download_leaves_no_demo(
+    db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    match_id = _match(db)
+    download = FakeFetch()
+
+    def fetch(url: str, target: Path) -> object:
+        db.execute("DELETE FROM match WHERE id = %s", (match_id,))  # by the other worker
+        return download(url, target)
+
+    DownloadJob(LocalStore(tmp_path), fetch)(db, _job(match_id))
+    assert [path for path in tmp_path.rglob("*") if path.is_file()] == []
+    assert queue.claim(db, ["parse"], "test") is None
+
+
 def test_the_same_demo_twice_is_stored_once(db: psycopg.Connection[Any], tmp_path: Path) -> None:
     store = LocalStore(tmp_path)
     job = DownloadJob(store, FakeFetch())

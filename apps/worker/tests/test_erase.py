@@ -5,7 +5,10 @@
 from __future__ import annotations
 
 import dataclasses
+import time
 import uuid
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -14,10 +17,10 @@ import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
-from untraded_worker import queue
+from untraded_worker import queue, replays, swings
 from untraded_worker.analysis import Analysis
 from untraded_worker.erase import ErasePlayerJob, erase_player
-from untraded_worker.load import forget_names, load_match
+from untraded_worker.load import forget_names, load_match, refresh_access
 from untraded_worker.store import LocalStore
 
 pytestmark = pytest.mark.db
@@ -318,11 +321,110 @@ def test_their_matches_never_parsed_go_too(db: psycopg.Connection[Any], tmp_path
     _brought(db, GONE, alone)  # failed: no players known, only their source brought it
     _brought(db, GONE, shared)
     _brought(db, OTHER, shared)  # another live user's source brought it too: kept
+    # A parse writes its files before its rows: one that failed after that left them behind.
+    for match_id in ids:
+        left = store.path(f"matches/{match_id}/round.parquet")
+        left.parent.mkdir(parents=True)
+        left.write_bytes(b"parquet")
     db.execute("SELECT request_erasure(%s)", (GONE,))
     assert erase_player(db, store, GONE).matches == 1
     assert db.execute("SELECT id FROM match").fetchall() == [(shared,)]
     assert not store.exists("demos/f.dem")
     assert store.exists("demos/g.dem")
+    assert not store.path(f"matches/{alone}").exists()
+    assert store.exists(f"matches/{shared}/round.parquet")
+
+
+def _waits(db: psycopg.Connection[Any], pid: int) -> None:
+    """Returns once the backend `pid` waits for a lock."""
+    for _ in range(200):
+        row = db.execute(
+            "SELECT wait_event_type FROM pg_stat_activity WHERE pid = %s", (pid,)
+        ).fetchone()
+        if row == ("Lock",):
+            return
+        time.sleep(0.05)
+    raise AssertionError("it does not wait")
+
+
+def test_an_erasure_and_an_analysis_of_a_shared_match_do_not_block_each_other(
+    db: psycopg.Connection[Any], conninfo: str, tmp_path: Path, analysis: Analysis
+) -> None:
+    store = LocalStore(tmp_path)
+    gone, other = 1, 2  # players of the fixture
+    user(db, gone)
+    user(db, other)
+    shared = match(db, store, [], "demos/a.dem.bz2")
+    load_match(db, shared, analysis)
+    refresh_access(db, shared)
+    with (
+        psycopg.connect(conninfo, autocommit=True) as eraser,
+        psycopg.connect(conninfo, autocommit=True) as analyst,
+        ThreadPoolExecutor(1) as pool,
+    ):
+        with analyst.transaction():  # as `reanalyze` does, from its lock on
+            analyst.execute("SELECT 1 FROM match WHERE id = %s FOR UPDATE", (shared,))
+            erased = pool.submit(erase_player, eraser, store, gone)
+            _waits(db, eraser.info.backend_pid)
+            load_match(analyst, shared, analysis)
+            refresh_access(analyst, shared)
+        assert erased.result(timeout=30).matches == 0
+    assert db.execute("SELECT steam_id FROM app_user").fetchall() == [(other,)]
+    assert db.execute(
+        "SELECT benchmark_opt_out FROM player WHERE steam_id = %s", (gone,)
+    ).fetchone() == (True,)
+
+
+def test_an_erasure_waits_for_a_parse_before_it_takes_their_other_matches(
+    db: psycopg.Connection[Any], conninfo: str, tmp_path: Path
+) -> None:
+    # A parse holds its match, then takes the one its demo already is (`jobs.ParseJob`).
+    store = LocalStore(tmp_path)
+    user(db, GONE)
+    user(db, OTHER)
+    known = match(db, store, [GONE, OTHER], "demos/a.dem.bz2")
+    pending = match(db, store, [], "demos/b.dem.bz2")
+    _brought(db, GONE, pending)
+    with (
+        psycopg.connect(conninfo, autocommit=True) as eraser,
+        psycopg.connect(conninfo, autocommit=True) as parser,
+        ThreadPoolExecutor(1) as pool,
+    ):
+        with parser.transaction():
+            parser.execute("SELECT 1 FROM match WHERE id = %s FOR UPDATE", (pending,))
+            erased = pool.submit(erase_player, eraser, store, GONE)
+            _waits(db, eraser.info.backend_pid)
+            parser.execute("SELECT 1 FROM match WHERE id = %s FOR UPDATE NOWAIT", (known,))
+        assert erased.result(timeout=30).matches == 1
+    assert db.execute("SELECT id FROM match").fetchall() == [(known,)]
+
+
+@pytest.mark.parametrize("backfill", [replays.backfill, swings.backfill])
+def test_the_files_written_again_are_not_those_of_an_erased_match(
+    db: psycopg.Connection[Any],
+    conninfo: str,
+    tmp_path: Path,
+    analysis: Analysis,
+    backfill: Callable[..., int],
+) -> None:
+    class Held(LocalStore):
+        """Reads the tables of a match only while its row is held."""
+
+        def read_tables(self, prefix: str) -> dict[str, pl.DataFrame]:
+            with (
+                psycopg.connect(conninfo, autocommit=True) as other,
+                pytest.raises(psycopg.errors.LockNotAvailable),
+            ):
+                other.execute("SELECT 1 FROM match FOR UPDATE NOWAIT")
+            return super().read_tables(prefix)
+
+    store = Held(tmp_path)
+    match_id = match(db, store, [GONE], "demos/a.dem.bz2")
+    # One that is no longer ready by then is left alone.
+    assert not replays.hold_ready(db, uuid.uuid4())
+    store.path(f"matches/{match_id}/round.parquet").unlink()
+    store.write_tables(f"matches/{match_id}", analysis.tables)
+    assert backfill(db, store, force=True) == 1
 
 
 def test_the_demos_still_asked_for_go_too(db: psycopg.Connection[Any], tmp_path: Path) -> None:

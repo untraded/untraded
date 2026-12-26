@@ -7,6 +7,7 @@ writes them for matches parsed before, or again after a format change (`--force`
 from __future__ import annotations
 
 import logging
+import uuid
 from collections.abc import Mapping
 from typing import Any
 
@@ -35,9 +36,19 @@ def keep(store: LocalStore, prefix: str, replays: Mapping[int, bytes]) -> int:
     return len(replays)
 
 
+def hold_ready(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> bool:
+    """Locks a match until the end of the transaction; False when it is gone, or no longer ready.
+    What only refers to it (a comment, a session) does not wait."""
+    row = conn.execute(
+        "SELECT 1 FROM match WHERE id = %s AND status = 'ready' FOR NO KEY UPDATE", (match_id,)
+    ).fetchone()
+    return row is not None
+
+
 def backfill(conn: psycopg.Connection[Any], store: LocalStore, *, force: bool = False) -> int:
     """Writes the replays of the ready matches that have none (all of them with `force`);
-    returns how many matches got replays. A match that fails is logged and skipped."""
+    returns how many matches got replays. A match that fails is logged and skipped. Each match is
+    held while its files are written: an erasure meanwhile waits, then deletes them."""
     done = 0
     rows = conn.execute(
         "SELECT id, parquet_prefix FROM match WHERE status = 'ready' "
@@ -47,7 +58,10 @@ def backfill(conn: psycopg.Connection[Any], store: LocalStore, *, force: bool = 
         if not force and store.path(f"{prefix}/replay").is_dir():
             continue
         try:
-            count = write_replays(store, prefix, store.read_tables(prefix))
+            with conn.transaction():
+                if not hold_ready(conn, match_id):
+                    continue
+                count = write_replays(store, prefix, store.read_tables(prefix))
         except Exception:  # one broken match must not stop the others
             log.exception("replays of match %s failed", match_id)
             continue

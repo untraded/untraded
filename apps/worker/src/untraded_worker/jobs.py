@@ -69,7 +69,7 @@ from untraded_worker.isolated import (
 )
 from untraded_worker.queue import Job
 from untraded_worker.runner import DeadHandler, GivenUp, Handler
-from untraded_worker.store import LocalStore
+from untraded_worker.store import LocalStore, match_prefix
 
 Parse = Callable[..., CanonicalMatch]
 Analyze = Callable[[CanonicalMatch], Analysed]
@@ -210,7 +210,7 @@ class ParseJob:
 
         analysed = self.analyze(canonical)
         analysis = analysed.analysis
-        prefix = f"matches/{match_id}"
+        prefix = match_prefix(match_id)
         self.store.write_tables(prefix, analysis.tables)
         if analysed.replays is not None:
             try:
@@ -280,6 +280,7 @@ class ParseJob:
             (reason, match_id),
         )
         conn.execute("DELETE FROM workspace_match WHERE match_id = %s", (match_id,))
+        self.store.delete_prefix(match_prefix(match_id))  # what an earlier try may have left
         self._drop_demo(conn, demo_key)
 
     def _drop_demo(self, conn: psycopg.Connection[Any], demo_key: str) -> None:
@@ -346,6 +347,8 @@ class ParseJob:
         if not moved:
             sessions.queue_sessions(conn, known)
         team_discord.queue_posts(conn, known)
+        # What an earlier try of this parse, before the other match was here, may have left.
+        self.store.delete_prefix(match_prefix(duplicate))
         self._drop_demo(conn, duplicate_demo)
 
 
@@ -358,7 +361,7 @@ class DownloadJob:
     """Checked before the download: the store's disk. None: no guard."""
 
     def __call__(self, conn: psycopg.Connection[Any], job: Job) -> None:
-        # No row lock here: a download can take 20 minutes on Valve's throttled servers.
+        # No row lock while it lasts: a download can take 20 minutes on Valve's throttled servers.
         match_id = uuid.UUID(str(job.payload["match_id"]))
         url = str(job.payload["url"])
         row = conn.execute("SELECT demo_key FROM match WHERE id = %s", (match_id,)).fetchone()
@@ -390,6 +393,12 @@ class DownloadJob:
         except (NotADemoError, CorruptDemoError):
             incoming.unlink()  # download it again next time
             raise
+        # From here an erasure waits, then finds the demo by its key. One that went first deleted
+        # the match without knowing of this file.
+        kept = conn.execute("SELECT 1 FROM match WHERE id = %s FOR UPDATE", (match_id,)).fetchone()
+        if kept is None:
+            incoming.unlink()
+            return
         key = f"demos/{found.sha256}{suffix}"
         if self.store.exists(key):
             incoming.unlink()  # the same demo, brought by another match: merged at parse
