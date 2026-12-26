@@ -188,7 +188,7 @@ export default async function FromNoesis() {
             </a>
             <Link
               href="/"
-              className="inline-flex h-9 items-center px-2 text-sm text-link underline underline-offset-3"
+              className="inline-flex h-9 items-center text-sm text-link underline underline-offset-3"
             >
               {t("home")}
             </Link>
