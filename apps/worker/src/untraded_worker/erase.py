@@ -60,7 +60,7 @@ from untraded_worker import team_access
 from untraded_worker.credit import credited
 from untraded_worker.faceit_check import ELO_LOCK
 from untraded_worker.queue import Job
-from untraded_worker.store import LocalStore
+from untraded_worker.store import LocalStore, match_prefix
 
 log = logging.getLogger("untraded.worker")
 
@@ -101,6 +101,27 @@ WHERE NOT EXISTS (SELECT 1 FROM match_player mp WHERE mp.match_id = m.id)
 """The player's matches that count for no other (live) user, and the matches their sources
 brought that were never parsed (pending, failed: no players known yet) and no other live
 user's source brought too; never a match a team sent for itself."""
+
+THEIR_PENDING = """
+SELECT m.id FROM match m
+WHERE NOT EXISTS (SELECT 1 FROM match_player mp WHERE mp.match_id = m.id)
+  AND EXISTS (
+    SELECT 1 FROM match_source ms
+    JOIN ingest_source s ON s.id = ms.source_id
+    JOIN app_user u ON u.id = s.user_id
+    WHERE ms.match_id = m.id AND u.steam_id = %s)
+ORDER BY m.id FOR UPDATE OF m
+"""
+"""The matches their sources brought that have no players yet, locked: a parse under way ends
+first."""
+
+THEIR_PLAYED = """
+SELECT m.id FROM match m
+WHERE m.id IN (SELECT mp.match_id FROM match_player mp WHERE mp.steam_id = %s)
+ORDER BY m.id FOR NO KEY UPDATE
+"""
+"""Every match they played, those that stay included, locked: an analysis of one under way
+(`reanalyze`) ends first, and the next waits."""
 
 ORPHANS = f"""
 SELECT m.id, m.demo_key, m.parquet_prefix
@@ -172,6 +193,11 @@ def erase_player(conn: psycopg.Connection[Any], store: LocalStore, steam_id: int
         # A FACEIT check writing ELOs (`faceit_check`, another worker) waits for this erasure
         # from here, then reads the opt-out it commits: no ELO of theirs is written back.
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (ELO_LOCK,))
+        # Every match before any row of the players in it, as an analysis takes them: each of the
+        # two would hold what the other waits for. Those not parsed yet first: a parse holds its
+        # match, then the one it merges into (`jobs.ParseJob`).
+        conn.execute(THEIR_PENDING, (steam_id,))
+        conn.execute(THEIR_PLAYED, (steam_id,))
         own = conn.execute(OWN_MATCHES, {"steam": steam_id}).fetchall()
         if own:
             # Locked in id order, then read again: a team's copy of the same demo may have merged
@@ -290,10 +316,13 @@ def _unused_demos(conn: psycopg.Connection[Any], deleted: list[Row]) -> list[str
 
 
 def _delete_files(store: LocalStore, deleted: list[Row], demos: list[str]) -> int:
-    """After the commit: a file deletion is not transactional."""
+    """Last: a file deletion is not transactional. In the worker the job's transaction is still
+    open: the matches stay locked meanwhile, and should its commit fail, the next try deletes the
+    rows again. A match that was never ready can have files too: the parse writes them before its
+    rows, and a parse that fails after that leaves them without a `parquet_prefix`."""
     files = 0
-    for _, _, prefix in deleted:
-        if prefix and store.delete_prefix(prefix):
+    for match_id, _, prefix in deleted:
+        if store.delete_prefix(prefix or match_prefix(match_id)):
             files += 1
     for key in demos:
         if store.delete(key):

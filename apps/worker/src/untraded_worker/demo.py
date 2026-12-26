@@ -25,7 +25,7 @@ import psycopg
 from untraded.parsing import CanonicalMatch
 from untraded_worker import demo_dates, load, replays, sessions
 from untraded_worker.analysis import analyze
-from untraded_worker.store import LocalStore
+from untraded_worker.store import LocalStore, match_prefix
 
 log = logging.getLogger("untraded.worker")
 
@@ -116,7 +116,7 @@ def import_match(
                     (source.external_id, source.sender),
                 )
         analysis = analyze(canonical.tables())
-        prefix = f"matches/{match_id}"
+        prefix = match_prefix(match_id)
         store.write_tables(prefix, analysis.tables)
         try:
             load.load_match(conn, match_id, analysis)

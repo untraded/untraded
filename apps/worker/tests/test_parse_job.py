@@ -298,7 +298,13 @@ def test_a_known_demo_is_merged_into_its_match(
             "INSERT INTO match_source (match_id, kind, external_id) VALUES (%s, 'upload', %s)",
             (match_id, external),
         )
+        if match_id == second:  # what a first try left, before the other match was here
+            left = tmp_path / "matches" / str(second) / "round.parquet"
+            left.parent.mkdir(parents=True)
+            left.write_bytes(b"parquet")
         job(db, queue.Job(1, "parse", {"match_id": str(match_id)}, 1, 5))
+    assert not left.parent.exists()
+    assert store.exists(f"matches/{first}/round.parquet")
     assert db.execute("SELECT id FROM match").fetchall() == [(first,)]
     sources = db.execute("SELECT match_id FROM match_source").fetchall()
     assert sources == [(first,), (first,)]

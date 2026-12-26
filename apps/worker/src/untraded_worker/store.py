@@ -10,6 +10,7 @@ filesystem (self-hosting); an S3-compatible store implements the same methods la
 from __future__ import annotations
 
 import shutil
+import uuid
 from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 
@@ -18,6 +19,11 @@ import polars as pl
 
 class StoreError(ValueError):
     """A key escapes the store, or an object is missing."""
+
+
+def match_prefix(match_id: uuid.UUID) -> str:
+    """Where a match's files are: its tables and its round replays."""
+    return f"matches/{match_id}"
 
 
 class LocalStore:
