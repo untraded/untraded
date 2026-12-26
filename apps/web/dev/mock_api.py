@@ -19,7 +19,8 @@ run to the next. It answers like `apps/api` (same JSON shapes, see `apps/web/src
 The signed-in player starts followed and admin. `/api/mock/state/<state>` switches them, to see
 each screen: `joined`, `consented`, `followed`, `error` (Valve refuses their code),
 `unreadable` (their code no longer opens with the site's key), `withdrawn`, `outdated` (a newer
-consent text), `nokey` (the server cannot keep codes), `player` (not admin).
+consent text), `nokey` (the server cannot keep codes), `player` (not admin), `newcomer` (`joined`,
+not admin).
 Codes that answer like Steam would: the auth code `XXXX-XXXXX-XXXX` is refused (Steam's 403,
 a 422 on `auth_code`), the share code `CSGO-00000-00000-00000-00000-00000` too (Steam's 412),
 and `STEA-MDOWN-0503` stands for Steam not answering (503). As in the API, codes are found in
@@ -36,8 +37,15 @@ with `?signin=full` and no session, to show the request for a place).
 `/api/mock/faceit/<state>` switches the FACEIT import: its extension, its matches, its refusals
 (see `FACEIT_STATES`).
 `/api/mock/library/<state>` switches what the signed-in player has so far (see `LIBRARIES`), for
-the first steps and the home page. A new FACEIT player: `/api/mock/state/joined`,
-`/api/mock/teams/none`, `/api/mock/faceit/unlinked`, then `/api/mock/library/none`.
+the first steps and the home page. A demo or a FACEIT link sent in any of them but `all` joins the
+player's matches once analysed (20 s), with the first report.
+A brand-new FACEIT player on a public site as they come, from `/` signed out to a first report:
+`/api/mock/signup/open`, `/api/mock/state/newcomer` (as `joined`, and not an admin),
+`/api/mock/teams/none`, `/api/mock/faceit/firefox` (the install link for Firefox alone),
+`/api/mock/uploads/none`, `/api/mock/uploads/left/20`, then `/api/mock/library/none`. All but the
+first want the header `cookie: untraded_session=mock`; the player's own browser starts without that
+cookie, on `/`. Any file named `.dem.zst` that starts with the bytes 28 B5 2F FD is taken (the site
+reads them before it sends).
 `/api/mock/team-mode/<mode>` switches team mode (`UNTRADED_TEAMS`): `on` (the default here, so
 that every team screen shows) or `off` (as a new instance: no team created or joined, existing
 teams readable).
@@ -1025,7 +1033,7 @@ def receive_upload(handler: Handler, query: str) -> None:
     if team and outcome == "not_a_player":
         outcome = "not_enough_roster"  # a team's demo needs its roster, not its sender
     n = len(UPLOADS) + sum(len(items) for items in TEAM_UPLOADS.values())
-    match = MATCHES[1 + n % 10]
+    match = sent_match(n)
     item = {
         "upload_id": mock_id(5, 100 + n),  # clear of the seeded ones
         "match_id": match["id"],
@@ -1040,11 +1048,14 @@ def receive_upload(handler: Handler, query: str) -> None:
         TEAM_UPLOADS.setdefault(team["slug"], []).insert(0, item | {"sent_by": "you"})
         return handler.reply(202, {"upload_id": item["upload_id"]})
     UPLOADS.insert(0, item)
+    LIBRARY["sent"].insert(0, item)
     return handler.reply(202, {"upload_id": item["upload_id"]})
 
 
 # The FACEIT import. `/mock/faceit/<state>` goes back to a fresh start in that state:
 # - the extension: `linked` (the default), `unlinked`, `noinstall` (unlinked, no install links),
+#   `firefox` (unlinked, the install link for Firefox alone), `firefox_linked` (the same, linked and
+#   used), `firefox_unused` (the same, linked by a code that no extension ever used),
 #   `disabled` (the instance takes no links), `cut` (the same, with an extension still linked),
 #   `missing` (an API without these routes: 404);
 # - FACEIT: `nokey`, `not_found`, `unavailable`, `empty` (nothing left), `many` (64 matches), `slow`
@@ -1056,7 +1067,10 @@ def receive_upload(handler: Handler, query: str) -> None:
 FACEIT_STATES: dict[str, dict[str, Any]] = {
     "linked": {},
     "unlinked": {"linked": False},
-    "noinstall": {"linked": False, "install": False},
+    "noinstall": {"linked": False, "install": ()},
+    "firefox": {"linked": False, "install": ("firefox",)},
+    "firefox_linked": {"install": ("firefox",)},
+    "firefox_unused": {"install": ("firefox",), "used": False},
     "disabled": {"linked": False, "enabled": False},
     "cut": {"enabled": False},
     "missing": {"missing": True},
@@ -1107,7 +1121,9 @@ def set_faceit(name: str) -> bool:
     FACEIT.update(
         items=items,
         linked_at=iso(NOW - dt.timedelta(days=3)) if linked else None,
-        last_used_at=iso(NOW - dt.timedelta(hours=20)) if linked else None,
+        last_used_at=(
+            iso(NOW - dt.timedelta(hours=20)) if linked and state.get("used", True) else None
+        ),
         bearer=None,
     )
     return True
@@ -1134,11 +1150,12 @@ def faceit_request(handler: Handler, method: str, path: str, body: dict[str, Any
         FACEIT["last_used_at"] = now
     enabled = FACEIT.get("enabled", True)
     if (method, path) == ("GET", "/extension"):
-        shops = FACEIT.get("install", True)
-        install = {
-            "firefox": "https://addons.mozilla.org/" if shops else None,
-            "chrome": "https://chromewebstore.google.com/" if shops else None,
+        shops = {
+            "firefox": "https://addons.mozilla.org/",
+            "chrome": "https://chromewebstore.google.com/",
         }
+        listed = FACEIT.get("install", tuple(shops))
+        install = {name: url if name in listed else None for name, url in shops.items()}
         state = {k: FACEIT[k] for k in ("linked_at", "last_used_at")}
         handler.reply(200, {"enabled": enabled, "install": install} | state)
     elif (method, path) == ("POST", "/extension/token"):
@@ -1193,7 +1210,7 @@ def receive_link(handler: Handler, url: str, enabled: bool) -> None:
     outcomes = {"expired": "expired", "broken": "download_failed"}
     now = dt.datetime.now(dt.UTC)
     n = len(UPLOADS)
-    match = MATCHES[1 + n % 10]
+    match = sent_match(n)
     item = {
         "upload_id": mock_id(5, 200 + n),
         "match_id": match["id"],
@@ -1207,6 +1224,7 @@ def receive_link(handler: Handler, url: str, enabled: bool) -> None:
         "_ready_at": now + PROCESSING,
     }
     UPLOADS.insert(0, item)
+    LIBRARY["sent"].insert(0, item)
     return handler.reply(202, {"upload_id": item["upload_id"]})
 
 
@@ -1224,7 +1242,9 @@ LIBRARIES: dict[str, dict[str, int]] = {
     "fewimporting": {"ready": 3, "parsing": 1},
     "enough": {"ready": 6},  # enough for the next session, not for the latest
 }
-LIBRARY: dict[str, Any] = {"state": "all"}
+LIBRARY: dict[str, Any] = {"state": "all", "sent": []}
+"""`sent`: the uploads received since the state was set, newest first; in `all`, they are among
+`UPLOADS` like the others."""
 FIRST_SESSION = mock_id(2, 900)
 
 
@@ -1234,7 +1254,18 @@ def library_matches() -> list[dict[str, Any]]:
     has = LIBRARIES[LIBRARY["state"]]
     ready = [m | {"mode": "faceit"} for m in MATCHES if m["status"] == "ready"]
     # A demo being analysed is among the uploads only, as in the API: it joins the matches once read.
-    return ready[: has.get("ready", 0)]
+    sent = {u["match_id"] for u in LIBRARY["sent"] if upload_line(u)["state"] == "ready"}
+    had = has.get("ready", 0)
+    return [m for n, m in enumerate(ready) if n < had or m["id"] in sent]
+
+
+def sent_match(n: int) -> dict[str, Any]:
+    """The match a demo sent now becomes, the `n`th upload: in a library, one it does not have."""
+    if LIBRARY["state"] == "all":
+        return MATCHES[1 + n % 10]
+    ready = [m for m in MATCHES if m["status"] == "ready"]
+    first = LIBRARIES[LIBRARY["state"]].get("ready", 0)
+    return ready[(first + len(LIBRARY["sent"])) % len(ready)]
 
 
 def library_uploads() -> list[dict[str, Any]]:
@@ -1246,10 +1277,14 @@ def library_uploads() -> list[dict[str, Any]]:
     fetching, parsing = has.get("fetching", 0), has.get("parsing", 0)
     states = [{"_fetched_at": later, "_ready_at": later}] * fetching
     states += [{"_ready_at": later}] * parsing
-    return [
-        upload(4 + n, "ready", "faceit", 0) | state | {"match_id": mock_id(1, 950 + n)}
-        for n, state in enumerate(states)
-    ] + [upload(7 + n, "parse_failed", "faceit", 1) for n in range(has.get("failed", 0))]
+    return (
+        LIBRARY["sent"]
+        + [
+            upload(4 + n, "ready", "faceit", 0) | state | {"match_id": mock_id(1, 950 + n)}
+            for n, state in enumerate(states)
+        ]
+        + [upload(7 + n, "parse_failed", "faceit", 1) for n in range(has.get("failed", 0))]
+    )
 
 
 def first_session() -> dict[str, Any] | None:
@@ -1330,6 +1365,7 @@ def source(enabled: bool = True, error: str | None = None) -> dict[str, Any]:
 
 STATES: dict[str, dict[str, Any]] = {
     "joined": {"consent": None, "source": None},
+    "newcomer": {"consent": None, "source": None, "admin": False},
     "consented": {"consent": consent(), "source": None},
     "followed": {"consent": consent(corpus=True), "source": source()},
     "error": {"consent": consent(), "source": source(error="403")},
@@ -4368,7 +4404,11 @@ class Handler(BaseHTTPRequestHandler):
             # leads nowhere while team mode is off).
             invite = urllib.parse.parse_qs(query).get("team_invite", [""])[0]
             invite = invite if TEAM_MODE["open"] else ""
-            back = f"{WEB}/join/{urllib.parse.quote(invite, safe='')}" if invite else f"{WEB}/"
+            # As the API: the web's `/faceit`, opened signed out, goes on after the sign-in.
+            sent = (self.headers.get("cookie") or "").split("; ")
+            back = f"{WEB}/faceit" if "untraded_go=faceit" in sent else f"{WEB}/"
+            if invite:
+                back = f"{WEB}/join/{urllib.parse.quote(invite, safe='')}"
             return self.reply(303, headers={"location": back, "set-cookie": cookie})
         if faceit_request(self, "GET", path, {}):
             return None
@@ -4408,7 +4448,10 @@ class Handler(BaseHTTPRequestHandler):
         if found := re.fullmatch(r"/mock/library/(\w+)", path):
             if found[1] != "all" and found[1] not in LIBRARIES:
                 return self.reply(404, {"detail": f"states: all, {', '.join(LIBRARIES)}"})
-            LIBRARY["state"] = found[1]
+            # A fresh start: what was sent before is gone, or its matches would be refused again.
+            sent = {u["upload_id"] for u in LIBRARY["sent"]}
+            UPLOADS[:] = [u for u in UPLOADS if u["upload_id"] not in sent]
+            LIBRARY.update(state=found[1], sent=[])
             return self.reply(303, headers={"location": f"{WEB}/"})
         if found := re.fullmatch(r"/mock/team-mode/(\w+)", path):
             if found[1] not in ("on", "off"):

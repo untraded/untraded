@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   afterError,
   faceitMatchId,
+  formClosed,
   fromLocalInput,
   guessPlayedAt,
   isDemoName,
@@ -16,6 +17,15 @@ import {
 } from "../src/lib/upload";
 
 describe("upload", () => {
+  it("says why the form is closed, and only then", () => {
+    for (const refusal of ["consent", "quota", "disk_full"] as const) {
+      expect(formClosed(refusal)).toBe(refusal);
+    }
+    for (const refusal of ["busy", "off", null, undefined] as const) {
+      expect(formClosed(refusal)).toBeNull();
+    }
+  });
+
   it("knows a demo by its name", () => {
     expect(isDemoName("1-abc-de_mirage.dem.zst")).toBe(true);
     expect(isDemoName("match730.DEM.BZ2")).toBe(true);

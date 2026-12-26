@@ -5,11 +5,36 @@ import { getTranslations } from "next-intl/server";
 import { buttonVariants } from "@/components/ui/button";
 import type { ExtensionState, Me } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { type FaceitWay, faceitWay, SHOP_NAMES, safeInstall, shopsOf } from "@/lib/extension";
 import type { Start } from "@/lib/onboarding";
+import { SEND_FILES } from "@/lib/upload";
+
+/** The next action of each way FACEIT matches come in; `null`: none on this instance. No browser is
+ * named by the action: the page does not know it, and the step behind it does. */
+export const FACEIT_ACTIONS = {
+  import: "seeMatches",
+  unused: "resume",
+  install: "setUpExtension",
+  either: "importFaceit",
+  only: "importFaceit",
+  file: "sendDemo",
+  ask: "importFaceit",
+  none: null,
+} as const satisfies Record<FaceitWay, string | null>;
+
+const FACEIT_TEXTS = {
+  import: "wayImport",
+  unused: "wayUnused",
+  install: "wayExtension",
+  either: "wayEither",
+  only: "wayOnly",
+  file: "wayFile",
+  ask: "wayAsk",
+} as const satisfies Record<Exclude<FaceitWay, "none">, string>;
 
 /**
- * How the player's matches come in, one row per way, each with its next action: FACEIT (link the
- * extension, start the import, or send the file) and Premier (give the codes). A way with nothing
+ * How the player's matches come in, one row per way, each with its next action: FACEIT (as far as
+ * this instance and the extension's link go, `faceitWay`) and Premier (give the codes). A way with nothing
  * left to do has no row. The way the player chose comes first, with the page's main button unless
  * the page has another (`quiet`).
  */
@@ -27,22 +52,20 @@ export async function Ways({
   quiet?: boolean;
 }) {
   const t = await getTranslations("start");
-  const linked = extension?.enabled === true && extension.linked_at !== null;
-  const faceit = extension?.enabled
-    ? {
-        key: "faceit",
-        name: "FACEIT",
-        text: t(linked ? "wayImport" : "wayExtension"),
-        href: linked ? "/upload#faceit" : "/welcome?play=faceit",
-        action: t(linked ? "seeMatches" : "setUpExtension"),
-      }
-    : !uploadsOff && {
-        key: "faceit",
-        name: "FACEIT",
-        text: t("wayFile"),
-        href: "/upload",
-        action: t("sendDemo"),
-      };
+  const by = faceitWay(extension, uploadsOff);
+  const shops = extension ? shopsOf(safeInstall(extension.install)) : [];
+  const browser = shops[0] ? SHOP_NAMES[shops[0]] : "";
+  const faceit = by !== "none" && {
+    key: "faceit",
+    name: "FACEIT",
+    text: t(FACEIT_TEXTS[by], { browser }),
+    href: !extension?.enabled
+      ? SEND_FILES
+      : by === "import"
+        ? "/upload#faceit"
+        : "/welcome?play=faceit",
+    action: t(FACEIT_ACTIONS[by]),
+  };
   // Paused, by a withdrawn consent or by an admin: the site cannot tell, so it offers no way to
   // lift the pause.
   const paused = me.source !== null && !me.source.enabled;

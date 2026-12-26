@@ -145,6 +145,12 @@ class Me(BaseModel):
     and the teams that exist stay readable."""
 
 
+GO_COOKIE = "untraded_go"
+"""Set by the web's `/faceit` for a visitor who is signed out (`apps/web/src/lib/go.ts`): once
+signed in, they go on there."""
+GO_FACEIT = "faceit"
+"""Its one value. Compared, and never part of an address."""
+
 SIGNIN_COOKIE = "untraded_signin"
 
 
@@ -269,11 +275,13 @@ def _callback(
             refused.headers.update(CLEAR_CACHE)
         return refused
     count("back", token)
-    response = (
-        RedirectResponse(f"{settings.web_url}/join/{invite}", status.HTTP_303_SEE_OTHER)
-        if invite
-        else back_to_web(settings)
-    )
+    if invite:
+        response = RedirectResponse(f"{settings.web_url}/join/{invite}", status.HTTP_303_SEE_OTHER)
+    elif request.cookies.get(GO_COOKIE) == GO_FACEIT:
+        # The web's page drops the cookie.
+        response = RedirectResponse(f"{settings.web_url}/faceit", status.HTTP_303_SEE_OTHER)
+    else:
+        response = back_to_web(settings)
     response.set_cookie(
         COOKIE,
         token,

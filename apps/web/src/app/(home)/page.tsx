@@ -10,6 +10,7 @@ import { Landing } from "@/components/landing";
 import { buttonVariants } from "@/components/ui/button";
 import { pickTone, SPACE_COOKIE, START_COOKIE, TONE_COOKIE } from "@/i18n/locale";
 import { getMe, getSignup, PUBLIC_API_PATH } from "@/lib/api";
+import { GO_COOKIE, waitsForFaceit } from "@/lib/go";
 import { onboardingStep, readStart, sendsToWelcome } from "@/lib/onboarding";
 import { demoEnabled, discordUrl } from "@/lib/site";
 import { rememberedTeam } from "@/lib/space";
@@ -44,10 +45,11 @@ export default async function Home({
     }
     return <Dashboard me={me} tone={pickTone(store.get(TONE_COOKIE)?.value)} start={start} />;
   }
-  const [t, { signin, erased }, signup] = await Promise.all([
+  const [t, { signin, erased }, signup, store] = await Promise.all([
     getTranslations("home"),
     searchParams,
     getSignup(),
+    cookies(),
   ]);
   // Not let in: not invited, or (open sign-up) the beta is full. Either way, they may ask.
   const refused = signin === "not_invited" || signin === "full";
@@ -62,9 +64,17 @@ export default async function Home({
             ? t("requestExpired")
             : null;
   const notice = signin === "requested" ? t("requested") : erased && !problem ? t("erased") : null;
+  // Come by `/faceit`: signing in goes on there. Not said to who was not let in.
+  const toFaceit =
+    waitsForFaceit(store.get(GO_COOKIE)?.value) && !refused && signin !== "requested" && !erased;
   const discord = discordUrl();
   const status = (
     <>
+      {toFaceit && (
+        <p role="status" className="rounded border border-border bg-card px-4 py-3 text-sm">
+          {t("toFaceit")}
+        </p>
+      )}
       {notice && (
         <p role="status" className="rounded border border-border bg-card px-4 py-3 text-sm">
           {notice}

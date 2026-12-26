@@ -16,6 +16,7 @@ import { type PluralLabel, pluralLabel } from "@/lib/format";
 import {
   ACCEPT,
   afterError,
+  CHOOSE_FILES,
   type ChosenFile,
   faceitMatchId,
   fromLocalInput,
@@ -421,6 +422,7 @@ export function UploadForm({
             <p className="max-w-prose text-[0.8125rem] text-muted-foreground">{labels.dropHint}</p>
             <Button
               ref={choose}
+              id={CHOOSE_FILES}
               type="button"
               variant={secondary ? "outline" : "default"}
               disabled={disabled}
@@ -482,6 +484,7 @@ export function UploadForm({
           ) : (
             <Button
               ref={choose}
+              id={CHOOSE_FILES}
               type="button"
               variant="outline"
               disabled={disabled}

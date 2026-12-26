@@ -6,14 +6,17 @@ import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useBrowser } from "@/components/extension/use-browser";
+import { useExtension } from "@/components/extension/use-extension";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
+import { ImportSteps, type ImportStepsLabels } from "@/components/upload/import-steps";
 import type { Locale } from "@/i18n/locale";
-import type { FaceitMatches } from "@/lib/api";
+import type { FaceitMatches, UploadRefusal } from "@/lib/api";
 import { PUBLIC_API_PATH } from "@/lib/api-path";
-import { cn } from "@/lib/cn";
-import { safeLink } from "@/lib/extension";
+import { type Install, safeLink, setUp } from "@/lib/extension";
 import { mapName, type PluralLabel, pluralLabel, time, weekdayDay } from "@/lib/format";
+import { formClosed } from "@/lib/upload";
 
 /** The matches shown at once; the others are folded, so the form below stays near. */
 const SHOWN = 5;
@@ -27,8 +30,18 @@ const UNAVAILABLE: FaceitMatches = { faceit: "unavailable", refusal: null, items
 export interface FaceitLabels {
   title: string;
   loading: string;
-  how: string;
+  steps: ImportStepsLabels;
+  /** What the links beside the matches are for. */
+  links: string;
+  /** The extension is linked, and not in this browser. */
+  absent: string;
+  /** The same, where files can be sent. */
+  absentFile: string;
+  setUp: string;
+  allSteps: string;
   nothing: string;
+  /** The server cannot list the matches, said where the extension is not in this browser. */
+  noList: string;
   answers: Record<"off" | "not_found" | "unavailable", string>;
   refusals: Record<string, string>;
   otherRefusal: string;
@@ -44,30 +57,44 @@ export interface FaceitLabels {
 }
 
 /**
- * The FACEIT matches to import, once the extension is linked: what to do next, then the matches,
- * each opening its FACEIT page. Asked from the browser, apart from the page: the API asks FACEIT,
+ * The FACEIT matches to import, once the extension is linked: how to start the import, or what to
+ * do in a browser without the extension, then the matches, each with a quiet link to its page. Asked from the browser, apart from the page: the API asks FACEIT,
  * which may be slow or down, and neither the page nor its refreshes while a demo is analysed may
  * wait for it. Asked again on coming back to the tab, and when `uploads` changes (a
  * match arrived, an analysis ended).
  */
 export function FaceitList({
   said,
+  install,
+  uploadsOff,
   uploads,
   locale,
   timeZone,
   labels,
   skeleton,
+  stepsSkeleton,
 }: {
   /** The refusal the page already gives above, not repeated over a list. */
-  said: string | null;
+  said: UploadRefusal | null;
+  install: Install;
+  /** This server takes no demo files. */
+  uploadsOff: boolean;
   /** Names the uploads the page shows, with their states and what refuses new ones. */
   uploads: string;
   locale: Locale;
   timeZone: string;
   labels: FaceitLabels;
   skeleton: ReactNode;
+  /** The steps alone, until the extension answered or did not. */
+  stepsSkeleton: ReactNode;
 }) {
   const router = useRouter();
+  const browser = useBrowser();
+  const { found } = useExtension();
+  const way = browser && setUp(browser, install);
+  // The steps wait for the extension's answer: the player who has it must not see them change.
+  const unsure = way === null || (way.kind !== "computer" && found === "checking");
+  const absent = !unsure && way.kind !== "computer" && found === "absent";
   const [list, setList] = useState<FaceitMatches | null>(null);
   const [loading, setLoading] = useState(true);
   const message = useRef<HTMLDivElement>(null);
@@ -126,21 +153,34 @@ export function FaceitList({
     return () => document.removeEventListener("visibilitychange", onShow);
   }, [load]);
 
-  const { faceit, items: newest, refusal } = list ?? UNAVAILABLE;
-  // The oldest first, as the extension imports them: they are the first to go.
-  const items = newest.toReversed();
+  const { faceit, items, refusal } = list ?? UNAVAILABLE;
   const count = pluralLabel(labels.count, items.length, locale);
   const listed = faceit === "ok" && items.length > 0;
   // Without consent or with the import off, the API does not ask FACEIT: the refusal says it all.
   const held = refusal === "consent" || refusal === "off";
   // How to import is not said over matches that would be refused now.
   const told = !held && !(refusal && listed);
+  /** What to say in place of the steps, when there is no import to start. */
+  const unlisted = faceit === "off";
   const next =
-    faceit !== "ok" ? labels.answers[faceit] : items.length === 0 ? labels.nothing : labels.how;
+    unlisted && unsure
+      ? null
+      : unlisted && absent
+        ? labels.noList
+        : faceit !== "ok"
+          ? labels.answers[faceit]
+          : items.length === 0
+            ? labels.nothing
+            : null;
+  // Where the matches cannot be listed, a player without the extension here has the same way out.
+  const steps = told && (listed || (unlisted && (unsure || absent)));
   const refused =
     refusal && (held || refusal !== said)
       ? (labels.refusals[refusal] ?? labels.otherRefusal)
       : null;
+
+  /** The form below takes no file now. */
+  const closed = uploadsOff || formClosed(said) !== null || formClosed(refusal) !== null;
 
   const numbers = new Intl.ListFormat(locale, { type: "conjunction" });
   const mapNumbers = (maps: number[]) => numbers.format(maps.map(String));
@@ -173,10 +213,10 @@ export function FaceitList({
             target="_blank"
             rel="noopener noreferrer"
             aria-label={labels.openLabel.replace("{date}", date)}
-            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+            className="inline-flex min-h-6 shrink-0 items-center gap-1 text-[0.8125rem] text-muted-foreground underline-offset-3 hover:text-foreground hover:underline"
           >
             {labels.open}
-            <ExternalLink data-icon="inline-end" aria-hidden="true" />
+            <ExternalLink aria-hidden="true" className="size-3" />
           </a>
         )}
       </li>
@@ -213,7 +253,27 @@ export function FaceitList({
                 )}
               </p>
             )}
-            {told && <p className="max-w-prose text-sm text-muted-foreground">{next}</p>}
+            {told && next && <p className="max-w-prose text-sm text-muted-foreground">{next}</p>}
+            {steps && unsure && stepsSkeleton}
+            {steps && !unsure && !absent && (
+              <>
+                <ImportSteps browser={browser} labels={labels.steps} />
+                <p className="max-w-prose text-[0.8125rem] text-muted-foreground">{labels.links}</p>
+              </>
+            )}
+            {steps && absent && (
+              <>
+                <p className="max-w-prose text-sm">
+                  {labels.absent} {!closed && labels.absentFile}
+                </p>
+                <Link
+                  href="/welcome?play=faceit"
+                  className={buttonVariants({ variant: "outline" })}
+                >
+                  {way?.kind === "install" ? labels.setUp : labels.allSteps}
+                </Link>
+              </>
+            )}
             {!held && (faceit === "unavailable" || faceit === "not_found") && (
               <Button
                 type="button"

@@ -21,12 +21,18 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * Sending a demo (FACEIT, ESEA, a scrim, or a Premier match the bot missed): why it would be
- * refused, or have to wait, said before sending; the FACEIT matches the extension can import, where the instance
- * takes its links; the form; then what became of each demo sent in the last 30 days,
- * refreshed while one is being analysed. Each block is a panel. No context bar: the page is about
- * no session or match, and what it watches (the analyses under way) is its own last panel.
+ * refused, or have to wait, said before sending; the FACEIT matches the extension can import, where
+ * the instance takes its links; the form (first for a player who comes to send a file,
+ * `SEND_FILES`); then what became of each demo sent in the last 30 days, refreshed while one is
+ * being analysed. Each block is a panel. No context bar: the page is about no session or match, and
+ * what it watches (the analyses under way) is its own last panel.
  */
-export default async function UploadPage() {
+export default async function UploadPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ files?: string }>;
+}) {
+  const filesFirst = (await searchParams).files === "first";
   const [list, me, extension] = await Promise.all([getUploads(), getMe(), findExtension()]);
   if (!list) redirect("/");
   const t = await getTranslations("upload");
@@ -52,13 +58,15 @@ export default async function UploadPage() {
       <UploadForm
         maxBytes={list.max_bytes}
         left={list.left ?? null}
-        secondary={faceit}
+        secondary={faceit && !filesFirst}
         disabled={disabled}
         locale={locale}
         labels={labels}
       />
     </Panel>
   );
+
+  const importing = faceit && <FaceitPanel extension={extension} uploads={list} />;
 
   // The read-only demo: the page as an account has it, disabled, so the feature can be found.
   if (me?.demo) {
@@ -78,7 +86,11 @@ export default async function UploadPage() {
       {refusal && (
         // Said before the form, which it disables: a status, so it is read when the page opens.
         <div role="status">
-          <Panel title={t(`refusals.${refusal}.title`)} className="border-l-[3px] border-l-loss">
+          {/* Not in the colour of a problem while demos are only waiting for their turn. */}
+          <Panel
+            title={t(`refusals.${refusal}.title`)}
+            className={refusal === "busy" ? undefined : "border-l-[3px] border-l-loss"}
+          >
             <p className="text-sm text-muted-foreground">
               {t(`refusals.${refusal}.text`)}{" "}
               {refusal === "consent" && (
@@ -91,10 +103,12 @@ export default async function UploadPage() {
         </div>
       )}
 
-      {faceit && <FaceitPanel linked={extension.linked_at !== null} uploads={list} />}
-
+      {!filesFirst && importing}
       {/* Too many analyses under way: the files chosen wait for one to end. */}
-      {form(refusal !== null && refusal !== "busy")}
+      <div id="files" tabIndex={-1} className="scroll-mt-16 outline-none">
+        {form(refusal !== null && refusal !== "busy")}
+      </div>
+      {filesFirst && importing}
 
       <Panel title={t("history")} aside={t("historyHint")} flush>
         {list.items.length === 0 ? (

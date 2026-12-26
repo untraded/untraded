@@ -15,7 +15,7 @@ import {
 import { Loading, Skeleton, SkeletonLine, slots } from "@/components/skeleton";
 import { FaceitReminder } from "@/components/start/faceit-reminder";
 import { FirstPriorities } from "@/components/start/first-priorities";
-import { Ways } from "@/components/start/ways";
+import { FACEIT_ACTIONS, Ways } from "@/components/start/ways";
 import { buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { RefreshWhile } from "@/components/upload/refresh-while";
@@ -33,6 +33,7 @@ import {
   type SessionSummary,
 } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { faceitWay } from "@/lib/extension";
 import { countdown, justAnalysed, onTheWay, pendingOf } from "@/lib/first-report";
 import {
   dateRange,
@@ -96,7 +97,7 @@ export async function Dashboard({
         >
           <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-destructive" />
           {t("codesBroken")}
-          <Link href="/settings" className={buttonVariants({ variant: "link" })}>
+          <Link href="/settings" className={cn(buttonVariants({ variant: "link" }), "h-auto")}>
             {t("codesBrokenLink")}
           </Link>
         </p>
@@ -297,7 +298,7 @@ async function Sessions({ me, tone, start }: { me: Me; tone: Tone; start: Start 
           countdown={left}
           levelPending={report.reference.level_pending === true}
           established={report.advice.length > 0 || sessions.items.some((s) => s.enough)}
-          action={await moreMatches(left.mode, extension)}
+          action={await moreMatches(left.mode, extension, uploads?.refusal === "off")}
         />
       )}
       {(work || follow) && (
@@ -318,13 +319,16 @@ async function Sessions({ me, tone, start }: { me: Me; tone: Tone; start: Start 
 }
 
 /** What brings the next matches of `mode`, before the first priorities: for FACEIT, the import (or
- * linking the extension first); nothing for a mode whose matches come by themselves or as files. */
-async function moreMatches(mode: string, extension: ExtensionState | null) {
-  if (mode !== "faceit" || !extension?.enabled) return null;
+ * setting it up first); nothing for a mode whose matches come by themselves or as files. */
+async function moreMatches(mode: string, extension: ExtensionState | null, uploadsOff: boolean) {
+  const way = faceitWay(extension, uploadsOff);
+  const action = FACEIT_ACTIONS[way];
+  if (mode !== "faceit" || !extension?.enabled || action === null) return null;
   const t = await getTranslations("start");
-  return extension.linked_at
-    ? { href: "/upload#faceit", label: t("seeMatches") }
-    : { href: "/welcome?play=faceit", label: t("setUpExtension") };
+  return {
+    href: way === "import" ? "/upload#faceit" : "/welcome?play=faceit",
+    label: t(action),
+  };
 }
 
 /**

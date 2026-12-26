@@ -5,8 +5,25 @@
 // date to suggest, what a refusal of `POST /uploads` means, and what it changes for the files
 // still to go.
 
+import type { UploadRefusal } from "./api";
+
 /** The demo files the API takes (`untraded.demofile`); FACEIT's are `.dem.zst`. */
 export const DEMO_SUFFIXES = [".dem.bz2", ".dem.gz", ".dem.zst", ".dem"] as const;
+
+/** The upload page for a player who comes to send a file: the form comes first, whatever the page
+ * says above it otherwise. An anchor would not do: what is above it grows once the page is there. */
+export const SEND_FILES = "/upload?files=first";
+
+/** The id of the button that opens the choice of files, for the one of the steps on this page. */
+export const CHOOSE_FILES = "choose-files";
+
+/** Why the form takes no file now, though the server takes some; `null` when it does (after
+ * `busy`, the files chosen wait). */
+export function formClosed(
+  refusal: UploadRefusal | null | undefined,
+): "consent" | "quota" | "disk_full" | null {
+  return refusal === "consent" || refusal === "quota" || refusal === "disk_full" ? refusal : null;
+}
 
 /** What the file picker offers: `.dem.zst` files only show under their last extension. */
 export const ACCEPT = ".dem,.bz2,.gz,.zst";

@@ -1,13 +1,15 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-import Link from "next/link";
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
+import { setUpLabels } from "@/components/extension/setup-labels";
+import { SetUpSkeleton } from "@/components/extension/setup-skeleton";
 import { PanelSkeleton, RowsSkeleton, SkeletonLine } from "@/components/skeleton";
-import { buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { FaceitList } from "@/components/upload/faceit-list";
+import { FaceitSetUp } from "@/components/upload/faceit-set-up";
 import type { Locale } from "@/i18n/locale";
-import type { UploadList } from "@/lib/api";
+import type { ExtensionState, UploadList } from "@/lib/api";
+import { safeInstall } from "@/lib/extension";
 import type { PluralLabel } from "@/lib/format";
 
 const REFUSALS = ["off", "consent", "quota", "busy", "disk_full"] as const;
@@ -16,17 +18,28 @@ const REFUSALS = ["off", "consent", "quota", "busy", "disk_full"] as const;
  * The FACEIT matches to import, at the top of the upload page. Linking the extension comes first:
  * FACEIT is not asked anything until then.
  */
-export async function FaceitPanel({ linked, uploads }: { linked: boolean; uploads: UploadList }) {
-  const [t, locale, timeZone] = await Promise.all([
+export async function FaceitPanel({
+  extension,
+  uploads,
+}: {
+  extension: ExtensionState;
+  uploads: UploadList;
+}) {
+  const [t, setUp, locale, timeZone] = await Promise.all([
     getTranslations("faceit"),
+    setUpLabels(uploads),
     getLocale() as Promise<Locale>,
     getTimeZone(),
   ]);
+  const install = safeInstall(extension.install);
+  const uploadsOff = uploads.refusal === "off";
   return (
     <section id="faceit" aria-label={t("title")} className="scroll-mt-16">
-      {linked ? (
+      {extension.linked_at ? (
         <FaceitList
           said={uploads.refusal}
+          install={install}
+          uploadsOff={uploadsOff}
           uploads={[
             uploads.refusal,
             ...uploads.items.map((item) => `${item.upload_id}:${item.state}`),
@@ -36,8 +49,20 @@ export async function FaceitPanel({ linked, uploads }: { linked: boolean; upload
           labels={{
             title: t("title"),
             loading: t("loading"),
-            how: t("howLinked"),
+            steps: {
+              computer: t("steps.computer"),
+              chromium: t("steps.chromium"),
+              firefox: t("steps.firefox"),
+              start: t("steps.start"),
+              watch: t("steps.watch"),
+            },
+            links: t("links"),
+            absent: t("absent"),
+            absentFile: t("absentFile"),
+            setUp: t("setUp"),
+            allSteps: t("allSteps"),
             nothing: t("nothing"),
+            noList: t("noList"),
             answers: {
               off: t("answers.off"),
               not_found: t("answers.not_found"),
@@ -53,6 +78,13 @@ export async function FaceitPanel({ linked, uploads }: { linked: boolean; upload
             more: t.raw("more") as PluralLabel,
             mapsLeft: t.raw("mapsLeft") as PluralLabel,
           }}
+          stepsSkeleton={
+            <div className="w-full">
+              <SkeletonLine className="text-sm" width="w-full max-w-prose" />
+              <SkeletonLine className="text-sm" width="w-64 max-w-full" />
+              <SkeletonLine className="text-sm" width="w-full max-w-prose" />
+            </div>
+          }
           skeleton={
             <PanelSkeleton title={t("title")} flush>
               <div className="border-b border-line-soft px-3.5 py-3">
@@ -64,11 +96,13 @@ export async function FaceitPanel({ linked, uploads }: { linked: boolean; upload
           }
         />
       ) : (
-        <Panel title={t("title")} bodyClassName="flex flex-col items-start gap-2.5">
-          <p className="max-w-prose text-sm text-muted-foreground">{t("how")}</p>
-          <Link href="/settings#extension" className={buttonVariants()}>
-            {t("setUp")}
-          </Link>
+        <Panel title={t("title")} flush>
+          <FaceitSetUp
+            install={install}
+            uploadsOff={uploadsOff}
+            skeleton={<SetUpSkeleton install={install} uploadsOff={uploadsOff} />}
+            labels={{ how: t("how"), setUp: t("setUp"), link: t("link"), ...setUp }}
+          />
         </Panel>
       )}
     </section>

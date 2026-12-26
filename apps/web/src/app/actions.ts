@@ -20,11 +20,13 @@ import {
   apiPost,
   apiSend,
   findNotifications,
+  getMe,
   refusalCode,
   refusedField,
   SESSION_COOKIE,
 } from "@/lib/api";
 import { type CodeField, type CodeIssue, codeIssue, placeCodes } from "@/lib/codes";
+import { GO_COOKIE, waitsForFaceit } from "@/lib/go";
 import { HABIT_BAND, HABIT_ELO_BAND } from "@/lib/habits";
 import { readPlay, readStart } from "@/lib/onboarding";
 
@@ -37,11 +39,15 @@ export async function signOut(device: string | null): Promise<void> {
     // subscription too.
     await apiSend(`/me/notifications/push/${device}`, "DELETE", undefined, 3_000);
   }
-  await apiPost("/auth/logout");
   const store = await cookies();
+  // Out of the public demo to sign in: `/faceit` still waits for that. Asked while the session is.
+  const fromDemo =
+    waitsForFaceit(store.get(GO_COOKIE)?.value) && (await getMe().catch(() => null))?.demo === true;
+  await apiPost("/auth/logout");
   store.delete(SESSION_COOKIE);
   // The next account in this browser has its own first steps.
   store.delete(START_COOKIE);
+  if (!fromDemo) store.delete(GO_COOKIE);
   redirect("/");
 }
 
@@ -157,6 +163,7 @@ export async function eraseMe(): Promise<void> {
   const store = await cookies();
   store.delete(SESSION_COOKIE);
   store.delete(START_COOKIE);
+  store.delete(GO_COOKIE);
   revalidatePath("/", "layout");
   redirect("/?erased=1");
 }
