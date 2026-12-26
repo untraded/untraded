@@ -35,7 +35,7 @@ spikes/**/out/
 
 # Collector state (holds the bot's refresh token)
 apps/collector/data/
-**/.state.json
+**/.state.json*
 
 # OS and editors
 .DS_Store
