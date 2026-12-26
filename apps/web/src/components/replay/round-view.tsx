@@ -387,6 +387,8 @@ async function viewerLabels(round: number): Promise<ViewerLabels> {
     noKills: t("noKills"),
     headshot: t("headshot"),
     world: t("world"),
+    bot: t("bot"),
+    dies: t("dies", { victim: keep("victim") }),
     weapons: {
       knife: t("knife"),
       c4: t("c4"),
@@ -429,6 +431,7 @@ async function viewerLabels(round: number): Promise<ViewerLabels> {
       victim: keep("victim"),
       time: keep("time"),
     }),
+    markDies: t("markDies", { victim: keep("victim"), time: keep("time") }),
     winprob: {
       title: t("winprob.title"),
       model: t("winprob.model", { model: keep("model") }),
@@ -436,6 +439,8 @@ async function viewerLabels(round: number): Promise<ViewerLabels> {
       legend: t("winprob.legend"),
       moments: t("winprob.moments"),
       kill: t("winprob.kill", { attacker: keep("attacker"), victim: keep("victim") }),
+      dies: t("dies", { victim: keep("victim") }),
+      bot: t("bot"),
       plant: t("winprob.plant", { player: keep("player") }),
       defuse: t("winprob.defuse", { player: keep("player") }),
       forSide: t("winprob.forSide", { points: keep("points"), side: keep("side") }),

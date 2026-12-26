@@ -178,6 +178,8 @@ export async function createScene(
     // Deaths: a cross where the player fell.
     for (const kill of replay.kills) {
       if (kill.tick > tick) continue;
+      // A bot has no place in the replay.
+      if (kill.victim === null || kill.victim_x === null || kill.victim_y === null) continue;
       const side = sides.get(kill.victim);
       if (side === undefined) continue;
       const [x, y] = at(kill.victim_x, kill.victim_y);

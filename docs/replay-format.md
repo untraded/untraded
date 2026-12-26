@@ -40,7 +40,7 @@ database id (`match.parquet_prefix`) (30 to 65 kB per round on a Premier match).
 | `ticks` | the shared timeline: every `player_tick` sample of the round (16 Hz, exact at kills and round boundaries) |
 | `weapons` | weapon names, indexed by the players' `weapon` arrays |
 | `players` | one per player with a sample in the round, by SteamID: `steamid` (string), `name` (the SteamID when unknown), `team` (`A`/`B`), `side` (`CT`/`T` in that round), and one array per state, aligned on `ticks`, `null` where the player has no sample |
-| `kills` | `tick`, `attacker`, `victim`, `assister`, `weapon`, `headshot`, `wallbang`, `through_smoke`, `team_kill`, `attacker_x/y/z`, `victim_x/y/z` (integers) |
+| `kills` | `tick`, `attacker`, `victim`, `assister`, `weapon`, `headshot`, `wallbang`, `through_smoke`, `team_kill`, `attacker_x/y/z`, `victim_x/y/z` (integers). `attacker` is null when the event names no player: the bomb, the map, or a bot nobody controls. `victim` is null for a bot nobody controls, which has no SteamID, and `victim_x/y/z` are then null too: the event gives no player to read them from |
 | `grenades` | `id`, `type` (`flash`, `he`, `smoke`, `molotov`, `incendiary`, `decoy`), `thrower`, `side`, `throw_tick`, `detonate_tick`, `end_tick` (smoke and fire), `detonate` (`[x, y, z]`), `path` (`ticks`, `x`, `y`, `z`) |
 | `blinds` | `tick`, `victim`, `flasher`, `duration` (seconds, one decimal) |
 | `bomb` | `events` (`tick`, `type`: `plant_begin`, `planted`, `defuse_begin`, `defused`, `exploded`, `dropped`, `picked_up`; `player`, `site`) and `planted_at` (`[x, y, z]`: the planter's position when it was planted) |
