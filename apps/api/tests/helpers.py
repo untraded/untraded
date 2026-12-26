@@ -11,6 +11,16 @@ import psycopg
 from untraded_api.deps import token_hash
 
 
+def follow(conn: psycopg.Connection[Any], steam_id: int) -> None:
+    """The collector follows this user: the matches Valve served count for them, though they
+    never answered the consent question (as the owner of a self-hosted instance)."""
+    conn.execute(
+        "INSERT INTO ingest_source (user_id, kind) "
+        "SELECT id, 'valve_bot' FROM app_user WHERE steam_id = %s",
+        (steam_id,),
+    )
+
+
 def add_user(conn: psycopg.Connection[Any], steam_id: int) -> str:
     """A user with a personal workspace, signed in: returns the session token."""
     user = conn.execute(

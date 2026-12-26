@@ -62,6 +62,14 @@ def _user(db: psycopg.Connection[Any], steam_id: int) -> uuid.UUID:
     return uuid.UUID(str(user[0]))
 
 
+def _agrees(db: psycopg.Connection[Any], user: uuid.UUID) -> None:
+    db.execute(
+        "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
+        "VALUES (%s, '2', true, false, 'test')",
+        (user,),
+    )
+
+
 def _match(db: psycopg.Connection[Any], demo: str = "demos/a.dem") -> uuid.UUID:
     row = db.execute(
         "INSERT INTO match (mode, played_at, demo_key) VALUES ('premier', now(), %s) RETURNING id",
@@ -146,7 +154,7 @@ def test_a_later_valve_match_does_not_bring_it_back(
     # `_played` is what a session reads: a real match of the named player must not pull the sent
     # one into their session or their reference.
     sender = _user(db, SENDER)
-    _user(db, NAMED)
+    _agrees(db, _user(db, NAMED))
     sent = _sent_match(db, store, parse, sender)
     real = _match(db, "demos/b.dem")
     db.execute(
@@ -198,11 +206,11 @@ def test_the_same_file_sent_after_retention_does_not_stay_on_disk(
     assert _seen_by(db, first) == [SENDER, NAMED]
 
 
-def test_the_collector_bringing_the_same_demo_confirms_it_for_everyone(
+def test_the_collector_bringing_the_same_demo_confirms_it_for_those_who_agree(
     db: psycopg.Connection[Any], store: LocalStore, parse: Any
 ) -> None:
     first = _sent_match(db, store, parse, _user(db, SENDER))
-    _user(db, NAMED)
+    _agrees(db, _user(db, NAMED))
     assert _seen_by(db, first) == [SENDER]
     db.execute("DELETE FROM job")
     collected = _match(db)
@@ -328,7 +336,7 @@ def test_reanalysis_withdraws_the_sessions_written_before_the_rule(
     db: psycopg.Connection[Any], store: LocalStore, parse: Any
 ) -> None:
     sent = _sent_match(db, store, parse, _user(db, SENDER))
-    _user(db, NAMED)
+    _agrees(db, _user(db, NAMED))
     real = _match(db, "demos/b.dem")
     db.execute(
         "INSERT INTO match_source (match_id, kind, external_id) VALUES (%s, 'valve_bot', 'v1')",

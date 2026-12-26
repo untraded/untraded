@@ -127,6 +127,10 @@ def test_a_finding_stores_a_bounded_number_of_events() -> None:
 def db(conn: psycopg.Connection[Any]) -> psycopg.Connection[Any]:
     conn.execute("TRUNCATE match, player, app_user, metric_definition CASCADE")
     conn.execute("INSERT INTO app_user (steam_id, display_name) VALUES (%s, 'me')", (ME,))
+    conn.execute(
+        "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
+        "SELECT id, '2', true, false, 'test' FROM app_user"
+    )
     return conn
 
 

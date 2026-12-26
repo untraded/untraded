@@ -66,7 +66,7 @@ after a new replay format or a new win-probability model. Both log and skip a ma
   and derived tables (the `swing` table included), round model and metrics (scopes `match`, `ct`,
   `t`), Parquet under `matches/{id}/`, the round replays, SQL tables, `workspace_match`, status
   `ready` (`failed` once the job is dead), then a `session` job per registered player the
-  match counts for (`credit.py`: everyone when Valve served it, otherwise only those who sent
+  match counts for (`credit.py`: those who consent when Valve served it, otherwise only those who sent
   it, and its registered players whose consent covers it once FACEIT confirmed it). A demo already known by its sha256 is merged into its match. A demo of a mode we do not
   analyse (Competitive or Wingman, from Valve's share-code chain) makes the match `unavailable`
   and its demo is deleted; so does a demo sent by a player who is not in the match, when nothing
@@ -75,7 +75,7 @@ after a new replay format or a new win-probability model. Both log and skip a ma
   `parse` job; a demo gone from the server (404, 410) makes the match `unavailable`.
 - `lobby.py`: when the worker is idle, puts the matches FACEIT confirmed in the lists of the
   players they count for, or takes them out (a withdrawn consent), 20 at a time; so with those Valve
-  served that the bot found for someone else after a player withdrew their consent. Queues the
+  served that the bot found for someone else while a player did not consent, once they agree. Queues the
   `session` jobs that follow (`{"steam_id": ..., "gained": [...]}`: one report per recent session, all but the latest after every match just played).
 - `download.py`: the resumable download, and the address check of
   `UNTRADED_ALLOW_PRIVATE_DEMO_URLS`.

@@ -5,9 +5,10 @@ anyone can edit a demo before sending it: adding a Steam ID must not put a match
 account. So a match counts for a player when:
 
 - it came from a source that vouches for everyone in it: a demo Valve served to the collector
-  (`valve_bot`), unless this player had withdrawn their consent when it was found (`SERVED`), or
-  the demo account's own import (an `upload` with a `demo:` id, which only
-  `untraded-worker import-demo` writes: a sent demo's id is a UUID the API draws);
+  (`valve_bot`), if this player consents to the analysis; without their agreement, they keep the
+  ones they have and get no other (`SERVED`); or the demo account's own import (an `upload` with
+  a `demo:` id, which only `untraded-worker import-demo` writes: a sent demo's id is a UUID the
+  API draws);
 - or that player sent it themselves (whatever else it names, they answer for it);
 - or FACEIT confirmed it (`faceit_check`: the map, the ten players, the score, each one's kills and
   deaths agree with FACEIT's own statistics), a player sent it for themselves, and this player
@@ -107,21 +108,38 @@ of it without them sending it.
   query, instead of looking for a copy of each (no index holds the FACEIT id)."""
 
 
-SERVED = """credit_ms.kind = 'valve_bot' AND NOT EXISTS (
+SERVED = f"""credit_ms.kind = 'valve_bot' AND NOT EXISTS (
     SELECT 1 FROM app_user served_u
     JOIN consent served_w ON served_w.user_id = served_u.id
       AND NOT served_w.analysis AND served_w.recorded_at <= credit_ms.received_at
-    WHERE served_u.steam_id = {steam_id} AND served_u.deleted_at IS NULL
+    WHERE served_u.steam_id = {{steam_id}} AND served_u.deleted_at IS NULL
       AND NOT EXISTS (
           SELECT 1 FROM consent served_a
           WHERE served_a.user_id = served_u.id AND served_a.analysis
-            AND (served_a.recorded_at, served_a.id) > (served_w.recorded_at, served_w.id)))"""
-"""A SQL condition on the source `credit_ms` (`steam_id`): Valve served the match, and this player
-had not withdrawn their consent when the bot found it. The bot may find their match for another
-player it follows: it is not added to theirs. Those found before the withdrawal count, even when
-their demo comes later, as the rest of their data stays; and all of them do once they agree again.
-A second withdrawal in a row changes nothing: the first one's date holds. As for the collector, a
-player who never answered withdrew nothing: a self-hosted instance's owner, for one."""
+            AND (served_a.recorded_at, served_a.id) > (served_w.recorded_at, served_w.id)))
+    AND ({CONSENTS}
+      OR EXISTS (
+        SELECT 1 FROM workspace_match held_wm
+        JOIN workspace held_w ON held_w.id = held_wm.workspace_id AND held_w.kind = 'personal'
+        JOIN app_user held_u ON held_u.id = held_w.created_by
+        WHERE held_wm.match_id = credit_ms.match_id AND held_wm.reason = 'own'
+          AND held_u.steam_id = {{steam_id}})
+      OR EXISTS (
+        SELECT 1 FROM app_user own_u
+        JOIN ingest_source own_s ON own_s.user_id = own_u.id AND own_s.kind = 'valve_bot'
+          AND own_s.enabled
+        WHERE own_u.steam_id = {{steam_id}} AND own_u.deleted_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM consent own_c WHERE own_c.user_id = own_u.id)))"""
+"""A SQL condition on the source `credit_ms` (`steam_id`): Valve served the match, and it counts for
+this player, whoever the bot found it for:
+- they consent to the analysis;
+- or they do not (they withdrew, refused, or never answered), and it is in their list already: what
+  they had stays, as the rest of their data does, and nothing is added. Unless the bot found it
+  after they withdrew (a list from before this was the rule): it leaves. A second withdrawal in a
+  row changes nothing, the first one's date holds. All of them count once they agree again;
+- or they never answered and the bot follows them, with a source of their own: a self-hosted
+  instance's owner, added by the collector's command, for one. Not while that source is paused.
+What the bot found with their own source is theirs in any case (`vouched`)."""
 
 
 def vouched(match: str, steam_id: str) -> str:

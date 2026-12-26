@@ -511,14 +511,50 @@ def test_a_match_the_bot_finds_after_a_withdrawal_is_not_theirs(
 
 def test_a_withdrawal_brings_no_report(db: psycopg.Connection[Any], played: Lobby) -> None:
     # They agreed but never gave their codes: nothing was computed for them, and nothing is when
-    # they withdraw, by the job the withdrawal queues or by the idle task.
-    played.match(None)
+    # they withdraw, by the job the withdrawal queues or by the idle task. Nor is the match, found
+    # for someone else, added to their list.
+    user(db, SENDER)
+    match_id = played.match(None)
+    played.work()
     user(db, MATE)
     consent(db, MATE, analysis=False)
     assert db.execute(lobby.OUT_OF_STEP, (20,)).fetchall() == []
     team_access.refresh_player(db, MATE)
     played.spread()
+    assert played.seen_by(match_id) == [SENDER]
     assert db.execute("SELECT count(*) FROM job WHERE kind = 'session'").fetchone() == (0,)
+
+
+def test_a_first_refusal_adds_nothing(db: psycopg.Connection[Any], played: Lobby) -> None:
+    user(db, SENDER)
+    before = played.match(None, days=2)
+    user(db, MATE, consents=False)
+    team_access.refresh_player(db, MATE)  # the job a refusal queues
+    after = played.match(None, days=1)
+    played.spread()
+    played.work()
+    assert played.seen_by(before) == played.seen_by(after) == [SENDER]
+    assert played.sessions(MATE) == []
+    assert db.execute(lobby.OUT_OF_STEP, (20,)).fetchall() == []
+
+
+def test_agreeing_and_withdrawing_at_once_loses_no_report(
+    db: psycopg.Connection[Any], played: Lobby
+) -> None:
+    user(db, SENDER)
+    user(db, MATE)
+    consent(db, MATE, analysis=False)
+    match_id = played.match(None)
+    consent(db, MATE, analysis=True)
+    consent(db, MATE, analysis=False)  # before the idle task ran
+    team_access.refresh_player(db, MATE)
+    played.spread()
+    assert played.seen_by(match_id) == [SENDER]
+    consent(db, MATE, analysis=True)
+    played.spread()
+    played.work()
+    assert played.seen_by(match_id) == [SENDER, MATE]
+    assert played.sessions(MATE) == [match_id]
 
 
 def test_a_match_added_after_a_withdrawal_leaves_by_itself(
@@ -561,16 +597,58 @@ def test_a_served_match_nobody_has_any_more_is_deleted(
     assert db.execute("SELECT count(*) FROM match").fetchone() == (0,)
 
 
-def test_a_player_who_never_answered_keeps_the_matches_valve_served(
+def test_a_player_followed_without_an_answer_gets_the_matches_valve_served(
     db: psycopg.Connection[Any], played: Lobby
 ) -> None:
     # A self-hosted instance's owner, whose source the collector's command added.
-    user(db, SENDER)
+    owner = user(db, SENDER)
     db.execute("DELETE FROM consent")
+    db.execute("INSERT INTO ingest_source (user_id, kind) VALUES (%s, 'valve_bot')", (owner,))
     match_id = played.match(None)
     played.work()
     assert played.seen_by(match_id) == [SENDER]
     assert played.sessions(SENDER) == [match_id]
+
+    # Their source paused, then removed (`remove-source`): no longer followed, they get no match
+    # found for someone else, and keep what they have, analysed again included.
+    db.execute("UPDATE ingest_source SET enabled = false")
+    user(db, MATE)
+    other = played.match(None, days=0.5)
+    played.work()
+    assert played.seen_by(other) == [MATE]
+    db.execute("DELETE FROM ingest_source")
+    refresh_access(db, match_id)
+    team_access.refresh_player(db, SENDER)
+    played.spread()
+    played.work()
+    assert SENDER in played.seen_by(match_id)
+    assert played.seen_by(other) == [MATE]
+    assert played.sessions(SENDER) == [match_id]
+    assert db.execute("SELECT count(*) FROM job").fetchone() == (0,)
+
+
+def test_a_player_who_has_not_answered_yet_gets_nothing_until_they_agree(
+    db: psycopg.Connection[Any], played: Lobby
+) -> None:
+    user(db, SENDER)
+    old = played.match(None, days=3)
+    late = user(db, MATE)
+    db.execute("DELETE FROM consent WHERE user_id = %s", (late,))
+    found = played.match(None, days=1)
+    team_access.refresh_player(db, MATE)
+    played.spread()
+    played.work()
+    assert played.seen_by(old) == played.seen_by(found) == [SENDER]
+    assert played.sessions(MATE) == []
+
+    # They agree: the one found since they signed up comes, with its report.
+    consent(db, MATE, analysis=True)
+    played.spread()
+    played.work()
+    assert played.seen_by(found) == [SENDER, MATE]
+    assert played.sessions(MATE) == [found]
+    assert played.seen_by(old) == [SENDER]
+    assert db.execute(lobby.OUT_OF_STEP, (20,)).fetchall() == []
 
 
 def test_a_new_player_gets_served_matches_without_a_job_here(

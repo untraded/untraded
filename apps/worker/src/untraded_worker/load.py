@@ -484,19 +484,22 @@ def refresh_access(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
         "WHERE match_id = %s AND our_team IS NOT NULL",
         (match_id,),
     ).fetchall()
-    conn.execute("DELETE FROM workspace_match WHERE match_id = %s", (match_id,))
     params = {"match": match_id}
-    conn.execute(
+    # Read before the rows go: whom it counts for depends on who has it already (`credit.SERVED`).
+    own = conn.execute(
         f"""
-        INSERT INTO workspace_match (workspace_id, match_id, reason)
-        SELECT w.id, %(match)s, 'own'::access_reason
-        FROM workspace w
+        SELECT w.id FROM workspace w
         JOIN app_user u ON u.id = w.created_by AND u.deleted_at IS NULL
         JOIN match_player mp ON mp.steam_id = u.steam_id AND mp.match_id = %(match)s
         WHERE w.kind = 'personal' AND {credited("mp.match_id", "mp.steam_id")}
-        ON CONFLICT DO NOTHING
         """,
         params,
+    ).fetchall()
+    conn.execute("DELETE FROM workspace_match WHERE match_id = %s", (match_id,))
+    conn.execute(
+        "INSERT INTO workspace_match (workspace_id, match_id, reason) "
+        "SELECT id, %s, 'own'::access_reason FROM unnest(%s::uuid[]) id ON CONFLICT DO NOTHING",
+        (match_id, [row[0] for row in own]),
     )
     conn.execute(
         """
