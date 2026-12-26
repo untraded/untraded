@@ -443,6 +443,17 @@ copy of an upload it was stopped in the middle of (`store/demos/*.part`).
 | `clips-cache` | with an SFTP clip store, the copies of the clips last watched (2 GB at most) | no |
 | `clips-sftp` | empty, unless you keep the SFTP clip store's key in it (see "Team clips") | no: keep the key elsewhere too |
 
+### The research corpus (box 2)
+
+The second box of the consent text lets you keep a player's raw demos beyond their retention. With
+no retention set they simply stay in `store`, and those of a player who takes the agreement back
+stay too: they are yours to delete. With one, copy them elsewhere before it passes.
+`docker compose exec -T worker untraded-worker research-demos` prints the demos you may keep, as CSV
+(`demo_file`, under `demos/`): those Valve served and those the player sent. The rows whose
+`on_server` is `t` still have their file. It holds Steam IDs. Run it before each copy, and delete from the copy what it
+no longer lists: that is how a withdrawal reaches it. If it fails or lists nothing, delete nothing
+and look at the database first.
+
 ## Habits
 
 The habits page compares a player's last 30 days with the Premier or the FACEIT players of their level, from the level references the worker publishes (a band needs 20 players and 300 player-matches, see `docs/advice.md`): collected Premier matches by Premier rating, and FACEIT matches whose demo agrees with FACEIT's own statistics by FACEIT ELO. A small instance has no band published: the page then shows the player's own position habits alone, and says why the rest is missing (`docs/habits.md`). `untraded-api habits-report` (in the `api` container) prints anonymous aggregates of your users' habits, apart for each mode, to see how often each fires.
