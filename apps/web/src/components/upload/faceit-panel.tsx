@@ -9,7 +9,7 @@ import { FaceitList } from "@/components/upload/faceit-list";
 import { FaceitSetUp } from "@/components/upload/faceit-set-up";
 import type { Locale } from "@/i18n/locale";
 import type { ExtensionState, UploadList } from "@/lib/api";
-import { safeInstall } from "@/lib/extension";
+import { START_COUNT, safeInstall } from "@/lib/extension";
 import type { PluralLabel } from "@/lib/format";
 
 const REFUSALS = ["off", "consent", "quota", "busy", "disk_full"] as const;
@@ -21,12 +21,19 @@ const REFUSALS = ["off", "consent", "quota", "busy", "disk_full"] as const;
 export async function FaceitPanel({
   extension,
   uploads,
+  secondary,
+  account,
 }: {
   extension: ExtensionState;
   uploads: UploadList;
+  /** The form for files is what the player came for. */
+  secondary: boolean;
+  /** The name of the account signed in. */
+  account: string;
 }) {
-  const [t, setUp, locale, timeZone] = await Promise.all([
+  const [t, link, setUp, locale, timeZone] = await Promise.all([
     getTranslations("faceit"),
+    getTranslations("extension"),
     setUpLabels(uploads),
     getLocale() as Promise<Locale>,
     getTimeZone(),
@@ -40,6 +47,8 @@ export async function FaceitPanel({
           said={uploads.refusal}
           install={install}
           uploadsOff={uploadsOff}
+          secondary={secondary}
+          mark={extension.link_mark ?? null}
           uploads={[
             uploads.refusal,
             ...uploads.items.map((item) => `${item.upload_id}:${item.state}`),
@@ -56,12 +65,33 @@ export async function FaceitPanel({
               start: t("steps.start"),
               watch: t("steps.watch"),
             },
+            start: {
+              next: t("start.next"),
+              recent: t("start.recent", { count: START_COUNT }),
+              shows: t("start.shows"),
+              button: t("start.button"),
+              account: t("start.account", { name: account }),
+              working: t("start.working"),
+              started: t("start.started"),
+              resume: t("start.resume"),
+              unlinked: t("start.unlinked", { button: link("relink") }),
+              link: t("link"),
+              private: t("start.private"),
+              soon: t("start.soon"),
+              stale: t("start.stale"),
+              failed: t("start.failed"),
+              failedAlone: t("start.failedAlone"),
+            },
             links: t("links"),
             absent: t("absent"),
             absentFile: t("absentFile"),
             setUp: t("setUp"),
             allSteps: t("allSteps"),
-            nothing: t("nothing"),
+            // Right after an import, "no new match" would read as nothing came.
+            nothing: uploads.items.some((item) => item.mode === "faceit")
+              ? t("nothingLeft")
+              : t("nothing"),
+            nothingLeft: t("nothingLeft"),
             noList: t("noList"),
             answers: {
               off: t("answers.off"),

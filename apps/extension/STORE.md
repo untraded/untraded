@@ -56,9 +56,9 @@ Category: "Games" (Chrome: "Games"; Firefox: "Games & Entertainment"). Licence (
 | Permission | Text |
 |---|---|
 | `downloads` | Detects that the user started the download of a FACEIT demo, to hand its link to their Untraded account, and cancels that download once Untraded has accepted it. All other downloads are ignored. |
-| `storage` | Keeps the link with the user's Untraded account, the light or dark theme shown there, the "Always send" setting, the progress of an import, the demos sent until the server has them, the matches still to import and those to leave for last (skipped, or with an unusable demo). |
+| `storage` | Keeps the link with the user's Untraded account, the light or dark theme shown there, the "Always send" setting, the progress of an import (with the map numbers of a best-of-three), the demos sent until the server has them, the matches still to import and those to leave for last (skipped, or with an unusable demo). |
 | `alarms` | Checks every 30 seconds whether the server is ready for the next demo during an import, and for up to 15 minutes after a demo was sent whether the server received it. Outside an import, asks the user's Untraded instance every 30 minutes for the matches still to import, to count them on the icon. |
-| `scripting` | Adds the account-linking script, shipped in the package, to the pages of the Untraded instance the user links: one they host themselves and have allowed, or one already open at installation. No other script is injected. |
+| `scripting` | Adds a script, shipped in the package, to the pages of the Untraded instance the user links: one they host themselves and have allowed, or one already open at installation. It links the account and lets the site's own "Import my matches" button start an import. No other script is injected. |
 | Host permissions | app.untraded.gg: the service the extension talks to, and whose light or dark theme it follows. www.faceit.com: shows a status box telling the user what to click; page content is not read, only the page's address, to recognise the match, and it is not sent anywhere. Optional hosts: Untraded can be self-hosted at any address; the user types it and is asked for that one host only. |
 | Remote code | No, I am not using remote code. |
 

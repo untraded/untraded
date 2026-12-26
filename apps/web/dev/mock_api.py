@@ -67,6 +67,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import functools
+import hashlib
 import json
 import math
 import os
@@ -1057,7 +1058,8 @@ def receive_upload(handler: Handler, query: str) -> None:
 #   `firefox` (unlinked, the install link for Firefox alone), `firefox_linked` (the same, linked and
 #   used), `firefox_unused` (the same, linked by a code that no extension ever used),
 #   `disabled` (the instance takes no links), `cut` (the same, with an extension still linked),
-#   `missing` (an API without these routes: 404);
+#   `other` (linked, but this browser's extension to another account: the mark is not its own
+#   until it is linked again), `missing` (an API without these routes: 404);
 # - FACEIT: `nokey`, `not_found`, `unavailable`, `empty` (nothing left), `many` (64 matches), `slow`
 #   (6 s), `hang` (past the site's wait), `broken` (500);
 # - a refusal of the links: `consent`, `quota`, `busy`, `disk_full`;
@@ -1073,6 +1075,7 @@ FACEIT_STATES: dict[str, dict[str, Any]] = {
     "firefox_unused": {"install": ("firefox",), "used": False},
     "disabled": {"linked": False, "enabled": False},
     "cut": {"enabled": False},
+    "other": {"other": True},
     "missing": {"missing": True},
     "nokey": {"faceit": "off"},
     "not_found": {"faceit": "not_found"},
@@ -1096,6 +1099,16 @@ FACEIT_LINK = re.compile(
     r"https://(?:[a-z0-9-]+\.)+(?:faceit-cdn\.net|backblazeb2\.com)/[^?]*"
     r"(1-[0-9a-f-]{36})[^?/]*\.dem\.(?:zst|gz)(?:\?.*)?"
 )
+
+
+MOCK_TOKEN = "utx_mock_token_of_the_linked_state"
+"""The extension's in the states that start linked: a real one may be given it by hand."""
+
+
+def link_mark(token: str) -> str:
+    """As the database computes it (migration 0040)."""
+    text = "untraded-link:" + hashlib.sha256(token.encode()).hexdigest()
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def set_faceit(name: str) -> bool:
@@ -1124,7 +1137,7 @@ def set_faceit(name: str) -> bool:
         last_used_at=(
             iso(NOW - dt.timedelta(hours=20)) if linked and state.get("used", True) else None
         ),
-        bearer=None,
+        bearer=MOCK_TOKEN if linked and not state.get("other") else None,
     )
     return True
 
@@ -1157,6 +1170,8 @@ def faceit_request(handler: Handler, method: str, path: str, body: dict[str, Any
         listed = FACEIT.get("install", tuple(shops))
         install = {name: url if name in listed else None for name, url in shops.items()}
         state = {k: FACEIT[k] for k in ("linked_at", "last_used_at")}
+        held = FACEIT["bearer"] or "utx_of_this_account_in_another_browser"
+        state["link_mark"] = link_mark(held) if FACEIT["linked_at"] else None
         handler.reply(200, {"enabled": enabled, "install": install} | state)
     elif (method, path) == ("POST", "/extension/token"):
         status, reason = FACEIT.get("token", (201, None) if enabled else (503, "off"))

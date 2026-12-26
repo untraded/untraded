@@ -122,6 +122,9 @@ class ExtensionState(BaseModel):
     enabled: bool
     linked_at: dt.datetime | None
     last_used_at: dt.datetime | None
+    link_mark: str | None
+    """A mark of this link, for the page to have the extension check that it holds the same one
+    (migration 0040); it opens nothing. Null when not linked. The session only, never the token."""
     install: Install
 
 
@@ -164,11 +167,12 @@ class FaceitLink(BaseModel):
 
 @router.get("/extension")
 def extension_state(conn: ConnDep, settings: SettingsDep) -> ExtensionState:
-    row = conn.execute("SELECT created_at, last_used_at FROM my_extension_token()").fetchone()
+    row = conn.execute("SELECT created_at, last_used_at, mark FROM my_extension_token()").fetchone()
     return ExtensionState(
         enabled=enabled(settings),
         linked_at=row[0] if row else None,
         last_used_at=row[1] if row else None,
+        link_mark=row[2] if row else None,
         install=Install(
             firefox=settings.extension_firefox_url, chrome=settings.extension_chrome_url
         ),

@@ -39,6 +39,11 @@ export const demoFile = (text: string): string => parse(text)?.pathname.split("/
 export const fileMatch = (file: string): string | null =>
   DEMO_FILE.exec(`/${file}`)?.[1]?.toLowerCase() ?? null;
 
+/** Which of the match's demos such a file is, as the server counts them: 2 for the second map of a
+ * best-of-three, 1 unless the name says otherwise. */
+export const fileMap = (file: string): number =>
+  Number(/^1-[0-9a-f-]{36}-(\d{1,2})-\d{1,2}\.dem/i.exec(file)?.[1] ?? 1);
+
 /** The match a page of FACEIT is about, from its address alone. */
 export function roomMatch(text: string): string | null {
   const url = parse(text);

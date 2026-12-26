@@ -9,49 +9,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateRawSync } from "node:zlib";
 import { build } from "esbuild";
+import { manifest } from "./manifest.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
 const FONT = join(root, "node_modules/@fontsource/ibm-plex-sans"); // SIL Open Font License
-const INSTANCE = "https://app.untraded.gg/*";
-
-/** Each permission is explained in README.md. */
-function manifest(target) {
-  return {
-    manifest_version: 3,
-    name: "__MSG_name__",
-    description: "__MSG_description__",
-    version,
-    default_locale: "en",
-    homepage_url: "https://github.com/untraded/untraded",
-    icons: Object.fromEntries([16, 32, 48, 128].map((size) => [size, `icons/${size}.png`])),
-    action: { default_popup: "popup.html", default_title: "__MSG_name__" },
-    permissions: ["alarms", "downloads", "scripting", "storage"],
-    host_permissions: [INSTANCE],
-    optional_host_permissions: ["https://*/*", "http://*/*"],
-    content_scripts: [
-      { matches: ["https://www.faceit.com/*"], js: ["box.js"], run_at: "document_idle" },
-      { matches: [INSTANCE], js: ["link.js"], run_at: "document_start" },
-    ],
-    // Written out: Firefox's default would turn a self-hosted http:// instance into https://.
-    content_security_policy: {
-      extension_pages: "default-src 'self'; connect-src http: https:; object-src 'none'",
-    },
-    ...(target === "firefox"
-      ? {
-          background: { scripts: ["background.js"] },
-          browser_specific_settings: {
-            gecko: {
-              id: "faceit@untraded.gg",
-              strict_min_version: "140.0",
-              data_collection_permissions: { required: ["authenticationInfo", "websiteContent"] },
-            },
-          },
-        }
-      : { background: { service_worker: "background.js" }, minimum_chrome_version: "120" }),
-  };
-}
 
 /** A zip of a folder, with no date in it. */
 function zip(folder) {
@@ -122,6 +85,9 @@ for (const target of ["firefox", "chrome"]) {
   }
   cpSync(join(FONT, "LICENSE"), join(out, "fonts", "LICENSE.txt"));
   cpSync(join(root, "public"), out, { recursive: true });
-  writeFileSync(join(out, "manifest.json"), `${JSON.stringify(manifest(target), null, 2)}\n`);
+  writeFileSync(
+    join(out, "manifest.json"),
+    `${JSON.stringify(manifest(target, version), null, 2)}\n`,
+  );
   writeFileSync(join(root, "dist", `untraded-${target}-${version}.zip`), zip(out));
 }

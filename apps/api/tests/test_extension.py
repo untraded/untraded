@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import hashlib
 import logging
 import os
 import threading
@@ -39,6 +40,15 @@ PLAYER, OTHER, DEMO_STEAM = 76561198000000003, 76561198000000004, 76561190000100
 CONSENT = {"text_version": "3", "analysis": True, "research_corpus": False}
 ZSTD = b"\x28\xb5\x2f\xfd" + bytes(1000)
 SECRET = "X-Amz-Signature=topsecret"
+
+
+# The extension's test has this pair too: `apps/extension/test/mark.test.ts`.
+TOKEN, MARK = "utx_0123456789012345678901234567890123456789abc", "acace68be9a7c9c1"
+
+
+def mark_of(token: str) -> str:
+    text = "untraded-link:" + hashlib.sha256(token.encode()).hexdigest()
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def faceit_id(n: int) -> str:
@@ -153,6 +163,7 @@ def test_the_token(db: psycopg.Connection[Any], settings: Settings, start: Any) 
         "enabled": True,
         "linked_at": None,
         "last_used_at": None,
+        "link_mark": None,
         "install": {"firefox": "https://f", "chrome": None},
     }
     assert refusal(me.web.post("/extension/token")) == (409, {"reason": "consent"})
@@ -222,6 +233,33 @@ def test_the_text_of_the_instance(
     assert me.web.get("/uploads").json()["faceit_checked"] is on
     assert me.web.post("/extension/token").status_code == (201 if on else 503)
     assert ("UNTRADED_CONSENT_VERSION=2" in caplog.text) is not on
+
+
+def test_the_mark_of_the_link(db: psycopg.Connection[Any], settings: Settings, start: Any) -> None:
+    """What the page hands to the extension, which computes its own from its token."""
+    me, other = start(settings), start(settings, OTHER)
+
+    def marks() -> tuple[Any, Any]:
+        return tuple(p.web.get("/extension").json()["link_mark"] for p in (me, other))
+
+    token = me.link()
+    assert marks() == (mark_of(token), None)  # each player their own, and none without a link
+    theirs = other.link()
+    assert marks() == (mark_of(token), mark_of(theirs))
+    again = me.link()
+    assert marks() == (mark_of(again), mark_of(theirs))
+    assert len({mark_of(token), mark_of(again), mark_of(theirs)}) == 3
+    # The extension's token does not read it: the session alone does.
+    assert me.ext.get("/extension").status_code == 401
+    # Nothing of the hash goes out.
+    held = [bytes(row[0]).hex() for row in db.execute("SELECT token_hash FROM extension_token")]
+    answer = me.web.get("/extension").text
+    assert not any(part in answer for hash in held for part in (hash, hash[:16], hash[-16:]))
+    db.execute("DELETE FROM extension_token WHERE token_hash = %s", (token_hash(theirs),))
+    db.execute("UPDATE extension_token SET token_hash = %s", (token_hash(TOKEN),))
+    assert marks() == (MARK, None)
+    assert me.web.delete("/extension/token").status_code == 204
+    assert marks() == (None, None)
 
 
 def test_the_token_opens_its_routes_only(settings: Settings, start: Any) -> None:

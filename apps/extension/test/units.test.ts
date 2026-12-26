@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { instanceOrigin, instancePattern, isPlainHttp, isToken } from "../src/api";
 import { cellsOf } from "../src/cells";
-import { demoMatch, roomMatch, roomUrl } from "../src/faceit";
+import { demoFile, demoMatch, fileMap, roomMatch, roomUrl } from "../src/faceit";
 import { badge, leftText, readyView } from "../src/view";
 import { demo, fakeBrowser, id, room, TOKEN } from "./fake";
 
@@ -36,6 +36,13 @@ describe("a FACEIT demo", () => {
   });
 });
 
+test("which map a demo is, as the server counts them", () => {
+  expect(fileMap(demoFile(demo(1)))).toBe(1);
+  expect(fileMap(`${id(1)}-2-1.dem.zst`)).toBe(2);
+  expect(fileMap(`${id(1)}-12-1.dem.gz`)).toBe(12);
+  expect(fileMap(`${id(1)}-final.dem.zst`)).toBe(1);
+});
+
 test("an instance can only open the match's FACEIT page", () => {
   expect(roomUrl(id(1), room(1))).toBe(room(1));
   const ours = `https://www.faceit.com/en/cs2/room/${id(1)}`;
@@ -64,19 +71,42 @@ test("the match a page is about comes from its address alone", () => {
   }
 });
 
-test("no permission more: a new one turns the extension off until the player accepts it", () => {
-  const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
-  expect(build.match(/\w*permissions\w*: .*/g)).toEqual([
-    'permissions: ["alarms", "downloads", "scripting", "storage"],',
-    "host_permissions: [INSTANCE],",
-    'optional_host_permissions: ["https://*/*", "http://*/*"],',
-    'data_collection_permissions: { required: ["authenticationInfo", "websiteContent"] },',
-  ]);
-  expect(build).toContain('const INSTANCE = "https://app.untraded.gg/*";');
-  expect(build.match(/matches: .*?\]/g)).toEqual([
-    'matches: ["https://www.faceit.com/*"]',
-    "matches: [INSTANCE]",
-  ]);
+describe("the manifests, as built", () => {
+  const MANIFEST = "../manifest.mjs"; // plain JavaScript, without types
+  /** What version 0.3.0 asks for, in full: published, and accepted by the players who have it. */
+  const asked = {
+    permissions: ["alarms", "downloads", "scripting", "storage"],
+    optional_permissions: undefined,
+    host_permissions: ["https://app.untraded.gg/*"],
+    optional_host_permissions: ["https://*/*", "http://*/*"],
+    content_scripts: [
+      { matches: ["https://www.faceit.com/*"], js: ["box.js"], run_at: "document_idle" },
+      { matches: ["https://app.untraded.gg/*"], js: ["link.js"], run_at: "document_start" },
+    ],
+    externally_connectable: undefined,
+    web_accessible_resources: undefined,
+  };
+
+  test.each(["firefox", "chrome"])(
+    "%s: no permission more, a new one turns the extension off until the player accepts it",
+    async (target) => {
+      const { manifest } = (await import(MANIFEST)) as {
+        manifest: (target: string, version: string) => Record<string, unknown>;
+      };
+      const built = manifest(target, "0.4.0");
+      for (const [key, value] of Object.entries(asked)) expect(built[key], key).toEqual(value);
+      const gecko = (built.browser_specific_settings as { gecko?: object } | undefined)?.gecko;
+      expect(gecko).toEqual(
+        target === "firefox"
+          ? {
+              id: "faceit@untraded.gg",
+              strict_min_version: "140.0",
+              data_collection_permissions: { required: ["authenticationInfo", "websiteContent"] },
+            }
+          : undefined,
+      );
+    },
+  );
 });
 
 test("an instance's address", () => {
@@ -85,6 +115,8 @@ test("an instance's address", () => {
   for (const typed of ["", "file:///etc", "javascript:alert(1)", "https://a@b.example", "a b"]) {
     expect(instanceOrigin(typed)).toBeNull();
   }
+  // An instance is a whole origin: a path typed after it is dropped, its API is at /api.
+  expect(instanceOrigin("https://home.example/untraded/")).toBe("https://home.example");
   expect(instancePattern("http://localhost:3000")).toBe("http://localhost/*");
   expect(isPlainHttp("http://192.168.1.10:3000")).toBe(true);
   expect(isPlainHttp("http://localhost:3000")).toBe(false);

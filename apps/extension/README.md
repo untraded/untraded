@@ -8,10 +8,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 A browser extension for Firefox and Chrome (and Edge, Brave...) that imports a player's FACEIT matches into Untraded, one click per match, with no file to keep and no form to fill in.
 
 1. The player links the extension to their Untraded account, once.
-2. The extension shows how many FACEIT matches are left to import. "Import the 10 most recent" (or "All") opens the first one, and the icon counts them: 2/10. The 10 most recent come first, in the order they were played: a report compares a match with those before it, so the first import must bring matches that follow one another. The others come next, from the oldest, the first to go; those the player skipped come last.
+2. The extension shows how many FACEIT matches are left to import. "Import the 10 most recent" (or "All") opens the first one, and the icon counts them: 2/10. The 10 most recent come first, in the order they were played: a report compares a match with those before it, so the first import must bring matches that follow one another. The others come next, from the oldest, the first to go; those the player skipped come last. On the site, "Import my matches" above the list of FACEIT matches does the same as "Import the 10 most recent", or shows the tab of the import already going on.
 3. **The player clicks "Watch demo"** and passes FACEIT's check if there is one. A download starts.
 4. The extension hands the download's link to Untraded, which fetches the demo. Once Untraded has accepted it, the extension cancels the download. If Untraded refuses it or does not answer, the download goes on as if the extension were not there, and the extension says why.
-5. The next match opens in a new tab, and the previous one closes.
+5. The next match opens in a new tab, and the previous one closes. A best-of-three stays on its tab until its last map is sent: once one map is there, the instance names those missing (`maps_left`), and the box and the popup say which one to click. Each map is asked for once at most in an import; when FACEIT does not list the maps, the match is done with its first one. The counts are of matches, not of maps.
 
 Outside an import, downloads are left alone, unless the player turns on "Always send". The popup offers it once, right after each link, with what it does; nothing is chosen for the player. With it, the page of a match that waits says that a click on "Watch demo" is enough: the page's address tells which match it is. Without it, the box says nothing there, since a click would only download the demo.
 
@@ -36,7 +36,7 @@ Keep it so: a change that breaks one of these is refused, even when the automati
 | `downloads` | See that the player started a FACEIT demo's download, and cancel it once Untraded has the demo. Any other download is ignored |
 | `storage` | Remember the link with Untraded, its theme, "Always send", where an import stands, which matches wait and which come last, the demos sent until Untraded has them, and the site left until the player has read what remains to do there: the browser may stop the extension at any time |
 | `alarms` | Look again every half-minute while Untraded is busy or fetching a demo, end an import left for an hour, and count the matches that wait every 30 minutes |
-| `scripting` | Put the script of the "Link" button on the instance's pages: those of a **self-hosted** one, once the player has allowed its address, and those already open when the extension is installed. Nothing else is injected, and nothing on FACEIT |
+| `scripting` | Put the script of the "Link" and "Import my matches" buttons on the instance's pages: those of a **self-hosted** one, once the player has allowed its address, and those already open when the extension is installed. Nothing else is injected, and nothing on FACEIT |
 | `https://app.untraded.gg/*` | Talk to the public instance, take the link from its settings page, and see whether the site shows light or dark |
 | `https://www.faceit.com/*` (content script) | Show the status box |
 | `https://*/*`, `http://*/*` (**optional**) | None is granted at installation. A self-hosted instance may be at any address: the player types it, and the browser asks for that host alone. It is given back when the player unlinks |
@@ -49,12 +49,25 @@ The token (`utx_...`) is shown once by Untraded's settings, opens only the few r
 
 Unlinking in the popup erases the token from the browser, but no route lets the token revoke itself: the site goes on showing the extension as linked. The popup says so until the player has read it, and opens the settings of the instance left, where the link ends for good.
 
+An instance is a whole origin, such as `http://localhost:3000`: a path typed after it is dropped, and its API is at `/api`.
+
 On the instance's own pages (`src/link.ts`), with `window.postMessage` and the page's own origin:
 
 | The site says | The extension answers |
 |---|---|
-| `{ type: "untraded:hello" }` | `{ type: "untraded:extension", version }` |
-| `{ type: "untraded:link", token }` | `{ type: "untraded:linked" }`, once saved |
+| `{ type: "untraded:hello" }` | `{ type: "untraded:extension", version, can }`; `can` lists what else the page may ask: `["start"]`. Up to 0.3.0, there is no `can` |
+| `{ type: "untraded:link", token }` | `{ type: "untraded:linked" }`, once saved. Right after a click only, like the next one |
+| `{ type: "untraded:start", link }` | `{ type: "untraded:started", ok, reason }`: `ok` when an import is running, its tab in front; or else `reason`, a code, and nothing opens |
+
+`link` is the mark of the link of the account signed in on the page (`link_mark` of `GET /extension`): the first 16 hex characters of SHA-256 of `untraded-link:` and the token's SHA-256 in hex. The extension computes the one of its own token (`src/mark.ts`). Unless they are the same, nothing is opened, shown or asked, not even for an import going on, and the answer is `other_link`: an import never leaves for another account than the page's. The extension's mark is never told.
+
+`untraded:start` holds nothing else, and nothing else in it is read. It counts only:
+
+- from the page itself, on the very origin of the linked instance: any other page, a frame, or a page of an instance unlinked since gets no answer (the public site, where a new player links from, hears `other_link`). Checked again when its turn comes;
+- right after a click or a key pressed in that page (`navigator.userActivation`, about 5 s), as for a pop-up: a script alone opens nothing. A browser that cannot tell (none of those supported) links as before, and starts nothing;
+- once every 5 s at most when a tab has to open (`too_soon`), linking again included. The import's tab, loaded or on its way, is shown rather than opened again.
+
+The page never hears of the token, the matches or FACEIT's tabs. The reasons are the API's (`off`, `consent`, `quota`, `disk_full`), `nothing`, `faceit_off`, `faceit_not_found`, `faceit_unavailable`, `other_link`, `too_soon`, `unauthorized`, `unreachable`, `no_access`, `private` (a private window) and `unknown`. **Starting is all it does**: the player clicks "Watch demo" themselves on each page.
 
 For a self-hosted instance, open the extension's settings (the gear), then "Link by hand, or another site": type the address and, unless you press "Link" on the site afterwards, the link code (the token). Over `http://`, the token can be read on the network: prefer `https://`.
 
@@ -72,7 +85,7 @@ pnpm --filter @untraded/extension test
 pnpm --filter @untraded/extension bench      # the real build in Firefox and Edge, see below
 ```
 
-`src/background.ts` listens to the browser; `src/run.ts` is the import itself; `src/waiting.ts` is the list of the matches that wait; `src/box.ts` is the box on FACEIT; `src/popup.*` is the popup; `src/view.ts` puts the state into words for both, and `src/ui.css` gives them their look. Every text is in `public/_locales`. Everything uses the `chrome.*` API, which Firefox has too: only the manifest differs (`build.mjs`).
+`src/background.ts` listens to the browser; `src/run.ts` is the import itself; `src/waiting.ts` is the list of the matches that wait; `src/box.ts` is the box on FACEIT; `src/popup.*` is the popup; `src/view.ts` puts the state into words for both, and `src/ui.css` gives them their look. Every text is in `public/_locales`. Everything uses the `chrome.*` API, which Firefox has too: only the manifest differs (`manifest.mjs`, whose permissions a test compares with 0.3.0's).
 
 Load it unpacked:
 
@@ -81,13 +94,14 @@ Load it unpacked:
 
 ### The bench
 
-`pnpm bench` (or `pnpm bench firefox`, `pnpm bench chrome`) drives a throwaway Firefox and a throwaway Edge, headless, through whole imports: several matches, a captcha, tabs closed half-way, refusals, a busy instance, one that goes down, the background script stopped half-way, a match opened outside an import, a permission taken back, an unlink, a self-hosted instance, the data of an earlier version, the site's theme. A local proxy answers for FACEIT and Untraded under their real names and refuses every other host, so it tests the very files the stores get and never reaches the real sites. It needs `openssl`; `FIREFOX_BIN` and `CHROMIUM_BIN` say where the browsers are when it does not find them. It leaves screenshots of every screen in a temporary folder, whose path it prints; `BENCH_LANG=en` takes Edge's in English.
+`pnpm bench` (or `pnpm bench firefox`, `pnpm bench chrome`) drives a throwaway Firefox and a throwaway Edge, headless, through whole imports: several matches, a captcha, tabs closed half-way, refusals, a busy instance, one that goes down, the background script stopped half-way, a match opened outside an import, a permission taken back, an unlink, a start from the site, a best-of-three, a self-hosted instance, the data of an earlier version, the site's theme. A local proxy answers for FACEIT and Untraded under their real names and refuses every other host, so it tests the very files the stores get and never reaches the real sites. It needs `openssl`; `FIREFOX_BIN` and `CHROMIUM_BIN` say where the browsers are when it does not find them. It leaves screenshots of every screen in a temporary folder, whose path it prints; `BENCH_LANG=en` takes Edge's in English.
 
 Never try it on FACEIT with an account that is not yours.
 
 ### Limits
 
-- A best-of-3 has one demo per map: only the one the player downloads first is sent.
+- A best-of-three goes on to its other maps only when FACEIT lists them, which the instance learns once the first one is there. If the instance does not answer just then, the import goes on with the next match, and the other maps wait for the next import.
+- With "Always send", outside an import, the box says nothing of the maps left.
 - In Firefox set to "Always ask where to save files", the file dialog comes first: the demo is sent after it.
 - Once Untraded has accepted the link, the download is cancelled: if Untraded then fails to fetch the demo, the extension says so, and the match is to be imported again.
 - A download already complete when Untraded accepts the demo stays on the disk.

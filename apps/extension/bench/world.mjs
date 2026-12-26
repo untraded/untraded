@@ -6,6 +6,7 @@
 // the stores get, and nothing it does can reach the real sites.
 
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
@@ -18,6 +19,9 @@ const SIZE = 250 * 1024 * 1024;
 
 export const id = (n) => `1-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 export const TOKEN = "utx_bench_token_0123456789";
+const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+/** The mark of that link, as the instance gives it to its page. */
+const MARK = sha256(`untraded-link:${sha256(TOKEN)}`).slice(0, 16);
 
 const listen = (server) =>
   new Promise((resolve) => {
@@ -34,27 +38,33 @@ function json(response, status, body) {
   response.end(JSON.stringify(body));
 }
 
-/** A match page. Match 2 asks for a captcha. Its policy is as strict as a site's can be. */
-function faceit(request, response) {
-  const match = request.url.split("/").pop();
+/** A match page, with a button for each of its `maps`. Match 2 asks for a captcha. Its policy is as
+ * strict as a site's can be. */
+function faceit(request, response, maps) {
+  const [match, map = "1"] = request.url.split("/room/").pop().split("/download/").pop().split("/");
   if (request.method === "POST") {
-    const path = `/cs2/${match}-1-1.dem.zst?X-Amz-Expires=299&X-Amz-Signature=bench`;
+    const path = `/cs2/${match}-${map}-1.dem.zst?X-Amz-Expires=299&X-Amz-Signature=bench`;
     return json(response, 200, { url: `https://${CDN}${path}` });
   }
   const script = `
-    const go = async () => {
-      const answer = await fetch("/download/${match}", { method: "POST" });
+    const go = async (map) => {
+      const answer = await fetch("/download/${match}/" + map, { method: "POST" });
       location.href = (await answer.json()).url;
     };
     watch.onclick = () => {
       if (${match === id(2)}) captcha.hidden = false;
-      else go();
+      else go(1);
     };
-    human.onchange = go;`;
+    for (const button of document.querySelectorAll("[data-map]")) {
+      button.onclick = () => go(button.dataset.map);
+    }
+    human.onchange = () => go(1);`;
+  const others = Array.from({ length: (maps[match] ?? 1) - 1 }, (_, i) => i + 2);
   html(
     response,
     `<title>match</title><style nonce="bench">body { background: #121212; color: #ddd; }</style>
      <h1>Match ${match}</h1><button id="watch">Watch demo</button>
+     ${others.map((map) => `<button id="watch${map}" data-map="${map}">Watch demo</button>`).join("")}
      <p id="captcha" hidden><label><input type="checkbox" id="human"> I am human</label></p>
      <script nonce="bench">${script}</script>`,
     {
@@ -90,23 +100,41 @@ export async function startWorld(folder) {
     faceit: "ok",
     slow: 0, // ms before it answers
     links: [],
+    maps: {}, // by match id, how many maps it has: 1 unless said
     strangers: new Set(), // hosts the proxy refused
     reset(items) {
       Object.assign(world, { items, refusal: null, refuse: null, down: false, links: [] });
-      Object.assign(world, { faceit: "ok", slow: 0 });
+      Object.assign(world, { faceit: "ok", slow: 0, maps: {} });
     },
+  };
+
+  /** The maps left of a best-of-three some of which are there; null for any other match. */
+  const missing = (n) => {
+    const all = Array.from({ length: world.maps[id(n)] ?? 1 }, (_, i) => i + 1);
+    const left = all.filter(
+      (map) => !world.links.some((url) => url.includes(`${id(n)}-${map}-1.`)),
+    );
+    return left.length < all.length ? left : null;
   };
 
   async function untraded(request, response) {
     if (!request.url.startsWith("/api/")) {
       return html(
         response,
-        `<button id="link">Link</button><script>
+        `<button id="link">Link</button><button id="start">Import my matches</button><script>
           window.seen = [];
-          addEventListener("message", (event) => seen.push(event.data.type));
+          window.heard = [];
+          addEventListener("message", (event) => {
+            seen.push(event.data.type);
+            heard.push(event.data);
+          });
           const say = (message) => postMessage(message, location.origin);
           say({ type: "untraded:hello" });
-          link.onclick = () => say({ type: "untraded:link", token: "${TOKEN}" });
+          window.mark = "${MARK}";
+          start.onclick = () => say({ type: "untraded:start", link: mark });
+          // As the site: it asks its API for the token first.
+          link.onclick = () =>
+            setTimeout(() => say({ type: "untraded:link", token: "${TOKEN}" }), 1500);
         </script>`,
       );
     }
@@ -121,6 +149,7 @@ export async function startWorld(folder) {
         url: `https://www.faceit.com/fr/cs2/room/${id(n)}`,
         finished_at: `2026-12-${String(n).padStart(2, "0")}T20:15:00Z`,
         map: null,
+        maps_left: missing(n),
       }));
       return json(response, 200, { faceit: world.faceit, refusal: world.refusal, items });
     }
@@ -131,7 +160,7 @@ export async function startWorld(folder) {
         return json(response, world.refuse[0], { detail: { reason: world.refuse[1] } });
       const { url } = JSON.parse(body);
       world.links.push(url);
-      world.items = world.items.filter((n) => !url.includes(id(n)));
+      world.items = world.items.filter((n) => !url.includes(id(n)) || missing(n)?.length > 0);
       return json(response, 202, { upload_id: `${world.links.length}` });
     }
     return json(response, 200, { state: "fetching", reason: null, match_id: null });
@@ -151,7 +180,7 @@ export async function startWorld(folder) {
     { key: readFileSync(key), cert: readFileSync(cert) },
     (request, response) => {
       const { host } = request.headers;
-      if (host === "www.faceit.com") faceit(request, response);
+      if (host === "www.faceit.com") faceit(request, response, world.maps);
       else if (host === CDN) cdn(response);
       else untraded(request, response).catch(() => {}); // the browser left half-way
     },

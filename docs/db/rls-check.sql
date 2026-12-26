@@ -333,6 +333,9 @@ SELECT expect('Bob''s token', (SELECT count(*) FROM (SELECT set_my_extension_tok
     WHERE r IS NULL), 1);
 SELECT expect('Bob from his token', (SELECT count(*) FROM (SELECT extension_token_user(sha256('x1')) AS u) s
     WHERE u = '00000000-0000-0000-0000-00000000000b'), 1);
+-- The mark of the link (migration 0040): 16 hex characters, and not the hash's.
+SELECT expect('the mark of Bob''s link', (SELECT count(*) FROM my_extension_token()
+    WHERE mark ~ '^[0-9a-f]{16}$' AND position(mark IN encode(sha256('x1'), 'hex')) = 0), 1);
 SELECT expect('a token opens no session', (SELECT count(*) FROM (SELECT auth_session_user(sha256('x1')) AS u) s
     WHERE u IS NOT NULL), 0);
 SELECT expect('Bob''s link', (SELECT count(*) FROM (SELECT begin_my_faceit_link(

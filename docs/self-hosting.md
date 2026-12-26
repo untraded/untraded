@@ -470,7 +470,9 @@ steps, or in Settings), opens a demo on FACEIT themselves ("Watch demo"), and th
 the demo's link, which the API downloads. Check that FACEIT's terms suit you before turning it on; `off` stops it at once,
 for the extensions already linked too. The extension only knows the public site beforehand: on
 yours, a player opens its settings (the gear), then "Link by hand, or another site", and pastes the
-site's address and a code, which the site gives them beside the install button.
+site's address and a code, which the site gives them beside the install button. Once linked, "Import
+my matches" on the upload page starts the import, from version 0.4.0 of the extension on, and only
+if it is linked to the account signed in there; before, the extension's icon does.
 
 - **The link** is signed by FACEIT and lives 5 minutes, so the download starts at once, in the API,
   whatever the worker is doing: 6 at a time, 2 per player. It is never stored or logged. The

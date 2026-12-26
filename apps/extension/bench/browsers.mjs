@@ -132,12 +132,13 @@ export async function firefox(extension, folder, proxyPort) {
   });
   await call("webExtension.install", { extensionData: { type: "path", path: extension } });
 
+  // `gesture`, here and below: as if the player had just clicked in that page, for what a browser
+  // allows then only. Never in a site's page, where the extension asks for a real click.
   const evaluate = async (context, expression, more = {}) => {
     const answer = await call("script.evaluate", {
       expression,
       target: { context },
       awaitPromise: true,
-      userActivation: true,
       ...more,
     });
     if (answer.type === "exception") throw new Error(answer.exceptionDetails.text);
@@ -217,7 +218,7 @@ export async function firefox(extension, folder, proxyPort) {
           Services.prefs.setIntPref("ui.systemUsesDarkTheme", ${isDark ? 0 : 1}))`,
       );
       await call("browsingContext.activate", { context: site });
-      await evaluate(popup, "chrome.action.openPopup()");
+      await evaluate(popup, "chrome.action.openPopup()", { userActivation: true });
       const view = "chrome.extension.getViews({ type: 'popup' })[0]";
       await until("the popup", async () => (await evaluate(popup, `!!${view}`)).value);
       return view;
@@ -227,10 +228,11 @@ export async function firefox(extension, folder, proxyPort) {
       for (const name of THEME_PREFS) await inBrowser(`Services.prefs.clearUserPref("${name}")`);
     },
     closeTab: (context) => call("browsingContext.close", { context }),
-    evaluate: async (context, expression) => {
+    evaluate: async (context, expression, gesture = false) => {
       const { value } = await evaluate(
         context,
         `(async () => JSON.stringify(await (${expression})))()`,
+        { userActivation: gesture },
       );
       return value === undefined ? undefined : JSON.parse(value);
     },
@@ -318,12 +320,12 @@ export async function chromium(extension, folder, proxyPort) {
     }
     return call(method, params, { sessionId: sessions.get(tab) });
   };
-  const evaluate = async (tab, expression) => {
+  const evaluate = async (tab, expression, gesture = false) => {
     const { result, exceptionDetails } = await inTab(tab, "Runtime.evaluate", {
       expression,
       awaitPromise: true,
       returnByValue: true,
-      userGesture: true,
+      userGesture: gesture,
     });
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description);
     return result.value;
