@@ -417,11 +417,15 @@ def ask_again(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> bool:
     (`next_demo_ask`). False when nothing is left to ask with, or the time is over."""
     # The match first, then its request, everywhere here: the order an erasure takes them in.
     conn.execute("SELECT 1 FROM match WHERE id = %s FOR UPDATE", (match_id,))
-    asked = conn.execute(
+    ask = (
         "UPDATE demo_request SET next_ask_at = next_demo_ask(asks, found_at) "
-        "WHERE match_id = %s RETURNING next_ask_at",
-        (match_id,),
-    ).fetchone()
+        "WHERE match_id = %s RETURNING next_ask_at"
+    )
+    asked = conn.execute(ask, (match_id,)).fetchone()
+    if asked is None:
+        # Its player left while the link was tried: another one may wait for it (`match_follower`).
+        conn.execute("SELECT hand_over_match(%s)", (match_id,))
+        asked = conn.execute(ask, (match_id,)).fetchone()
     if asked is None or asked[0] is None:
         drop_request(conn, match_id)
         return False

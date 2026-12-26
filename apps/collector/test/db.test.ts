@@ -153,6 +153,7 @@ describe.skipIf(!pool)("PgStore", () => {
       const one = await waiting();
       expect(one).toEqual({
         id: expect.any(String),
+        sourceId: expect.any(String),
         shareCode: "CSGO-b",
         steamId: player.steamId,
         checkPlayer: false,
@@ -261,6 +262,236 @@ describe.skipIf(!pool)("PgStore", () => {
       expect(await state()).toMatchObject({ status: "pending", asks: null });
       expect(await s.settleDemos()).toBe(1);
       expect(await state()).toMatchObject({ status: "unavailable" });
+    });
+
+    describe("found by another followed player too", () => {
+      const other = { steamId: "76561198000000002", name: "p2", authCode: "CCCC-22222-DDDD" };
+      /** The other player's chain reaches the match. */
+      const reach = async (checkPlayer = false) => {
+        await s.addSource({ ...other, shareCode: "CSGO-x" });
+        const theirs = (await s.sources()).find((one) => one.steamId === other.steamId);
+        if (!theirs) throw new Error("no source");
+        return s.joinMatch(theirs, "CSGO-theirs", found().matchId, checkPlayer);
+      };
+      const withdraw = (steamId: string) =>
+        s.recordConsent(steamId, { textVersion: "1", analysis: false, researchCorpus: false });
+      const followers = async () =>
+        (await db.query("SELECT count(*)::int AS n FROM match_follower")).rows[0].n;
+      const owner = async () =>
+        (
+          await db.query(
+            `SELECT u.steam_id::text AS id FROM match_source ms
+             JOIN ingest_source s ON s.id = ms.source_id JOIN app_user u ON u.id = s.user_id`,
+          )
+        ).rows[0]?.id;
+
+      it("stays the first one's while they are followed", async () => {
+        await waiting();
+        expect(await reach()).toBe("joined");
+        expect((await s.sources()).map((one) => one.knownShareCode)).toContain("CSGO-theirs");
+        const { rows } = await db.query("SELECT sealed_code FROM match_follower");
+        expect(rows).toHaveLength(1);
+        expect(rows[0].sealed_code.toString("latin1")).not.toContain("CSGO-");
+        expect(await s.settleDemos()).toBe(0);
+        expect(await due()).toMatchObject({ steamId: player.steamId });
+        expect(await followers()).toBe(1);
+      });
+
+      it.each([
+        ["withdraws", () => withdraw(player.steamId)],
+        ["pauses", () => db.query("UPDATE ingest_source SET enabled = false")],
+        ["asks for erasure", () => db.query("SELECT request_erasure($1)", [player.steamId])],
+        [
+          "is removed",
+          async () => {
+            const one = (await s.sources()).find((two) => two.steamId === player.steamId);
+            await s.removeSource((one as { id: string }).id);
+          },
+        ],
+      ])("goes to the other when the first one %s", async (what, leaves) => {
+        await waiting({ ...found(), checkPlayer: true });
+        if (what === "pauses") {
+          await leaves(); // before the other's source exists
+          await reach();
+        } else {
+          await reach();
+          await leaves();
+        }
+        expect(await s.settleDemos()).toBe(0);
+        const theirs = await due();
+        expect(theirs).toMatchObject({
+          steamId: other.steamId,
+          shareCode: "CSGO-theirs",
+          checkPlayer: false,
+        });
+        expect(await owner()).toBe(other.steamId);
+        expect(await followers()).toBe(what === "pauses" ? 1 : 0);
+        expect(await s.demoAnswered(theirs, found(LINK))).toBe("queued");
+      });
+
+      it("goes to the other while its link is tried, and is asked for again if it is dead", async () => {
+        await waiting(found(LINK));
+        await reach();
+        await withdraw(player.steamId);
+        expect(await s.settleDemos()).toBe(0);
+        expect(await state()).toEqual({ status: "downloading", asks: 1, minutes: null, jobs: 1 });
+        await db.query("UPDATE match SET status = 'pending'"); // `jobs.ask_again`
+        expect(await due()).toMatchObject({ steamId: other.steamId });
+      });
+
+      it("waits for the worker to let the match go", async () => {
+        await waiting();
+        await reach();
+        await withdraw(player.steamId);
+        const worker = await db.connect();
+        try {
+          await worker.query("BEGIN");
+          await worker.query("SELECT 1 FROM match FOR UPDATE");
+          expect(await s.settleDemos()).toBe(0);
+          expect(await state()).toMatchObject({ status: "pending", asks: null }); // the code is gone
+        } finally {
+          await worker.query("ROLLBACK");
+          worker.release();
+        }
+        expect(await s.settleDemos()).toBe(0);
+        expect(await due()).toMatchObject({ steamId: other.steamId });
+      });
+
+      it("is not held up by a match the worker is at work on", async () => {
+        await waiting();
+        const worker = await db.connect();
+        try {
+          await worker.query("BEGIN");
+          await worker.query("SELECT 1 FROM match FOR UPDATE");
+          expect(await reach()).toBe("busy");
+        } finally {
+          await worker.query("ROLLBACK");
+          worker.release();
+        }
+        expect((await s.sources()).map((one) => one.knownShareCode)).toContain("CSGO-x");
+        expect(await followers()).toBe(0);
+      });
+
+      it("comes back to a player who paused when the other leaves in turn", async () => {
+        await waiting();
+        await db.query("UPDATE ingest_source SET enabled = false");
+        await reach();
+        expect(await s.settleDemos()).toBe(0);
+        expect(await owner()).toBe(other.steamId);
+        await db.query("UPDATE ingest_source SET enabled = true");
+        await withdraw(other.steamId);
+        expect(await s.settleDemos()).toBe(0);
+        expect(await due()).toMatchObject({ steamId: player.steamId, shareCode: "CSGO-b" });
+        expect(await followers()).toBe(0);
+      });
+
+      it("stays to be checked for a player who gave its code themselves", async () => {
+        await waiting();
+        await reach(true);
+        await withdraw(player.steamId);
+        await s.settleDemos();
+        expect(await due()).toMatchObject({ steamId: other.steamId, checkPlayer: true });
+      });
+
+      it("stays the first one's when only its request is gone", async () => {
+        await waiting(found(LINK));
+        await reach();
+        await db.query("DELETE FROM demo_request"); // `untraded-worker retry-failed`
+        expect(await s.settleDemos()).toBe(0);
+        expect(await owner()).toBe(player.steamId);
+        expect(await followers()).toBe(1);
+      });
+
+      it("does not hold up the other's chain while its demo is analysed", async () => {
+        await waiting();
+        await db.query("UPDATE match SET status = 'parsing'");
+        const worker = await db.connect();
+        try {
+          await worker.query("BEGIN");
+          await worker.query("SELECT 1 FROM match FOR UPDATE");
+          expect(await reach()).toBe("joined");
+          // Their erasure may be what holds it, then.
+          await withdraw(player.steamId);
+          const [theirs] = await s.sources();
+          const again = s.joinMatch(theirs as Source, "CSGO-later", found().matchId);
+          expect(await again).toBe("busy");
+        } finally {
+          await worker.query("ROLLBACK");
+          worker.release();
+        }
+        expect((await s.sources()).map((one) => one.knownShareCode)).toContain("CSGO-theirs");
+      });
+
+      it("stays refused when its demo was a Competitive match", async () => {
+        await waiting();
+        // What the worker writes (`jobs.ParseJob`).
+        await db.query("UPDATE match SET status = 'unavailable', demo_key = 'demos/x.dem.bz2'");
+        await withdraw(player.steamId);
+        expect(await reach()).toBe("joined");
+        expect(await s.settleDemos()).toBe(0);
+        expect(await state()).toMatchObject({ status: "unavailable", asks: null });
+        expect(await followers()).toBe(0);
+      });
+
+      it("is not refused for the first one once it is the other's", async () => {
+        const one = await waiting({ ...found(), checkPlayer: true });
+        await reach();
+        await db.query("SELECT hand_over_match(id) FROM match"); // an erasure, meanwhile
+        await s.refuseDemo(one);
+        expect(await s.demoAnswered(one, found(LINK))).toBe("changed");
+        expect(await due()).toMatchObject({ steamId: other.steamId });
+      });
+
+      it("is given up when the other left too", async () => {
+        await waiting();
+        await reach();
+        await withdraw(player.steamId);
+        await withdraw(other.steamId);
+        expect(await s.settleDemos()).toBe(1);
+        expect(await followers()).toBe(0);
+        expect(await state()).toMatchObject({ status: "unavailable", asks: null });
+      });
+
+      it("is asked for again when the other reaches it after it was given up for the first one", async () => {
+        await waiting();
+        await withdraw(player.steamId);
+        expect(await s.settleDemos()).toBe(1);
+        expect(await reach()).toBe("joined");
+        expect(await state()).toMatchObject({ status: "pending", asks: 1 });
+        expect(await due()).toMatchObject({ steamId: other.steamId, shareCode: "CSGO-theirs" });
+        expect(await owner()).toBe(other.steamId);
+      });
+
+      it("stays given up when Valve never had its demo", async () => {
+        await waiting();
+        await findLater(73);
+        expect(await s.settleDemos()).toBe(1);
+        expect(await reach()).toBe("joined");
+        expect(await state()).toMatchObject({ status: "unavailable", asks: null });
+        expect(await followers()).toBe(0);
+      });
+
+      it("stays when it was not the first one's", async () => {
+        const one = await waiting({ ...found(), checkPlayer: true });
+        await reach();
+        await s.refuseDemo(one);
+        expect(await due()).toMatchObject({ steamId: other.steamId, checkPlayer: false });
+      });
+
+      it("keeps no code once the match is analysed", async () => {
+        await waiting();
+        await reach();
+        await db.query("UPDATE match SET status = 'ready'");
+        expect(await s.settleDemos()).toBe(0);
+        expect(await followers()).toBe(0);
+      });
+
+      it("is the other's to bring when it is not known", async () => {
+        await waiting();
+        await db.query("DELETE FROM match");
+        expect(await reach()).toBe("unknown");
+        expect((await s.sources()).map((one) => one.knownShareCode)).toContain("CSGO-x");
+      });
     });
 
     it("leaves alone the demos players send, and the matches given up before", async () => {

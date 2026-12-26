@@ -40,6 +40,7 @@ Every table and column is shown. Solid lines are foreign keys; dotted lines are 
 | 0035 FACEIT lobby | functions only: `my_faceit_imports()` also gives the confirmed matches of the player's list, whoever sent them; `uploads_left` (what the daily limit counts, internal), `my_uploads_left`, `team_uploads_left`; `queue_my_team_access()` also queues the job for a player who no longer consents, in a team or not |
 | 0036 sign-up counts | `signup_count` (a total per day and step before an account: no row stands for a visit); `count_signup_step()`, the API's only way to it |
 | 0039 notification test | `notification_test` (the test message a player sends themselves, and how it went); `ask_notification_test()`, which queues it (`notify_test`) |
+| 0042 match followers | `match_follower` (the other followed players of a match not analysed yet, each with its sealed share code); `hand_over_match()`, which gives the match to one of them when its player leaves |
 
 ## Tenancy and players
 
@@ -184,6 +185,8 @@ erDiagram
     ingest_source |o--o{ match_source : brought
     match ||--o| demo_request : "demo asked for again"
     ingest_source ||--o{ demo_request : "with its code"
+    match ||--o{ match_follower : "found by others too"
+    ingest_source ||--o{ match_follower : "with its code"
     match ||--o{ match_player : has
     player ||--o{ match_player : "played in"
     workspace ||--o{ workspace_match : sees
@@ -238,6 +241,14 @@ erDiagram
         smallint asks
         timestamptz found_at "given up 48 h later"
         timestamptz next_ask_at "null while a link is tried"
+    }
+    match_follower {
+        uuid id PK
+        uuid match_id FK
+        uuid source_id FK
+        bytea sealed_code "encrypted by the application"
+        boolean check_player "the player must be in it"
+        timestamptz found_at
     }
     match_source {
         enum kind PK "ingest_kind"
@@ -859,7 +870,7 @@ The API runs each transaction as `untraded_api` (no `BYPASSRLS`) with `app.user_
 | a team the user reads the matches of (`matches.read`), for a match the team itself sees (`review_readable`) | `review_comment`, `review_tag`, `review_playlist_round`; `review_playlist` (the team only) |
 | the teams whose matches the user reads (`matches.read`) | `team_clip`, `team_lineup`, `team_strat`, `team_strat_step`, `team_exec`, `team_exec_task` |
 | the user's own rows | `ingest_source`, `advice_feedback`, `consent`, `notification_test`; `app_user` (and the users they share a workspace with) |
-| none (functions only) | `auth_session`, `upload_sender`, `team_clip_sent`, `extension_token`, `upload_faceit`, `faceit_elo`, `demo_request` (the services only), `signup_count` |
+| none (functions only) | `auth_session`, `upload_sender`, `team_clip_sent`, `extension_token`, `upload_faceit`, `faceit_elo`, `demo_request` and `match_follower` (the services only), `signup_count` |
 | no row-level security | `metric_definition`, `metric_current`, `level_reference`, `invitation`, `invitation_request`, `job` |
 
 - `untraded_api` reads every table and view of migrations 0001 and 0002 except `auth_session`, `ingest_source` and `job`, plus `level_reference`, `consent` and `consent_current`; it has no grant on `invitation`. It writes only `advice_feedback` (the user's own votes) and `consent` (insert), and otherwise goes through `SECURITY DEFINER` functions:

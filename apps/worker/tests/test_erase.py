@@ -449,6 +449,41 @@ def test_the_demos_still_asked_for_go_too(db: psycopg.Connection[Any], tmp_path:
     assert db.execute("SELECT match_id FROM demo_request").fetchall() == [(ids[OTHER],)]
 
 
+@pytest.mark.parametrize("status", ["pending", "downloading", "parsing"])
+def test_a_match_another_followed_player_waits_for_is_theirs(
+    db: psycopg.Connection[Any], tmp_path: Path, status: str
+) -> None:
+    user(db, GONE)
+    user(db, OTHER)
+    row = db.execute(
+        "INSERT INTO match (mode, status) VALUES ('premier', %s) RETURNING id", (status,)
+    ).fetchone()
+    assert row is not None
+    _brought(db, GONE, row[0])
+    if status != "parsing":
+        db.execute(
+            "INSERT INTO demo_request (match_id, source_id, sealed_code) "
+            "SELECT match_id, source_id, 'gone' FROM match_source"
+        )
+    source = db.execute(
+        "SELECT s.id FROM ingest_source s JOIN app_user u ON u.id = s.user_id "
+        "WHERE u.steam_id = %s",
+        (OTHER,),
+    ).fetchone()
+    assert source is not None
+    db.execute(
+        "INSERT INTO match_follower (match_id, source_id, sealed_code) VALUES (%s, %s, 'other')",
+        (row[0], source[0]),
+    )
+    db.execute("SELECT request_erasure(%s)", (GONE,))
+    erase_player(db, LocalStore(tmp_path), GONE)
+    assert db.execute("SELECT id, status::text FROM match").fetchall() == [(row[0], status)]
+    assert db.execute("SELECT source_id FROM match_source").fetchall() == [(source[0],)]
+    assert db.execute("SELECT source_id, sealed_code FROM demo_request").fetchall() == (
+        [] if status == "parsing" else [(source[0], b"other")]
+    )
+
+
 def test_their_review_comments_stay_anonymised(db: psycopg.Connection[Any], tmp_path: Path) -> None:
     store = LocalStore(tmp_path)
     gone = user(db, GONE)

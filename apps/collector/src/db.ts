@@ -74,6 +74,8 @@ export interface FoundMatch {
 export interface WaitingMatch {
   /** The match's row, not Valve's id. */
   id: string;
+  /** The player's source it is asked for. */
+  sourceId: string;
   shareCode: string;
   steamId: string;
   checkPlayer: boolean;
@@ -84,6 +86,9 @@ export interface WaitingMatch {
 
 /** What became of a match asked for again; `changed`: no longer ours to write, nothing was. */
 export type AskOutcome = "queued" | "waiting" | "over" | "changed";
+
+/** What became of a match of a source's chain that may be known already. */
+export type Joined = "joined" | "unknown" | "busy";
 
 export interface Store {
   sources(): Promise<Source[]>;
@@ -117,8 +122,19 @@ export interface Store {
   startFailed(source: Source, shareCode: string): Promise<boolean>;
   /** For a new player: queues the report of their matches other players already brought. */
   joinKnownMatches(source: Source): Promise<number>;
-  /** Moves the source's known share code forward (a match already known). */
-  advance(source: Source, shareCode: string): Promise<void>;
+  /**
+   * For a match of the source's chain that is known already: moves the known share code past it,
+   * and remembers that this player waits for it too, or takes it over when nobody does any more.
+   * `unknown`: no such match, it is this source's to bring. `busy`: another service is at work on
+   * it, the next round will tell. Neither writes anything. `checkPlayer`: the code is the one the
+   * player gave, not one of their chain.
+   */
+  joinMatch(
+    source: Source,
+    shareCode: string,
+    matchId: string,
+    checkPlayer?: boolean,
+  ): Promise<Joined>;
   sourceDone(source: Source, error: string | undefined): Promise<void>;
 }
 
@@ -149,6 +165,22 @@ export const UNREADABLE = "unreadable";
  */
 const CONSENTS = `NOT EXISTS (SELECT 1 FROM consent_current c
                               WHERE c.user_id = u.id AND NOT c.analysis)`;
+
+/** SQL: the bot follows the source `s` of the player `u`. */
+const FOLLOWED = `s.enabled AND u.deleted_at IS NULL AND ${CONSENTS}`;
+
+/**
+ * SQL: the player who brought the match `m` is no longer followed, and one who is waits for it too.
+ */
+const TO_HAND_OVER = `EXISTS (SELECT 1 FROM match_follower f
+                              JOIN ingest_source s ON s.id = f.source_id
+                              JOIN app_user u ON u.id = s.user_id
+                              WHERE f.match_id = m.id AND ${FOLLOWED})
+                      AND NOT EXISTS (SELECT 1 FROM match_source ms
+                                      JOIN ingest_source s ON s.id = ms.source_id
+                                      JOIN app_user u ON u.id = s.user_id
+                                      WHERE ms.match_id = m.id AND ms.kind = 'valve_bot'
+                                        AND ${FOLLOWED})`;
 
 const WITHDREW =
   "this player withdrew their consent: record that they agree again first (consent --text-version)";
@@ -328,13 +360,14 @@ export class PgStore implements Store {
   async demosToAsk(limit: number): Promise<WaitingMatch[]> {
     const { rows } = await this.pool.query<{
       match_id: string;
+      source_id: string;
       sealed_code: Buffer;
       steam_id: string;
       check_player: boolean;
       asks: number;
       played_at: Date | null;
     }>(
-      `SELECT r.match_id, r.sealed_code, u.steam_id::text AS steam_id, r.check_player, r.asks,
+      `SELECT r.match_id, r.source_id, r.sealed_code, u.steam_id::text AS steam_id, r.check_player, r.asks,
               m.played_at
        FROM demo_request r
        JOIN match m ON m.id = r.match_id
@@ -359,6 +392,7 @@ export class PgStore implements Store {
       }
       waiting.push({
         id: row.match_id,
+        sourceId: row.source_id,
         shareCode,
         steamId: row.steam_id,
         checkPlayer: row.check_player,
@@ -426,7 +460,11 @@ export class PgStore implements Store {
   async refuseDemo(waiting: WaitingMatch): Promise<void> {
     const refused = await this.transaction(async (client) => {
       if (!(await stillWaiting(client, waiting))) return false;
-      await client.query("DELETE FROM match WHERE id = $1", [waiting.id]);
+      // Another player's chain may have reached it: it is theirs then.
+      await client.query("SELECT 1 FROM match WHERE id = $1 FOR UPDATE", [waiting.id]);
+      await client.query("DELETE FROM match WHERE id = $1 AND NOT hand_over_match(id)", [
+        waiting.id,
+      ]);
       return true;
     });
     if (!refused) return;
@@ -442,6 +480,21 @@ export class PgStore implements Store {
   }
 
   async settleDemos(): Promise<number> {
+    // The followers first: those of a match that is settled, or who left or withdrew, wait for
+    // nothing. Then a match whose player is no longer followed goes to one who is.
+    await this.pool.query(
+      `DELETE FROM match_follower f USING match m, ingest_source s, app_user u
+       WHERE m.id = f.match_id AND s.id = f.source_id AND u.id = s.user_id
+         AND (m.status NOT IN ('pending', 'downloading', 'parsing')
+              OR u.deleted_at IS NOT NULL OR NOT (${CONSENTS})
+              OR (m.status = 'pending' AND f.found_at < now() - interval '72 hours'))`,
+    );
+    await this.pool.query(
+      `SELECT hand_over_match(o.id) FROM (
+         SELECT m.id FROM match m
+         WHERE m.status IN ('pending', 'downloading') AND ${TO_HAND_OVER}
+         ORDER BY m.id FOR UPDATE OF m SKIP LOCKED) o`,
+    );
     // The request's last date is 48 hours after the match was found (`next_demo_ask`); a day more
     // for a bot that could not log in, or a player on pause. The other cases: the player left or
     // withdrew, or the match was settled by a version of the worker that knows no request.
@@ -452,8 +505,9 @@ export class PgStore implements Store {
               OR u.deleted_at IS NOT NULL OR NOT (${CONSENTS})
               OR (m.status = 'pending' AND r.found_at < now() - interval '72 hours'))`,
     );
-    // Also a match whose request went with its source. A demo a player sent is `pending` too, on
-    // its way to the worker: not ours.
+    // Also a match whose request went with its source, unless another player waits for it: one the
+    // worker held just now, theirs at the next round. A demo a player sent is `pending` too, on its
+    // way to the worker: not ours.
     const { rowCount } = await this.pool.query(
       `UPDATE match m SET status = 'unavailable', error = $1
        WHERE m.status = 'pending'
@@ -461,7 +515,8 @@ export class PgStore implements Store {
                      WHERE ms.match_id = m.id AND ms.kind = 'valve_bot')
          AND NOT EXISTS (SELECT 1 FROM match_source ms
                          WHERE ms.match_id = m.id AND ms.kind <> 'valve_bot')
-         AND NOT EXISTS (SELECT 1 FROM demo_request r WHERE r.match_id = m.id)`,
+         AND NOT EXISTS (SELECT 1 FROM demo_request r WHERE r.match_id = m.id)
+         AND NOT (${TO_HAND_OVER})`,
       [NO_DEMO],
     );
     return rowCount ?? 0;
@@ -532,6 +587,64 @@ export class PgStore implements Store {
       }
       return joined;
     });
+  }
+
+  async joinMatch(
+    source: Source,
+    shareCode: string,
+    matchId: string,
+    checkPlayer = false,
+  ): Promise<Joined> {
+    // Still on its way, or given up although its player is no longer followed: the demo may be
+    // there, and nobody asked to the end perhaps. Not when there was one: the worker refused it.
+    const read = `SELECT m.id, o.followed AND m.status = 'parsing' AS parsing,
+                         m.status IN ('pending', 'downloading', 'parsing') AS waits,
+                         m.status = 'unavailable' AND m.demo_key IS NULL AND NOT o.followed
+                           AS dropped
+                  FROM match_source ms
+                  JOIN match m ON m.id = ms.match_id
+                  CROSS JOIN LATERAL (SELECT EXISTS (
+                    SELECT 1 FROM ingest_source s JOIN app_user u ON u.id = s.user_id
+                    WHERE s.id = ms.source_id AND ${FOLLOWED}) AS followed) o
+                  WHERE ms.kind = 'valve_bot' AND ms.external_id = $1`;
+    type Known = { id: string; waits: boolean; parsing: boolean; dropped: boolean };
+    const known = (await this.pool.query<Known>(read, [matchId])).rows[0];
+    if (!known) return "unknown";
+    if (!known.waits && !known.dropped) {
+      await this.advance(source, shareCode);
+      return "joined";
+    }
+    const joined = await this.transaction(async (client) => {
+      // Never waits for whoever holds it: it may be an erasure, about to delete it.
+      const { rows } = await client.query<Known>(`${read} FOR UPDATE OF m SKIP LOCKED`, [matchId]);
+      const match = rows[0];
+      if (!match) return false;
+      await this.setKnownCode(client, source, shareCode);
+      if (match.waits || match.dropped) {
+        await client.query(
+          `INSERT INTO match_follower (match_id, source_id, sealed_code, check_player)
+           SELECT $1, $2, $3, $4
+           WHERE NOT EXISTS (SELECT 1 FROM match_source WHERE match_id = $1 AND source_id = $2)
+           ON CONFLICT (match_id, source_id) DO NOTHING`,
+          [match.id, source.id, encrypt(this.key, shareCode, match.id), checkPlayer],
+        );
+      }
+      if (match.dropped) {
+        await client.query("UPDATE match SET status = 'pending', error = NULL WHERE id = $1", [
+          match.id,
+        ]);
+        await client.query("SELECT hand_over_match($1)", [match.id]);
+      }
+      return true;
+    });
+    if (!joined) {
+      // A parse holds its match for minutes, and its demo is there: the chain goes on. Not when the
+      // player who brought it left: their erasure may be what holds it.
+      if (!known.parsing) return "busy";
+      await this.advance(source, shareCode);
+    }
+    source.knownShareCode = shareCode;
+    return "joined";
   }
 
   async advance(source: Source, shareCode: string): Promise<void> {
@@ -797,22 +910,22 @@ async function queueDownload(client: pg.PoolClient, matchId: string, url: string
 
 /**
  * Locks a match asked for again, if it is still as it was read: nobody else asked meanwhile, and
- * its player is still followed and consents. Their account is locked first, as an erasure does.
+ * its player is still the same, followed, and consents. Their account is locked first, as an erasure does.
  */
 async function stillWaiting(client: pg.PoolClient, waiting: WaitingMatch): Promise<boolean> {
   const player = await client.query(
     `SELECT 1 FROM ingest_source s JOIN app_user u ON u.id = s.user_id
-     WHERE s.id = (SELECT source_id FROM demo_request WHERE match_id = $1)
-       AND s.enabled AND u.deleted_at IS NULL AND ${CONSENTS}
+     WHERE s.id = $1 AND ${FOLLOWED}
      FOR SHARE OF u, s`,
-    [waiting.id],
+    [waiting.sourceId],
   );
   if (player.rowCount === 0) return false;
   const request = await client.query(
     `SELECT 1 FROM demo_request r JOIN match m ON m.id = r.match_id
-     WHERE r.match_id = $1 AND r.asks = $2 AND r.next_ask_at IS NOT NULL AND m.status = 'pending'
+     WHERE r.match_id = $1 AND r.source_id = $3 AND r.asks = $2 AND r.next_ask_at IS NOT NULL
+       AND m.status = 'pending'
      FOR UPDATE OF r`,
-    [waiting.id, waiting.asks],
+    [waiting.id, waiting.asks, waiting.sourceId],
   );
   return request.rowCount === 1;
 }

@@ -23,6 +23,7 @@ import { decodeMatchShareCode } from "csgo-sharecode";
 import type { MatchInfo } from "globaloffensive";
 import {
   type FoundMatch,
+  type Joined,
   type Source,
   SourceChangedError,
   type StartCode,
@@ -170,6 +171,14 @@ async function startWaits(source: Source, store: Store): Promise<boolean> {
   if (!source.knownShareCode || source.knownShareCode === source.refusedShareCode) return false;
   const matchId = matchIdOf(source.knownShareCode);
   return matchId !== undefined && !(await store.hasMatch(matchId));
+}
+
+/** For a new player whose own code is a match known already, or just collected (no change then). */
+async function joinStart(source: Source, store: Store): Promise<Joined> {
+  const shareCode = source.knownShareCode;
+  if (!shareCode || shareCode === source.refusedShareCode) return "unknown";
+  const matchId = matchIdOf(shareCode);
+  return matchId === undefined ? "unknown" : store.joinMatch(source, shareCode, matchId, true);
 }
 
 /**
@@ -324,17 +333,21 @@ async function collectSource(source: Source, deps: Deps, limits: Limits): Promis
   if ((await startWaits(source, deps.store)) && !(await collectStart(source, deps, report))) {
     return report;
   }
+  // The match of their code may be a friend's, still on its way: they wait for it too.
+  if (source.fresh && (await joinStart(source, deps.store)) === "busy") return report;
   const budget = Math.min(limits.maxMatches, room) - report.recorded;
   const { codes, error, limited } = await newCodes(source, deps, budget);
   if (limited) report.limited = true;
   let unanswered = limited === true;
   for (const shareCode of codes) {
     const matchId = decodeMatchShareCode(shareCode).matchId.toString();
-    if (await deps.store.hasMatch(matchId)) {
-      await deps.store.advance(source, shareCode); // brought by another followed player
-      continue;
-    }
     try {
+      const joined = await deps.store.joinMatch(source, shareCode, matchId);
+      if (joined === "joined") continue; // brought by another followed player
+      if (joined === "busy") {
+        unanswered = true; // as when Steam does not answer: this match again, next round
+        break;
+      }
       const session = await deps.gc();
       const info = await session.requestMatch(shareCode);
       const match = foundMatch(shareCode, info);

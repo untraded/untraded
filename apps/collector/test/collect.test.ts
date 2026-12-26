@@ -16,6 +16,7 @@ import {
 import {
   type AskOutcome,
   type FoundMatch,
+  type Joined,
   type Source,
   SourceChangedError,
   type Store,
@@ -71,8 +72,21 @@ class FakeStore implements Store {
     this.joined++;
     return this.brought;
   }
-  async advance(source: Source, shareCode: string) {
+  /** Matches another service holds. */
+  busy = new Set<string>();
+  /** The codes players gave themselves, among the matches joined. */
+  toCheck: string[] = [];
+  async joinMatch(
+    source: Source,
+    shareCode: string,
+    id: string,
+    checkPlayer = false,
+  ): Promise<Joined> {
+    if (this.busy.has(id)) return "busy";
+    if (checkPlayer) this.toCheck.push(id);
+    if (!this.known.has(id)) return "unknown";
     source.knownShareCode = shareCode;
+    return "joined";
   }
   async sourceDone(_: Source, error: string | undefined) {
     this.done.push(error);
@@ -193,6 +207,33 @@ describe("collect", () => {
     expect(source.knownShareCode).toBe(code(2)); // the rest waits in the chain
   });
 
+  it("comes back next round to a match another service holds", async () => {
+    const { source, store, deps } = setup({ chain: [0, 1, 2, 3] });
+    store.known.add(matchId(2));
+    store.busy.add(matchId(2));
+    const [report] = await collect(deps, limits(20));
+    expect(report).toEqual({ source: "s1", recorded: 1 });
+    expect(source.knownShareCode).toBe(code(1));
+    expect(store.done).toEqual([]);
+    store.busy.clear();
+    await collect(deps, limits(20));
+    expect(store.recorded.map((m) => m.matchId)).toEqual([1, 3].map(matchId));
+  });
+
+  it("has a new player wait for the match of their code that a friend brought", async () => {
+    const { source, store, deps } = setup({ chain: [0, 1], newPlayer: true });
+    store.known.add(matchId(0));
+    store.busy.add(matchId(0));
+    await collect(deps, limits(20));
+    expect(store.recorded).toEqual([]); // the chain would leave it behind
+    expect(source.knownShareCode).toBe(code(0));
+    expect(store.done).toEqual([]);
+    store.busy.clear();
+    await collect(deps, limits(20));
+    expect(store.toCheck).toEqual([matchId(0)]);
+    expect(store.recorded.map((m) => m.matchId)).toEqual([matchId(1)]);
+  });
+
   it("does not hurry the next round after a failure at the limit", async () => {
     const { store, deps } = setup({ chain: [0, 1, 2, 3], gcFails: 2 });
     const [report] = await collect(deps, limits(2));
@@ -308,6 +349,7 @@ describe("collect", () => {
 describe("a match whose demo Valve did not give", () => {
   const waiting = (n: number, checkPlayer = false): WaitingMatch => ({
     id: `row-${n}`,
+    sourceId: "s1",
     shareCode: code(n),
     steamId: "76561198000000001",
     checkPlayer,
