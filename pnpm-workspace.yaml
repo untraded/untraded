@@ -10,3 +10,10 @@ allowBuilds:
   # Next.js and Tailwind ship prebuilt binaries: their install scripts are not needed.
   "@parcel/watcher": false
   "@swc/core": false
+
+# Fixes the Steam packages do not take by themselves: steam-user 5.3.0 asks for adm-zip 0.5, and
+# steam-appticket 1.0.2 for protobufjs 6. To drop once steam-user itself asks for adm-zip 0.6, and
+# for steam-appticket 2 (which takes protobufjs 7).
+overrides:
+  steam-user>adm-zip: 0.6.1
+  steam-appticket>protobufjs: 7.6.6
