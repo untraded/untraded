@@ -45,7 +45,7 @@ export default async function Sessions({
         <h1 className="text-2xl font-semibold md:text-[1.75rem]">{t("title")}</h1>
         <p className="mt-0.5 text-sm text-muted-foreground">{t("lead")}</p>
       </header>
-      <ConsentNotice me={me} />
+      <ConsentNotice me={me} kept={page.items.length > 0} />
       {page.items.length === 0 && (
         <p className="rounded-lg border border-border bg-card px-3.5 py-3 text-sm text-muted-foreground">
           {page.beyond ? t("noMore") : t("empty")}

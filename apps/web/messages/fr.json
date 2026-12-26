@@ -570,6 +570,7 @@
     "beta": "bêta",
     "noMore": "Plus aucun match.",
     "pages": "Pages de matchs",
+    "emptyWithdrawn": "Aucun match pour l'instant.",
     "emptyFaceit": "Importer mes matchs FACEIT"
   },
   "matchFilters": {
@@ -1348,7 +1349,8 @@
     }
   },
   "consentNotice": {
-    "outdated": "Le texte d'accord a changé. Lis la nouvelle version et donne ton accord à nouveau ; tes matchs restent ici en attendant.",
+    "outdated": "Le texte d'accord a changé. Lis la nouvelle version et donne ton accord à nouveau.",
+    "outdatedKept": "Tes matchs restent ici en attendant.",
     "outdatedLink": "Lire la nouvelle version",
     "withdrawn": "Tu as retiré ton accord : tu ne peux plus importer ni envoyer de match.",
     "withdrawnLink": "Redonner mon accord"

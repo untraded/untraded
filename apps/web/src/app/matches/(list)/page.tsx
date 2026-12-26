@@ -40,6 +40,7 @@ import {
   weekdayDay,
 } from "@/lib/format";
 import { isFiltered, type MatchListQuery, matchFilters, matchListHref } from "@/lib/match-filters";
+import { consentGap } from "@/lib/onboarding";
 import { offsetParam, pageOf } from "@/lib/paging";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -74,12 +75,15 @@ export default async function Matches({ searchParams }: { searchParams: Promise<
   if (!list) redirect("/");
   const page = pageOf(list.items, offset, MATCH_LIST_PAGE);
   const noneFiltered = isFiltered(filters) && list.total === 0;
-  // Asked for an empty list only, which then leads to the FACEIT matches to import.
+  const gap = me && consentGap(me);
+  // Asked for an empty list only, which then leads to the FACEIT matches to import: not without
+  // the consent, which the import would refuse.
   const faceit =
     page.items.length === 0 &&
     !page.beyond &&
     !noneFiltered &&
     !me?.demo &&
+    !gap &&
     (await findExtension())?.enabled === true;
   const t = await getTranslations("matches");
   const s = await getTranslations("sessions");
@@ -111,11 +115,11 @@ export default async function Matches({ searchParams }: { searchParams: Promise<
             </Link>
           </div>
         </header>
-        <ConsentNotice me={me} />
+        <ConsentNotice me={me} kept={page.items.length > 0} />
         <MatchCount base="/matches" filters={filters} total={list.total} />
         {page.items.length === 0 && !noneFiltered && (
           <p className="text-muted-foreground">
-            {page.beyond ? t("noMore") : t("empty")}{" "}
+            {page.beyond ? t("noMore") : t(gap === "withdrawn" ? "emptyWithdrawn" : "empty")}{" "}
             {faceit && (
               <Link href="/upload#faceit" className="text-link underline underline-offset-3">
                 {t("emptyFaceit")}

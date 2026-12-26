@@ -570,6 +570,7 @@
     "beta": "beta",
     "noMore": "No more matches.",
     "pages": "Pages of matches",
+    "emptyWithdrawn": "No match yet.",
     "emptyFaceit": "Import my FACEIT matches"
   },
   "matchFilters": {
@@ -1348,7 +1349,8 @@
     }
   },
   "consentNotice": {
-    "outdated": "The consent text has changed. Read the new version and agree again; your matches stay here meanwhile.",
+    "outdated": "The consent text has changed. Read the new version and agree again.",
+    "outdatedKept": "Your matches stay here meanwhile.",
     "outdatedLink": "Read the new version",
     "withdrawn": "You withdrew your consent: you can no longer import or send matches.",
     "withdrawnLink": "Give my consent again"
