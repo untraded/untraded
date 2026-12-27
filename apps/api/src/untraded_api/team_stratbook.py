@@ -359,8 +359,9 @@ def _one(
 
 @router.get(BASE)
 def stratbook(slug: Slug, conn: ConnDep, user: UserDep, settings: SettingsDep) -> Stratbook:
-    """What the team's stratbook holds per map, whether the user may write it, and the roster's
-    players, for a member with `matches.read`. 404 `team_not_found`, 403 `forbidden`."""
+    """What the team's stratbook holds per map, whether the user may write it, and whom a step or a
+    task may be given to: the roster's players who agreed to the team, listed to those who may
+    write only. For a member with `matches.read`. 404 `team_not_found`, 403 `forbidden`."""
     team = readable_team(conn, slug)
     allowed = conn.execute("SELECT has_permission(%s, 'stratbook.edit')", (team,)).fetchone()
     maps = conn.execute(
@@ -374,19 +375,20 @@ def stratbook(slug: Slug, conn: ConnDep, user: UserDep, settings: SettingsDep) -
         """,
         {"t": team},
     ).fetchall()
+    # The demo account reads only (`refuse_demo_writes`).
+    can_edit = bool(allowed and allowed[0]) and not is_demo_seen(conn, settings, user)
     roster = conn.execute(
         """
         SELECT u.id, left(coalesce(nullif(btrim(u.display_name), ''), 'Player'), 64)
         FROM roster ro
         JOIN roster_member rm ON rm.roster_id = ro.id AND rm.valid_to IS NULL
         JOIN app_user u ON u.steam_id = rm.steam_id AND u.deleted_at IS NULL
-        WHERE ro.workspace_id = %s
+        JOIN membership m ON m.workspace_id = ro.workspace_id AND m.user_id = u.id AND m.active
+        WHERE ro.workspace_id = %s AND %s
         ORDER BY CASE rm.role WHEN 'starter' THEN 0 ELSE 1 END, lower(u.display_name), u.id
         """,
-        (team,),
+        (team, can_edit),
     ).fetchall()
-    # The demo account reads only (`refuse_demo_writes`).
-    can_edit = bool(allowed and allowed[0]) and not is_demo_seen(conn, settings, user)
     return Stratbook(
         can_edit=can_edit,
         maps=[MapCount(map=m[0], lineups=m[1], strats=m[2], execs=m[3]) for m in maps],

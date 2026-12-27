@@ -32,7 +32,8 @@
       "teamStats": "Stats",
       "teamRounds": "Rounds",
       "teamReview": "Review",
-      "teamMembers": "Membres"
+      "teamMembers": "Membres",
+      "teamAgreement": "Accord"
     },
     "teamHome": "Accueil",
     "teamMatches": "Matchs",
@@ -40,7 +41,8 @@
     "teamRounds": "Rounds",
     "teamReview": "Review",
     "teamUpload": "Envoyer un match",
-    "teamMembers": "Membres"
+    "teamMembers": "Membres",
+    "teamAgreement": "Accord d'équipe"
   },
   "dashboard": {
     "title": "Accueil",
@@ -143,6 +145,7 @@
       "not_a_player": "Tu ne joues pas dans ce match : seuls tes propres matchs sont analysés.",
       "parse_failed": "L'analyse a échoué. Tu peux la renvoyer ; si ça recommence, signale-le.",
       "not_enough_roster": "Moins de 3 joueurs inscrits au roster de l'équipe à la date indiquée ont joué du même côté. Vérifie le roster et la date, puis renvoie-la.",
+      "roster_not_agreed": "Au moins 3 joueurs du roster ont joué du même côté, mais moins de 3 d'entre eux ont accepté l'accord de l'équipe. Renvoie la démo une fois leur accord donné.",
       "expired": "Le lien de FACEIT a expiré avant le téléchargement. Relance l'import depuis l'extension.",
       "download_failed": "La démo n'a pas pu être téléchargée depuis FACEIT. Relance l'import depuis l'extension, ou envoie le fichier.",
       "bad_link": "Ce lien ne mène pas à une démo FACEIT.",
@@ -365,6 +368,7 @@
     "rule": "3 joueurs du roster, même côté",
     "readOnly": "Ton rôle permet de lire les envois de l'équipe, pas d'en faire. Demande à un coach ou au propriétaire.",
     "openRoster": "Ouvrir le roster",
+    "openMembers": "Voir les membres",
     "dateHint": "La date est préremplie d'après le fichier : c'est souvent celle du téléchargement, pas celle du match. Le roster est lu à cette date : corrige-la si besoin.",
     "dateFaceit": "Date reprise de FACEIT. Le roster est lu à cette date.",
     "done": "Démo reçue. L'analyse prend quelques minutes : suis-la dans les envois de l'équipe, plus bas.",
@@ -375,6 +379,14 @@
       "not_enough_roster": {
         "title": "Il faut au moins 3 joueurs au roster",
         "text": "Un match compte pour l'équipe quand 3 joueurs de son roster l'ont joué du même côté. Ajoute d'abord les joueurs au roster : ils doivent avoir rejoint l'équipe et accepté l'analyse."
+      },
+      "roster_not_agreed": {
+        "title": "Moins de 3 joueurs du roster ont accepté l'accord",
+        "titleNone": "Aucun des 3 joueurs qu'il faut n'a accepté l'accord",
+        "titleCount": "{count, plural, one {1 joueur sur les 3 qu'il faut a accepté l'accord} other {# joueurs sur les 3 qu'il faut ont accepté l'accord}}",
+        "text": "Un match compte pour l'équipe quand 3 joueurs de son roster, qui ont accepté l'accord de l'équipe, l'ont joué du même côté.",
+        "missing": "Pas encore accepté : {names}.",
+        "todo": "Envoie-leur cette adresse : le texte s'y affiche, une fois connecté à Untraded. Il faut 3 accords en tout, pas forcément tous."
       },
       "quota": {
         "title": "L'équipe a atteint la limite d'envois du jour",
@@ -390,6 +402,8 @@
       "busy": "Trop de démos de l'équipe sont en cours d'analyse. Attends qu'une se termine.",
       "forbidden": "Ton rôle ne permet pas d'envoyer des matchs pour l'équipe.",
       "not_enough_roster": "Il faut au moins 3 joueurs au roster, qui ont rejoint l'équipe et accepté l'analyse.",
+      "roster_not_agreed": "Moins de 3 joueurs du roster ont accepté l'accord de l'équipe. Qui gère les membres voit lesquels sur la page Membres.",
+      "team_consent_required": "L'accord de l'équipe a changé : ouvre une page de l'équipe pour lire la nouvelle version et y répondre.",
       "team_not_found": "Tu n'es plus membre de cette équipe."
     }
   },
@@ -509,9 +523,9 @@
     "eraseConfirm": "Supprimer définitivement ton compte et tes données ?",
     "eraseYes": "Oui, tout supprimer",
     "eraseFailed": "La suppression n'a pas pu être lancée. Réessaie dans un moment, ou écris à l'opérateur du site.",
-    "eraseOwner": "Tu es propriétaire d'une équipe : passe la main à un autre membre (page de l'équipe, Membres) avant d'effacer ton compte. Rien n'a été effacé.",
+    "eraseOwner": "Tu es propriétaire d'une équipe. Avant d'effacer ton compte, passe la main ou supprime l'équipe, depuis sa page Membres. Si tu n'as pas accepté son accord, supprime-la depuis la page de l'accord. Rien n'a été effacé.",
     "withdrawTeams": "Tu quittes aussi tes équipes.",
-    "withdrawOwner": "Tu es propriétaire d'une équipe : passe la main à un autre membre (page de l'équipe, Membres) avant de retirer ton accord. Rien n'a changé.",
+    "withdrawOwner": "Tu es propriétaire d'une équipe. Avant de retirer ton accord, passe la main ou supprime l'équipe, depuis sa page Membres. Si tu n'as pas accepté le texte de l'équipe, supprime-la depuis la page qui te le demande. Rien n'a changé.",
     "giveCodes": "Donner mes codes",
     "withdrawFailed": "Ton accord n'a pas pu être retiré : rien n'a changé. Réessaie dans un instant."
   },
@@ -1686,7 +1700,7 @@
     "noTeams": "Aucune équipe pour l'instant.",
     "errorTeamName": "Donne un nom de 1 à 64 caractères.",
     "eraseOwner": "Ce joueur est propriétaire d'une équipe : il doit d'abord passer la main à un autre membre. Rien n'a été effacé.",
-    "teamsClosed": "Le mode équipe est fermé sur ce site (UNTRADED_TEAMS=off) : on ne crée pas d'équipe et personne n'en rejoint. Les équipes existantes restent lisibles. Ouvre-le seulement quand le consentement couvre les équipes.",
+    "teamsClosed": "Le mode équipe est fermé sur ce site (UNTRADED_TEAMS=off) : on ne crée pas d'équipe et personne n'en rejoint. Les équipes existantes restent lisibles par leurs membres. Avant de l'ouvrir, relis l'accord d'équipe que chaque membre accepte en entrant (UNTRADED_TEAM_CONSENT_VERSION).",
     "deleteTeam": "Supprimer",
     "deleteTeamOf": "Supprimer {name}",
     "deleteTeamConfirm": "Supprimer {name} ? {members, plural, one {# membre perd} other {# membres perdent}} l'accès. Partent : ses rôles, son roster, ses liens, sa review, ses playlists, ses clips, et {sent, plural, one {# match envoyé} other {# matchs envoyés}} par l'équipe, sauf ceux qui comptent pour un joueur inscrit. Les comptes et les matchs perso des membres restent. C'est définitif.",
@@ -2100,7 +2114,7 @@
     "apply": "Appliquer",
     "roleOf": "Rôle de {name}",
     "remove": "Retirer",
-    "removeConfirm": "Retirer {name} de l'équipe ?",
+    "removeConfirm": "Retirer {name} de l'équipe ? Les liens d'invitation en cours seront annulés.",
     "removeYes": "Oui, retirer",
     "cancel": "Annuler",
     "makeStarter": "Titulaire",
@@ -2112,7 +2126,7 @@
       "standin": "Remplaçant"
     },
     "invitations": "Invitations",
-    "invitationsLead": "Toute personne qui a le lien peut entrer après s'être connectée avec Steam et avoir accepté le consentement. Un lien dure 7 jours.",
+    "invitationsLead": "Toute personne qui a le lien peut entrer après s'être connectée avec Steam et avoir accepté le consentement, puis l'accord de l'équipe. Un lien dure 7 jours. Il ne sert pas à revenir : qui a quitté l'équipe a besoin d'un nouveau lien.",
     "inviteRole": "Rôle donné",
     "inviteUses": "Usages",
     "inviteUsesHint": "De 1 à 20 personnes",
@@ -2127,10 +2141,10 @@
     "revokeConfirm": "Révoquer ce lien ? Il cesse de marcher tout de suite.",
     "revokeYes": "Oui, révoquer",
     "leave": "Quitter l'équipe",
-    "leaveLead": "Tu perds l'accès à l'équipe tout de suite. Pour revenir, il te faudra une nouvelle invitation.",
+    "leaveLead": "Tu perds l'accès à l'équipe tout de suite. Tes matchs solo la quittent une fois le calcul refait, sauf si un autre membre les partage. Elle garde les matchs joués ensemble jusqu'à aujourd'hui, ceux envoyés pour elle, et ce que tu y as écrit, signé de ton pseudo. Pour revenir, il te faudra une nouvelle invitation.",
     "leaveConfirm": "Quitter {team} ?",
     "leaveYes": "Oui, quitter",
-    "lastOwner": "Tu es le seul propriétaire de l'équipe : passe la main à un autre membre avant de partir.",
+    "lastOwner": "Tu es le seul propriétaire de l'équipe : passe la main à un autre membre, ou supprime l'équipe, avant de partir.",
     "handOver": "Passer la main",
     "handOverLead": "Le membre choisi devient propriétaire, et tu prends son ancien rôle.",
     "handOverTo": "Nouveau propriétaire",
@@ -2141,7 +2155,7 @@
     "readOnly": "La démo publique est en lecture seule : rien ne peut être modifié ici.",
     "done": {
       "role": "Rôle changé.",
-      "removed": "Membre retiré.",
+      "removed": "Membre retiré. Les liens d'invitation en cours sont annulés : crée-en de nouveaux si besoin.",
       "roster": "Roster mis à jour.",
       "revoked": "Lien révoqué.",
       "owner": "L'équipe a un nouveau propriétaire.",
@@ -2150,12 +2164,12 @@
     "errors": {
       "forbidden": "Ton rôle ne le permet pas.",
       "role_too_high": "Tu ne peux donner ni un rôle plus fort que le tien, ni celui de propriétaire.",
-      "last_owner": "L'équipe doit garder un propriétaire : passe la main d'abord.",
+      "last_owner": "L'équipe doit garder un propriétaire : passe la main ou supprime l'équipe.",
       "not_a_member": "Cette personne n'est pas membre de l'équipe.",
       "team_not_found": "Cette équipe n'existe pas, ou tu n'en es pas membre.",
       "read_only": "La démo publique est en lecture seule : rien ne peut être modifié ici.",
       "max_uses": "Choisis entre 1 et 20 usages.",
-      "invitation_invalid": "Ce lien ne marche plus : il a expiré, servi jusqu'au bout ou été révoqué.",
+      "invitation_invalid": "Ce lien ne marche plus : il a expiré, servi jusqu'au bout ou été révoqué, ou il date d'avant ton départ de l'équipe. Demande-en un nouveau.",
       "already_member": "Tu es déjà membre de cette équipe.",
       "consent_required": "Accepte d'abord le consentement.",
       "slug_taken": "Cette adresse est déjà prise.",
@@ -2163,14 +2177,17 @@
       "owner_unknown": "Aucun joueur avec ce SteamID ne s'est encore connecté.",
       "failed": "Ça n'a pas marché. Réessaie dans un instant.",
       "teams_closed": "Le mode équipe n'est pas ouvert sur ce site : on ne crée ni ne rejoint d'équipe pour l'instant.",
-      "name": "Donne un nom de 1 à 64 caractères."
+      "name": "Donne un nom de 1 à 64 caractères.",
+      "agree": "Coche la case pour dire que tu acceptes le texte.",
+      "version": "Le texte a changé pendant ta lecture : relis-le, puis coche la case à nouveau.",
+      "member_must_agree": "Cette personne n'a pas encore accepté l'accord de l'équipe : elle doit d'abord le faire."
     },
     "join": {
       "title": "Invitation d'équipe",
       "invited": "On t'invite à rejoindre {team}.",
       "roleLine": "Rôle : {role}",
       "expires": "Le lien marche jusqu'au {date}.",
-      "lead": "C'est toi qui décides : rien ne se passe avant que tu appuies sur le bouton.",
+      "lead": "C'est toi qui décides : rien ne se passe avant que tu coches la case et que tu appuies sur le bouton.",
       "signIn": "Se connecter avec Steam",
       "signInLead": "Connecte-toi d'abord avec Steam. Tu reviens sur cette page pour confirmer.",
       "consentLead": "Avant d'entrer, lis et accepte le consentement : il dit ce qu'Untraded fait de tes matchs.",
@@ -2179,22 +2196,26 @@
       "demo": "La démo publique ne peut pas rejoindre d'équipe.",
       "already": "Tu es déjà membre de cette équipe.",
       "invalidTitle": "Ce lien ne marche plus",
-      "invalidText": "Il a expiré, servi jusqu'au bout ou été révoqué. Demande-en un nouveau à l'équipe.",
+      "invalidText": "Il a expiré, servi jusqu'au bout ou été révoqué, ou il date d'avant ton départ de l'équipe. Demande-en un nouveau.",
       "home": "Retour à l'accueil",
       "closedTitle": "Le mode équipe n'est pas ouvert",
-      "closedText": "Sur ce site, on ne crée ni ne rejoint d'équipe pour l'instant : il ouvrira quand le consentement couvrira les équipes. Garde le lien, ou demande-en un nouveau plus tard."
+      "closedText": "Sur ce site, on ne crée ni ne rejoint d'équipe pour l'instant. Garde le lien, ou demande-en un nouveau plus tard."
     },
     "share": {
       "title": "Équipes",
-      "lead": "Tes matchs joués avec le roster de l'équipe comptent pour elle de toute façon. Tes matchs solo ne sont partagés que si tu le choisis.",
+      "lead": "Une fois l'accord d'une équipe accepté, tes matchs joués avec son roster comptent pour elle. Tes matchs solo, passés compris, ne sont partagés que si tu le choisis.",
       "hint": "{team} verra tes matchs solo comme les voit un joueur du match. Jamais tes sessions, tes conseils, tes votes ni tes moyennes.",
+      "waitingHint": "Tes matchs solo sont partagés avec elle : tu peux arrêter sans accepter le texte.",
       "failed": "Le réglage n'a pas pu être enregistré.",
-      "labelFor": "Partager mes matchs solo avec {team}"
+      "labelFor": "Partager mes matchs solo avec {team}",
+      "stop": "Arrêter le partage",
+      "stopFor": "Arrêter le partage avec {team}"
     },
     "switcher": {
       "title": "Espaces",
       "personal": "Mon espace",
-      "switch": "Changer d'espace : {name}"
+      "switch": "Changer d'espace : {name}",
+      "waiting": "Accord à donner"
     },
     "handOverPick": "Choisis un membre",
     "recent": "Derniers matchs",
@@ -2207,7 +2228,12 @@
     "rename": "Nom de l'équipe",
     "renameButton": "Renommer",
     "deleteTeam": "Supprimer l'équipe",
-    "deleteLead": "Tout ce qui appartient à l'équipe part : membres, rôles, roster, liens d'invitation, review, playlists et clips. Les matchs que l'équipe a envoyés elle-même partent aussi, sauf s'ils comptent pour un joueur inscrit. Les matchs perso des membres restent les leurs. C'est définitif.",
+    "gone": {
+      "left": { "title": "Tu as quitté l'équipe", "text": "C'est fait. Ton compte est toujours là, et tes matchs perso aussi. Ceux envoyés pour l'équipe restent chez elle." },
+      "deleted": { "title": "L'équipe est supprimée", "text": "C'est fait. Ton compte est toujours là, et tes matchs perso aussi." },
+      "home": "Aller à mon espace"
+    },
+    "deleteLead": "Tout ce qui appartient à l'équipe part : membres, rôles, roster, liens d'invitation, review, playlists et clips. Les matchs que l'équipe a envoyés elle-même partent aussi, sauf s'ils comptent pour un joueur inscrit. Les comptes et les matchs perso des membres restent, les tiens aussi. C'est définitif.",
     "deleteConfirm": "Supprimer {team} pour de bon ?",
     "deleteYes": "Supprimer l'équipe",
     "selfRoleHint": "Un autre propriétaire reste : tu peux prendre un rôle moins fort.",
@@ -2279,6 +2305,94 @@
         "read_only": "La démo publique est en lecture seule : rien ne peut être modifié ici.",
         "failed": "Ça n'a pas marché. Réessaie dans un instant."
       }
+    },
+    "pending": {
+      "badge": "N'a pas encore accepté",
+      "title": "Accord en attente : {names}.",
+      "count": "{count, plural, one {# membre n'a pas encore accepté l'accord de l'équipe.} other {# membres n'ont pas encore accepté l'accord de l'équipe.}}",
+      "effect": "Tant qu'un membre n'a pas accepté l'accord de l'équipe, il ne la voit pas et ne compte pas parmi les 3 joueurs du roster qu'il faut pour un match.",
+      "todo": "Envoie cette adresse à qui n'a pas accepté : le texte s'y affiche, une fois connecté à Untraded. Pas besoin d'un nouveau lien d'invitation.",
+      "until": "Tant qu'un membre n'a pas accepté, tu ne peux ni l'ajouter au roster ni lui passer la main. S'il est déjà au roster, il y reste, sans compter.",
+      "roster": "{count, plural, one {{names} n'a pas encore accepté l'accord de l'équipe et ne compte pas.} other {{names} n'ont pas encore accepté l'accord de l'équipe et ne comptent pas.}}",
+      "openMembers": "Voir quoi faire",
+      "address": "Adresse de l'équipe",
+      "copyAddress": "Copier l'adresse",
+      "handOver": "Aucun autre membre n'a encore accepté l'accord de l'équipe : tu pourras passer la main dès que l'un d'eux l'aura fait."
+    }
+  },
+  "teamAgreement": {
+    "title": "Accord d'équipe",
+    "open": "Chaque membre de {team} doit répondre à ce texte, même ceux qui y étaient déjà. D'ici là, ses pages te sont fermées et tes matchs ne comptent pas pour elle, mais les autres voient toujours ton pseudo et ton rôle. Pas d'accord ? Tu peux quitter l'équipe plus bas.",
+    "renew": "Le texte a changé depuis ton accord (version {old}). D'ici ta réponse, les pages de {team} restent fermées pour toi, et ton accord précédent continue : tes matchs comptent toujours pour l'équipe.",
+    "full": "Lire le texte complet",
+    "decline": "Non merci",
+    "declineHint": "Ton refus n'est pas enregistré, et l'équipe n'est pas prévenue.",
+    "textLabel": "Le texte de l'accord",
+    "decide": "Ta réponse",
+    "accept": "Accepter et ouvrir l'équipe",
+    "consentFirst": "Lis et accepte d'abord le consentement : il dit ce qu'Untraded fait de tes matchs. Tu liras ensuite l'accord de {team}. Quitter l'équipe, plus bas, ne demande ni l'un ni l'autre.",
+    "later": "Plus tard : aller à mon espace",
+    "refuseLead": "Tu n'es pas d'accord ? Quitte l'équipe : ton compte et tes matchs perso restent comme ils sont. L'équipe garde ses matchs, et ce que tu y as écrit, avec ton pseudo. Pour revenir, il te faudra une nouvelle invitation.",
+    "refuseOwner": "Tu es propriétaire : tu ne peux quitter l'équipe que si un autre propriétaire a déjà accepté son accord. Sinon, supprime-la plus bas sans rien accepter, ou accepte le texte pour passer la main.",
+    "lastOwner": "Aucun autre propriétaire ne peut garder l'équipe : supprime-la plus bas sans rien accepter, ou accepte le texte, puis passe la main.",
+    "unknownText": "Ce site ne connaît pas le texte de l'accord d'équipe « {version} ». Préviens l'opérateur à {email}.",
+    "waiting": "{team} attend ton accord",
+    "waitingHint": "Tu ne vois pas l'équipe tant que tu n'as pas répondu.",
+    "read": "Lire et répondre",
+    "v1": {
+      "title": "Ce que {team} voit, et ce que l'équipe garde",
+      "short": {
+        "i1": "<b>Elle voit</b> les matchs où au moins trois joueurs de son roster ont joué du même côté, et ceux envoyés pour elle, même joués avant ton arrivée : pseudos, identifiants Steam, rang Premier, statistiques, notes et replay. Ses statistiques peuvent te nommer, par exemple pour dire qui trade qui.",
+        "i2": "<b>Tes matchs solo</b> restent à toi, sauf si tu actives leur partage, ou si un membre qui a joué le même match partage les siens.",
+        "i3": "<b>Elle ne voit pas</b> tes sessions, tes priorités, tes habitudes, tes avis sur les conseils, ni tes moyennes personnelles.",
+        "i4": "<b>Elle peut publier</b> un résumé de ses matchs sur son Discord, sans nom de joueur.",
+        "i5": "<b>Si tu pars</b>, elle garde les matchs joués ensemble, ceux envoyés pour elle, et ce que tu y as écrit, avec ton pseudo.",
+        "i6": "<b>Tu peux refuser</b> et garder ton compte : tu n'entres pas dans l'équipe, ou tu la quittes si tu en es déjà membre. Tu peux partir quand tu veux."
+      },
+      "lead": "Ce texte s'ajoute au consentement que tu as déjà donné à Untraded. Tu peux le refuser et garder ton compte.",
+      "s1": {
+        "title": "L'équipe voit",
+        "i1": "les matchs où au moins trois joueurs de son roster ont joué du même côté, si l'un d'eux l'a envoyé ou si Valve l'a fourni ;",
+        "i2": "les matchs que ses membres envoient pour elle, même joués avant ton arrivée ;",
+        "i3": "tes matchs solo, si tu actives ce partage dans tes Réglages, ou si un membre qui a joué le même match partage les siens. Ton partage est éteint au départ. Activé, il vaut aussi pour tes matchs passés.",
+        "after": "Elle y voit ce que montre une démo, pour les dix joueurs : pseudos, identifiants Steam, rang Premier, statistiques, notes et replay. Ses statistiques peuvent te nommer, par exemple pour dire qui trade qui."
+      },
+      "s2": {
+        "title": "Ses membres voient aussi",
+        "body": "ton pseudo, ton identifiant Steam, ton rôle, ta place au roster, ta date d'arrivée et les démos que tu envoies pour l'équipe. Ceux qui gèrent les membres ou le roster voient si tu as accepté ce texte ; nous ne disons aux autres que le nombre de membres qui ne l'ont pas accepté.",
+        "after": "Si tu es déjà membre de l'équipe, les autres voient déjà, même sans ton accord : ton pseudo, ton profil Steam, ton rôle, ta date d'arrivée, ta place au roster et ton nom sur les démos que tu as envoyées pour l'équipe et sur ce que tu y as déjà écrit. Si tu es déjà au roster, ton accord fait aussi compter les matchs joués depuis que tu y es. Un match que l'équipe voit sans toi montre tes statistiques, comme celles de tout joueur de la démo."
+      },
+      "s3": {
+        "title": "Elle ne voit pas",
+        "body": "tes sessions, tes priorités, tes habitudes, tes avis sur les conseils, ni tes moyennes personnelles."
+      },
+      "s4": {
+        "title": "Les matchs envoyés pour l'équipe",
+        "body": "Ils ne comptent que pour elle : ni dans tes rapports, ni dans les références (les moyennes auxquelles les joueurs se comparent), ni dans le corpus de recherche (les démos gardées pour calibrer l'outil), sauf si le même match arrive aussi autrement."
+      },
+      "s5": {
+        "title": "Ce que tu écris",
+        "body": "Tes commentaires, tes clips, ce que tu ajoutes au stratbook et les étapes à ton nom restent à l'équipe, avec ton pseudo, si tu pars ou si tu retires ton consentement à Untraded. Si tu supprimes ton compte, la signature devient « ancien membre » et tes étapes passent à toute l'équipe ; le reste n'est pas modifié, mais ce qui est posé sur un match supprimé part avec lui. Ton pseudo s'affiche 30 jours à côté des démos que tu as envoyées pour elle, sauf si tu retires ton consentement ou supprimes ton compte."
+      },
+      "s6": {
+        "title": "Discord",
+        "body": "L'équipe peut publier un résumé de ses matchs dans un salon Discord, sans nom de joueur. Tous ceux qui ont accès au salon le lisent."
+      },
+      "s7": {
+        "title": "Partir",
+        "lead": "Quand tu veux, depuis la page Membres, ou depuis la page de cet accord tant que tu n'as pas accepté. Le dernier propriétaire passe d'abord la main, ou supprime l'équipe.",
+        "i1": "Tes matchs solo quittent l'équipe dès que le serveur l'a pris en compte. Y restent ceux qu'un autre membre partage, ou où trois joueurs du roster ont joué du même côté.",
+        "i2": "Elle garde les matchs joués ensemble jusqu'au jour de ton départ, même ajoutés plus tard, et ceux envoyés pour elle. Ses statistiques sur ces matchs te nomment encore.",
+        "i3": "Retirer ton consentement à Untraded, ou supprimer ton compte, te fait quitter toutes tes équipes. Leurs pages ne te comptent plus parmi leurs joueurs, même pour les matchs passés. Elles gardent les matchs envoyés pour elles, où ton pseudo s'affiche comme celui de tout joueur de la démo.",
+        "i4": "Dans ces deux cas, l'équipe garde les matchs qu'elle a envoyés elle-même. Un autre match joué avec toi ne lui reste que s'il compte aussi sans toi : trois autres joueurs du roster, qui ont accepté, y ont joué du même côté, et l'un d'eux l'a envoyé ou Valve l'a fourni ; ou un autre membre le partage.",
+        "i5": "Pour revenir, il te faut une invitation créée après ton départ."
+      },
+      "s8": {
+        "title": "Si ce texte change",
+        "body": "Nous te redemandons ton accord. Jusqu'à ta nouvelle réponse, tes matchs comptent toujours pour l'équipe, comme tu l'avais accepté, mais ses pages te sont fermées."
+      },
+      "box": "J'accepte que {team} voie ces matchs et garde ce que j'y écris, comme le disent le résumé et le texte complet ci-dessus.",
+      "version": "Version 1 du texte, 26/12/2026."
     }
   },
   "teamMatches": {
@@ -2978,6 +3092,7 @@
         "demo": "La démo est en lecture seule : aucun clip ne peut y être envoyé.",
         "team_not_found": "Tu n'es plus membre de cette équipe.",
         "forbidden": "Ton rôle ne permet pas d'envoyer un clip.",
+        "team_consent_required": "L'accord de l'équipe a changé : ouvre une page de l'équipe pour lire la nouvelle version et y répondre.",
         "too_large": "Le fichier dépasse {max}.",
         "not_a_video": "Ce fichier n'est pas une vidéo MP4 ou WebM.",
         "too_long": "Le clip dure plus de {seconds} s. Raccourcis-le, puis renvoie-le.",

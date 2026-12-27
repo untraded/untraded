@@ -11,8 +11,10 @@ Afterwards the player is what any non-registered player of a match is:
 - their play sessions, advice and aggregates go too, and so does their FACEIT ELO (in the
   matches that stay, and the worker's cache of FACEIT's answers);
 - they leave every team: memberships, roster rows (history included) and followed-player rows go,
-  and the teams' access to the matches that stay is recomputed. An owner must hand their teams
-  over first: `request_erasure` refuses them before closing the account, and this job too;
+  and the teams' access to the matches that stay is recomputed. The live invitation links of the
+  teams they are or were a member of are revoked: joining again takes a link made since the
+  departure, whose date goes with the account. An owner must hand their teams over, or delete them,
+  first: `request_erasure` refuses them before closing the account, and this job too;
 - the matches that count for no other user (`credit`) are deleted whole: rows, Parquet and raw
   demo, and so are the matches their sources brought that were never parsed (waiting, or failed),
   unless another followed player's chain reached them too (`match_follower`): they are theirs then.
@@ -157,6 +159,16 @@ author, and the steps and tasks given to them are the whole team's. A check on e
 the account's deletion while one of these names stays."""
 
 
+PLAYER_TEAMS = """
+SELECT w.id FROM workspace w
+WHERE w.kind = 'team' AND EXISTS (
+    SELECT 1 FROM app_user u WHERE u.steam_id = %(steam)s AND (
+        EXISTS (SELECT 1 FROM membership m WHERE m.user_id = u.id AND m.workspace_id = w.id)
+        OR EXISTS (SELECT 1 FROM team_agreement a
+                   WHERE a.user_id = u.id AND a.workspace_id = w.id)))"""
+"""The teams the player is a member of, or left (`team_agreement`, the journal)."""
+
+
 class EraseError(ValueError):
     """The player cannot be erased as is."""
 
@@ -172,8 +184,11 @@ class Erased:
 def erase_player(conn: psycopg.Connection[Any], store: LocalStore, steam_id: int) -> Erased:
     """Erases the player in one transaction, then their files. Running it again is harmless."""
     with conn.transaction():
-        # Locked first: a `session` job holding the account finishes, and everything it wrote is
-        # seen below; a job starting now waits, then finds no account.
+        # The teams, the account, the links, then the matches: the one order in which these rows are
+        # locked (migration 0037).
+        conn.execute(f"{PLAYER_TEAMS} ORDER BY w.id FOR NO KEY UPDATE OF w", {"steam": steam_id})
+        # Locked before what is read below: a `session` job holding the account finishes, and
+        # everything it wrote is seen; a job starting now waits, then finds no account.
         user = conn.execute(
             "SELECT id FROM app_user WHERE steam_id = %s FOR UPDATE", (steam_id,)
         ).fetchone()
@@ -190,7 +205,13 @@ def erase_player(conn: psycopg.Connection[Any], store: LocalStore, steam_id: int
                 (user[0],),
             ).fetchone()
             if owner is not None:
-                raise EraseError("the player owns a team: hand it over first")
+                raise EraseError("the player owns a team: hand it over or delete it first")
+            # Before the account goes, and its journal of agreements and departures with it.
+            conn.execute(
+                "UPDATE team_invitation SET revoked_at = now() WHERE revoked_at IS NULL "
+                f"AND workspace_id IN ({PLAYER_TEAMS})",
+                {"steam": steam_id},
+            )
         # A FACEIT check writing ELOs (`faceit_check`, another worker) waits for this erasure
         # from here, then reads the opt-out it commits: no ELO of theirs is written back.
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (ELO_LOCK,))

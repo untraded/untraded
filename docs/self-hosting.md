@@ -100,7 +100,8 @@ stack variables.
 | `UNTRADED_SIGNUP` | no | who may create an account. `invite` (the default): only a player an admin invited, or who comes by a team's invitation link; anyone else may ask for an invitation, which admins see at `/admin`. `open`: anyone who signs in with Steam gets an account. Either way, every new player agrees to the consent text before anything else, and nothing of theirs is collected until they give their codes. Keep `invite` for a private instance: `open` lets the whole internet in |
 | `UNTRADED_MAX_USERS` | no | with `UNTRADED_SIGNUP=open`, the most accounts open sign-up lets in; past it, a newcomer is told the beta is full and may ask for a place (admins' invitations and teams' links still work). Counted: real accounts not erased, whatever their consent (an account that has not consented yet, or withdrew, may consent at any time): only erasing an account frees its place (`/admin` shows the count). An erased player may sign up again once the erasure is done, as a new account. Unset or `0`: no cap. Mind the load: each new player's past month of Premier matches is downloaded and parsed, by a single worker |
 | `UNTRADED_SIGNUP_COUNTS` | no | `off` stops counting the visits that reach each step before an account (`on` by default: totals per day, on your server only). Not in `compose.yaml`: see "Sign-ups" below |
-| `UNTRADED_TEAMS` | no | team mode: `off` (the default) or `on`. Off, an admin creates no team, nobody joins one and no invitation link is made; the teams that exist (the demo's included) stay readable. Turn it on only once the consent text your players agree to covers teams (see "Teams") |
+| `UNTRADED_TEAMS` | no | team mode: `off` (the default) or `on`. Off, an admin creates no team, nobody joins one and no invitation link is made; the teams that exist (the demo's included) stay readable. Each member agrees to a text of the team's own before it opens to them: read it first (see "Teams") |
+| `UNTRADED_TEAM_CONSENT_VERSION` | no | the version of the team agreement each member gives (`1`, the text the site has). Change it with the text: every member is asked again at their next visit, and the team's pages wait for their answer |
 | `UNTRADED_DEMO_STEAM_ID` | no | the demo account's SteamID64 (`76561190000100001`), once loaded (`untraded-worker import-demo`, below): `/api/auth/demo` opens it to anyone, read-only, and the landing page offers it (give the web service the same value; `compose.yaml` does). Only a fake id (below `76561197960265728`) is accepted |
 | `FACEIT_API_KEY` | no | a FACEIT Data API key (server side, from FACEIT's developer portal), for the API and the worker (`compose.yaml` gives both the same): FACEIT demos sent from the site take the date of their match instead of the file's (the download's), the browser extension lists the matches to import, and the worker checks the FACEIT matches against FACEIT's statistics so that they count in the FACEIT level references ("Habits") and for the other registered players of the match whose consent covers it ("One import for the lobby") |
 | `UNTRADED_FACEIT_LINKS` | no | `on` lets players import FACEIT matches with the browser extension ("FACEIT matches", below); `off`, the default, refuses every link and new token at once |
@@ -581,10 +582,21 @@ that exist stay readable, and their members keep their roles, roster and review;
 still delete one. The public demo's team is imported by the worker
 (`untraded-worker import-demo --team`, under "A public demo"), which does not go through it.
 Links made before team mode was turned off work again if it is turned back on before they expire
-(7 days): revoke them from the team's members page if they should not. Turn it on once the consent
-text your players agree to covers teams (a team reads its members' matches together): change `UNTRADED_CONSENT_VERSION` with the text, so that every player agrees
-again, then set `UNTRADED_TEAMS=on` (and leave `UNTRADED_NOESIS_PAGE` off: that page says teams
-are not open).
+(7 days): revoke them from the team's members page if they should not.
+
+**Each member agrees to the team's own text** (`teamAgreement` in `apps/web/messages`), apart from
+the consent to the analysis: what the team sees of them, what stays after they leave. It is asked
+when joining, with a box to tick, and at the first visit for the owner an admin gave the team to.
+Until they agree, a member sees nothing of the team but its name and their role, counts for none of
+its matches, and can only agree, leave, stop sharing their solo matches or, as its owner, delete the
+team; their own account is unchanged. The members page tells how many have yet to agree, and names
+them to those who manage the members or the roster. Read the text before you set `UNTRADED_TEAMS=on`: it must be true of
+your instance (and leave `UNTRADED_NOESIS_PAGE` off: that page says teams are not open). If you
+change the text, change `UNTRADED_TEAM_CONSENT_VERSION` with it: a new version `2` needs its text in the site (a `v2` block in `apps/web/messages/en.json` and `fr.json`, in an image
+you build), or the site says that it has no text for it and nobody can agree. While a member has not
+agreed to the new version, the pages of the team wait for them, and their earlier agreement still
+counts for the team: they also still read a match of the team opened by its own address
+(`/matches/...`).
 
 With team mode on:
 
@@ -596,21 +608,31 @@ With team mode on:
 - **Invitation links**: a member who manages members makes a link (7 days, 1 to 20 uses, a role no
   stronger than theirs). With `UNTRADED_SIGNUP=invite`, a team's link also lets a new Steam account
   in, past `UNTRADED_MAX_USERS` too: the newcomer signs in from the link, agrees to the consent
-  text, then joins. A link stops working when revoked, used up, expired, or when its maker leaves.
+  text, then to the team's, and joins. A link stops working when revoked, used up, expired, or when
+  its maker leaves. For someone who left the team, or was removed from it, only a link made since
+  then works. Removing a member revokes all the team's links, and so does erasing the account of
+  someone who is or was a member: make new ones for the players you still expect.
 - **The roster rule**: a team sees a match when 3 players of its roster on the match's date
-  (registered, consenting to the analysis) played it on the same side, and one of them sent it or
-  Valve served it (a match someone else sent, which FACEIT confirmed, opens nothing to a team by
-  this rule); that side is the team's side ("our side") in its matches, statistics and record. A member
+  (registered, consenting to the analysis, and who agreed to the team's text) played it on the
+  same side, and one of them sent it or Valve served it (a match someone else sent, which FACEIT
+  confirmed, opens nothing to a team by this rule); that side is the team's side ("our side") in its matches, statistics and record. A member
   may also share their solo matches with a team (off by default); the team then sees them without
-  a side. A team never sees its members' sessions, advice or votes.
+  a side. A team never sees its members' sessions, advice or votes. A player who leaves keeps
+  counting for the matches played while they were on the roster: those stay the team's. One who
+  withdraws their consent to the analysis is taken off its players, past matches included: a match
+  that no longer has 3 such players goes, one the team sent itself stays without counting them
+  among its players (their name in the demo stays, as any player's). If they consent and join again, they count from the day they are back on the roster.
 - **Team uploads**: a member with `matches.upload` sends a scrim or an official match for the team
   (Teams → Upload). It counts for the team only, never for a player's account or references, and
-  only if 3 of its roster played it on one side; otherwise it is refused. The same limits as a
-  player's uploads apply, per team.
+  only if 3 of its roster who agreed to the team played it on one side; otherwise it is refused.
+  The history says which is missing, the players or their agreements: in the second case, send the
+  demo again once they have agreed. The page checks the roster before the file is chosen. The same
+  limits as a player's uploads apply, per team.
 - **`untraded-worker refresh-access`** recomputes which workspaces see every match, one transaction
   each: after restoring a dump, or to apply a change of the roster rule at once. The worker already
-  does it for the players concerned whenever a roster, a membership, a sharing choice or a consent
-  changes (`refresh_team_access` jobs). A team keeps the side it had in a match it sent itself when the
+  does it for the players concerned whenever a roster, a membership, a sharing choice, an
+  agreement or a consent changes (`refresh_team_access` jobs), and as it starts, for the players of
+  a team's matches who have not agreed to it. A team keeps the side it had in a match it sent itself when the
   rule no longer finds one (a player erased, or who withdrew their consent).
 
 - **A report in the team's Discord channel**: a member with `discord.manage` (the owner, and the
@@ -726,7 +748,8 @@ followed by the collector. The worker's `erase_player` job then deletes:
 
 A match a team sent for itself stays, whoever played it: it is the team's, and keeps its side,
 its place in the team's statistics and record. The review comments and clips they left in a team
-stay the team's, signed by nobody. A player who owns a team hands it over first: until then, the
+stay the team's, signed by nobody. The live invitation links of the teams they are or were a member
+of are revoked. A player who owns a team hands it over, or deletes it, first: until then, the
 erasure is refused (409 `owner_must_hand_over`, on their settings page as in Admin → Players).
 
 The matches other users played in stay, as those users' matches. The erased player is then one
@@ -943,6 +966,32 @@ players agree to version `3` at their next visit. Players whose last agreement i
 agree to the present text before they import; their files are still taken. A text of your own under
 another version is taken as describing them: it must say that FACEIT is asked for the matches' date
 and statistics, their players' ELO and the player's recent matches.
+
+**Before updating to a version with migration 0037** ("Teams"), if your instance has teams: nobody
+has agreed to the team's text yet, so every member, the owner included, is asked at their next
+visit.
+
+- **Stop the worker and the API while the migration runs**, as for any migration that changes the
+  arguments of a function (here, joining a team), once the team uploads under way are done (Teams →
+  Upload): a demo parsed after it is refused until 3 of its players have agreed, and has to be sent
+  again. `docker compose stop worker api`, then the update.
+- Until then their team is closed to them. If you cannot wait, tell your players to open the site.
+- The matches a team saw through its players (3 of the roster on one side, or a solo match shared)
+  leave it when the migration runs, and come back by themselves once 3 of the players who played
+  them on one side have agreed (or once the one who shared it has agreed and turned sharing on
+  again). Nothing is deleted: neither the
+  matches, nor the comments, tags and playlists on them, which come back with them. The matches the
+  team sent itself stay.
+- A match that rests on someone who left the team before the update does not come back unless they
+  join again: they have not agreed.
+- Sharing solo matches is off for every member until they agree and turn it on (Settings).
+- A member put on the roster who never agrees counts for nothing: the members page names them.
+- **Create new links**: the migration revokes every invitation link.
+- The rosters, history included, hold only players who consent to the analysis.
+- The new worker checks the teams' access as it starts. If a worker of an earlier version ran after
+  the migration, restart the new one, or run `untraded-worker refresh-access`.
+
+The public demo's team needs nothing.
 
 The replays carry the swings, read from the `swing` table: `reanalyze` writes both, so a new model
 needs nothing more. While it runs, a match that waits for its turn keeps the rating it had on its

@@ -295,13 +295,18 @@ def test_a_team_does_not_see_a_forged_demo_naming_its_roster(
 
     assert reasons() == []
     # One of its players sends it: the team's scrim reaches the team (its roster players are
-    # users who consent to the analysis).
+    # users who consent to the analysis and agreed to the team).
     member = _user(db, 1)
     for steam_id in (2, 3):
         _user(db, steam_id)
     db.execute(
         "INSERT INTO consent (user_id, text_version, analysis, research_corpus, recorded_by) "
         "SELECT id, '2', true, false, 'test' FROM app_user WHERE steam_id IN (1, 2, 3)"
+    )
+    db.execute(
+        "INSERT INTO team_agreement (user_id, workspace_id, text_version, accepted, recorded_by) "
+        "SELECT id, %s, '1', true, 'test' FROM app_user WHERE steam_id IN (1, 2, 3)",
+        (team[0],),
     )
     source = db.execute(
         "INSERT INTO ingest_source (user_id, kind) VALUES (%s, 'upload') RETURNING id", (member,)

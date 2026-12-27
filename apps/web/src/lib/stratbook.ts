@@ -439,6 +439,7 @@ export const CLIP_SEND_ERRORS = [
   "off",
   "demo",
   "team_not_found",
+  "team_consent_required",
   "forbidden",
   "too_large",
   "not_a_video",

@@ -14,6 +14,7 @@ from typing import Any
 import polars as pl
 import psycopg
 import pytest
+from test_team_access import _agree_team
 
 from untraded_worker import lobby, queue, team_access
 from untraded_worker.analysis import Analysis
@@ -245,6 +246,7 @@ def test_a_match_sent_for_a_team_does_not_spread(
         user(db, steam_id)
     row = db.execute("SELECT create_team('Team', 'team', %s)", (SENDER,)).fetchone()
     assert row is not None
+    _agree_team(db, row[0], SENDER)
     match_id = played.match(row[0], team=True)
     # A check cannot confirm one (no FACEIT id is kept for a team): even so, it stays the team's.
     played.check(match_id)

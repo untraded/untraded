@@ -378,6 +378,7 @@ def team_with_coach(db: psycopg.Connection[Any]) -> tuple[uuid.UUID, uuid.UUID]:
         "INSERT INTO membership (workspace_id, user_id, role_id) VALUES (%s, %s, %s)",
         (team[0], user[0], role[0]),
     )
+    db.execute("SELECT record_team_agreement(%s, %s, '1', 'test')", (team[0], user[0]))
     return uuid.UUID(str(team[0])), uuid.UUID(str(user[0]))
 
 

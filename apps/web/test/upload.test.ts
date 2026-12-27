@@ -123,6 +123,10 @@ describe("upload", () => {
     expect(sendError(401, '{"detail":"not signed in"}')).toBe("signed_out");
     // A team's upload (E4).
     expect(sendError(409, '{"detail":{"reason":"not_enough_roster"}}')).toBe("not_enough_roster");
+    expect(sendError(409, '{"detail":{"reason":"roster_not_agreed"}}')).toBe("roster_not_agreed");
+    expect(sendError(403, '{"detail":{"reason":"team_consent_required"}}')).toBe(
+      "team_consent_required",
+    );
     expect(sendError(403, '{"detail":{"reason":"forbidden"}}')).toBe("forbidden");
     expect(sendError(404, '{"detail":{"reason":"team_not_found"}}')).toBe("team_not_found");
     expect(sendError(403, '{"detail":"demo"}')).toBe("forbidden");

@@ -1030,6 +1030,14 @@ describe.skipIf(!pool)("PgStore", () => {
     await s.recordConsent(mate.steamId, withdrawn);
     expect(await members()).toEqual([player.steamId]);
     expect((await s.sources()).map((source) => source.steamId)).toEqual([player.steamId]);
+    // The end of their agreement to the team is kept, as when they leave it on the site.
+    const ended = await db.query(
+      `SELECT u.steam_id::text, a.accepted, a.recorded_by FROM team_agreement a
+       JOIN app_user u ON u.id = a.user_id`,
+    );
+    expect(ended.rows).toEqual([
+      { steam_id: mate.steamId, accepted: false, recorded_by: "consent withdrawn" },
+    ]);
   });
 
   it("refuses a withdrawal with no version to keep", async () => {

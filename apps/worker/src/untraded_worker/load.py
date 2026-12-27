@@ -24,7 +24,7 @@ from psycopg.types.json import Jsonb
 from untraded.metrics import REGISTRY
 from untraded_worker import faceit_check
 from untraded_worker.analysis import Analysis
-from untraded_worker.credit import CONSENTS, credited, vouched
+from untraded_worker.credit import agreed_to_team, credited, vouched
 
 log = logging.getLogger("untraded.worker")
 
@@ -405,7 +405,7 @@ FROM (
                JOIN match_player shared ON shared.steam_id = wp.steam_id
                  AND shared.match_id = %(match)s
                WHERE wp.workspace_id = r.workspace_id AND wp.share_solo
-                 AND {CONSENTS.format(steam_id="wp.steam_id")}
+                 AND {agreed_to_team("wp.workspace_id", "wp.steam_id")}
                  AND {vouched("shared.match_id", "wp.steam_id")}) AS brought
     FROM roster r
     JOIN workspace w ON w.id = r.workspace_id AND w.kind = 'team'
@@ -421,7 +421,7 @@ FROM (
     WHERE r.active
       AND rm.valid_from <= coalesce(m.played_at::date, current_date)
       AND (rm.valid_to IS NULL OR rm.valid_to >= coalesce(m.played_at::date, current_date))
-      AND {CONSENTS.format(steam_id="rm.steam_id")}
+      AND {agreed_to_team("r.workspace_id", "rm.steam_id")}
       AND (t.sent OR mp.rounds_on_team > 0)
     GROUP BY r.workspace_id, mp.team, t.sent
     HAVING count(DISTINCT rm.steam_id) >= 3
@@ -430,7 +430,8 @@ GROUP BY q.workspace_id
 HAVING bool_or(q.brought)
 """
 """Our side in the match for each team where the roster rule finds one: the side where 3 of its
-roster's players on the match's date (registered, consenting) played, the rule of `refresh_access`.
+roster's players on the match's date (registered, consenting, who agreed to the team) played, the
+rule of `refresh_access`.
 A match the team sent follows the rule of its uploads (`jobs.ROSTER_SHORT`), which also takes a
 name without a round (a coach). None for a match that only FACEIT's check brings to its players
 (`credit.CONFIRMED`): the team sent it, one of those players did (or Valve served it), or a member
@@ -470,9 +471,10 @@ def refresh_access(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
     a match where they only met (2 on one side, 1 on the other), nor one where some of them played
     no round (a name a demo adds: FACEIT confirms those who played), nor one that counts for them
     only because FACEIT confirmed what someone else sent (no version of the consent text covers
-    teams for those). Only players who consent to the analysis count for a roster or share their
-    matches: withdrawing the consent takes their matches out of their teams (`refresh_team_access`
-    follows it).
+    teams for those). Only players who consent to the analysis and agreed to this team count for its
+    roster or share their matches (`credit.agreed_to_team`): withdrawing the consent takes their
+    matches out of their teams (`refresh_team_access` follows it); leaving a team does not take the
+    roster's.
 
     Each team's row also gets our side (`our_team`, migration 0025), by the same roster rule
     (`OUR_SIDES`). When the rule no longer finds one (an erased player's rows of the roster are
@@ -529,7 +531,7 @@ def refresh_access(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
         WHERE r.active
           AND rm.valid_from <= coalesce(m.played_at::date, current_date)
           AND (rm.valid_to IS NULL OR rm.valid_to >= coalesce(m.played_at::date, current_date))
-          AND {CONSENTS.format(steam_id="rm.steam_id")}
+          AND {agreed_to_team("r.workspace_id", "rm.steam_id")}
         GROUP BY r.id, r.workspace_id, mp.team
         HAVING count(DISTINCT rm.steam_id) >= 3
            AND bool_or({vouched("mp.match_id", "mp.steam_id")})
@@ -544,7 +546,7 @@ def refresh_access(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> int:
         FROM workspace_player wp
         JOIN workspace w ON w.id = wp.workspace_id AND w.kind = 'team'
         JOIN match_player mp ON mp.steam_id = wp.steam_id AND mp.match_id = %(match)s
-        WHERE wp.share_solo AND {CONSENTS.format(steam_id="wp.steam_id")}
+        WHERE wp.share_solo AND {agreed_to_team("wp.workspace_id", "wp.steam_id")}
           AND {credited("mp.match_id", "mp.steam_id")}
         ON CONFLICT DO NOTHING
         """,

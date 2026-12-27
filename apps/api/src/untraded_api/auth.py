@@ -41,6 +41,7 @@ from untraded_api.db import Database
 from untraded_api.deps import (
     CLEAR_CACHE,
     COOKIE,
+    MUST_AGREE,
     ConnDep,
     DatabaseDep,
     SettingsDep,
@@ -119,7 +120,10 @@ class WorkspaceRef(BaseModel):
     role: str
     """The name of the user's role there."""
     permissions: list[str]
-    """That role's permissions (`*` grants them all)."""
+    """That role's permissions (`*` grants them all); none while `agreement_required`."""
+    agreement_required: bool = False
+    """The user has yet to agree to share their matches with this team, or its text changed: it
+    answers 403 `team_consent_required` until they do (`POST /teams/{slug}/agreement`)."""
 
 
 class Me(BaseModel):
@@ -405,15 +409,11 @@ def me(conn: ConnDep, user: UserDep, settings: SettingsDep) -> Me:
     ).fetchone()
     source = conn.execute("SELECT enabled, last_success_at, last_error FROM my_source()").fetchone()
     workspaces = conn.execute(
-        """
-        SELECT w.id, w.kind::text, w.name, w.slug::text, r.name, r.permissions
-        FROM membership m
-        JOIN workspace w ON w.id = m.workspace_id
-        JOIN workspace_role r ON r.id = m.role_id
-        WHERE m.user_id = %s
+        f"""
+        SELECT w.id, w.kind::text, w.name, w.slug::text, w.role, w.permissions, {MUST_AGREE}
+        FROM my_workspaces() w
         ORDER BY w.kind = 'team', lower(w.name), w.id
-        """,
-        (user,),
+        """
     ).fetchall()
     return Me(
         id=row[0],
@@ -437,7 +437,13 @@ def me(conn: ConnDep, user: UserDep, settings: SettingsDep) -> Me:
         teams_open=settings.teams,
         workspaces=[
             WorkspaceRef(
-                id=w[0], kind=w[1], name=w[2], slug=w[3], role=w[4], permissions=list(w[5])
+                id=w[0],
+                kind=w[1],
+                name=w[2],
+                slug=w[3],
+                role=w[4],
+                permissions=[] if w[6] else list(w[5]),
+                agreement_required=w[6],
             )
             for w in workspaces
         ],

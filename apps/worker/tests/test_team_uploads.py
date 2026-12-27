@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import hashlib
 import uuid
 from pathlib import Path
 from typing import Any
@@ -15,13 +16,17 @@ from typing import Any
 import polars as pl
 import psycopg
 import pytest
+from compression import zstd
+from test_team_access import _agree_team
 
+from untraded.demofile import DEMO_MAGIC
 from untraded.parsing import CanonicalMatch
 from untraded_worker import queue
 from untraded_worker.erase import drop_team_matches, erase_player
 from untraded_worker.jobs import ParseJob
 from untraded_worker.store import LocalStore
 from untraded_worker.team_access import refresh_matches
+from untraded_worker.uploads import IngestUploadJob
 
 pytestmark = pytest.mark.db
 SHA = "cd" * 32
@@ -87,6 +92,7 @@ def _team(
             "SELECT id, %s, %s FROM roster WHERE workspace_id = %s",
             (steam_id, since, team),
         )
+    _agree_team(db, team, COACH, *roster)
     return team
 
 
@@ -94,11 +100,8 @@ def _as(db: psycopg.Connection[Any], user: uuid.UUID | None) -> None:
     db.execute("SELECT set_config('app.user_id', %s, false)", (str(user) if user else "",))
 
 
-def _team_upload(
-    db: psycopg.Connection[Any], team: uuid.UUID, sender: uuid.UUID, demo: str = "demos/a.dem"
-) -> uuid.UUID:
-    """What `add_team_upload` records, as `sender`, then the demo in the store (as
-    `ingest_upload` leaves it)."""
+def _recorded(db: psycopg.Connection[Any], team: uuid.UUID, sender: uuid.UUID) -> uuid.UUID:
+    """What `add_team_upload` records, as `sender`."""
     upload = uuid.uuid4()
     _as(db, sender)
     refused = db.execute(
@@ -107,8 +110,16 @@ def _team_upload(
     ).fetchone()
     _as(db, None)
     assert refused == (None,)
-    db.execute("UPDATE match SET demo_key = %s, status = 'parsing' WHERE id = %s", (demo, upload))
     db.execute("DELETE FROM job")
+    return upload
+
+
+def _team_upload(
+    db: psycopg.Connection[Any], team: uuid.UUID, sender: uuid.UUID, demo: str = "demos/a.dem"
+) -> uuid.UUID:
+    """An upload, then the demo in the store (as `ingest_upload` leaves it)."""
+    upload = _recorded(db, team, sender)
+    db.execute("UPDATE match SET demo_key = %s, status = 'parsing' WHERE id = %s", (demo, upload))
     return upload
 
 
@@ -194,6 +205,95 @@ def test_three_of_the_roster_on_both_sides_are_refused(
     assert _state(db, match) == ("unavailable", "not_enough_roster", "not_enough_roster")
     assert not store.exists("demos/a.dem")
     assert _access(db, match) == set()
+
+
+def test_the_same_demo_is_analysed_once_they_agreed(
+    db: psycopg.Connection[Any], tmp_path: Path, fake: FakeParser
+) -> None:
+    """Sent again, the same file: a refused match keeps neither its demo nor what identifies it."""
+    coach = _user(db, COACH)
+    for steam_id in (1, 2, 3):
+        _user(db, steam_id)
+    team = _team(db, [1, 2, 3])
+    store, folder = _store(tmp_path), tmp_path / "uploads"
+    folder.mkdir()
+
+    demo = DEMO_MAGIC + b"a scrim" * 1000
+    sha = pl.lit(hashlib.sha256(demo).hexdigest())
+    match = fake.canonical.match.with_columns(sha.alias("match_id"))
+    fake.canonical = dataclasses.replace(fake.canonical, match=match)
+
+    def send() -> uuid.UUID:
+        upload = _recorded(db, team, coach)
+        (folder / f"{upload}.dem.zst").write_bytes(zstd.compress(demo))
+        return upload
+
+    def analyse(upload: uuid.UUID) -> None:
+        payload = {"match_id": str(upload), "file": f"{upload}.dem.zst"}
+        IngestUploadJob(store, folder)(db, queue.Job(1, "ingest_upload", payload, 1, 3))
+        _parse(db, store, fake, upload)
+
+    first = send()
+    db.execute(
+        "DELETE FROM team_agreement WHERE user_id = (SELECT id FROM app_user WHERE steam_id = 3)"
+    )
+    analyse(first)
+    assert _state(db, first) == ("unavailable", "roster_not_agreed", "roster_not_agreed")
+    known = db.execute("SELECT sha256, demo_key FROM match WHERE id = %s", (first,)).fetchone()
+    assert known is not None
+    assert known[0] is None
+    assert not store.exists(known[1])
+
+    _agree_team(db, team, 3)
+    second = send()
+    analyse(second)
+    assert _state(db, second) == ("ready", None, None)
+    assert _access(db, second) == {("team", "team")}
+    assert _state(db, first) == ("unavailable", "roster_not_agreed", "roster_not_agreed")
+
+
+def test_a_teams_match_needs_three_who_agreed_to_it(
+    db: psycopg.Connection[Any], tmp_path: Path, fake: FakeParser
+) -> None:
+    coach = _user(db, COACH)
+    for steam_id in (1, 2, 3):
+        _user(db, steam_id)
+    team = _team(db, [1, 2, 3])
+    store = _store(tmp_path, "a.dem", "b.dem")
+    first, second = (_team_upload(db, team, coach, f"demos/{n}.dem") for n in "ab")
+    db.execute(
+        "DELETE FROM team_agreement WHERE user_id = (SELECT id FROM app_user WHERE steam_id = 3)"
+    )
+    _parse(db, store, fake, first)
+    # 3 of the roster played on one side: what is missing is an agreement.
+    assert _state(db, first) == ("unavailable", "roster_not_agreed", "roster_not_agreed")
+    _agree_team(db, team, 3)
+    _parse(db, store, fake, second)
+    assert _state(db, second) == ("ready", None, None)
+    side = _side(db, second)
+    assert side in ("A", "B")
+    # Admitted once, it stays the team's, with its side, whatever becomes of the agreements.
+    db.execute("DELETE FROM team_agreement")
+    refresh_matches(db, [second])
+    assert _access(db, second) == {("team", "team")}
+    assert _side(db, second) == side
+
+
+def test_too_few_of_the_roster_is_said_whatever_the_agreements(
+    db: psycopg.Connection[Any], tmp_path: Path, fake: FakeParser
+) -> None:
+    coach = _user(db, COACH)
+    for steam_id in (1, 2, 6):
+        _user(db, steam_id)
+    team = _team(db, [1, 2, 6])
+    store = _store(tmp_path, "a.dem")
+    match = _team_upload(db, team, coach)
+    # Two of the roster on one side, one of whom has yet to agree: an agreement would not do.
+    db.execute(
+        "DELETE FROM team_agreement WHERE user_id = (SELECT id FROM app_user WHERE steam_id = 2)"
+    )
+    _parse(db, store, fake, match)
+    assert _state(db, match) == ("unavailable", "not_enough_roster", "not_enough_roster")
 
 
 def test_a_teams_date_gives_way_to_a_players_own_copy(
@@ -305,6 +405,7 @@ def test_the_roster_on_the_date_of_the_match_and_consenting(
         "SELECT id, 4, '2026-11-10' FROM roster WHERE workspace_id = %s",
         (team,),
     )
+    _agree_team(db, team, 4)
     store = _store(tmp_path, "a.dem")
     match = _team_upload(db, team, coach)
     _parse(db, store, fake, match)

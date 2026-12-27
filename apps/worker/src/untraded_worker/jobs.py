@@ -17,7 +17,8 @@ stored twice: the new match row is merged into the existing one. A demo of a mod
 analyse (a Competitive or Wingman match in Valve's share-code chain) makes the match
 `unavailable` and its demo is deleted. So does a demo a player sent without playing a round, when
 nothing else brought it (`not_a_player`), and a demo sent for a team where fewer than 3 players
-of its roster on the date of the match played on the same side (`not_enough_roster`).
+of its roster on the date of the match played on the same side (`not_enough_roster`), or where
+fewer than 3 of those who did agreed to the team (`roster_not_agreed`).
 
 Both wait while the disk is short of space (`disk`): the job goes back to the queue.
 
@@ -58,7 +59,7 @@ from untraded_worker import (
     team_discord,
     uploads,
 )
-from untraded_worker.credit import CONSENTS
+from untraded_worker.credit import CONSENTS, agreed_to_team
 from untraded_worker.disk import DiskGuard, parse_min_free
 from untraded_worker.download import BlockedAddressError, DemoGone, fetch
 from untraded_worker.isolated import (
@@ -95,7 +96,13 @@ WHERE vouched_ms.match_id = {match} AND vouched_ms.rejected IS NULL
 player's own upload. An upload whose source is gone (a deleted team's, an erased player's) is
 none."""
 
-ROSTER_SHORT = f"""
+
+def _roster_short(counts: str) -> str:
+    """The uploads of the match sent for a team (its workspace's source) with fewer than 3 players
+    of the team's roster on the date of the match on the same side, among those `counts` keeps (a
+    SQL condition on `rm.steam_id` and `s.workspace_id`). `steam_ids` and `sides` are the demo's
+    players, in the same order."""
+    return f"""
 SELECT ms.external_id
 FROM match_source ms
 JOIN ingest_source s ON s.id = ms.source_id AND s.workspace_id IS NOT NULL
@@ -109,14 +116,18 @@ WHERE ms.match_id = %(match)s AND ms.kind = 'upload' AND ms.rejected IS NULL
     WHERE r.workspace_id = s.workspace_id AND r.active
       AND rm.valid_from <= coalesce(m.played_at::date, current_date)
       AND (rm.valid_to IS NULL OR rm.valid_to >= coalesce(m.played_at::date, current_date))
-      AND {CONSENTS.format(steam_id="rm.steam_id")}
+      AND {counts}
     GROUP BY p.side
     HAVING count(DISTINCT rm.steam_id) >= 3
   )
 """
-"""The uploads of the match sent for a team (its workspace's source) that fail the roster rule:
-fewer than 3 players of the team's roster on the date of the match (registered, consenting) on
-the same side. `steam_ids` and `sides` are the demo's players, in the same order."""
+
+
+ROSTER_SHORT = _roster_short(agreed_to_team("s.workspace_id", "rm.steam_id"))
+"""The uploads that fail the roster rule: fewer than 3 registered, consenting players who agreed to
+the team (`credit.agreed_to_team`)."""
+ROSTER_ABSENT = _roster_short(CONSENTS.format(steam_id="rm.steam_id"))
+"""Those that fail it whatever the players agreed to: too few of the roster played."""
 
 
 def _only_sent(conn: psycopg.Connection[Any], match_id: uuid.UUID) -> bool:
@@ -236,8 +247,9 @@ class ParseJob:
         """Rejects the uploads the match does not admit: a player's when they played no round of it
         (`not_a_player`: a name listed without a round, a coach's say, played none), a team's when
         fewer than 3 players of its roster on the date of the match played on the same side
-        (`not_enough_roster`). Returns the reason when nothing else brought the match (it is not
-        analysed), None otherwise."""
+        (`not_enough_roster`), or when 3 did and fewer than 3 of them agreed to the team
+        (`roster_not_agreed`: the demo can be sent again once they have). Returns the reason when
+        nothing else brought the match (it is not analysed), None otherwise."""
         players = canonical.player.select("steamid", "team")
         steam_ids = [int(s) for s in players["steamid"].to_list()]
         sides = [str(t) for t in players["team"].to_list()]
@@ -250,14 +262,17 @@ class ParseJob:
         played = canonical.player.filter(pl.col("rounds_on_team") > 0)
         present = {int(s) for s in played["steamid"].to_list()}
         outsiders = [external for external, steam_id in sent if steam_id not in present]
-        short = [
-            row[0]
-            for row in conn.execute(
-                ROSTER_SHORT, {"match": match_id, "steam_ids": steam_ids, "sides": sides}
-            ).fetchall()
+        demo = {"match": match_id, "steam_ids": steam_ids, "sides": sides}
+        absent = [row[0] for row in conn.execute(ROSTER_ABSENT, demo).fetchall()]
+        waiting = [
+            row[0] for row in conn.execute(ROSTER_SHORT, demo).fetchall() if row[0] not in absent
         ]
         reason = None
-        for rejected, ids in (("not_a_player", outsiders), ("not_enough_roster", short)):
+        for rejected, ids in (
+            ("not_a_player", outsiders),
+            ("not_enough_roster", absent),
+            ("roster_not_agreed", waiting),
+        ):
             if ids:
                 conn.execute(
                     "UPDATE match_source SET rejected = %s "

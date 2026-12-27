@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 The Untraded Authors
 # SPDX-License-Identifier: AGPL-3.0-only
-"""`visible_match` and `matches.read` (migration 0021) against PostgreSQL
+"""`visible_match` and `matches.read` (migrations 0021 and 0037) against PostgreSQL
 (UNTRADED_TEST_DATABASE_URL; skipped otherwise): its plan on tables of a realistic size, and the
 migration down and up again. The tests empty the database's users, workspaces and matches."""
 
@@ -48,8 +48,8 @@ FROM workspace WHERE kind = 'team';
 INSERT INTO membership (workspace_id, user_id, role_id)
 SELECT w.id, w.created_by, r.id FROM workspace w JOIN workspace_role r ON r.workspace_id = w.id
 WHERE w.kind = 'personal';
-INSERT INTO membership (workspace_id, user_id, role_id)
-SELECT t.id, u.id, r.id FROM app_user u
+INSERT INTO membership (workspace_id, user_id, role_id, agreed_version)
+SELECT t.id, u.id, r.id, '1' FROM app_user u
 JOIN workspace t ON t.slug::text = 'team-' || ((u.steam_id - 76561190000000001) / 8 + 1)
 JOIN workspace_role r ON r.workspace_id = t.id AND r.name = 'player'
 WHERE u.steam_id - 76561190000000000 <= 400;
@@ -75,7 +75,7 @@ SELECT EXISTS (
     FROM workspace_match wm
     JOIN membership ms ON ms.workspace_id = wm.workspace_id
     JOIN workspace_role r ON r.id = ms.role_id
-    WHERE wm.match_id = $1 AND ms.user_id = current_app_user()
+    WHERE wm.match_id = $1 AND ms.user_id = current_app_user() AND ms.active
       AND r.permissions && ARRAY['*', 'matches.read']
 )
 """
@@ -151,58 +151,69 @@ def test_the_function_reads_three_indexes_and_no_table_whole(
 
 def test_the_migration_goes_down_and_up_again(conn: psycopg.Connection[Any]) -> None:
     """Down to 0020, a team role without `matches.read` reads the team's match again; up again,
-    it does not, and a personal workspace's role is `*` whatever it said."""
+    it does not, a role with it does, and a personal workspace's role is `*` whatever it said. The
+    matches are the teams' own (`team`), which the migrations keep."""
     user = conn.execute(
         "INSERT INTO app_user (steam_id, display_name) VALUES (1, 'u') RETURNING id"
     ).fetchone()
-    match = conn.execute(
-        "INSERT INTO match (mode, status) VALUES ('scrim', 'ready') RETURNING id"
-    ).fetchone()
     assert user is not None
-    assert match is not None
     conn.execute(
         """
         WITH personal AS (
             INSERT INTO workspace (kind, name, slug, created_by)
             VALUES ('personal', 'w', 'u-1', %(user)s) RETURNING id),
-        team AS (INSERT INTO workspace (kind, name, slug) VALUES ('team', 't', 'team-x')
-                 RETURNING id),
+        team AS (INSERT INTO workspace (kind, name, slug)
+                 VALUES ('team', 't', 'team-x'), ('team', 't', 'team-reads')
+                 RETURNING id, slug),
         roles AS (
             INSERT INTO workspace_role (workspace_id, name, permissions)
             SELECT id, 'owner', '{}'::text[] FROM personal
             UNION ALL SELECT id, 'scheduler', ARRAY['roster.edit'] FROM team
+                WHERE slug = 'team-x'
+            UNION ALL SELECT id, 'reader', ARRAY['matches.read'] FROM team
+                WHERE slug = 'team-reads'
             RETURNING id, workspace_id)
         INSERT INTO membership (workspace_id, user_id, role_id)
         SELECT workspace_id, %(user)s, id FROM roles
         """,
         {"user": user[0]},
     )
-    conn.execute(
-        "INSERT INTO workspace_match (workspace_id, match_id, reason) "
-        "SELECT id, %s, 'roster' FROM workspace WHERE kind = 'team'",
-        (match[0],),
-    )
+    matches: dict[Any, str] = {}
+    for slug in ("team-x", "team-reads"):
+        match = conn.execute(
+            "INSERT INTO match (mode, status) VALUES ('scrim', 'ready') RETURNING id"
+        ).fetchone()
+        assert match is not None
+        matches[match[0]] = slug
+        conn.execute(
+            "INSERT INTO workspace_match (workspace_id, match_id, reason) "
+            "SELECT id, %s, 'team' FROM workspace WHERE slug = %s",
+            (match[0], slug),
+        )
 
-    def seen() -> int:
+    def seen() -> set[str]:
+        """The teams whose match the user reads."""
         with conn.transaction():
             conn.execute("SET LOCAL ROLE untraded_api")
             conn.execute("SELECT set_config('app.user_id', %s, true)", (str(user[0]),))
-            row = conn.execute("SELECT count(*) FROM match").fetchone()
-        assert row is not None
-        return int(row[0])
+            return {matches[row[0]] for row in conn.execute("SELECT id FROM match").fetchall()}
 
-    assert seen() == 0
+    agreed = "UPDATE membership SET agreed_version = '1'"
+    conn.execute(agreed)
+    assert seen() == {"team-reads"}
     cfg = config(TEST_URL.replace("postgresql://", "postgresql+psycopg://", 1))
     command.downgrade(cfg, "0020")
     try:
-        assert seen() == 1
+        assert seen() == {"team-x", "team-reads"}
         config_row = conn.execute(
             "SELECT proconfig FROM pg_proc WHERE proname = 'visible_match'"
         ).fetchone()
         assert config_row == (["search_path=pg_catalog, public, pg_temp"],)
     finally:
         command.upgrade(cfg, "head")
-    assert seen() == 0
+    assert seen() == set()  # nobody has agreed yet
+    conn.execute(agreed)
+    assert seen() == {"team-reads"}
     personal = conn.execute(
         "SELECT r.permissions FROM workspace_role r JOIN workspace w ON w.id = r.workspace_id "
         "WHERE w.kind = 'personal'"

@@ -69,6 +69,7 @@ not only those already recorded."""
 REFUSAL_STATUS = {
     "off": status.HTTP_503_SERVICE_UNAVAILABLE,
     "team_not_found": status.HTTP_404_NOT_FOUND,
+    "team_consent_required": status.HTTP_403_FORBIDDEN,
     "forbidden": status.HTTP_403_FORBIDDEN,
     "quota_count": status.HTTP_409_CONFLICT,
     "quota_bytes": status.HTTP_409_CONFLICT,
@@ -171,8 +172,8 @@ def _limits(settings: Settings) -> tuple[int, int, int, int]:
 def _team(conn: psycopg.Connection[Any], slug: str) -> uuid.UUID:
     try:
         return team_id(conn, slug)
-    except HTTPException:
-        raise Refused(status.HTTP_404_NOT_FOUND, "team_not_found") from None
+    except HTTPException as error:  # `team_not_found` or `team_consent_required`
+        raise Refused(error.status_code, str(error.detail)) from None
 
 
 def _refusal_now(

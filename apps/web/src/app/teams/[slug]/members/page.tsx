@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-import { CircleCheck, OctagonX } from "lucide-react";
+import { CircleCheck, Hourglass, OctagonX } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -16,6 +16,8 @@ import {
   setRoster,
 } from "@/app/teams/actions";
 import { ConfirmSubmit } from "@/components/confirm-submit";
+import { addressLabels } from "@/components/teams/address-labels";
+import { CopyLink } from "@/components/teams/copy-link";
 import { DiscordPanel } from "@/components/teams/discord-panel";
 import { InviteLinkForm } from "@/components/teams/invite-link-form";
 import { roleLabel } from "@/components/teams/role-label";
@@ -59,6 +61,7 @@ const ERRORS = [
   "forbidden",
   "role_too_high",
   "last_owner",
+  "member_must_agree",
   "not_a_member",
   "team_not_found",
   "read_only",
@@ -105,6 +108,9 @@ export default async function TeamMembers({ params, searchParams }: Params) {
     readsMatches(mine) ? findTeamDiscord(team.slug) : null,
   ]);
   const self = team.members.find((m) => m.steam_id === me.steam_id);
+  // Named to who manages the members or the roster; the others read how many.
+  const waiting = team.members.filter((m) => m.agreed === false);
+  const waitingCount = team.waiting ?? waiting.length;
   const owners = team.members.filter((m) => m.role.permissions.includes("*"));
   const done = DONE.find((d) => d === query.done);
   const error = query.error ? (ERRORS.find((e) => e === query.error) ?? "failed") : null;
@@ -163,6 +169,31 @@ export default async function TeamMembers({ params, searchParams }: Params) {
             <span>{t("roster")}</span>
             <span />
           </div>
+          {waitingCount > 0 && (
+            // Who has yet to agree, what it changes for the team and what happens next: without it,
+            // a roster of 3 that finds no match would have no reason to be seen.
+            <div className="flex items-start gap-2 border-b border-line-soft bg-muted/50 px-3.5 py-3 text-sm">
+              <Hourglass
+                aria-hidden="true"
+                className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+              />
+              <div className="flex max-w-prose min-w-0 flex-col gap-1">
+                <p className="font-semibold break-words">
+                  {waiting.length > 0
+                    ? t("pending.title", { names: names(waiting, locale) })
+                    : t("pending.count", { count: waitingCount })}
+                </p>
+                <p>{t("pending.effect")}</p>
+                {waiting.length > 0 && (
+                  <>
+                    <p className="text-muted-foreground">{t("pending.todo")}</p>
+                    <CopyLink path={teamHref(team.slug)} labels={addressLabels(t)} />
+                    <p className="text-muted-foreground">{t("pending.until")}</p>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
           <ul>
             {team.members.map((member) => (
               <MemberRow
@@ -321,8 +352,10 @@ function MemberRow({
   const canChangeRole = (canTouch || stepsDown) && options.some((r) => r.id !== member.role.id);
   const caption = "mb-1 block text-xs text-muted-foreground xl:hidden";
   const segment =
-    "h-7 rounded-sm px-2.5 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground";
+    "h-7 rounded-sm px-2.5 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground disabled:pointer-events-none disabled:not-aria-pressed:opacity-50";
   const roleText = roleLabel(t, member.role.name);
+  // Before they agree, a member may only be taken off the roster (the API refuses the rest).
+  const waits = member.agreed === false;
   return (
     <li className="grid gap-x-4 gap-y-2.5 border-t border-line-soft px-3.5 py-3 text-sm first:border-t-0 sm:grid-cols-2 xl:grid-cols-[minmax(10rem,1fr)_12rem_17rem_6rem] xl:items-center">
       <div className="flex min-w-0 items-center gap-3 sm:col-span-2 xl:col-span-1">
@@ -340,6 +373,12 @@ function MemberRow({
           <p className="text-xs text-muted-foreground">
             {t("joined", { date: day(member.joined_at.slice(0, 10), locale) })}
           </p>
+          {waits && (
+            <p className="mt-1 inline-flex items-center gap-1 rounded-sm border border-border px-1.5 py-0.5 text-xs font-medium">
+              <Hourglass aria-hidden="true" className="size-3 shrink-0" />
+              {t("pending.badge")}
+            </p>
+          )}
         </div>
       </div>
       <div className="min-w-0">
@@ -395,6 +434,7 @@ function MemberRow({
                   name="place"
                   value={place}
                   aria-pressed={(member.roster ?? "off") === place}
+                  disabled={waits && place !== "off"}
                   className={segment}
                 >
                   {label}
@@ -427,13 +467,22 @@ function MemberRow({
   );
 }
 
-/** The owner hands the team over to another member, who becomes its owner. */
+/** The members' names, as a list in the page's language. */
+function names(members: readonly TeamMember[], locale: string): string {
+  return new Intl.ListFormat(locale).format(members.map((m) => m.display_name));
+}
+
+/** The owner hands the team over to another member who accepted its agreement: they become its
+ * owner. */
 function HandOver({ team, self, t }: { team: Team; self: TeamMember; t: T }) {
-  const others = team.members.filter((m) => m.user_id !== self.user_id);
+  const everyone = team.members.filter((m) => m.user_id !== self.user_id);
+  const others = everyone.filter((m) => m.agreed !== false);
   return (
     <Panel title={t("handOver")}>
       {others.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("handOverNobody")}</p>
+        <p className="text-sm text-muted-foreground">
+          {t(everyone.length === 0 ? "handOverNobody" : "pending.handOver")}
+        </p>
       ) : (
         <form action={handOver} className="flex flex-col items-start gap-2.5">
           <input type="hidden" name="slug" value={team.slug} />

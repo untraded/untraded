@@ -120,11 +120,12 @@ ON_ROSTER = f"""EXISTS (
       AND (rm.valid_to IS NULL OR rm.valid_to >= {MATCH_DATE}))"""
 """A SQL condition: the player `mp` was on the team's roster on the date of the match `m`."""
 
-MEMBER = f"""({ON_ROSTER} OR EXISTS (
+MEMBER = f"""(mp.steam_id IN (SELECT agreed_players(%(team)s)) AND ({ON_ROSTER} OR EXISTS (
     SELECT 1 FROM membership ms JOIN app_user u ON u.id = ms.user_id AND u.deleted_at IS NULL
-    WHERE ms.workspace_id = %(team)s AND u.steam_id = mp.steam_id))"""
+    WHERE ms.workspace_id = %(team)s AND u.steam_id = mp.steam_id)))"""
 """A SQL condition: the player `mp` is a member of the team now, or was on its roster on the date
-of the match `m`."""
+of the match `m`, and agreed to share their matches with it once (migration 0037): the team's pages
+count nobody as theirs who has not."""
 
 OUR_TEAM = """
 SELECT max(wm_side.our_team) AS team

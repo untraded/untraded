@@ -17,7 +17,17 @@ teams that exist stay readable and their members keep managing them. The worker'
 
 What a team never reads, whatever the role: a player's play sessions, advice, votes and
 aggregates (the policies of migration 0016). Which matches it sees is the worker's
-`workspace_match`, recomputed when the roster, the members, a sharing choice or a consent change.
+`workspace_match`, recomputed when the roster, the members, a sharing choice, an agreement or a
+consent change.
+
+A member shares their matches with a team only once they agreed to its own text (migration 0037,
+`Settings.team_consent_version`): on joining, or, for the owner an admin named, a member from
+before that migration and anyone once the text changed, on their next visit. Until then every
+route of the team answers 403 `team_consent_required` (`team_id`, which they all go through), but
+those that need no agreement (`my_team`): reading what is asked and agreeing
+(`/teams/{slug}/agreement`), leaving, no longer sharing one's solo matches, and the owner's
+deletion of the team. Who has yet to agree is told by name to those who manage the members or the
+roster; the others read how many.
 """
 
 # No `from __future__ import annotations`: FastAPI reads the dependencies from the annotations.
@@ -26,6 +36,7 @@ import datetime as dt
 import re
 import secrets
 import uuid
+from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 import psycopg
@@ -33,11 +44,13 @@ from fastapi import APIRouter, HTTPException, Path, Response, status
 from pydantic import BaseModel, model_validator
 
 from untraded_api.deps import (
+    MUST_AGREE,
     AdminDep,
     ConnDep,
     DatabaseDep,
     SettingsDep,
     UserDep,
+    one_at_a_time,
     refusals,
     token_hash,
 )
@@ -77,6 +90,10 @@ class TeamMember(BaseModel):
     roster: Literal["starter", "standin"] | None
     share_solo: bool | None
     """The signed-in user's own choice; null for the other members (it is theirs)."""
+    agreed: bool | None
+    """They agreed to share their matches with the team. While they have not, they see nothing of
+    it and count for none of its matches, those of the roster included. Told to those who manage
+    the members or the roster; null for the others, who read `Team.waiting`."""
 
 
 class Team(BaseModel):
@@ -88,6 +105,8 @@ class Team(BaseModel):
     roles: list[Role]
     members: list[TeamMember]
     """Starters, then stand-ins, then the other members, each by name."""
+    waiting: int
+    """How many of them have yet to agree to share their matches with the team."""
 
 
 class TeamInvitation(BaseModel):
@@ -105,6 +124,32 @@ class InvitationPreview(BaseModel):
     team_name: str
     role: str
     expires_at: dt.datetime
+    text_version: str
+    """The version of the team's text to agree to on joining."""
+
+
+class AcceptIn(BaseModel):
+    text_version: str | None = None
+    """The version of the team's text the user read and agreed to."""
+
+
+class Agreement(BaseModel):
+    team_name: str
+    role: str
+    """The name of the user's role there."""
+    text_version: str
+    """The version of the text to agree to."""
+    agreed_version: str | None
+    """The one they agreed to, null if they never did."""
+    required: bool
+    """Whether the team waits for their agreement to open."""
+    share_solo: bool
+    """Whether they share their solo matches with the team: they may stop without agreeing
+    (`PUT /teams/{slug}/share-solo`)."""
+
+
+class AgreementIn(BaseModel):
+    text_version: str
 
 
 class Joined(BaseModel):
@@ -280,19 +325,43 @@ def admin_delete_team(slug: Slug, conn: AdminDep, settings: SettingsDep) -> None
 # ===========================================================================================
 
 
-def team_id(conn: psycopg.Connection[Any], slug: str) -> uuid.UUID:
-    """The team the user is a member of, by its slug (any case); 404 otherwise."""
+@dataclass(frozen=True)
+class MyTeam:
+    id: uuid.UUID
+    name: str
+    role: str
+    agreed_version: str | None
+    must_agree: bool
+
+
+def my_team(conn: psycopg.Connection[Any], slug: str) -> MyTeam:
+    """The team the user is a member of, by its slug (any case), whether they agreed to its text
+    or not; 404 otherwise. For the routes open to a member who has yet to agree: any other calls
+    `team_id`."""
     row = conn.execute(
-        "SELECT id FROM workspace WHERE slug = %s AND kind = 'team'", (slug.strip(),)
+        f"SELECT w.id, w.name, w.role, w.agreed_version, {MUST_AGREE} FROM my_workspaces() w "
+        "WHERE w.slug = %s AND w.kind = 'team'",
+        (slug.strip(),),
     ).fetchone()
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "team_not_found")
-    return uuid.UUID(str(row[0]))
+    return MyTeam(*row)
+
+
+def team_id(conn: psycopg.Connection[Any], slug: str) -> uuid.UUID:
+    """The team the user is a member of, by its slug: 404 `team_not_found` otherwise, 403
+    `team_consent_required` while they have yet to agree to its text."""
+    team = my_team(conn, slug)
+    if team.must_agree:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "team_consent_required")
+    return team.id
 
 
 MEMBERS = """
 SELECT u.id, u.steam_id, u.display_name, m.joined_at, r.id, r.name, r.permissions, rm.role::text,
-       CASE WHEN u.id = %(me)s THEN coalesce(wp.share_solo, false) END
+       CASE WHEN u.id = %(me)s THEN coalesce(wp.share_solo, false) END,
+       CASE WHEN (SELECT has_permission(%(team)s, 'members.manage')
+                      OR has_permission(%(team)s, 'roster.edit')) THEN m.active END
 FROM membership m
 JOIN app_user u ON u.id = m.user_id AND u.deleted_at IS NULL
 JOIN workspace_role r ON r.id = m.role_id
@@ -317,6 +386,7 @@ def _member(row: tuple[Any, ...]) -> TeamMember:
         role=Role(id=row[4], name=row[5], permissions=list(row[6])),
         roster=row[7],
         share_solo=row[8],
+        agreed=row[9],
     )
 
 
@@ -333,7 +403,14 @@ def member_by(
 
 def read_team(conn: psycopg.Connection[Any], team: uuid.UUID, me: uuid.UUID) -> Team:
     row = conn.execute(
-        "SELECT id, name, slug::text, created_at FROM workspace WHERE id = %s", (team,)
+        """
+        SELECT id, name, slug::text, created_at,
+               (SELECT count(*) FROM membership m
+                JOIN app_user u ON u.id = m.user_id AND u.deleted_at IS NULL
+                WHERE m.workspace_id = w.id AND NOT m.active)
+        FROM workspace w WHERE id = %s
+        """,
+        (team,),
     ).fetchone()
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "team_not_found")
@@ -360,12 +437,54 @@ def read_team(conn: psycopg.Connection[Any], team: uuid.UUID, me: uuid.UUID) -> 
         my_role=mine,
         roles=roles,
         members=members,
+        waiting=row[4],
     )
 
 
 @router.get("/teams/{slug}")
 def get_team(slug: Slug, conn: ConnDep, user: UserDep) -> Team:
     return read_team(conn, team_id(conn, slug), user)
+
+
+@router.get("/teams/{slug}/agreement")
+def get_agreement(slug: Slug, conn: ConnDep, user: UserDep, settings: SettingsDep) -> Agreement:
+    """What the team asks its member to agree to, all they see of it before."""
+    team = my_team(conn, slug)
+    shares = conn.execute(
+        "SELECT 1 FROM workspace_player wp JOIN app_user u ON u.steam_id = wp.steam_id "
+        "WHERE wp.workspace_id = %s AND u.id = %s AND wp.share_solo",
+        (team.id, user),
+    ).fetchone()
+    return Agreement(
+        team_name=team.name,
+        role=team.role,
+        text_version=settings.team_consent_version,
+        agreed_version=team.agreed_version,
+        required=team.must_agree,
+        share_solo=shares is not None,
+    )
+
+
+@router.post("/teams/{slug}/agreement", status_code=status.HTTP_204_NO_CONTENT)
+def agree_to_team(
+    slug: Slug, body: AgreementIn, conn: ConnDep, user: UserDep, settings: SettingsDep
+) -> None:
+    """The member agrees to the team's current text: the team opens to them, and their matches
+    count for it. Whatever team mode: the team exists. 403 `consent_required` when they have yet to
+    agree to the analysis, `team_consent_required` for a text that is not the current one."""
+    one_at_a_time(conn, user)  # a withdrawal of the consent leaves every team
+    team = my_team(conn, slug)
+    with refusals():
+        conn.execute(
+            "SELECT agree_to_team(%s, %s, %s)",
+            (team.id, current_text(body.text_version, settings), settings.consent_version),
+        )
+
+
+def current_text(version: str | None, settings: Settings) -> str | None:
+    """The version of the team's text agreed to, None unless it is the current one: the database
+    then refuses it (`team_consent_required`), after what comes first (`consent_required`)."""
+    return version if version == settings.team_consent_version else None
 
 
 # ===========================================================================================
@@ -386,8 +505,9 @@ def rename_team(slug: Slug, body: RenameIn, conn: ConnDep, user: UserDep) -> Tea
 def delete_team(slug: Slug, conn: ConnDep) -> None:
     """Deletes the team (`team.delete`): its roles, members, roster and invitations. The matches
     stay their players', except those the team sent for itself: the worker deletes them, unless
-    they count for a registered user or another source brought them too."""
-    team = team_id(conn, slug)
+    they count for a registered user or another source brought them too. An owner needs no
+    agreement to the team's text."""
+    team = my_team(conn, slug).id
     with refusals():
         conn.execute("SELECT delete_team(%s)", (team,))
 
@@ -403,10 +523,11 @@ def set_member_role(
 
 
 @router.delete("/teams/{slug}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-def remove_member(slug: Slug, user_id: uuid.UUID, conn: ConnDep) -> None:
+def remove_member(slug: Slug, user_id: uuid.UUID, conn: ConnDep, user: UserDep) -> None:
     """Removes a member (`members.manage`), or the user leaves (their own id). They leave the
-    roster from today; the matches played together before stay the team's."""
-    team = team_id(conn, slug)
+    roster from today; the matches played together before stay the team's. Leaving takes no
+    agreement to the team's text."""
+    team = my_team(conn, slug).id if user_id == user else team_id(conn, slug)
     with refusals():
         conn.execute("SELECT remove_member(%s, %s)", (team, user_id))
 
@@ -414,7 +535,8 @@ def remove_member(slug: Slug, user_id: uuid.UUID, conn: ConnDep) -> None:
 @router.post("/teams/{slug}/owner")
 def transfer_ownership(slug: Slug, body: OwnerIn, conn: ConnDep, user: UserDep) -> Team:
     """The owner hands the team over: the member becomes the owner and takes the owner's place,
-    the owner takes the member's former role."""
+    the owner takes the member's former role. 409 `member_must_agree` when the member has yet to
+    agree to the team's text: they would own a team closed to them."""
     team = team_id(conn, slug)
     with refusals():
         conn.execute("SELECT transfer_team_ownership(%s, %s)", (team, body.user_id))
@@ -586,18 +708,35 @@ def preview_invitation(token: str, db: DatabaseDep, settings: SettingsDep) -> In
         ).fetchone()
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "invitation_invalid")
-    return InvitationPreview(team_name=row[0], role=row[1], expires_at=row[2])
+    return InvitationPreview(
+        team_name=row[0],
+        role=row[1],
+        expires_at=row[2],
+        text_version=settings.team_consent_version,
+    )
 
 
 @router.post("/team-invitations/{token}/accept")
-def accept_invitation(token: str, conn: ConnDep, settings: SettingsDep) -> Joined:
-    """The signed-in user joins the team, once they agreed to the current consent text (403
-    `consent_required`). 409 `already_member`; 403 `teams_closed` while team mode is off."""
+def accept_invitation(
+    token: str,
+    conn: ConnDep,
+    user: UserDep,
+    settings: SettingsDep,
+    body: AcceptIn | None = None,
+) -> Joined:
+    """The signed-in user joins the team and agrees to its text in one go, once they agreed to the
+    current consent text (403 `consent_required`). 403 `team_consent_required` without the current
+    version of the team's text; 409 `already_member`; 403 `teams_closed` while team mode is off."""
     open_teams(settings)
+    one_at_a_time(conn, user)  # a withdrawal of the consent leaves every team
     with refusals():
         row = conn.execute(
-            "SELECT accept_team_invitation(%s, %s)",
-            (token_hash(valid_token(token)), settings.consent_version),
+            "SELECT accept_team_invitation(%s, %s, %s)",
+            (
+                token_hash(valid_token(token)),
+                settings.consent_version,
+                current_text(body.text_version if body else None, settings),
+            ),
         ).fetchone()
     assert row is not None
     return Joined(slug=row[0])
@@ -613,7 +752,7 @@ def set_roster_member(
     slug: Slug, steam_id: SteamId, body: RosterIn, conn: ConnDep, user: UserDep
 ) -> TeamMember:
     """Puts a member on the roster as a starter or a stand-in (`roster.edit`); only members can
-    be on it (409 `not_a_member`)."""
+    be on it (409 `not_a_member`), once they agreed to the team's text (`member_must_agree`)."""
     team = team_id(conn, slug)
     steam = int(steam_id)
     if steam > STEAM_MAX:
@@ -635,7 +774,8 @@ def remove_roster_member(slug: Slug, steam_id: SteamId, conn: ConnDep) -> None:
 
 @router.put("/teams/{slug}/share-solo", status_code=status.HTTP_204_NO_CONTENT)
 def set_share_solo(slug: Slug, body: ShareIn, conn: ConnDep) -> None:
-    """The user's own choice to share their solo matches with this team (off by default)."""
-    team = team_id(conn, slug)
+    """The user's own choice to share their solo matches with this team (off by default). Sharing
+    takes their agreement to the team's current text; stopping takes none."""
+    team = team_id(conn, slug) if body.share else my_team(conn, slug).id
     with refusals():
         conn.execute("SELECT set_my_share_solo(%s, %s)", (team, body.share))

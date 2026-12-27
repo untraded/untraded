@@ -31,6 +31,11 @@ class Settings:
     consent_version: str = "3"
     """The version of the consent text the site shows (`UNTRADED_CONSENT_VERSION`): a player
     agrees to this one."""
+    team_consent_version: str = "1"
+    """The version of the text the site shows before sharing one's matches with a team
+    (`UNTRADED_TEAM_CONSENT_VERSION`). A member who agreed to another is asked again: the team's
+    pages wait for their answer, while their earlier agreement stands. They still open a match of
+    the team by its address (`/matches/{id}`), and their matches still count for it."""
     secret_key: bytes | None = None
     """`UNTRADED_SECRET_KEY`, decoded: encrypts the codes players give. Without it, players
     cannot add their matches on the site."""
@@ -82,8 +87,9 @@ class Settings:
     teams: bool = False
     """`UNTRADED_TEAMS=on`: team mode is open here. `off`, the default: an admin creates no team,
     nobody joins one (by an invitation link, or by signing in through one) and no link is made;
-    the teams that exist (the demo's included) stay readable. Turned on once the consent text
-    covers teams (version 3 does not)."""
+    the teams that exist (the demo's included) stay readable. Whatever it is, each member agrees
+    to share their matches with their team first (`team_consent_version`): the consent to the
+    analysis does not cover it."""
     max_users: int | None = None
     """`UNTRADED_MAX_USERS`, in open sign-up: past this many accounts (`signup_accounts()`), a
     new account asks for an invitation instead. Unset or 0: no cap. Invitations ignore it."""
@@ -130,6 +136,7 @@ class Settings:
                 if part.strip()
             ),
             consent_version=os.environ.get("UNTRADED_CONSENT_VERSION", "3"),
+            team_consent_version=team_text(os.environ.get("UNTRADED_TEAM_CONSENT_VERSION")),
             secret_key=secret_key(key) if (key := os.environ.get("UNTRADED_SECRET_KEY")) else None,
             steam_api_key=os.environ.get("STEAM_WEB_API_KEY") or None,
             faceit_api_key=os.environ.get("FACEIT_API_KEY") or None,
@@ -223,6 +230,11 @@ def teams_mode(value: str | None) -> str:
     if mode not in TEAMS_MODES:
         raise ValueError("UNTRADED_TEAMS must be `off` or `on`")
     return mode
+
+
+def team_text(value: str | None) -> str:
+    """`UNTRADED_TEAM_CONSENT_VERSION`: `1` when unset or empty (an empty version is none)."""
+    return (value or "").strip() or "1"
 
 
 def on_off(variable: str, default: str = "off") -> bool:

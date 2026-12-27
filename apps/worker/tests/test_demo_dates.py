@@ -51,7 +51,12 @@ def _load(
         db, store, tmp_path / "demo", steam_id=demo.PROTAGONIST, name="Demo", consent_version="3"
     )
     import_demo_team(
-        db, store, tmp_path / "team", owner_steam_id=demo.PROTAGONIST, consent_version="3"
+        db,
+        store,
+        tmp_path / "team",
+        owner_steam_id=demo.PROTAGONIST,
+        consent_version="3",
+        team_consent_version="1",
     )
     return store
 

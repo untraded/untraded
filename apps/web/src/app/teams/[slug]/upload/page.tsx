@@ -4,6 +4,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
+import { addressLabels } from "@/components/teams/address-labels";
+import { CopyLink } from "@/components/teams/copy-link";
 import { Panel } from "@/components/ui/panel";
 import { DemoUploadNote } from "@/components/upload/demo-note";
 import { RefreshWhile } from "@/components/upload/refresh-while";
@@ -42,11 +44,20 @@ export default async function TeamUploadPage({ params }: Params) {
   if (!allows(team.my_role.permissions, "matches.read")) notFound();
   const list = await getTeamUploads(slug);
   if (!list) redirect("/");
-  const [t, solo] = await Promise.all([getTranslations("teamUpload"), getTranslations("upload")]);
+  const [t, solo, teams] = await Promise.all([
+    getTranslations("teamUpload"),
+    getTranslations("upload"),
+    getTranslations("teams"),
+  ]);
   const locale = (await getLocale()) as Locale;
   const max = bytes(list.max_bytes, locale);
   const labels = await uploadLabels(max, true);
   const refusal = me.demo ? null : list.refusal;
+  // Whose agreement the roster rule waits for, and how many gave it, when the member may know
+  // (`TeamMember.agreed`).
+  const roster = team.members.filter((m) => m.roster);
+  const missing = roster.filter((m) => m.agreed === false).map((m) => m.display_name);
+  const agreed = roster.filter((m) => m.agreed === true).length;
   const processing = list.items.some((item) => item.state === "processing");
   const matchHref = (id: string) => `${teamHref(team.slug)}/matches/${encodeURIComponent(id)}`;
   // A refusal the team owns (its roster, its limits, the member's role), else the player's.
@@ -65,7 +76,16 @@ export default async function TeamUploadPage({ params }: Params) {
       {refusal && refusal !== "forbidden" && (
         // Said before the form, which it disables: a status, so it is read when the page opens.
         <div role="status">
-          <Panel title={refusalText(refusal, "title")} className="border-l-[3px] border-l-loss">
+          <Panel
+            title={
+              refusal === "roster_not_agreed" && missing.length > 0 && agreed < 3
+                ? agreed === 0
+                  ? t("refusals.roster_not_agreed.titleNone")
+                  : t("refusals.roster_not_agreed.titleCount", { count: agreed })
+                : refusalText(refusal, "title")
+            }
+            className="border-l-[3px] border-l-loss"
+          >
             <p className="text-sm text-muted-foreground">
               {refusalText(refusal, "text")}{" "}
               {refusal === "consent" && (
@@ -73,15 +93,26 @@ export default async function TeamUploadPage({ params }: Params) {
                   {solo("openSettings")}
                 </Link>
               )}
-              {refusal === "not_enough_roster" && (
+              {(refusal === "not_enough_roster" || refusal === "roster_not_agreed") && (
                 <Link
                   href={teamHref(team.slug, "members")}
                   className="text-link underline underline-offset-3"
                 >
-                  {t("openRoster")}
+                  {t(refusal === "roster_not_agreed" ? "openMembers" : "openRoster")}
                 </Link>
               )}
             </p>
+            {refusal === "roster_not_agreed" && missing.length > 0 && (
+              <div className="mt-1.5 flex flex-col gap-1.5 text-sm">
+                <p className="font-medium break-words">
+                  {t("refusals.roster_not_agreed.missing", {
+                    names: new Intl.ListFormat(locale).format(missing),
+                  })}
+                </p>
+                <p className="text-muted-foreground">{t("refusals.roster_not_agreed.todo")}</p>
+                <CopyLink path={teamHref(team.slug)} labels={addressLabels(teams)} />
+              </div>
+            )}
           </Panel>
         </div>
       )}

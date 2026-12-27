@@ -44,7 +44,7 @@ Other documents name the project's phases: 0 (experiments), 1 (metrics engine), 
 
 - **The solo beta**: making the reports clearer and the advice more accurate. The rules' thresholds are still to be calibrated on more sessions.
 - **The Untraded Rating** is in beta: its scale rests on a small set of matches. A new model or a new scale changes the metric's version.
-- **Team mode** is in beta, and off by default (`UNTRADED_TEAMS`). The consent texts in this repository do not cover teams yet: an instance needs one that does before it turns team mode on ([self-hosting.md](self-hosting.md#teams)).
+- **Team mode** is in beta, and off by default (`UNTRADED_TEAMS`). Each member agrees to a text of the team's own before anything of theirs opens to it ([self-hosting.md](self-hosting.md#teams)).
 
 ## Planned
 

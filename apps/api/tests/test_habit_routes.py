@@ -15,7 +15,7 @@ from collections.abc import Iterator
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from helpers import add_user, follow
+from helpers import add_user, agree, follow
 from psycopg.types.json import Jsonb
 
 from untraded_api import habits
@@ -183,6 +183,7 @@ def session_id() -> uuid.UUID:
             "INSERT INTO membership (workspace_id, user_id, role_id) VALUES (%s, %s, %s)",
             (team[0], user[0], role[0]),
         )
+        agree(conn, team[0], ME)
         source = conn.execute(
             "INSERT INTO ingest_source (workspace_id, kind) VALUES (%s, 'upload') RETURNING id",
             (team[0],),
@@ -209,6 +210,12 @@ def session_id() -> uuid.UUID:
         assert conn.execute(
             "SELECT reason FROM workspace_match WHERE match_id = %s", (sent[0],)
         ).fetchall() == [("team",)]
+        with conn.transaction():
+            conn.execute("SET LOCAL ROLE untraded_api")
+            conn.execute("SELECT set_config('app.user_id', %s, true)", (str(user[0]),))
+            assert conn.execute(
+                "SELECT count(*) FROM match WHERE id = %s", (sent[0],)
+            ).fetchone() == (1,)  # ME sees it: what leaves it out is that it is the team's
         session = conn.execute(
             """
             INSERT INTO play_session (steam_id, started_at, ended_at, matches, rounds,

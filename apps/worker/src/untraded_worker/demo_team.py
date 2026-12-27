@@ -7,6 +7,8 @@
   with), invited and consenting to the analysis only, as the demo user is; the demo user owns
   the team, so it sees everything, and stays read-only like the whole demo (the API refuses its
   writes).
+- They agreed to share their matches with the team, the demo user included: their agreements are
+  written with `demo import` as their origin, like their consents, and once each.
 - The team is created as an admin creates one (`create_team`), with its members, their roles and
   its roster. The roster starts before the first match: a roster added today would not reach
   matches played before (`refresh_access`).
@@ -114,6 +116,7 @@ def import_demo_team(
     *,
     owner_steam_id: int,
     consent_version: str,
+    team_consent_version: str,
 ) -> int:
     """Loads the team of `root/team.json` for the demo user (`owner_steam_id`, imported first);
     returns how many of its matches were loaded now."""
@@ -171,6 +174,10 @@ def import_demo_team(
                     "ON CONFLICT (workspace_id, user_id) DO NOTHING",
                     (team, users[steam], roles[ROLES[person["role"]]]),
                 )
+            conn.execute(
+                "SELECT record_team_agreement(%s, %s, %s, 'demo import')",
+                (team, users[steam], team_consent_version),
+            )
             conn.execute("SELECT follow_member(%s, %s)", (team, users[steam]))
             if person.get("roster") is not None:
                 conn.execute(

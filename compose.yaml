@@ -229,8 +229,11 @@ services:
       UNTRADED_SIGNUP: ${UNTRADED_SIGNUP:-invite}
       UNTRADED_MAX_USERS: ${UNTRADED_MAX_USERS:-}
       # Team mode: `off` (no team created or joined; existing teams stay readable) or `on`.
-      # Turn it on once the consent text covers teams (docs/self-hosting.md, "Teams").
+      # Each member agrees to the team's own text before anything opens (docs/self-hosting.md,
+      # "Teams").
       UNTRADED_TEAMS: ${UNTRADED_TEAMS:-off}
+      # The team agreement members give on the site (its version).
+      UNTRADED_TEAM_CONSENT_VERSION: ${UNTRADED_TEAM_CONSENT_VERSION:-1}
       # The consent text players agree to on the site (its version).
       UNTRADED_CONSENT_VERSION: ${UNTRADED_CONSENT_VERSION:-3}
       UNTRADED_DEMO_STEAM_ID: ${UNTRADED_DEMO_STEAM_ID:-}

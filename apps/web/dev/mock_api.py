@@ -49,6 +49,8 @@ reads them before it sends).
 `/api/mock/team-mode/<mode>` switches team mode (`UNTRADED_TEAMS`): `on` (the default here, so
 that every team screen shows) or `off` (as a new instance: no team created or joined, existing
 teams readable).
+`/api/mock/teams/<state>` switches the player's teams (see `TEAM_STATES`), their agreement
+included: `toagree`, `toagreeplayer`, `newtext`, `unknowntext`, `pending`, `pendingcount`.
 `/api/mock/discord/<state>` switches a team's Discord channel (see `DISCORD_STATES`).
 `/api/mock/overlay/<state>` switches a team's rounds on the radar (see `OVERLAY_STATES`).
 `/api/mock/habits/<state>` switches the habits page (see `HABIT_STATES`).
@@ -877,9 +879,10 @@ def player_metrics(match_id: str, steam_id: str) -> dict[str, Any]:
 #
 # A team's uploads (`POST /uploads?team=<slug>`, `GET /teams/<slug>/uploads`, E4 contract in the
 # QG): Northwind has three, by its coach and its players. `/mock/team-uploads/<refusal>` sets why
-# a team's new demo would be refused (`not_enough_roster`, `quota`, `busy`, `consent`, or
-# `none`); a viewer is refused (`forbidden`) whatever it says. A team demo named `short` is
-# refused after its analysis (`not_enough_roster`: fewer than 3 of the roster on one side).
+# a team's new demo would be refused (`not_enough_roster`, `roster_not_agreed`, `quota`, `busy`,
+# `consent`, or `none`); a viewer is refused (`forbidden`) whatever it says. A team demo named
+# `short` is refused after its analysis (`not_enough_roster`: fewer than 3 of the roster on one
+# side), one named `unagreed` too (`roster_not_agreed`: fewer than 3 of those agreed).
 UPLOAD_MAX = 400_000_000
 UPLOAD_SUFFIXES = (".dem.bz2", ".dem.gz", ".dem.zst", ".dem")
 UPLOAD_STATUS = {"off": 503, "disk_full": 507, "consent": 409, "quota": 429, "busy": 429}
@@ -891,7 +894,13 @@ UPLOAD_OUTCOMES = {
     "broken": "parse_failed",
 }
 UPLOAD_STATE: dict[str, Any] = {"refusal": None, "team_refusal": None, "left": 20}
-TEAM_UPLOAD_STATUS = {"not_enough_roster": 409, "quota": 429, "busy": 429, "consent": 409}
+TEAM_UPLOAD_STATUS = {
+    "not_enough_roster": 409,
+    "roster_not_agreed": 409,
+    "quota": 429,
+    "busy": 429,
+    "consent": 409,
+}
 PROCESSING = dt.timedelta(seconds=20)
 
 
@@ -943,6 +952,9 @@ def team_upload_refusal(team: dict[str, Any]) -> str | None:
     if not can(team, "matches.upload"):
         return "forbidden"
     refusal = UPLOAD_STATE["team_refusal"]
+    roster = [m["agreed"] for m in team["_members"] if m["roster"]]
+    if not refusal and len(roster) >= 3 and sum(roster) < 3:
+        refusal = "roster_not_agreed"
     return str(refusal) if refusal else upload_refusal(TEAM_UPLOADS.get(team["slug"], []))
 
 
@@ -957,6 +969,8 @@ def team_uploads_get(handler: Handler, path: str) -> bool:
     team = TEAMS.get(urllib.parse.unquote(found[1]).lower())
     if team is None or mine(team) is None:
         refused(handler, 404, "team_not_found")
+        return True
+    if agreement(handler, "GET", path, {}):
         return True
     if not can(team, "matches.read"):
         refused(handler, 403, "forbidden")
@@ -1009,6 +1023,8 @@ def receive_upload(handler: Handler, query: str) -> None:
         team = TEAMS.get(urllib.parse.unquote(args["team"]).lower())
         if team is None or mine(team) is None:
             return handler.reply(404, {"detail": {"reason": "team_not_found"}})
+        if must_agree(team) and not handler.demo():
+            return handler.reply(403, {"detail": {"reason": "team_consent_required"}})
         refusal = team_upload_refusal(team)
         if refusal == "forbidden":
             return handler.reply(403, {"detail": {"reason": "forbidden"}})
@@ -1029,7 +1045,8 @@ def receive_upload(handler: Handler, query: str) -> None:
     if "badmagic" in name.lower():
         return handler.reply(422, {"detail": {"reason": "not_a_demo"}})
     UPLOAD_STATE["left"] -= 1
-    outcomes = UPLOAD_OUTCOMES | ({"short": "not_enough_roster"} if team else {})
+    team_only = {"short": "not_enough_roster", "unagreed": "roster_not_agreed"}
+    outcomes = UPLOAD_OUTCOMES | (team_only if team else {})
     outcome = next((o for key, o in outcomes.items() if key in name.lower()), "ready")
     if team and outcome == "not_a_player":
         outcome = "not_enough_roster"  # a team's demo needs its roster, not its sender
@@ -1641,11 +1658,20 @@ HEALTH_STATES: dict[str, dict[str, Any]] = {
 # them: `owner` (the default), `coach` (Northwind has another owner), `viewer` (Ashgrove only) or
 # `none` (no team), or `coowner` (Northwind's owner with Kestrel, a second owner: they may step
 # down), or `roles` (a coach who may configure the roles). Invitation links: `mock-valid` joins Harbor Five as a player, `mock-member`
-# points to a team they are already in (409), any other token is invalid (404). Signing in with
+# points to a team they are already in (409), `mock-changed` is refused as when the team's text
+# changes while it is read (403 `team_consent_required`), any other token is invalid (404); joining
+# again takes a link made since the departure (404 otherwise). Signing in with
 # `/auth/steam?team_invite=<token>` comes back to `/join/<token>`. A refusal carries its code as
 # the `detail`, as the API's team routes send it (`refusals` in `deps.py`). Joining needs the consent, not the codes:
 # `/mock/state/joined` (no consent) or `consented` (no codes) shows a newcomer. Withdrawing the
 # consent leaves every team, and the last owner of one is refused (409), as erasing is.
+# The team agreement: `toagree` (Northwind's owner has yet to agree: every route of the team answers
+# 403 but its agreement, leaving, no longer sharing one's solo matches and deleting the team),
+# `toagreeplayer` (the same for one of its players), `newtext` (as the owner, having agreed to an
+# earlier version and sharing their solo matches),
+# `unknowntext` (the API asks for a version the site has no text for), `pending` (Northwind seen
+# by its owner, four of the roster yet to agree: a match sent for the team is refused) and
+# `pendingcount` (the same seen by a player, who reads how many and no name).
 PERMISSIONS = [
     "matches.read", "matches.upload", "review.comment", "review.manage", "roster.edit",
     "members.manage", "settings.edit", "team.delete", "stratbook.edit", "discord.manage",
@@ -1657,6 +1683,9 @@ DEFAULT_ROLES = {
     "viewer": ["matches.read"],
 }  # fmt: skip
 ROLE_ORDER = list(DEFAULT_ROLES)
+AGREEMENT_STATES = ("toagree", "toagreeplayer", "newtext", "unknowntext", "pending", "pendingcount")
+TEAM_TEXT = {"version": "1"}
+"""`UNTRADED_TEAM_CONSENT_VERSION`; each team's `_agreed` is the version the player agreed to."""
 ME_USER = mock_id(9, 1)
 
 
@@ -1678,10 +1707,25 @@ def member(
         "_role": role,
         "joined_at": iso(NOW - dt.timedelta(days=days)),
         "roster": roster,
+        "agreed": True,
     }
 
 
 def build_teams(state: str) -> dict[str, dict[str, Any]]:
+    if state in AGREEMENT_STATES:
+        built = build_teams("owner")
+        northwind = built["northwind"]
+        if state in ("pending", "pendingcount"):
+            for m in northwind["_members"]:
+                m["agreed"] = m["display_name"] not in ("Oxide", "Tamsin", "Vireo", "Quill")
+        else:
+            northwind["_agreed"] = "0" if state == "newtext" else None
+            northwind["_share"] = state == "newtext"
+        if state in ("pendingcount", "toagreeplayer"):  # seen by a player, the coach owning it
+            for m in northwind["_members"]:
+                if m["_role"] in ("owner", "coach"):
+                    m["_role"] = "player" if m["_role"] == "owner" else "owner"
+        return built
     my_role = {"owner": "owner", "coach": "coach", "coowner": "owner", "roles": "coach"}.get(state)
     northwind = [
         member(1, 1, "Kestrel", "coach" if state == "owner" else "owner", None, 40),
@@ -1727,20 +1771,29 @@ def build_teams(state: str) -> dict[str, dict[str, Any]]:
             "_n": n,
             "_members": members,
             "_share": False,
+            "_agreed": TEAM_TEXT["version"],
         }
         for slug, (n, name, members, days) in teams.items()
     }
 
 
-TEAM_STATES = ("owner", "coach", "viewer", "none", "coowner", "roles", "new")
+TEAM_STATES = ("owner", "coach", "viewer", "none", "coowner", "roles", "new", *AGREEMENT_STATES)
 TEAM_MODE = {"open": True}
 """`UNTRADED_TEAMS`, switched by `/mock/team-mode/<mode>`."""
 TEAMS: dict[str, dict[str, Any]] = build_teams("owner")
 INVITATIONS: list[dict[str, Any]] = []
-INVITE_TOKENS = {"mock-valid": "harbor-five", "mock-member": "northwind"}
+INVITE_TOKENS = {
+    "mock-valid": "harbor-five",
+    "mock-member": "northwind",
+    "mock-changed": "harbor-five",
+}
+LEFT: set[str] = set()
+"""The teams the player left: joining one again takes a link made since."""
 
 
 def reset_teams(state: str) -> None:
+    LEFT.clear()
+    TEAM_TEXT["version"] = "9" if state == "unknowntext" else "1"
     TEAMS.clear()
     TEAMS.update(build_teams(state))
     INVITATIONS.clear()
@@ -1748,7 +1801,7 @@ def reset_teams(state: str) -> None:
         roles = team_roles(TEAMS["northwind"])
         roles[1]["permissions"] = [*DEFAULT_ROLES["coach"], "roles.manage"]
         roles.append({"id": mock_id(21, 9), "name": "manager", "permissions": ROLE_MANAGER})
-    if state in ("owner", "coach", "coowner", "roles"):
+    if state in ("owner", "coach", "coowner", "roles", "pending"):
         INVITATIONS.append(invitation(TEAMS["northwind"], "player", 5, uses=2, days=2))
     seed_review()
     seed_stratbook()
@@ -1874,7 +1927,13 @@ def team_member(team: dict[str, Any], m: dict[str, Any]) -> dict[str, Any]:
     return public | {
         "role": role_named(team, m["_role"]),
         "share_solo": team["_share"] if own else None,
+        "agreed": m["agreed"] if names_waiting(team) else None,
     }
+
+
+def names_waiting(team: dict[str, Any]) -> bool:
+    """Whether the player reads who has yet to agree; the others read how many."""
+    return can(team, "members.manage") or can(team, "roster.edit")
 
 
 def team_out(team: dict[str, Any]) -> dict[str, Any]:
@@ -1891,10 +1950,58 @@ def team_out(team: dict[str, Any]) -> dict[str, Any]:
         "my_role": role_named(team, found["_role"]),
         "roles": team_roles(team),
         "members": [team_member(team, m) for m in members],
+        "waiting": sum(not m["agreed"] for m in members),
     }
 
 
-def workspaces() -> list[dict[str, Any]]:
+def must_agree(team: dict[str, Any]) -> bool:
+    """Whether the player, a member, has yet to agree to the team's current text."""
+    return bool(team["_agreed"] != TEAM_TEXT["version"])
+
+
+def agreement(handler: Handler, method: str, path: str, body: dict[str, Any]) -> bool:
+    """`GET` and `POST /teams/<slug>/agreement`, and the refusal of the team's other routes until
+    then, but those that take no agreement; `False` when the route may answer. The demo is asked
+    nothing."""
+    found = re.fullmatch(r"/teams/([^/]+)(/.*)?", path)
+    team = TEAMS.get(urllib.parse.unquote(found[1]).lower()) if found else None
+    me_ = mine(team) if team else None
+    if found is None or team is None or me_ is None or not handler.signed_in():
+        return False
+    waiting = must_agree(team) and not handler.demo()
+    if found[2] != "/agreement":
+        # Leaving, no longer sharing one's solo matches, the owner's deletion of the team.
+        if (
+            not waiting
+            or (method == "DELETE" and found[2] == f"/members/{ME_USER}")
+            or (method == "PUT" and found[2] == "/share-solo" and not body.get("share"))
+            or (method == "DELETE" and not found[2] and me_["_role"] == "owner")
+        ):
+            return False
+        refused(handler, 403, "team_consent_required")
+    elif method == "GET":
+        handler.reply(
+            200,
+            {
+                "team_name": team["name"],
+                "role": me_["_role"],
+                "text_version": TEAM_TEXT["version"],
+                "agreed_version": team["_agreed"],
+                "required": waiting,
+                "share_solo": team["_share"],
+            },
+        )
+    elif method != "POST":
+        handler.reply(405, {"detail": "Method Not Allowed"})
+    elif body.get("text_version") != TEAM_TEXT["version"]:
+        refused(handler, 403, "team_consent_required")
+    else:
+        team["_agreed"] = TEAM_TEXT["version"]
+        handler.reply(204)
+    return True
+
+
+def workspaces(demo: bool = False) -> list[dict[str, Any]]:
     personal = {
         "id": mock_id(11, 0),
         "kind": "personal",
@@ -1902,6 +2009,7 @@ def workspaces() -> list[dict[str, Any]]:
         "slug": f"u-{ME}",
         "role": "owner",
         "permissions": ["*"],
+        "agreement_required": False,
     }
     teams = [
         {
@@ -1910,7 +2018,10 @@ def workspaces() -> list[dict[str, Any]]:
             "name": t["name"],
             "slug": t["slug"],
             "role": found["_role"],
-            "permissions": role_named(t, found["_role"])["permissions"],
+            "permissions": []
+            if must_agree(t) and not demo
+            else role_named(t, found["_role"])["permissions"],
+            "agreement_required": must_agree(t) and not demo,
         }
         for t in TEAMS.values()
         if (found := mine(t))
@@ -2656,6 +2767,7 @@ def team_get(handler: Handler, path: str, query: str = "") -> bool:
                 "team_name": team["name"],
                 "role": "player",
                 "expires_at": iso(NOW + dt.timedelta(days=5)),
+                "text_version": TEAM_TEXT["version"],
             },
         )
         return True
@@ -2663,6 +2775,8 @@ def team_get(handler: Handler, path: str, query: str = "") -> bool:
         return False
     if not handler.signed_in():
         handler.reply(401, {"detail": "not signed in"})
+        return True
+    if agreement(handler, "GET", path, {}):
         return True
     if found := re.fullmatch(r"/teams/([^/]+)(/.+)", path):
         reviewed = TEAMS.get(urllib.parse.unquote(found[1]).lower())
@@ -2711,7 +2825,7 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
         slug = INVITE_TOKENS.get(urllib.parse.unquote(found[1]))
         if not TEAM_MODE["open"]:
             refused(handler, 403, "teams_closed")
-        elif slug is None or slug not in TEAMS:
+        elif slug is None or slug not in TEAMS or slug in LEFT:
             refused(handler, 404, "invitation_invalid")
         elif not (
             ME_STATE["consent"]
@@ -2721,8 +2835,11 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
             refused(handler, 403, "consent_required")
         elif mine(TEAMS[slug]):
             refused(handler, 409, "already_member")
+        elif body.get("text_version") != TEAM_TEXT["version"] or found[1] == "mock-changed":
+            refused(handler, 403, "team_consent_required")
         else:
             TEAMS[slug]["_members"].append(member(3, 0, "you", "player", None, 0))
+            TEAMS[slug]["_agreed"] = TEAM_TEXT["version"]
             handler.reply(200, {"slug": slug})
         return True
     if method == "POST" and path == "/admin/teams":
@@ -2747,7 +2864,7 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
             n = 100 + len(TEAMS)
             owner_name = next((p["display_name"] for p in PLAYERS if p["steam_id"] == owner), "you")
             first = member(n, 0 if owner == ME else 1, owner_name, "owner", None, 0)
-            first["steam_id"] = owner
+            first |= {"steam_id": owner, "agreed": False}
             TEAMS[slug] = {
                 "id": mock_id(10, n),
                 "name": name,
@@ -2756,6 +2873,7 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
                 "_n": n,
                 "_members": [first],
                 "_share": False,
+                "_agreed": None,  # its owner agrees at their first visit
             }
             handler.reply(201, admin_team(TEAMS[slug]))
         return True
@@ -2774,6 +2892,8 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
     team = TEAMS.get(urllib.parse.unquote(found[1]).lower())
     if team is None or mine(team) is None:
         refused(handler, 404, "team_not_found")
+        return True
+    if agreement(handler, method, path, body):
         return True
     rest = found[2] or ""
     if review_write(handler, team, method, rest, body):
@@ -2830,6 +2950,10 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
             refused(handler, 409, "last_owner")
         else:
             team["_members"].remove(who)
+            if who is me_member:
+                LEFT.add(team["slug"])
+            else:  # removed by someone else: the team's links are revoked
+                INVITATIONS[:] = [i for i in INVITATIONS if i["_team"] != team["slug"]]
             handler.reply(204)
     elif rest == "/owner" and method == "POST":
         who = target(str(body.get("user_id", "")))
@@ -2837,6 +2961,8 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
             refused(handler, 403, "forbidden")
         elif who is None:
             refused(handler, 409, "not_a_member")
+        elif not who["agreed"]:
+            refused(handler, 409, "member_must_agree")
         else:
             # As the API: the member becomes the owner, the owner takes their former role.
             who["_role"], me_member["_role"] = "owner", who["_role"]
@@ -2877,6 +3003,8 @@ def team_write(handler: Handler, method: str, path: str, body: dict[str, Any]) -
         elif method == "PUT":
             if body.get("role") not in ("starter", "standin"):
                 handler.reply(422, {"detail": {"field": "role"}})
+            elif not who["agreed"]:
+                refused(handler, 409, "member_must_agree")
             else:
                 who["roster"] = body["role"]
                 handler.reply(200, team_member(team, who))
@@ -3650,12 +3778,12 @@ def stratbook_get(handler: Handler, team: dict[str, Any], rest: str, query: str)
             for m in STRATBOOK_MAPS
             if any(m in found_ for found_ in counts.values())
         ]
+        can_edit = can(team, "stratbook.edit") and not handler.demo()
         roster = [
             {"user_id": m["user_id"], "name": m["display_name"]}
             for m in team["_members"]
-            if m["roster"]
+            if m["roster"] and m["agreed"] and can_edit
         ]
-        can_edit = can(team, "stratbook.edit") and not handler.demo()
         handler.reply(200, {"can_edit": can_edit, "maps": maps, "roster": roster})
     else:
         map_ = urllib.parse.parse_qs(query).get("map", [""])[0]
@@ -3699,8 +3827,8 @@ def lineup_refusal(team: dict[str, Any], body: dict[str, Any], current: str | No
 
 
 def clean_who(team: dict[str, Any], who: Any, kept: dict[str, Any] | None) -> Any:
-    """Who a step is for as the API keeps it (the roster's name, or the name the element already
-    kept for a player off the roster); `False` for 'who_invalid'."""
+    """Who a step is for as the API keeps it (the name of a player on the roster who agreed to the
+    team, or the one the element already keeps); `False` for 'who_invalid'."""
     if who is None:
         return None
     if not isinstance(who, dict):
@@ -3708,7 +3836,12 @@ def clean_who(team: dict[str, Any], who: Any, kept: dict[str, Any] | None) -> An
     if who.get("kind") == "role":
         return {"kind": "role", "role": who["role"]} if who.get("role") in GAME_ROLES else False
     on_roster = next(
-        (m for m in team["_members"] if m["roster"] and m["user_id"] == who.get("user_id")), None
+        (
+            m
+            for m in team["_members"]
+            if m["roster"] and m["agreed"] and m["user_id"] == who.get("user_id")
+        ),
+        None,
     )
     if who.get("kind") == "player" and on_roster:
         return {"kind": "player", "user_id": on_roster["user_id"], "name": on_roster["display_name"]}  # fmt: skip
@@ -3894,6 +4027,8 @@ def receive_clip(handler: Handler, path: str) -> bool:
         return True
     if team is None or mine(team) is None:
         return no(404, "team_not_found")
+    if must_agree(team) and not handler.demo():
+        return no(403, "team_consent_required")
     if refusal := clip_refusal(handler, team):
         return no(503 if refusal == "off" else 403, refusal)
     if size is None:
@@ -4503,7 +4638,9 @@ class Handler(BaseHTTPRequestHandler):
                 demo = me() | STATES["followed"] | {"admin": False, "can_add_source": False}
                 # The demo sees the teams too, to check that no page offers it a write.
                 return self.reply(
-                    200, demo | {"display_name": "demo", "demo": True, "workspaces": workspaces()}
+                    200,
+                    demo
+                    | {"display_name": "demo", "demo": True, "workspaces": workspaces(demo=True)},
                 )
             return self.reply(
                 200,

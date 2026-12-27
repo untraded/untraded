@@ -15,7 +15,7 @@ from typing import Any
 import psycopg
 import pytest
 import test_team_matches as matches
-from test_team_matches import STRANGERS, VIEWER, add_match, setup_team
+from test_team_matches import STRANGERS, VIEWER, add_match, roster_since, setup_team
 from test_team_routes import MEMBER, NEWCOMER, OTHER, OWNER, URL, People
 
 from untraded_worker.erase import erase_player
@@ -336,6 +336,24 @@ def test_a_match_with_an_older_version_waits_for_the_backfill(people: People) ->
     assert [p["steam_id"] for p in body["trades"]["players"]] == [str(OWNER), str(NEWCOMER)]
 
 
+def send_for_the_team(db: psycopg.Connection[Any], match: str) -> None:
+    """The match becomes `team-one`'s own upload."""
+    team_row = db.execute("SELECT id FROM workspace WHERE slug = 'team-one'").fetchone()
+    assert team_row is not None
+    source = db.execute(
+        "INSERT INTO ingest_source (workspace_id, kind) VALUES (%s, 'upload') RETURNING id",
+        (team_row[0],),
+    ).fetchone()
+    assert source is not None
+    # The team's own upload, and nothing else: it counts for nobody's account.
+    db.execute("DELETE FROM match_source WHERE match_id = %s", (match,))
+    db.execute(
+        "INSERT INTO match_source (match_id, kind, external_id, source_id) "
+        "VALUES (%s, 'upload', %s, %s)",
+        (match, match, source[0]),
+    )
+
+
 def test_a_team_sent_match_keeps_its_side_and_numbers_once_a_player_is_erased(
     people: People, tmp_path: Path
 ) -> None:
@@ -346,20 +364,7 @@ def test_a_team_sent_match_keeps_its_side_and_numbers_once_a_player_is_erased(
     db = people.db
     register(db)
     sent = add_match(db, {"A": [], "B": ROSTER}, days_ago=2, score=(7, 13))
-    team_row = db.execute("SELECT id FROM workspace WHERE slug = 'team-one'").fetchone()
-    assert team_row is not None
-    source = db.execute(
-        "INSERT INTO ingest_source (workspace_id, kind) VALUES (%s, 'upload') RETURNING id",
-        (team_row[0],),
-    ).fetchone()
-    assert source is not None
-    # The team's own upload, and nothing else: it counts for nobody's account.
-    db.execute("DELETE FROM match_source WHERE match_id = %s", (sent,))
-    db.execute(
-        "INSERT INTO match_source (match_id, kind, external_id, source_id) "
-        "VALUES (%s, 'upload', %s, %s)",
-        (sent, sent, source[0]),
-    )
+    send_for_the_team(db, sent)
     refresh_access(db, uuid.UUID(sent))
     put(db, sent, "B", [
         ("team.site_t", "A", "", 4, 3),
@@ -390,3 +395,74 @@ def test_a_team_sent_match_keeps_its_side_and_numbers_once_a_player_is_erased(
     assert seen() == before
     refresh_access(db, uuid.UUID(sent))  # `untraded-worker refresh-access` keeps it too
     assert seen() == before
+
+
+def test_the_team_names_only_players_who_consent_to_the_analysis(people: People) -> None:
+    """NEWCOMER withdraws their consent: the match the team sent itself and the one where 3 others
+    of the roster played stay, with their side and their numbers, and name them nowhere as one of
+    the team's players."""
+    setup_team(people)
+    db = people.db
+    register(db)
+    people.call(OWNER, "PUT", f"/teams/team-one/roster/{VIEWER}", json={"role": "standin"})
+    roster_since(db, VIEWER, 365)
+    sent = add_match(db, {"A": [], "B": ROSTER}, days_ago=2, score=(7, 13))
+    send_for_the_team(db, sent)
+    refresh_access(db, uuid.UUID(sent))
+    four = add_match(db, {"A": [*ROSTER, VIEWER], "B": []}, days_ago=3, score=(13, 4))
+    put(db, sent, "B", [
+        ("team.buy", "full", "full", 20, 13),
+        ("team.take_t", "none", "", 10, 5),
+        ("team.site_t", "A", "", 4, 3),
+        ("team.trades", OWNER, "", 3, 2),
+        ("team.trades", OWNER, NEWCOMER, 3, 2),
+        ("team.trades", NEWCOMER, "", 2, 1),
+    ])  # fmt: skip
+    put(db, four, "A", [
+        ("team.buy", "full", "full", 17, 13),
+        ("team.take_t", "none", "", 12, 9),
+        ("team.trades", NEWCOMER, "", 5, 1),
+        ("team.trades", OWNER, "", 1, 0),
+    ])  # fmt: skip
+
+    def matches() -> list[Any]:
+        listed = people.call(MEMBER, "GET", "/teams/team-one/matches").json()["items"]
+        return [(m["id"], m["reason"], m["our_team"], m["our_result"]) for m in listed]
+
+    def named() -> list[bool]:
+        """Whether the list, each match's page, the overview and the stats name NEWCOMER as the
+        team's."""
+        listed = people.call(MEMBER, "GET", "/teams/team-one/matches").json()["items"]
+        pages = [
+            people.call(MEMBER, "GET", f"/teams/team-one/matches/{m}").json() for m in (sent, four)
+        ]
+        overview = people.call(MEMBER, "GET", "/teams/team-one/overview").json()
+        return [
+            *(str(NEWCOMER) in json.dumps(m["team_players"]) for m in listed),
+            *(
+                any(p["steam_id"] == str(NEWCOMER) and p["member"] for p in page["players"])
+                for page in pages
+            ),
+            str(NEWCOMER) in json.dumps(overview),
+            str(NEWCOMER) in json.dumps(stats(people)),
+        ]
+
+    before = matches()
+    assert before == [(sent, "team", "B", "win"), (four, "roster", "A", "win")]
+    assert named() == [True] * 6
+    sites = stats(people)["sites"]
+
+    withdraw = {"text_version": "3", "analysis": False, "research_corpus": False}
+    assert people.call(NEWCOMER, "POST", "/me/consent", json=withdraw).status_code == 204
+    assert named() == [False] * 6  # at once, before the worker's turn
+    for match in (sent, four):
+        refresh_access(db, uuid.UUID(match))
+    assert named() == [False] * 6
+    assert matches() == before
+    body = stats(people)
+    assert body["sites"] == sites
+    assert [(p["steam_id"], p["deaths"]) for p in body["trades"]["players"]] == [(str(OWNER), 4)]
+    assert body["trades"]["links"] == []
+    # They remain one of the match's ten players, as someone who is not registered.
+    page = people.call(MEMBER, "GET", f"/teams/team-one/matches/{four}").json()
+    assert [p["member"] for p in page["players"] if p["steam_id"] == str(NEWCOMER)] == [False]

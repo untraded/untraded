@@ -455,6 +455,9 @@ describe("clips", () => {
     expect(clipSendError(413, '{"detail":{"reason":"too_large"}}')).toBe("too_large");
     expect(clipSendError(429, '{"detail":{"reason":"quota_day"}}')).toBe("quota_day");
     expect(clipSendError(403, '{"detail":"demo"}')).toBe("demo");
+    expect(clipSendError(403, '{"detail":{"reason":"team_consent_required"}}')).toBe(
+      "team_consent_required",
+    );
     expect(clipSendError(503, '{"detail":{"reason":"off"}}')).toBe("off");
     expect(clipSendError(503, "")).toBe("off");
     expect(clipSendError(413, "<html>")).toBe("too_large");

@@ -57,6 +57,7 @@ The connection comes from `UNTRADED_DATABASE_URL`, for example `postgresql+psyco
 | 0039 | the test message a player sends themselves from their settings (`notification_test`) |
 | 0042 | the other followed players of a match not analysed yet, who take it over when its player leaves (`match_follower`) |
 | 0040 | a mark of the extension's link, for the site to start an import only with the extension of the account signed in |
+| 0037 | each member's agreement to their team (`team_agreement`): a membership without one opens nothing; every invitation link is made anew |
 
 - **Migration 0001** is the reference schema validated in ADR 0011, frozen: `docs/db/schema.sql` must stay identical to it, which a test checks.
 - **Later changes** are new migrations, never edits of an applied one. They form one line from 0001, and each one goes down and up again (`db/tests`).

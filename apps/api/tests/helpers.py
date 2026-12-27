@@ -10,6 +10,18 @@ import psycopg
 
 from untraded_api.deps import token_hash
 
+AGREED = {"text_version": "1"}
+"""The current version of the team's text (`Settings.team_consent_version`), agreed to."""
+
+
+def agree(conn: psycopg.Connection[Any], team: object, *steam_ids: int) -> None:
+    """The team's members agreed to its text, as the site writes it."""
+    for steam_id in steam_ids:
+        conn.execute(
+            "SELECT record_team_agreement(%s, id, '1', 'test') FROM app_user WHERE steam_id = %s",
+            (team, steam_id),
+        )
+
 
 def follow(conn: psycopg.Connection[Any], steam_id: int) -> None:
     """The collector follows this user: the matches Valve served count for them, though they

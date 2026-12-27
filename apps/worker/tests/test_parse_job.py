@@ -162,6 +162,12 @@ def test_access(db: psycopg.Connection[Any], analysis: Analysis) -> None:
         "INSERT INTO roster_member (roster_id, steam_id, valid_from) VALUES (%s, 3, '2020-01-01')",
         (roster[0],),
     )
+    assert refresh_access(db, match_id) == 1  # nor are three who have not agreed to the team
+    db.execute(
+        "INSERT INTO team_agreement (user_id, workspace_id, text_version, accepted, recorded_by) "
+        "SELECT id, %s, '1', true, 'test' FROM app_user WHERE steam_id IN (1, 2, 3)",
+        (team,),
+    )
     assert refresh_access(db, match_id) == 2
     reasons = dict(
         db.execute(

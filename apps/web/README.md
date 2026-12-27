@@ -41,7 +41,8 @@ pnpm --filter @untraded/web dev    # http://localhost:3000, with the API on http
 | `/formulas`, `/formulas/{id}` | every metric's formula, from `docs/metrics/` (read at run time, shipped in the image), with the player's last value |
 | `/settings` | tone (coach or analyst), language, theme (system, light, dark), notifications (the app's on each device, the Discord bot's messages; `?discord=` how linking went), consent (read the text, change box 2, withdraw), codes (again when the collector fails), the browser extension's link, the level references (opt out), the habits' level, and erasure of the account |
 | `/teams/{slug}` | a team's space: its home, `/matches` (read from the team's side), `/stats`, `/rounds` (filtered by situation: a list, or with `?view=radar` the rounds of one map laid over each other on its radar: the positions at one instant, or with `&show=` the `kills` or the grenades of one kind, `smoke`, `flash`, `he` or `fire`), `/review` (comments, tags, playlists), `/stratbook`, `/members`, `/roles`, `/upload` |
-| `/join/{token}` | a team's invitation link |
+| `/teams/{slug}/agreement` | the team's agreement, for a member who has not given it (or not to this version): every page of the team leads here until they agree or leave |
+| `/join/{token}` | a team's invitation link: the team's agreement, a box to tick, then joining |
 | `/from-noesis` | for players who leave Noesis, which announced it would close on 31 December 2026: what to save (the text changes by itself once the day is over), what they find here today, what is missing, and the ways in (the demo account, signing in with Steam). Public, no link leads to it, and 404 unless `UNTRADED_NOESIS_PAGE=on` |
 | `/robots.txt`, `/sitemap.xml` | for search engines, by `UNTRADED_SEARCH_ENGINES` and `UNTRADED_SITE_URL`, read as the site runs. A new page is `noindex` until it calls `publicPage`; add it to `publicPages` too |
 | `/admin`, `/admin/teams`, `/admin/funnel`, `/admin/health` | admins only: the teams (create, delete), every player, from invited to followed (invite, withdraw an invitation, pause, resume or remove a source, erase), where players stop from the landing page to coming back (totals, nobody named), and how the server is doing (database, jobs and the last failed ones, collection, backups, disk) |
@@ -100,6 +101,12 @@ offers the notifications in the `new`, `nodevice`, `pushonly` and `discordonly` 
 thanks" (`untraded_notify_offer` in the browser's storage). A browser subscribes for real, but the
 mock sends nothing: to try a message, build the site and deliver one from the browser's developer
 tools (Application, Service workers, Push).
+
+Teams: `/api/mock/teams/<state>` sets the player's teams (`owner`, `coach`, `viewer`, `none`…, listed
+in `dev/mock_api.py`), and their agreement: `toagree` (an owner who has yet to agree),
+`toagreeplayer` (a player who has yet to), `newtext` (the text changed), `unknowntext` (a version the
+site has no text for), `pending` (members who have not agreed, seen by the owner) or `pendingcount`
+(the same, seen by a player).
 
 Uploads: `/api/mock/uploads/<refusal>` sets why a new demo would be refused (`off`, `disk_full`,
 `consent`, `quota`, `busy`, or `none`). A demo sent is processed for 20 seconds, then its file
