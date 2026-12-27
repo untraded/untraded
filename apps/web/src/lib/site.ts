@@ -33,6 +33,19 @@ export function operator(env: Record<string, string | undefined> = process.env):
   };
 }
 
+/** `UNTRADED_SITE_URL`: the site's address as browsers see it, its origin alone (the site is served
+ * at the root); undefined when unset, or not a web address. */
+export function siteUrl(env: Record<string, string | undefined> = process.env): URL | undefined {
+  const value = text(env.UNTRADED_SITE_URL);
+  if (value === null) return undefined;
+  try {
+    const { protocol, origin } = new URL(value);
+    return protocol === "https:" || protocol === "http:" ? new URL(origin) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Steam's Counter-Strike 2 help page where players create their match history authentication
  * code and find the share code of their last match. */
 export const STEAM_CODES_HELP =

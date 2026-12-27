@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -12,10 +13,19 @@ import { pickTone, SPACE_COOKIE, START_COOKIE, TONE_COOKIE } from "@/i18n/locale
 import { getMe, getSignup, PUBLIC_API_PATH } from "@/lib/api";
 import { GO_COOKIE, waitsForFaceit } from "@/lib/go";
 import { onboardingStep, readStart, sendsToWelcome } from "@/lib/onboarding";
+import { publicPage } from "@/lib/search-engines";
 import { demoEnabled, discordUrl } from "@/lib/site";
 import { rememberedTeam } from "@/lib/space";
 import { findArrivals } from "@/lib/start";
 import { teamHref, teamsOf } from "@/lib/teams";
+
+/** Signed out, the page is what a shared link shows: its promise, in the title too. A player's own
+ * home keeps the site's name alone. */
+export async function generateMetadata(): Promise<Metadata> {
+  if (await getMe().catch(() => null)) return {};
+  const t = await getTranslations("landing");
+  return { title: { absolute: `Untraded · ${t("title")}` }, ...publicPage("/") };
+}
 
 export default async function Home({
   searchParams,
@@ -104,7 +114,13 @@ export default async function Home({
   );
   return (
     <>
-      <Landing status={status} discord={discord} demo={demoEnabled()} signup={signup} />
+      <Landing
+        status={status}
+        discord={discord}
+        demo={demoEnabled()}
+        signup={signup}
+        toFaceit={toFaceit}
+      />
       {/* Back from Steam, from a request or from an erasure is the same visit going on. */}
       {signup.counted && !signin && !erased && <CountVisit />}
     </>

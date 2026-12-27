@@ -319,6 +319,8 @@ services:
       UNTRADED_DEMO_STEAM_ID: ${UNTRADED_DEMO_STEAM_ID:-}
       # `on` serves /from-noesis, a public page of the project's own site; off, it answers 404.
       UNTRADED_NOESIS_PAGE: ${UNTRADED_NOESIS_PAGE:-off}
+      # `on` lets search engines list the public pages; off, the whole site asks them not to.
+      UNTRADED_SEARCH_ENGINES: ${UNTRADED_SEARCH_ENGINES:-off}
       UNTRADED_OPERATOR_EMAIL: ${UNTRADED_OPERATOR_EMAIL:-}
       UNTRADED_HOSTING: ${UNTRADED_HOSTING:-}
       # The worker's retention, which the consent text states.

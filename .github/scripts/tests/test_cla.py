@@ -468,3 +468,93 @@ def test_the_script_as_the_workflow_runs_it(
         server.shutdown()
         server.server_close()
     assert cla.main([]) == 2
+
+
+class Unsteady:
+    """GitHub, that answers what `answers` says in turn: a code, or None to cut the connection."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *answers: int | None) -> None:
+        self.answers = list(answers)
+        self.asked: list[str] = []
+        self.waits: list[float] = []
+        monkeypatch.setattr("time.sleep", self.waits.append)
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def answer(self) -> None:
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                outer.asked.append(self.command)
+                code = outer.answers.pop(0)
+                if code is None:
+                    return  # closed without a word: `RemoteDisconnected`
+                self.send_response(code)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"[]")
+
+            do_GET = do_POST = do_PUT = answer  # noqa: N815 (the names http.server calls)
+
+            def log_message(self, *_: Any) -> None:
+                pass
+
+        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        Thread(target=self.server.serve_forever, daemon=True).start()
+        self.call = cla.github("t0ken", f"http://127.0.0.1:{self.server.server_port}")
+
+    def __enter__(self) -> Unsteady:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.mark.parametrize("bad", [None, 502, 503, 504])
+@pytest.mark.parametrize(
+    ("method", "path"), [("GET", "/x?page=1"), ("POST", f"/r/statuses/{HEAD}")]
+)
+def test_a_passing_failure_is_asked_again(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    bad: int | None,
+    method: str,
+    path: str,
+) -> None:
+    with Unsteady(monkeypatch, bad, bad, 200) as hub:
+        assert hub.call(method, path) == []
+    assert hub.asked == [method] * 3
+    assert hub.waits == [2, 5]
+    said = capsys.readouterr().out
+    assert said.count("asked again") == 2
+    assert "t0ken" not in said
+
+
+def test_a_failure_that_lasts_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    with Unsteady(monkeypatch, *[None] * 4) as hub, pytest.raises(ConnectionError):
+        hub.call("GET", "/x")
+    with Unsteady(monkeypatch, *[503] * 4) as hub, pytest.raises(cla.ApiError):
+        hub.call("GET", "/x")
+    assert hub.waits == [2, 5, 10]
+
+
+@pytest.mark.parametrize("refusal", [401, 403, 404, 422, 500])
+def test_a_refusal_is_not_asked_again(monkeypatch: pytest.MonkeyPatch, refusal: int) -> None:
+    with Unsteady(monkeypatch, refusal) as hub, pytest.raises(cla.ApiError):
+        hub.call("GET", "/x")
+    assert hub.asked == ["GET"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/r/issues/7/comments"),
+        ("PUT", "/r/contents/cla.json"),
+        ("POST", "/r/statuses/x/comments"),
+    ],
+)
+def test_what_cannot_be_done_twice_is_not_asked_again(
+    monkeypatch: pytest.MonkeyPatch, method: str, path: str
+) -> None:
+    with Unsteady(monkeypatch, None) as hub, pytest.raises(ConnectionError):
+        hub.call(method, path)
+    assert hub.asked == [method]
