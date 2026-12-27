@@ -53,10 +53,12 @@ const answerTo = async (sender: { url: string }) =>
   (await ask({ type: "box", url: sender.url, opened: true }, sender)) as BoxAnswer;
 const boxOf = async (sender: { url: string }) => (await answerTo(sender)).view;
 
+/** From FACEIT's pages, unless `more` says otherwise. */
 async function download(url: string, more: object = {}): Promise<number> {
   downloadId += 1;
   const startTime = new Date().toISOString();
-  const item = { id: downloadId, url, state: "in_progress", incognito: false, startTime, ...more };
+  const usual = { state: "in_progress", incognito: false, referrer: "https://www.faceit.com/" };
+  const item = { id: downloadId, url, startTime, ...usual, ...more };
   browser.downloads.set(downloadId, item);
   browser.chrome.downloads.onCreated.emit(item);
   await settle();
@@ -185,6 +187,99 @@ describe("an import", () => {
     expect(instance.links).toHaveLength(2);
     await download(demo(2), { referrer: "https://www.faceit.com/" });
     expect(instance.links).toHaveLength(3);
+  });
+
+  describe("a download the browser does not say the origin of", () => {
+    const unknown = { referrer: "" };
+    const elsewhere = (n: number) => demo(n).replace("europe-central", "oceania");
+    const single = () => (browser.local.single as { what: string } | null)?.what;
+
+    test("is sent for the match asked for", async () => {
+      await startRun();
+      expect(kept(await download(demo(1), unknown))).toBe(false);
+      expect(instance.links).toEqual([demo(1)]);
+    });
+
+    test("is not from a host we do not know, and the player is told", async () => {
+      await startRun();
+      expect(kept(await download(elsewhere(1), unknown))).toBe(true);
+      expect(instance.links).toEqual([]);
+      expect(run()).toMatchObject({ notice: "origin", phase: "click", sent: 0 });
+      expect((await boxOf(faceit(1, room(1))))?.note).toContain("send its file");
+    });
+
+    test("is not outside an import, unless the instance waits for the match", async () => {
+      await ask({ type: "always", on: true });
+      expect(kept(await download(demo(2), unknown))).toBe(true);
+      expect(single()).toBe("origin");
+      // Whoever's file it is, the box does not lead to where it could be sent.
+      expect(await boxOf(faceit(5, room(2)))).toMatchObject({ buttons: ["open", "close"] });
+      await ask({ type: "matches" }); // the list, of matches 1 to 3
+      expect(kept(await download(demo(4), unknown))).toBe(true);
+      expect(kept(await download(elsewhere(2), unknown))).toBe(true);
+      expect(single()).toBe("origin");
+      expect(instance.links).toEqual([]);
+      expect(kept(await download(demo(2), unknown))).toBe(false);
+      expect(instance.links).toEqual([demo(2)]);
+      expect(single()).toBe("sent");
+    });
+
+    test("already sent, or with nothing to be sent for now: that is what is said", async () => {
+      await ask({ type: "always", on: true });
+      await ask({ type: "matches" });
+      await download(demo(2), unknown);
+      vi.setSystemTime(Date.now() + 60_000); // not a double click
+      expect(kept(await download(demo(2), unknown))).toBe(true);
+      expect(single()).toBe("already");
+      instance.refusal = "consent";
+      await ask({ type: "matches" });
+      expect(kept(await download(elsewhere(3), unknown))).toBe(true);
+      expect(single()).toBe("origin"); // whoever's it is
+      expect(kept(await download(demo(4), unknown))).toBe(true);
+      expect(single()).toBe("consent");
+      vi.setSystemTime(Date.now() + 31 * 60_000); // old news
+      expect(kept(await download(demo(4), unknown))).toBe(true);
+      expect(single()).toBe("origin");
+      expect(instance.links).toEqual([demo(2)]);
+    });
+
+    test("is not outside an import without encryption", async () => {
+      browser.local.instance = "http://untraded.home:3000";
+      await ask({ type: "always", on: true });
+      await ask({ type: "matches" });
+      expect(kept(await download(demo(2), unknown))).toBe(true);
+      expect(instance.links).toEqual([]);
+      await startRun();
+      expect(kept(await download(demo(1), unknown))).toBe(false);
+    });
+
+    test("is not during an import of other matches", async () => {
+      await ask({ type: "always", on: true });
+      await startRun();
+      expect(kept(await download(demo(4), unknown))).toBe(true);
+      expect(instance.links).toEqual([]);
+      expect(run()).toMatchObject({ notice: "origin" });
+    });
+
+    test("says nothing when nothing was to be sent", async () => {
+      await download(demo(1), unknown);
+      expect(single()).toBeUndefined();
+      expect(instance.links).toEqual([]);
+    });
+  });
+
+  test("from FACEIT, a host we do not know is the instance's to judge", async () => {
+    await startRun();
+    instance.refuse = [422, "bad_link"];
+    const url = demo(1).replace("europe-central", "oceania");
+    expect(kept(await download(url))).toBe(true);
+    expect(instance.calls.some(({ init }) => String(init.body).includes("oceania"))).toBe(true);
+    expect(run()).toMatchObject({ notice: "bad_link" });
+    await ask({ type: "stop" });
+    await ask({ type: "always", on: true });
+    later();
+    await download(url);
+    expect(await boxOf(faceit(1, room(1)))).toMatchObject({ buttons: ["upload", "close"] });
   });
 
   test("skips one match at a double click", async () => {
@@ -993,6 +1088,41 @@ describe("the matches that wait", () => {
     expect(instance.calls).toEqual([]);
     await ask({ type: "matches" });
     expect(waiting()?.ids).toHaveLength(3);
+  });
+
+  test("nor is what became of a demo, without encryption", async () => {
+    browser.local.instance = "http://untraded.home:3000";
+    await ask({ type: "always", on: true });
+    await download(demo(1));
+    instance.calls.length = 0;
+    browser.chrome.runtime.onStartup.emit();
+    await tick();
+    await look();
+    vi.setSystemTime(Date.now() + 60 * 60_000);
+    await look();
+    expect(instance.calls).toEqual([]);
+    expect(await browser.chrome.alarms.get("untraded")).toBeUndefined();
+    instance.down = true;
+    await ask({ type: "matches" });
+    await settle();
+    expect(browser.local.sent).toHaveLength(1); // out of reach is not old news
+    instance.down = false;
+    instance.upload = { state: "failed", reason: "expired" };
+    await ask({ type: "matches" });
+    await settle();
+    expect(browser.local.sent).toMatchObject([{ failed: "expired" }]);
+    vi.setSystemTime(Date.now() + 25 * 60 * 60_000);
+    await look();
+    expect(browser.local.sent).toEqual([]);
+  });
+
+  test("an import asks for both, without encryption", async () => {
+    browser.local.instance = "http://untraded.home:3000";
+    await startRun();
+    await download(demo(1));
+    instance.calls.length = 0;
+    await tick();
+    expect(instance.calls.map(({ url }) => new URL(url).pathname)).toContain("/api/faceit/links/1");
   });
 
   test("a refusal is kept as a code, not as whatever text comes", async () => {

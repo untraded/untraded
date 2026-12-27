@@ -5,7 +5,16 @@ import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { instanceOrigin, instancePattern, isPlainHttp, isToken } from "../src/api";
 import { cellsOf } from "../src/cells";
-import { demoFile, demoMatch, fileMap, roomMatch, roomUrl } from "../src/faceit";
+import {
+  cameFrom,
+  demoFile,
+  demoMatch,
+  fileMap,
+  isKnownHost,
+  roomMatch,
+  roomUrl,
+  STORAGE,
+} from "../src/faceit";
 import { badge, leftText, readyView } from "../src/view";
 import { demo, fakeBrowser, id, room, TOKEN } from "./fake";
 
@@ -34,6 +43,47 @@ describe("a FACEIT demo", () => {
   ])("not %s", (url) => {
     expect(demoMatch(url)).toBeNull();
   });
+});
+
+test("the demo hosts we know are whole names", () => {
+  const us = "demos-us-east-faceit-cdn.s3.us-east-005.backblazeb2.com";
+  expect(isKnownHost(demo(1))).toBe(true);
+  expect(isKnownHost(`https://${us}/${id(1)}-1-1.dem.zst`)).toBe(true);
+  expect(isKnownHost(`https://demos-eu.faceit-cdn.net/${id(1)}-1-1.dem.zst`)).toBe(true);
+  for (const host of [
+    `x.${us}`,
+    `x${us}`,
+    us.replace("us-east-005", "us-west-004"),
+    "faceit-cdn.net",
+  ]) {
+    expect(isKnownHost(`https://${host}/${id(1)}-1-1.dem.zst`)).toBe(false);
+  }
+});
+
+test("the server has the same list", () => {
+  const server = readFileSync(
+    new URL("../../api/src/untraded_api/faceit_fetch.py", import.meta.url),
+    "utf8",
+  );
+  const block = /STORAGE_HOSTS = frozenset\(([^)]*)\)/.exec(server)?.[1] ?? "";
+  const hosts = [...block.matchAll(/"([^"]+)"/g)].map(([, host]) => host);
+  expect(hosts.length).toBeGreaterThan(0);
+  expect(new Set(hosts)).toEqual(STORAGE);
+});
+
+test("where a download comes from", () => {
+  for (const from of ["https://www.faceit.com/", "https://faceit.com/en"]) {
+    expect(cameFrom(from)).toBe("faceit");
+  }
+  for (const from of [
+    "https://faceit.com.evil.example/",
+    "https://evilfaceit.com/",
+    "http://www.faceit.com/",
+    "x",
+  ]) {
+    expect(cameFrom(from)).toBe("other");
+  }
+  expect([cameFrom(""), cameFrom(undefined)]).toEqual([null, null]);
 });
 
 test("which map a demo is, as the server counts them", () => {

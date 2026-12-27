@@ -23,7 +23,7 @@ const messages = JSON.parse(
 
 export const id = (n: number): string => `1-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 export const demo = (n: number): string =>
-  `https://demos-europe-faceit-cdn.s3.eu-central-003.backblazeb2.com/cs2/${id(n)}-1-1.dem.zst?X-Amz-Signature=secret`;
+  `https://demos-europe-central-faceit-cdn.s3.eu-central-003.backblazeb2.com/cs2/${id(n)}-1-1.dem.zst?X-Amz-Signature=secret`;
 /** The demo of one map of a best-of-three. */
 export const mapDemo = (n: number, map: number): string =>
   demo(n).replace("-1-1.dem", `-${map}-1.dem`);

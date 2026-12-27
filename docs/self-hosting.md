@@ -490,8 +490,9 @@ if it is linked to the account signed in there; before, the extension's icon doe
   demo from a FACEIT match page yourself (the address of the download in your browser), to
   `UNTRADED_FACEIT_DEMO_HOSTS`, and run `docker compose up -d api`. Never add a host that serves
   several customers of a storage provider. The extension itself only knows FACEIT's domain and
-  Backblaze buckets with `faceit` in their name: a demo kept anywhere else never reaches the API,
-  the browser downloads it, and the file is sent by hand.
+  Backblaze buckets with `faceit` in their name: a demo kept anywhere else, or in an unknown bucket
+  when the browser does not say it comes from FACEIT, never reaches the API: the browser downloads
+  it, and the file is sent by hand.
 - **Afterwards** it is an upload like any other: the same size limit, quotas and free disk
   (`UNTRADED_UPLOAD*`), then the worker. A download cut short (a restart of the API, a lost
   connection) fails, and the player opens the demo again; stop the API with it in mind.

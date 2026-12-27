@@ -13,9 +13,11 @@ A browser extension for Firefox and Chrome (and Edge, Brave...) that imports a p
 4. The extension hands the download's link to Untraded, which fetches the demo. Once Untraded has accepted it, the extension cancels the download. If Untraded refuses it or does not answer, the download goes on as if the extension were not there, and the extension says why.
 5. The next match opens in a new tab, and the previous one closes. A best-of-three stays on its tab until its last map is sent: once one map is there, the instance names those missing (`maps_left`), and the box and the popup say which one to click. Each map is asked for once at most in an import; when FACEIT does not list the maps, the match is done with its first one. The counts are of matches, not of maps.
 
+Only a demo that comes from FACEIT's pages is sent. When the browser does not say where a download comes from, the extension sends it only from a demo host it knows (`src/faceit.ts`, the server's list), and only for the match it is asking for or, with "Always send", one the instance waits for (not over `http://`); otherwise it says so and leaves the download alone. A host it does not know, reached from FACEIT, is the instance's to accept or refuse.
+
 Outside an import, downloads are left alone, unless the player turns on "Always send". The popup offers it once, right after each link, with what it does; nothing is chosen for the player. With it, the page of a match that waits says that a click on "Watch demo" is enough: the page's address tells which match it is. Without it, the box says nothing there, since a click would only download the demo.
 
-The rest of the time, the icon counts the matches that wait. The extension asks the instance for the list every 30 minutes, when the browser starts, after a link or an update, when the popup opens, and when the player comes to a match's page with "Always send" on, if the list is more than 5 minutes old. An import asks for it between two matches, and has the icon to itself. On an instance reached without encryption (`http://`, other than this computer), only the popup and an import ask: elsewhere than at home, the token would go in clear, every 30 minutes, to whatever has that address. The count goes when the instance would refuse them (the day's limit, no consent...).
+The rest of the time, the icon counts the matches that wait. The extension asks the instance for the list every 30 minutes, when the browser starts, after a link or an update, when the popup opens, and when the player comes to a match's page with "Always send" on, if the list is more than 5 minutes old. An import asks for it between two matches, and has the icon to itself. On an instance reached without encryption (`http://`, other than this computer), only the popup and an import ask, for the list and for what became of a demo sent: elsewhere than at home, the token would go in clear, again and again, to whatever has that address. A demo sent with "Always send" still takes the token along, at the player's click: there, prefer `https://`, or leave it off. The count goes when the instance would refuse them (the day's limit, no consent...).
 
 At the end, "Open Untraded" leads to the reports (`/sessions`), a missing consent to where it is given (`/welcome`), and a link no longer valid to the extension's settings (`/settings#extension`), always on the linked instance.
 
@@ -104,16 +106,19 @@ Never try it on FACEIT with an account that is not yours.
 - With "Always send", outside an import, the box says nothing of the maps left.
 - In Firefox set to "Always ask where to save files", the file dialog comes first: the demo is sent after it.
 - Once Untraded has accepted the link, the download is cancelled: if Untraded then fails to fetch the demo, the extension says so, and the match is to be imported again.
+- On an instance without encryption, such a failure is said only once the popup is open, or during an import.
+- When the browser does not say where a download comes from, "Always send" needs the instance's list: a second map just after the first waits for the next list, a match older than the list is not in it, and without `FACEIT_API_KEY` on the instance there is none. An instance without encryption is then sent nothing outside an import.
+- Outside an import, what is said of a demo not sent shows in the box, on FACEIT's pages, for a minute: with none open, the only sign is the download that goes on.
 - A download already complete when Untraded accepts the demo stays on the disk.
 - In a private window, downloads are left alone, and the box on a match's page says so when the player would expect otherwise (an import, or "Always send"). A browser runs no extension there unless the player allows it: then nothing can be shown.
-- With "Always send", the demo of a match the player did not play is sent too: Untraded refuses it once it has read it, and the browser's own download is already cancelled.
+- With "Always send", the demo of a match the player did not play is sent too, if the browser says that it comes from FACEIT: Untraded refuses it once it has read it, and the browser's own download is already cancelled.
 - The site's "Last used" date moves when the extension asks for the list, not only when it sends a demo.
 
 ## Publish
 
 Bump `version` in `package.json`, then `pnpm --filter @untraded/extension build`. The listing's texts, the permission justifications and the privacy statement are in [STORE.md](STORE.md). The icons and `src/logo.ts` are the Untraded logo: a fork must use its own name and logo ([TRADEMARKS.md](../../TRADEMARKS.md)).
 
-- **Firefox**: [addons.mozilla.org/developers](https://addons.mozilla.org/developers/), "Submit a New Add-on", `dist/untraded-firefox-<version>.zip`. The code is bundled, so Mozilla asks for the source: `git archive --format=zip -o source.zip HEAD`, with "Node 24, `corepack enable`, `pnpm install --frozen-lockfile`, `pnpm --filter @untraded/extension build`" as build instructions. "On your own" instead of "On this site" gives a signed file to install by hand, without a public listing.
+- **Firefox**: [addons.mozilla.org/developers](https://addons.mozilla.org/developers/), "Submit a New Add-on", `dist/untraded-firefox-<version>.zip`. The code is bundled, so Mozilla asks for the source: `git archive --format=zip -o source.zip HEAD`, with "Node 26, `npm install -g pnpm@12`, `pnpm install --frozen-lockfile`, `pnpm --filter @untraded/extension build`" as build instructions. "On your own" instead of "On this site" gives a signed file to install by hand, without a public listing.
 - **Chrome**: [chrome.google.com/webstore/devconsole](https://chrome.google.com/webstore/devconsole), "New item", `dist/untraded-chrome-<version>.zip`. "Unlisted" keeps it to those who have the link.
 
 Once published, set the two pages' addresses in the instance (`UNTRADED_EXTENSION_FIREFOX_URL`, `UNTRADED_EXTENSION_CHROME_URL`).
