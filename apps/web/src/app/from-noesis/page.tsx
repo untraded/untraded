@@ -16,6 +16,7 @@ import { getMe, getSignup, PUBLIC_API_PATH } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { betaNote } from "@/lib/landing";
 import { noesisClosed, noesisPageEnabled } from "@/lib/noesis";
+import { publicPage } from "@/lib/search-engines";
 import { demoEnabled, discordUrl } from "@/lib/site";
 
 const GITHUB = "https://github.com/untraded/untraded";
@@ -24,7 +25,7 @@ const GITHUB = "https://github.com/untraded/untraded";
 export async function generateMetadata(): Promise<Metadata> {
   if (!noesisPageEnabled()) return {};
   const t = await getTranslations("comingFrom");
-  return { title: t("title"), description: t("description") };
+  return { title: t("title"), description: t("description"), ...publicPage("/from-noesis") };
 }
 
 function external(href: string) {

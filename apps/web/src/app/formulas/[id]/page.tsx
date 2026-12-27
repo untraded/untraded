@@ -14,13 +14,14 @@ import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
 import { getMe } from "@/lib/api";
 import { metricCatalog, metricDoc } from "@/lib/metric-docs-files";
+import { publicPage } from "@/lib/search-engines";
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const doc = metricDoc((await params).id, (await getLocale()) as Locale);
   // No title of its own for an unknown metric: the 404 keeps the site's.
-  return doc ? { title: doc.name } : {};
+  return doc ? { title: doc.name, ...publicPage(`/formulas/${doc.id}`) } : {};
 }
 
 /** The measure of running text: about 70 characters of IBM Plex Sans a line. */
