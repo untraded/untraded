@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
-import { getLocale, getTimeZone } from "next-intl/server";
+import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { PwaSetup } from "@/components/pwa/pwa-setup";
 import { AppShell } from "@/components/shell/app-shell";
@@ -10,25 +10,22 @@ import { TimeZoneSync } from "@/components/time-zone-sync";
 import { pickTheme, SIDEBAR_COOKIE, THEME_COOKIE } from "@/i18n/locale";
 import { getMe } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { siteUrl } from "@/lib/site";
 import { themeColor } from "@/lib/theme-color";
 import { plexMono, plexSans } from "./fonts";
 import "./globals.css";
 
-/** The site's public address (`UNTRADED_SITE_URL`), so the share image and the icons are linked
- * from it rather than from the container's own `localhost`. */
-function siteUrl(): URL | undefined {
-  try {
-    return process.env.UNTRADED_SITE_URL ? new URL(process.env.UNTRADED_SITE_URL) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-export function generateMetadata(): Metadata {
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("landing");
   return {
+    // The share image and the icons are linked from the site's public address rather than from the
+    // container's own `localhost`.
     metadataBase: siteUrl(),
     title: { default: "Untraded", template: "%s · Untraded" },
-    description: "Open, transparent Counter-Strike 2 match analysis.",
+    description: t("lead"),
+    // Out of search engines, but for the public pages of an instance that asks for it
+    // (`lib/search-engines.ts`).
+    robots: { index: false, follow: false },
     // Linked by hand: a route of ours (`app/manifest.webmanifest/route.ts`), not `app/manifest.ts`.
     manifest: "/manifest.webmanifest",
     // Installed from Safari's Share menu: the app's name, and a dark status bar over the chrome.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from "vitest";
-import { demoEnabled, discordUrl, operator } from "../src/lib/site";
+import { demoEnabled, discordUrl, operator, siteUrl } from "../src/lib/site";
 
 describe("operator", () => {
   it("reads the instance's settings, empty ones as unset", () => {
@@ -29,6 +29,17 @@ describe("discordUrl", () => {
     expect(discordUrl({ UNTRADED_DISCORD_URL: "http://discord.gg/abc" })).toBeNull();
     expect(discordUrl({ UNTRADED_DISCORD_URL: "https://evil.test/discord" })).toBeNull();
     expect(discordUrl({ UNTRADED_DISCORD_URL: "not a url" })).toBeNull();
+  });
+});
+
+describe("siteUrl", () => {
+  it("is the origin of a web address, or nothing", () => {
+    const at = (value?: string) => siteUrl({ UNTRADED_SITE_URL: value })?.toString();
+    expect(at(" https://cs.example.org ")).toBe("https://cs.example.org/");
+    expect(at("https://ada:secret@cs.example.org/stats")).toBe("https://cs.example.org/");
+    for (const value of [undefined, "", "cs.example.org", "cs.example.org:8443", "ftp://a.test"]) {
+      expect(at(value), value).toBeUndefined();
+    }
   });
 });
 

@@ -24,11 +24,12 @@ const config: NextConfig = {
     // it. This cache is in the browser's memory, per tab: nothing is shared between players.
     staleTimes: { dynamic: 120 },
   },
-  // The formulas pages read `docs/metrics/` of the repository at run time: ship them beside the
-  // standalone server (`src/lib/metric-docs-files.ts`).
+  // The formulas pages, and the site map that lists them, read `docs/metrics/` of the repository at
+  // run time: ship them beside the standalone server (`src/lib/metric-docs-files.ts`).
   outputFileTracingIncludes: {
     "/formulas": ["../../docs/metrics/*.md"],
     "/formulas/[id]": ["../../docs/metrics/*.md"],
+    "/sitemap.xml": ["../../docs/metrics/*.md"],
   },
   // Our radars (`public/radars/`) change only when they are redrawn, after a map update: a day in
   // the browser, then a week served while it checks for a new one (`docs/replay-format.md`). The

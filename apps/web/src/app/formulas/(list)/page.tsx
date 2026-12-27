@@ -11,9 +11,11 @@ import { Button } from "@/components/ui/button";
 import type { Locale } from "@/i18n/locale";
 import type { MetricDoc } from "@/lib/metric-docs";
 import { englishDocs, metricCatalog } from "@/lib/metric-docs-files";
+import { publicPage } from "@/lib/search-engines";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: (await getTranslations("formulas"))("title") };
+  const t = await getTranslations("formulas");
+  return { title: t("title"), ...publicPage("/formulas") };
 }
 
 const SPEC = "https://github.com/untraded/untraded/blob/main/docs/metrics-v1.md";

@@ -17,7 +17,7 @@ import { cn } from "@/lib/cn";
 import { betaNote, SHOTS, type ShotName, shotSources } from "@/lib/landing";
 
 const GITHUB = "https://github.com/untraded/untraded";
-const FAQ = ["free", "modes", "faceit", "cheat", "rating", "selfhost"] as const;
+const FAQ = ["free", "modes", "faceit", "steam", "cheat", "rating", "selfhost"] as const;
 
 /** The ways matches come in, one per mode the visitor plays. */
 const WAYS = ["premier", "faceit", "files"] as const;
@@ -72,6 +72,7 @@ export async function Landing({
   discord,
   demo,
   signup,
+  toFaceit,
 }: {
   /** Sign-in notices and errors, and the invitation request when it applies. */
   status: ReactNode;
@@ -80,6 +81,8 @@ export async function Landing({
   demo: boolean;
   /** How a newcomer gets in (`UNTRADED_SIGNUP`): the sign-in button and the beta note say it. */
   signup: Signup;
+  /** Come by `/faceit`, where the next step is signing in: that button leads, not the demo's. */
+  toFaceit: boolean;
 }) {
   const open = signup.mode === "open";
   const joins = open && !signup.full;
@@ -88,29 +91,40 @@ export async function Landing({
   const settings = await getTranslations("settings");
   const locale = (await getLocale()) as Locale;
   const theme = pickTheme((await cookies()).get(THEME_COOKIE)?.value);
+  const demoWay = demo && (
+    <a
+      key="demo"
+      href={`${PUBLIC_API_PATH}/auth/demo`}
+      className={cn(buttonVariants({ variant: toFaceit ? "outline" : "default" }), "gap-1.5")}
+    >
+      <Play aria-hidden="true" />
+      {t("demo")}
+    </a>
+  );
+  const steamWay = (
+    <a
+      key="steam"
+      href={`${PUBLIC_API_PATH}/auth/steam`}
+      className={cn(
+        buttonVariants({ variant: demo && !toFaceit ? "outline" : "default" }),
+        "gap-1.5",
+      )}
+    >
+      <LogIn aria-hidden="true" />
+      {/* The longer words do not fit a phone; the note under the buttons says it there. */}
+      {joins ? (
+        <>
+          <span className="sm:hidden">{home("signIn")}</span>
+          <span className="max-sm:hidden">{home("signInJoin")}</span>
+        </>
+      ) : (
+        home("signIn")
+      )}
+    </a>
+  );
   const actions = (
     <div className="flex flex-wrap items-center gap-2.5">
-      {demo && (
-        <a href={`${PUBLIC_API_PATH}/auth/demo`} className={cn(buttonVariants(), "gap-1.5")}>
-          <Play aria-hidden="true" />
-          {t("demo")}
-        </a>
-      )}
-      <a
-        href={`${PUBLIC_API_PATH}/auth/steam`}
-        className={cn(buttonVariants({ variant: demo ? "outline" : "default" }), "gap-1.5")}
-      >
-        <LogIn aria-hidden="true" />
-        {/* The longer words do not fit a phone; the note under the buttons says it there. */}
-        {joins ? (
-          <>
-            <span className="sm:hidden">{home("signIn")}</span>
-            <span className="max-sm:hidden">{home("signInJoin")}</span>
-          </>
-        ) : (
-          home("signIn")
-        )}
-      </a>
+      {toFaceit ? [steamWay, demoWay] : [demoWay, steamWay]}
       {discord && (
         <a
           href={discord}
@@ -146,7 +160,10 @@ export async function Landing({
           <p className="max-w-prose text-muted-foreground">{t("lead")}</p>
           {status}
           {actions}
-          <p className="max-w-prose text-xs text-muted-foreground">{t(betaNote(signup, demo))}</p>
+          <div className="flex max-w-prose flex-col gap-1 text-xs text-muted-foreground">
+            <p>{t("steamSafe")}</p>
+            <p>{t(betaNote(signup, demo))}</p>
+          </div>
         </div>
         <LandingSample locale={locale} />
       </section>
