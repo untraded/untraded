@@ -244,6 +244,8 @@ services:
       # `on`: players import FACEIT matches with the browser extension, which sends the link of a
       # demo for the API to download. And where the extension is installed from, if published.
       UNTRADED_FACEIT_LINKS: ${UNTRADED_FACEIT_LINKS:-off}
+      # Hosts of FACEIT demos to accept besides the known ones (whole names, comma-separated).
+      UNTRADED_FACEIT_DEMO_HOSTS: ${UNTRADED_FACEIT_DEMO_HOSTS:-}
       UNTRADED_EXTENSION_FIREFOX_URL: ${UNTRADED_EXTENSION_FIREFOX_URL:-}
       UNTRADED_EXTENSION_CHROME_URL: ${UNTRADED_EXTENSION_CHROME_URL:-}
       # A player's report sent to them (the worker sends): the VAPID public key browsers
