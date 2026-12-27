@@ -105,6 +105,7 @@ stack variables.
 | `UNTRADED_DEMO_STEAM_ID` | no | the demo account's SteamID64 (`76561190000100001`), once loaded (`untraded-worker import-demo`, below): `/api/auth/demo` opens it to anyone, read-only, and the landing page offers it (give the web service the same value; `compose.yaml` does). Only a fake id (below `76561197960265728`) is accepted |
 | `FACEIT_API_KEY` | no | a FACEIT Data API key (server side, from FACEIT's developer portal), for the API and the worker (`compose.yaml` gives both the same): FACEIT demos sent from the site take the date of their match instead of the file's (the download's), the browser extension lists the matches to import, and the worker checks the FACEIT matches against FACEIT's statistics so that they count in the FACEIT level references ("Habits") and for the other registered players of the match whose consent covers it ("One import for the lobby") |
 | `UNTRADED_FACEIT_LINKS` | no | `on` lets players import FACEIT matches with the browser extension ("FACEIT matches", below); `off`, the default, refuses every link and new token at once |
+| `UNTRADED_FACEIT_DEMO_HOSTS` | no | hosts of FACEIT demos to accept besides those the API knows, comma-separated, each by its whole name ("FACEIT matches", below). Empty by default |
 | `UNTRADED_EXTENSION_FIREFOX_URL`, `UNTRADED_EXTENSION_CHROME_URL` | no | where players install the extension from (https), shown in their first steps, the upload page and settings. Each player is offered the one for their browser (`CHROME` serves Edge, Opera and Brave too); with one unset, the players of those browsers are told the extension is not there yet, and how to send the demo files instead |
 | `UNTRADED_CONSENT_VERSION` | no | the version of the consent text invited players agree to on the site (`3`, which covers FACEIT and the notifications, not teams). Change it when the text changes: players then agree again. If your `.env` still sets `1` or `2`, remove it or set `3`: those texts describe neither the extension nor what is asked of FACEIT, so importing is off and FACEIT is not asked about the matches of those who agree to them |
 | `UNTRADED_ALLOW_PRIVATE_DEMO_URLS` | no | `1` lets the worker download demos from private addresses (a server on your own network). Off by default: a demo URL never reaches a private, loopback or cloud metadata address |
@@ -480,6 +481,17 @@ if it is linked to the account signed in there; before, the extension's icon doe
   whatever the worker is doing: 6 at a time, 2 per player. It is never stored or logged. The
   API only downloads from FACEIT's demo hosts over HTTPS, never from a private address, and
   follows no redirect. It needs outbound HTTPS, nothing inbound.
+- **FACEIT's demo hosts** are an exact list: its own domain (`*.faceit-cdn.net`) and the storage
+  buckets known so far, for Europe and the United States. A demo in another bucket is refused, for
+  another region say: the extension says the link was not recognised, the browser goes on with the
+  download, and the player can send the file from the upload page. The API's log then names the host
+  (`docker compose logs api | grep "not on the list"`). Any player with the extension can have a
+  name written there, and a likeness proves nothing: add only the exact host you see when you open a
+  demo from a FACEIT match page yourself (the address of the download in your browser), to
+  `UNTRADED_FACEIT_DEMO_HOSTS`, and run `docker compose up -d api`. Never add a host that serves
+  several customers of a storage provider. The extension itself only knows FACEIT's domain and
+  Backblaze buckets with `faceit` in their name: a demo kept anywhere else never reaches the API,
+  the browser downloads it, and the file is sent by hand.
 - **Afterwards** it is an upload like any other: the same size limit, quotas and free disk
   (`UNTRADED_UPLOAD*`), then the worker. A download cut short (a restart of the API, a lost
   connection) fails, and the player opens the demo again; stop the API with it in mind.

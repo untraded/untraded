@@ -7,6 +7,7 @@ from __future__ import annotations
 import datetime as dt
 import math
 import os
+import re
 from dataclasses import dataclass
 
 from untraded_api.secrets_box import secret_key
@@ -102,6 +103,9 @@ class Settings:
     """`UNTRADED_FACEIT_LINKS=on`: players may send the link of a FACEIT demo with the browser
     extension, and the API downloads it. `off`, the default, refuses new tokens and links at
     once, an existing token's included."""
+    faceit_demo_hosts: frozenset[str] = frozenset()
+    """`UNTRADED_FACEIT_DEMO_HOSTS`, comma-separated: hosts of FACEIT demos to accept besides those
+    `faceit_fetch` knows, each by its whole name."""
     extension_firefox_url: str | None = None
     """`UNTRADED_EXTENSION_FIREFOX_URL`: where the extension is installed from, shown on the
     site."""
@@ -152,6 +156,7 @@ class Settings:
             teams=teams_mode(os.environ.get("UNTRADED_TEAMS")) == "on",
             signup_counts=on_off("UNTRADED_SIGNUP_COUNTS", default="on"),
             faceit_links=on_off("UNTRADED_FACEIT_LINKS"),
+            faceit_demo_hosts=host_names("UNTRADED_FACEIT_DEMO_HOSTS"),
             extension_firefox_url=https_url("UNTRADED_EXTENSION_FIREFOX_URL"),
             extension_chrome_url=https_url("UNTRADED_EXTENSION_CHROME_URL"),
             vapid_public_key=vapid_public_key(os.environ.get("UNTRADED_VAPID_PUBLIC_KEY")),
@@ -243,6 +248,23 @@ def on_off(variable: str, default: str = "off") -> bool:
     if value not in ("off", "on"):
         raise ValueError(f"{variable} must be `off` or `on`")
     return value == "on"
+
+
+HOST_NAME = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]")
+BUCKET = re.compile(r"[a-z0-9-]+\.s3\.[a-z0-9-]+\.backblazeb2\.com")
+"""Backblaze's other hosts serve everyone's buckets."""
+
+
+def host_names(variable: str) -> frozenset[str]:
+    """Whole host names, comma-separated; an address, a wildcard, a part of a name or a host that
+    serves everyone's files is refused at start."""
+    names = {part.strip().lower() for part in os.environ.get(variable, "").split(",")} - {""}
+    for name in names:
+        if len(name) > 253 or HOST_NAME.fullmatch(name) is None:
+            raise ValueError(f"{variable} takes whole host names, comma-separated")
+        if name.endswith("backblazeb2.com") and BUCKET.fullmatch(name) is None:
+            raise ValueError(f"{variable}: {name} serves everyone's files")
+    return frozenset(names)
 
 
 def https_url(variable: str) -> str | None:

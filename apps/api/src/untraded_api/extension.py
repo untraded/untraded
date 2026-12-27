@@ -292,7 +292,7 @@ def send_link(
     """Takes the link of a FACEIT demo and starts downloading it. Token only."""
     if not enabled(settings) or settings.uploads_dir is None:
         raise Refused(status.HTTP_503_SERVICE_UNAVAILABLE, "off")
-    link = read_link(body.url)
+    link = read_link(body.url, settings.faceit_demo_hosts)
     if link is None:
         raise Refused(status.HTTP_422_UNPROCESSABLE_CONTENT, "bad_link")
     if disk_full(settings.uploads_dir, settings):

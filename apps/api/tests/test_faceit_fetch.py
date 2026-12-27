@@ -49,6 +49,13 @@ def test_a_faceit_demo_link_is_read() -> None:
         GOOD.replace(HOST, "evilfaceit-cdn.net"),
         GOOD.replace(HOST, "faceit-cdn.net"),
         GOOD.replace(HOST, "bucket.s3.backblazeb2.com"),
+        # Only the whole names on the list.
+        GOOD.replace(HOST, "another-faceit-cdn.s3.eu-central-003.backblazeb2.com"),
+        GOOD.replace(HOST, f"x.{HOST}"),
+        GOOD.replace(HOST, f"x{HOST}"),
+        GOOD.replace(HOST, f"{HOST}."),
+        GOOD.replace(HOST, HOST.replace("eu-central-003", "us-west-004")),
+        GOOD.replace(HOST, "s3.eu-central-003.backblazeb2.com"),
         GOOD.replace(HOST, "faceitbackblazeb2.com"),
         GOOD.replace(HOST, "demos.faceit-cdn.net.evil.com"),
         GOOD.replace(HOST, f"{HOST}:8443"),
@@ -71,6 +78,39 @@ def test_a_faceit_demo_link_is_read() -> None:
 )
 def test_anything_else_is_not(url: str) -> None:
     assert read_link(url) is None
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        HOST,
+        HOST.upper(),
+        "demos-us-east-faceit-cdn.s3.us-east-005.backblazeb2.com",
+        "demos-europe-central.backblaze.faceit-cdn.net",
+    ],
+)
+def test_the_hosts_of_faceit(host: str, caplog: pytest.LogCaptureFixture) -> None:
+    link = read_link(GOOD.replace(HOST, host))
+    assert link is not None
+    assert link.host == host.lower()
+    assert caplog.text == ""
+
+
+def test_an_unknown_host_is_named_and_can_be_added(caplog: pytest.LogCaptureFixture) -> None:
+    new = "demos-oceania-faceit-cdn.s3.example-001.backblazeb2.com"
+    assert read_link(GOOD.replace(HOST, new)) is None
+    assert [record.levelname for record in caplog.records] == ["WARNING"]
+    assert new in caplog.text
+    assert "topsecret" not in caplog.text
+    assert FACEIT_ID not in caplog.text
+    caplog.clear()
+    link = read_link(GOOD.replace(HOST, new), {new})
+    assert link is not None
+    assert link.host == new
+    assert read_link(GOOD.replace(HOST, f"x.{new}"), {new}) is None
+    caplog.clear()
+    assert read_link("https://evil.com/anything?token=topsecret") is None  # no demo: not worth it
+    assert caplog.text == ""
 
 
 class Server(http.server.BaseHTTPRequestHandler):

@@ -431,6 +431,19 @@ def test_what_is_refused(
     assert me.ext.get("/faceit/matches").json()["refusal"] == "consent"
 
 
+def test_the_demo_hosts_of_the_instance(settings: Settings, start: Any, fetch: Fetch) -> None:
+    """A host off the list is refused before anything is written; the instance may add it."""
+    host = "demos-oceania-faceit-cdn.s3.example-001.backblazeb2.com"
+    sent = {"url": link(1)["url"].replace("demos.faceit-cdn.net", host)}
+    me = start(settings)
+    me.link()
+    assert refusal(me.ext.post("/faceit/links", json=sent)) == (422, {"reason": "bad_link"})
+    assert me.web.get("/uploads").json()["items"] == []
+    me.ext.app.state.settings = dataclasses.replace(settings, faceit_demo_hosts=frozenset({host}))
+    assert me.ext.post("/faceit/links", json=sent).status_code == 202
+    assert [found.host for found in fetch.links] == [host]
+
+
 def test_a_failed_download_takes_no_upload_of_the_day(
     settings: Settings, start: Any, fetch: Fetch
 ) -> None:

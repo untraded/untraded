@@ -31,6 +31,7 @@ and trusts the reverse proxy's `X-Forwarded-*` headers.
 | `UNTRADED_DEMO_STEAM_ID` | unset (no demo) | the demo account loaded by `untraded-worker import-demo` (`76561190000100001`): `/auth/demo` opens it to anyone, read-only. A real SteamID64 is refused at start |
 | `FACEIT_API_KEY` | unset | a FACEIT Data API key (server side): a FACEIT demo sent takes the date of its match, read from its file name (`1-<uuid>…`), and the extension gets the list of matches to import; unset, the date the player gives stays and the list is empty |
 | `UNTRADED_FACEIT_LINKS` | `off` | `on`: the browser extension may send the links of FACEIT demos, which the API downloads (`faceit_fetch.py`) |
+| `UNTRADED_FACEIT_DEMO_HOSTS` | unset | hosts of FACEIT demos to accept besides the known ones, comma-separated, whole names; anything else is refused at start |
 | `UNTRADED_EXTENSION_FIREFOX_URL`, `UNTRADED_EXTENSION_CHROME_URL` | unset | where the extension is installed from (https) |
 | `UNTRADED_VAPID_PUBLIC_KEY` | unset | the key browsers subscribe to the app notifications with; unset, that channel is off |
 | `UNTRADED_DISCORD_CLIENT_ID`, `UNTRADED_DISCORD_CLIENT_SECRET` | unset | the Discord application a player links their account with; unset, that channel is off |

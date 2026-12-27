@@ -7,10 +7,10 @@ of the API: the worker may be busy for minutes, and giving it the link would mea
 the job queue. **The link is a secret**: it stays in memory, never in the database, a log or an
 exception (`http.client` logs nothing, and what it raises is reduced to a code here).
 
-The link comes from a player, so its host is checked, and it is not trusted beyond that (anyone can
-open a storage bucket with `faceit` in its name): HTTPS with a valid certificate, public addresses
-only (checked on the address connected to), no redirect, no proxy, no credentials, a size limit, the
-first bytes, and a hard deadline, whatever the server does (a timer closes the connection).
+The link comes from a player, so its host must be on an exact list (`allowed_host`), and it is not
+trusted beyond that: HTTPS with a valid certificate, public addresses only (checked on the address
+connected to), no redirect, no proxy, no credentials, a size limit, the first bytes, and a hard
+deadline, whatever the server does (a timer closes the connection).
 
 At most `DOWNLOADS` run at once, `PER_PLAYER` for one player; past that a link is refused (`busy`)
 rather than queued, since it would expire. A download cut (a lost connection, the API stopped) is
@@ -36,7 +36,7 @@ import time
 import urllib.parse
 import uuid
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -60,6 +60,15 @@ DEMO_PATH = re.compile(
     rf"/({MATCH_ID.pattern})-(\d{{1,2}})-\d{{1,2}}(\.dem\.(?:zst|gz))\Z", re.ASCII
 )
 HOST = re.compile(r"[a-z0-9.-]{1,253}")
+STORAGE_HOSTS = frozenset(
+    {
+        "demos-europe-central-faceit-cdn.s3.eu-central-003.backblazeb2.com",
+        "demos-us-east-faceit-cdn.s3.us-east-005.backblazeb2.com",
+    }
+)
+"""Where FACEIT keeps its demos outside its own domain: whole names, bucket included. Another bucket
+the extension sends links of is refused, named in the log, and added with
+`UNTRADED_FACEIT_DEMO_HOSTS`."""
 MAGIC = {".dem.zst": b"\x28\xb5\x2f\xfd", ".dem.gz": b"\x1f\x8b"}
 
 log = logging.getLogger("untraded.api")
@@ -84,15 +93,13 @@ class FetchError(Exception):
         self.reason = reason
 
 
-def allowed_host(host: str) -> bool:
-    if HOST.fullmatch(host) is None:
-        return False
-    if host.endswith(".faceit-cdn.net"):
-        return True
-    return host.endswith(".backblazeb2.com") and "faceit" in host.removesuffix(".backblazeb2.com")
+def allowed_host(host: str, more: Collection[str] = ()) -> bool:
+    """FACEIT's own domain, or one of its storage hosts, by its whole name. `more`: the
+    instance's (`UNTRADED_FACEIT_DEMO_HOSTS`)."""
+    return host.endswith(".faceit-cdn.net") or host in STORAGE_HOSTS or host in more
 
 
-def read_link(url: str) -> Link | None:
+def read_link(url: str, more_hosts: Collection[str] = ()) -> Link | None:
     """The link to a FACEIT demo, or None when it is anything else."""
     if len(url) > MAX_URL or re.fullmatch(r"[!-~]+", url) is None or "\\" in url:
         return None
@@ -105,7 +112,11 @@ def read_link(url: str) -> Link | None:
     if parts.scheme != "https" or port not in (None, 443) or "@" in parts.netloc:
         return None
     found = DEMO_PATH.search(parts.path)
-    if not allowed_host(host) or found is None:
+    if found is None or HOST.fullmatch(host) is None:
+        return None
+    if not allowed_host(host, more_hosts):
+        # The host alone, never the link. A warning: the API shows nothing below.
+        log.warning("FACEIT demo refused, its host is not on the list: %s", host)
         return None
     target = f"{parts.path}?{parts.query}" if parts.query else parts.path
     return Link(host, target, found.group(1), int(found.group(2)), found.group(3))
