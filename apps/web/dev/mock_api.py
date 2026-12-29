@@ -14,7 +14,11 @@ run to the next. It answers like `apps/api` (same JSON shapes, see `apps/web/src
   player's own, too few players at their level);
 - matches cover every status (ready, analysing, unavailable...), four modes and seven maps;
 - onboarding (consent, then the two codes) and the admin, with players in every state;
-- round replays for the 2D viewer, from the `premier-half` fixture (see `fixture_replays`).
+- round replays for the 2D viewer, from the fixtures of `packages/untraded-py`, each on its own map
+  (see `load_rounds`): a match on a map without rounds has no replay, as an old match in the API;
+  with `MOCK_SAMPLE=faceit-bots`, the latest match is on Dust2, to see another map's colors;
+  with `MOCK_ROUNDS=<folder>`, the rounds of your own maps: one folder per map, written by
+  `untraded.fixtures.write` (anonymized rounds, both sides winning at least one).
 
 The signed-in player starts followed and admin. `/api/mock/state/<state>` switches them, to see
 each screen: `joined`, `consented`, `followed`, `error` (Valve refuses their code),
@@ -90,6 +94,27 @@ MAPS = ["de_mirage", "de_ancient", "de_inferno", "de_nuke", "de_dust2", "de_anub
 # The latest match an hour ago, so the lists show today, yesterday, this week… as the site sees them.
 NOW = dt.datetime.now(dt.UTC).replace(minute=0, second=0, microsecond=0)
 rand = random.Random(7)
+# The fixture of the sample rounds (`MOCK_SAMPLE`): its map and, for each round of the latest match,
+# the player shown as "you" and the fixture round they are shown in (`Shown`). Written by hand for
+# Cache, so that the latest session tells a story its rounds show: nine deaths nobody trades (rounds
+# 3, 5… 19, seven of them lost), three on site B as CT, three flashes on a teammate. Without a list,
+# `plan` draws one.
+SAMPLES: dict[str, dict[str, Any]] = {
+    "premier-half": {
+        "map": "de_cache",
+        "rounds": [
+            ("6", 13), ("10", 15), ("1", 12), ("5", 11), ("2", 11), ("10", 13), ("4", 12), ("6", 15),
+            ("4", 11), ("10", 14), ("2", 12), ("6", 13), ("3", 15), ("2", 15), ("10", 12), ("5", 14),
+            ("1", 13), ("2", 13), ("10", 11), ("7", 11), ("4", 14), ("5", 15), ("1", 14), ("2", 13),
+        ],
+    },
+    # On Dust2 nobody changes side: "you" is a player of each team in turn, and `replay` names the
+    # teams after them. Four on one side: the fixture has a bot, without a state of its own
+    # (`stand_in`).
+    "faceit-bots": {"map": "de_dust2"},
+}  # fmt: skip
+SAMPLE_NAME = os.environ.get("MOCK_SAMPLE", "premier-half")
+SAMPLE = SAMPLES[SAMPLE_NAME]
 SIGNUP: dict[str, Any] = {"mode": "invite", "full": False}
 """`GET /signup`, switched by `/api/mock/signup/<mode>`."""
 
@@ -135,18 +160,118 @@ METRICS = metrics()
 TOTALS = {"count", "hp"}
 
 
-def line() -> dict[str, float]:
-    kills, deaths = rand.randint(9, 28), rand.randint(10, 22)
+def averages(kills: int, deaths: int, adr: float, kast: float, rounds: int) -> dict[str, float]:
+    """The averages of a player's line. The ratings follow the rest, 1.00 for an average player: the
+    better of two lines never has the lower one."""
+    gap = 0.6 * (kills / rounds - 0.7) - 0.45 * (deaths / rounds - 0.68)
+    rating = 1 + 0.8 * (gap + 0.004 * (adr - 77) + 0.005 * (kast - 71))
     return {
-        "kills": kills,
-        "deaths": deaths,
-        "adr": round(rand.uniform(55, 112), 1),
-        "kast": round(rand.uniform(55, 86), 1),
-        "hltv1": (hltv1 := round(rand.uniform(0.7, 1.45), 2)),
-        "untraded_deaths": rand.randint(1, 9),
-        "untraded": (untraded := round(hltv1 * rand.uniform(0.85, 1.15), 2)),
-        "level": round(1 + (untraded - 1) * rand.uniform(0.3, 0.5), 2),
+        "adr": round(adr, 1),
+        "kast": round(kast, 1),
+        "hltv1": round(1 + (rating - 1) * 0.9, 2),
+        "untraded": round(rating, 2),
+        "level": round(1 + (rating - 1) * 0.4, 2),
     }
+
+
+def line(
+    rand: random.Random = rand, rounds: int = 22, score: tuple[int, int] | None = None
+) -> dict[str, float]:
+    share = rounds / 22
+    kills, deaths = round(rand.randint(9, 24) * share), round(rand.randint(10, 20) * share)
+    kills, deaths = score or (kills, deaths)
+    adr = 24 + 72 * kills / rounds + rand.uniform(-8, 8)
+    kast = min(94.0, 71 + 30 * (kills - deaths) / rounds + rand.uniform(-5, 5))
+    untraded = round(deaths * rand.uniform(0.2, 0.5))
+    return {"kills": kills, "deaths": deaths, "untraded_deaths": untraded} | averages(
+        kills, deaths, adr, kast, rounds
+    )
+
+
+def split(rand: random.Random, total: int, among: int, most: int) -> list[int]:
+    """A total spread unevenly over players, none above `most`."""
+    shares = [0] * among
+    weights = [rand.uniform(0.7, 1.3) for _ in shares]
+    for _ in range(min(total, among * most)):
+        open_ = [i for i in range(among) if shares[i] < most]
+        shares[min(open_, key=lambda i: shares[i] / weights[i])] += 1
+    return shares
+
+
+def other_scores(
+    rand: random.Random, mine: dict[str, Any], rounds: int, won: int
+) -> list[tuple[int, int]]:
+    """The kills and deaths of the nine others, the player's team first: what a team kills is what
+    the other one loses, and the team that wins a round loses fewer players in it."""
+    lost = rounds - won
+    kills = max(round(4.2 * won + 2.7 * lost), mine["kills"])
+    deaths = max(round(4.3 * lost + 2.7 * won), mine["deaths"])
+    deaths = min(deaths, mine["deaths"] + 4 * rounds)
+    mates = zip(
+        split(rand, kills - mine["kills"], 4, 2 * rounds),
+        split(rand, deaths - mine["deaths"], 4, rounds),
+        strict=True,
+    )
+    foes = zip(split(rand, deaths, 5, 2 * rounds), split(rand, kills, 5, rounds), strict=True)
+    return [*mates, *foes]
+
+
+# Round replays (2D viewer): the rounds of the fixtures, built by `untraded.replay` when it is
+# installed (`uv run`), else none (404). Each round of a ready match is one of its map's (`plan`),
+# its players renamed as the mock's. A map without rounds borrows the figures of the sample's (kills,
+# deaths), but has no replay: a round is never shown on another map than its own.
+REPLAYS: dict[int, dict[str, Any]] = {}
+"""By key: the round's number for the sample (`SAMPLES`), plus a hundred by fixture for the others."""
+TABLES: dict[int, dict[str, Any]] = {}
+"""The tables a replay is built from, by the same key."""
+POOLS: dict[str, list[int]] = {}
+"""The keys of the rounds played on each map."""
+
+
+PUBLIC_ROUNDS = ("premier-half", "faceit-bots")
+
+
+def load_rounds() -> None:
+    try:
+        from pathlib import Path
+
+        from untraded import fixtures
+        from untraded.replay import build_replays
+    except ImportError:
+        return
+    root = Path(__file__).resolve().parents[3] / "packages" / "untraded-py" / "tests" / "fixtures"
+    folders = [root / name for name in dict.fromkeys([SAMPLE_NAME, *PUBLIC_ROUNDS])]
+    if own := os.environ.get("MOCK_ROUNDS"):
+        folders += [f for f in sorted(Path(own).iterdir()) if (f / "match.parquet").exists()]
+    for i, folder in enumerate(folders):
+        tables = fixtures.read(folder)
+        replays = build_replays(tables)
+        if len({found["winner_side"] for found in replays.values()}) < 2:
+            continue  # a match needs rounds won by each side
+        for number, found in sorted(replays.items()):
+            REPLAYS[100 * i + number], TABLES[100 * i + number] = found, tables
+        # The last one wins: your own rounds rather than the fixture's.
+        map_ = tables["match"]["map"][0]
+        POOLS[map_] = [100 * i + number for number in sorted(replays)]
+
+
+load_rounds()
+
+
+def pool_of(match: dict[str, Any]) -> list[int]:
+    """The rounds a match is made of: its map's, or the sample's for their figures alone."""
+    return POOLS.get(match["map"]) or POOLS[SAMPLE["map"]]
+
+
+def map_of(n: int) -> str:
+    """The map of the nth match. Most have rounds to replay; about one in seven has none, as a match
+    analysed before replays were kept. The latest ready one is the sample's, which its plan fits."""
+    if n == 1:
+        return SAMPLE["map"]
+    map_ = MAPS[n % len(MAPS)]
+    if map_ in POOLS or n % 5 == 3 or not POOLS:
+        return map_
+    return list(POOLS)[(n + n // len(MAPS)) % len(POOLS)]
 
 
 MODES = ("premier", "faceit", "esea", "scrim", "pro")
@@ -163,10 +288,11 @@ def mode_of(n: int) -> str:
 
 
 def build_matches() -> list[dict[str, Any]]:
+    lines = random.Random("lines")
     statuses = ["parsing"] + ["ready"] * 11 + ["unavailable", "failed"] + ["ready"] * 46
     found = []
     for n, status in enumerate(statuses):
-        # Every 9 hours, then about one every 2.5 days: older matches reach back over 3 months.
+        # Moved when they are grouped in sessions (`play_together`).
         start = NOW - dt.timedelta(hours=1 + n * 9 + max(0, n - 7) * 60)
         ready = status == "ready"
         a, b = (13, rand.randint(4, 11)) if n % 3 else (rand.randint(5, 12), 13)
@@ -179,13 +305,13 @@ def build_matches() -> list[dict[str, Any]]:
                 "ended_at": iso(start + dt.timedelta(minutes=38)),
                 "mode": mode_of(n),
                 "status": status,
-                "map": MAPS[n % len(MAPS)],
+                "map": map_of(n),
                 "score_a": a if ready else None,
                 "score_b": b if ready else None,
                 "rounds_played": a + b if ready else None,
                 "my_team": team,
                 "my_result": ("win" if mine > theirs else "loss") if ready else None,
-                "my_line": line() if ready else None,
+                "my_line": line(lines, a + b) if ready else None,
             }
         )
     return found
@@ -198,6 +324,14 @@ MATCHES = build_matches()
 MATCHES[3]["my_line"]["untraded"] = None
 MATCHES[3]["my_line"]["level"] = None
 MATCHES[4]["my_line"]["kast"] = None
+# The latest session's first priority is nine deaths without a trade, all in its latest match. The
+# lines of the matches are then made to say what their rounds show (`settle`).
+MATCHES[1]["my_line"]["untraded_deaths"] = 9
+MATCHES[2]["my_line"]["untraded_deaths"] = 0
+# A match they won easily: 0 of them over a long defeat would not be believed.
+MATCHES[2].update(rounds_played=17, my_result="win")
+MATCHES[2].update({f"score_{'ab'[MATCHES[2]['my_team'] == 'B']}": 13})
+MATCHES[2].update({f"score_{'ab'[MATCHES[2]['my_team'] == 'A']}": 4})
 
 
 MATCH_LIST = {"state": "mixed"}
@@ -239,27 +373,35 @@ def match_page(items: list[dict[str, Any]], query: str) -> tuple[int, dict[str, 
 
 
 def match_detail(match: dict[str, Any]) -> dict[str, Any]:
+    # Drawn from the match's id: the same rounds and players at every request.
+    rand = random.Random(match["id"])
     ready = match["status"] == "ready"
     rounds, a, b = [], 0, 0
+    won = won_rounds(match) if ready else []
     for r in range(1, (match["rounds_played"] or 0) + 1):
-        left_a, left_b = match["score_a"] - a, match["score_b"] - b
-        winner = "A" if rand.random() < left_a / (left_a + left_b) else "B"
+        mine, theirs = ("A", "B") if match["my_team"] == "A" else ("B", "A")
+        winner = mine if won[r - 1] else theirs
+        # "You" start as CT, in either team: the replays, the proofs and the teams' rounds do too.
+        ct = match["my_team"] if r <= 12 else "B" if match["my_team"] == "A" else "A"
+        # How it ended, as its replay shows it.
+        end = fixture_end(match, r)
         a, b = a + (winner == "A"), b + (winner == "B")
-        ct = "A" if r <= 12 else "B"
         rounds.append(
             {
                 "round": r,
                 "winner_side": "CT" if winner == ct else "T",
                 "winner_team": winner,
-                "reason": rand.choice(["elimination", "bomb_exploded", "bomb_defused", "time_ran_out"]),
+                "reason": end["reason"] if end else rand.choice(["elimination", "bomb_exploded", "bomb_defused", "time_ran_out"]),
                 "ct_team": ct,
                 "score_a": a,
                 "score_b": b,
                 "is_overtime": False,
-                "bomb_site": rand.choice(["A", "B", None]),
-                "bomb_planted": rand.random() < 0.4,
+                "bomb_site": end["site"] if end else rand.choice(["A", "B", None]),
+                "bomb_planted": end["site"] is not None if end else rand.random() < 0.4,
             }
         )  # fmt: skip
+    played = match["rounds_played"] or 0
+    scores = other_scores(rand, match["my_line"], played, sum(won)) if ready and played else []
     players = [
         {
             "steam_id": ME if i == 0 else str(76561190000000100 + i),
@@ -267,7 +409,9 @@ def match_detail(match: dict[str, Any]) -> dict[str, Any]:
             "team": match["my_team"] if i < 5 else ("B" if match["my_team"] == "A" else "A"),
             "rank": rand.randint(15000, 21000),
             "rounds_on_team": match["rounds_played"],
-            "line": match["my_line"] if i == 0 else line(),
+            "line": match["my_line"]
+            if i == 0
+            else line(rand, played or 22, scores[i - 1] if scores else None),
         }
         for i in range(10)
     ]
@@ -296,23 +440,62 @@ def match_detail(match: dict[str, Any]) -> dict[str, Any]:
 # no landmarks (the gap bar stays), below the 10th percentile, above the 90th, and no reference.
 RULER_EDGES = {
     "base.hs_pct": "no_spread",
-    "base.kast": "below",
-    "base.survival_pct": "above",
-    "trade.slow_trade_pct": "above",  # lower is better: above is worse
-    "duel.dry_peek_pct": "below",  # lower is better: below is better
+    "util.blind_per_flash": "below",
+    "util.enemies_flashed": "above",
+    "util.unused_value_at_death": "above",  # lower is better: above is worse
+    "duel.lost_without_damage_pct": "below",  # lower is better: below is better
     "eco.equipment_lost_at_death": "no_reference",
 }
+
+
+# What an average player has, by metric, in the metric's unit; a total is for one round.
+LIKELY = {
+    "base.kills": 0.70, "base.deaths": 0.68, "base.assists": 0.16, "base.flash_assists": 0.05,
+    "base.assist_score": 0.2, "base.team_kills": 0.004, "base.suicides": 0.002, "base.kpr": 0.70,
+    "base.dpr": 0.68, "base.apr": 0.16, "base.adr": 77.0, "base.hs_pct": 46.0, "base.kast": 71.0,
+    "base.multikills_1": 0.33, "base.multikills_2": 0.13, "base.multikills_3": 0.03,
+    "base.multikills_4": 0.006, "base.multikills_5": 0.001, "base.rounds_with_kill_pct": 47.0,
+    "base.survival_pct": 33.0,
+    "duel.opening_kills": 0.10, "duel.opening_deaths": 0.10, "duel.opening_attempts": 0.20,
+    "duel.opening_success_pct": 50.0, "duel.opening_attempt_pct": 20.0,
+    "duel.opening_win_conversion_pct": 72.0, "duel.duels_lost": 0.62,
+    "duel.lost_without_damage_pct": 31.0, "duel.peeks_lost": 0.30, "duel.dry_peek_pct": 44.0,
+    "duel.isolated_deaths": 0.09, "duel.isolated_death_pct": 13.0,
+    "duel.nearest_teammate_at_death": 640.0,
+    "trade.trade_kills": 0.14, "trade.traded_deaths": 0.20, "trade.traded_death_pct": 30.0,
+    "trade.untraded_deaths": 0.14, "trade.trade_kills_w3": 0.10, "trade.traded_deaths_w3": 0.14,
+    "trade.traded_death_pct_w3": 21.0, "trade.untraded_deaths_w3": 0.20,
+    "trade.slow_trade_pct": 28.0, "trade.kill_opportunities": 0.32,
+    "trade.kill_conversion_pct": 44.0, "trade.death_opportunities": 0.38,
+    "clutch.attempts_1v1": 0.03, "clutch.wins_1v1": 0.015, "clutch.attempts_1v2": 0.035,
+    "clutch.wins_1v2": 0.009, "clutch.attempts_1v3": 0.025, "clutch.wins_1v3": 0.002,
+    "clutch.attempts_1v4": 0.01, "clutch.wins_1v4": 0.0, "clutch.attempts_1v5": 0.004,
+    "clutch.wins_1v5": 0.0, "clutch.win_pct": 24.0,
+    "eco.equipment_lost_at_death": 3900.0,
+    "rating.hltv1": 1.0, "rating.hltv2_approx": 1.0, "rating.untraded": 1.0,
+    "rating.untraded_level": 1.0,
+    "util.thrown_flash": 0.55, "util.thrown_he": 0.30, "util.thrown_molotov": 0.30,
+    "util.thrown_smoke": 0.45, "util.thrown_decoy": 0.01, "util.thrown_per_round": 1.61,
+    "util.enemies_flashed": 0.42, "util.enemy_blind_time": 1.9, "util.blind_per_flash": 1.6,
+    "util.teammates_flashed": 0.08, "util.team_blind_time": 1.1, "util.self_flashed": 0.05,
+    "util.flash_to_kill": 0.06, "util.empty_flash_pct": 56.0, "util.he_damage": 6.0,
+    "util.he_team_damage": 0.4, "util.fire_damage": 3.2, "util.he_team_hits": 0.02,
+    "util.grenade_rounds": 0.80, "util.unused_grenade_round_pct": 20.0,
+    "util.unused_value_at_death": 380.0,
+}  # fmt: skip
 
 
 def comparison(m: dict[str, str], enough: bool) -> dict[str, Any]:
     basis = "per_round" if m["unit"] in TOTALS else "value"
     if m["signed"]:
-        # Can be negative: the reference sits around zero.
-        reference = rand.uniform(-4, 4)
-        spread = rand.uniform(3, 8)
+        # Can be negative: the reference sits around zero. Points of a chance, or kills a round.
+        most = 2.0 if m["unit"] == "pct" else 0.1
+        reference = rand.uniform(-0.3, 0.3) * most
+        spread = rand.uniform(0.7, 1.3) * most
     else:
-        reference = rand.uniform(0.1, 1.4) if basis == "per_round" else rand.uniform(5, 90)
-        spread = reference * rand.uniform(0.25, 0.5)
+        reference = LIKELY.get(m["id"], 0.2 if basis == "per_round" else 30.0)
+        reference *= rand.uniform(0.94, 1.06)
+        spread = reference * rand.uniform(0.15, 0.25)
     # Common values (10th to 90th percentile), a little skewed; the session mostly falls inside.
     p10 = reference - spread * rand.uniform(0.7, 1.0)
     p90 = reference + spread * rand.uniform(0.9, 1.4)
@@ -326,6 +509,13 @@ def comparison(m: dict[str, str], enough: bool) -> dict[str, Any]:
         # Percentages and rates stay positive.
         p10 = max(p10, reference * 0.05)
         session = max(session, 0.0)
+    if m["unit"] == "pct":
+        # And a percentage never passes 100: the whole comparison shrinks together, so that the
+        # session keeps its place among the landmarks.
+        top = max(session, p90)
+        if top > 100:
+            scale = 99 / top
+            session, reference, p10, p90 = (v * scale for v in (session, reference, p10, p90))
     value = {
         "metric_id": m["id"],
         "version": m["version"],
@@ -347,13 +537,12 @@ def comparison(m: dict[str, str], enough: bool) -> dict[str, Any]:
     return value
 
 
-# Rates that rest on few cases in every session: under 5 (a clutch rate over 2 clutches, an opening
+# Rates that rest on few cases in every session: under 5 (a clutch rate over 4 clutches, an opening
 # conversion over 1 opening kill) they are left out of what stands out; from 5 to 9 (trade
 # conversion over 7 chances) they are ranked but say what they stand on.
 FEW_CASES = {
-    "clutch.win_pct": 2,
+    "clutch.win_pct": 4,
     "duel.opening_win_conversion_pct": 1,
-    "duel.opening_success_pct": 3,
     "trade.kill_conversion_pct": 7,
 }
 
@@ -371,7 +560,12 @@ def with_cases(values: list[dict[str, Any]], rounds: int) -> list[dict[str, Any]
             cases = rounds
         else:
             cases = round(sum(per_round.get(c) or 0 for c in metric) * rounds)
-        value["cases"] = FEW_CASES.get(value["metric_id"], cases)
+        cases = FEW_CASES.get(value["metric_id"], cases)
+        if cases and metric != ["rounds"] and value["unit"] == "pct":
+            # A share of that many cases: 43 % of seven, never 45 %.
+            whole = 100 * round(value["session"] / 100 * cases) / cases
+            value |= moved_to(value, whole)
+        value["cases"] = cases
     return values
 
 
@@ -384,47 +578,306 @@ HEADLINES = [
 ]
 
 
-# Round replays (2D viewer): the five rounds of the `premier-half` fixture (de_cache, rounds 11 to
-# 15), built by `untraded.replay` when it is installed (`uv run`), else none (404). Round n of a
-# ready match is fixture round n modulo 5, its players renamed as the mock's ("you" is A1). The
-# positions are Cache's, so most replays stay on de_cache, with its radar. Matches on Nuke get
-# Nuke's transform, with heights moved so that some players stand on its lower level; matches on
-# Anubis get no transform (`radar: null`), to see every case.
-NUKE = {"pos_x": -3453, "pos_y": 2887, "scale": 7.0, "lower_below": -495}
-NUKE_Z = -2150
-
-
-def fixture_replays() -> list[dict[str, Any]]:
-    try:
-        from pathlib import Path
-
-        from untraded import fixtures
-        from untraded.replay import build_replays
-    except ImportError:
-        return []
-    root = Path(__file__).resolve().parents[3] / "packages" / "untraded-py" / "tests" / "fixtures"
-    replays = build_replays(fixtures.read(root / "premier-half"))
-    return [replays[n] for n in sorted(replays)]
-
-
-FIXTURE_REPLAYS = fixture_replays()
-REPLAY_NAMES = {
-    str(n): (ME if n == 1 else str(76561190000000100 + n - 1), NAMES[n - 1]) for n in range(1, 11)
+Shown = tuple[str, int]
+"""The player shown as "you", and the key of the round they are shown in (`REPLAYS`)."""
+ISOLATION = 1000.0  # `isolation.radius`, in game units
+GRENADES = {
+    "Smoke Grenade",
+    "Flashbang",
+    "High Explosive Grenade",
+    "Molotov",
+    "Incendiary Grenade",
 }
 
 
-def fixture_round(n: int) -> dict[str, Any] | None:
-    return FIXTURE_REPLAYS[(n - 1) % len(FIXTURE_REPLAYS)] if FIXTURE_REPLAYS else None
+def is_traded(
+    kills: list[dict[str, Any]], death: dict[str, Any], team: set[str], rate: float
+) -> bool:
+    """Whether a death is traded as `trade.untraded_deaths` counts it: its killer killed by the
+    victim's `team` within 5 s, both ends included. The victim's own grenade counts, but not on the
+    same tick: two players who kill each other trade nothing."""
+    return any(
+        k["victim"] == death["attacker"]
+        and k["attacker"] in team
+        and 0 <= k["tick"] - death["tick"] <= 5 * rate
+        and (k["attacker"] != death["victim"] or k["tick"] > death["tick"])
+        for k in kills
+    )
 
 
-def replay(match: dict[str, Any], n: int) -> dict[str, Any] | None:
-    base = fixture_round(n)
-    if base is None:
+def facts(shown: Shown) -> dict[str, Any]:
+    """What a round of the fixture holds for one of its players: the ticks that prove each finding,
+    by rule, as `untraded.advice.rules` finds them (`None`: the finding has nothing here)."""
+    you, number = shown
+    found, tables = REPLAYS[number], TABLES[number]
+    rate, kills = found["tickrate"], found["kills"]
+    side = {p["steamid"]: p["side"] for p in found["players"]}
+    mates = {sid for sid, its in side.items() if its == side[you] and sid != you}
+    won = found["winner_side"] == side[you]
+    dead = {k["victim"]: k for k in kills}
+    death = dead.get(you)
+    rows = tables["kill"].filter(tables["kill"]["round"] == found["round"]).to_dicts()
+    row = next((k for k in rows if str(k["victim"]) == you), None)
+    left = [m for m in mates if m not in dead or (death and dead[m]["tick"] > death["tick"])]
+    traded = death is not None and is_traded(kills, death, mates | {you}, rate)
+    alone = death is not None and not left
+    nobody = death is not None and death["attacker"] is not None and not traded and not alone
+    closest = nearest(found, death, left) if nobody else None
+    far = closest is not None and closest > ISOLATION
+    mine = [k for k in kills if k["attacker"] == you]
+    slow = [
+        k["tick"]
+        for k in mine
+        if any(
+            d["attacker"] == k["victim"]
+            and d["victim"] in mates | {you}
+            and 2 * rate < k["tick"] - d["tick"] <= 5 * rate
+            for d in kills
+        )
+    ]
+    # Not those after the round's end, where its replay stops.
+    blinds = [b for b in found["blinds"] if b["flasher"] == you and b["tick"] <= found["ticks"][-1]]
+    flashes = [g for g in found["grenades"] if g["thrower"] == you and g["type"] == "flash"]
+    enemies = {b["tick"] for b in blinds if side.get(b["victim"]) != side[you]}
+    empty = [
+        g["detonate_tick"]
+        for g in flashes
+        if g["detonate_tick"]
+        and g["detonate_tick"] <= found["ticks"][-1]  # not after the replay's end
+        and all(abs(t - g["detonate_tick"]) > 8 for t in enemies)
+    ]
+    dealt = tables["damage"].filter(tables["damage"]["round"] == found["round"]).to_dicts()
+    hits = [
+        d["tick"]
+        for d in dealt
+        if d["weapon"] == "hegrenade" and d["is_team_damage"] and str(d["attacker"]) == you
+    ]
+    assists = sum(k["assister"] == you for k in kills)
+    helped = mine or assists
+    first = kills[0] if kills else {"attacker": None, "victim": None}
+    at = [death["tick"]] if death else []
+    return {
+        "won": won,
+        "side": side[you],
+        "kills": len(mine),
+        "assists": assists,
+        "damage": sum(
+            d["damage"] for d in dealt if str(d["attacker"]) == you and not d["is_team_damage"]
+        ),
+        "traded": traded,
+        "kast": bool(helped) or death is None or traded,
+        "opening": (first["attacker"] == you) - (first["victim"] == you),
+        "death": death,
+        "zone": row and row["victim_place"],
+        # Neither traded nor to be counted: the last alive, or a death without a killer.
+        "untraded": nobody,
+        "nearest": closest,
+        "proofs": {
+            "trade.untraded_deaths": at if nobody else [],
+            "pos.recurring_death_spot": at if nobody else [],
+            "trade.isolated_deaths": at if far else [],
+            "duel.opening_deaths": at if death and death is kills[0] else [],
+            "clutch.clutches_lost": at if alone and not won else [],
+            "combat.rounds_without_impact": at if death and not helped and not traded else [],
+            "trade.slow_trades": slow,
+            "util.team_flashes": [b["tick"] for b in blinds if b["victim"] in mates],
+            "util.self_flashes": [b["tick"] for b in blinds if b["victim"] == you],
+            "util.empty_flashes": empty,
+            "util.he_team_hits": hits,
+            "util.unused_grenades": at
+            if row and GRENADES & set(row["victim_inventory"] or [])
+            else [],
+        },
+    }
+
+
+def nearest(found: dict[str, Any], death: dict[str, Any], mates: list[str]) -> float:
+    """How far the closest of these teammates is from a death."""
+    ticks = found["ticks"]
+    i = min(range(len(ticks)), key=lambda i: abs(ticks[i] - death["tick"]))
+    at = tuple(death[f"victim_{axis}"] for axis in "xyz")
+    return min(
+        math.dist(at, (p["x"][i], p["y"][i], p["z"][i]))
+        for p in found["players"]
+        if p["steamid"] in mates and p["x"][i] is not None
+    )
+
+
+FACTS: dict[Shown, dict[str, Any]] = {
+    (p["steamid"], key): facts((p["steamid"], key))
+    for key, r in REPLAYS.items()
+    for p in r["players"]
+}
+SAMPLE_MATCH = mock_id(1, 1)
+SAMPLE_PLAN: list[Shown] = SAMPLE.get("rounds", []) if REPLAYS else []
+if SAMPLE_PLAN:  # its score is that of its rounds
+    wins = sum(FACTS[shown]["won"] for shown in SAMPLE_PLAN)
+    next(m for m in MATCHES if m["id"] == SAMPLE_MATCH).update(
+        score_a=wins,
+        score_b=len(SAMPLE_PLAN) - wins,
+        rounds_played=len(SAMPLE_PLAN),
+        my_result="win" if 2 * wins > len(SAMPLE_PLAN) else "loss",
+    )
+
+
+def won_rounds(match: dict[str, Any]) -> list[bool]:
+    """Whether the player's team won each round of a match: always the same ones."""
+    if match["id"] == SAMPLE_MATCH and SAMPLE_PLAN:
+        return [FACTS[shown]["won"] for shown in SAMPLE_PLAN]
+    rand = random.Random(f"{match['id']}:won")
+    mine, theirs = match["score_a"], match["score_b"]
+    if match["my_team"] == "B":
+        mine, theirs = theirs, mine
+    # Never over before its last round, which the winner takes.
+    rest = [True] * (mine - (mine > theirs)) + [False] * (theirs - (mine <= theirs))
+    rand.shuffle(rest)
+    return [*rest, mine > theirs]
+
+
+PLANS: dict[str, list[Shown]] = {}
+AGES: dict[str, float] = {}
+"""How old each match is, 0 (the latest session) to 1: the player gets better, slowly."""
+
+
+def plan(match: dict[str, Any]) -> list[Shown]:
+    """The round of the fixture shown for each round of a match, and who "you" are in it: on the
+    side they play (CT for the first twelve), won when their team won it, and as many deaths nobody
+    trades as their line has, among as many deaths as a player has."""
+    if match["id"] == SAMPLE_MATCH and SAMPLE_PLAN:
+        return SAMPLE_PLAN
+    if match["id"] not in PLANS:
+        rand = random.Random(f"{match['id']}:plan")
+        won = won_rounds(match)
+        wanted = min(match["my_line"]["untraded_deaths"], len(won))
+        deaths = set(rand.sample(range(len(won)), wanted))
+        age = AGES.get(match["id"], 1.0)
+        # A match without one is a good match: they die less, and are traded.
+        falls = round(len(won) * (rand.uniform(0.6, 0.7) + 0.08 * age if wanted else 0.4))
+        others = [i for i in range(len(won)) if i not in deaths]
+        falling = deaths | set(rand.sample(others, max(0, min(len(others), falls - wanted))))
+        chosen = []
+        on = set(pool_of(match))
+        played = {s: f for s, f in FACTS.items() if s[1] in on}
+        for i, victory in enumerate(won):
+            side = "CT" if i < 12 else "T"
+            pool = [s for s, f in played.items() if (f["side"], f["won"]) == (side, victory)]
+            told = [s for s in pool if FACTS[s]["untraded"] == (i in deaths)]
+            told = [s for s in told if (FACTS[s]["death"] is not None) == (i in falling)] or told
+            # Often the quietest of a few, or every match would be a triumph.
+            few = 1 if wanted and rand.random() < 0.45 - 0.25 * age else 2
+            quiet = lambda s: (FACTS[s]["kast"] + FACTS[s]["kills"], FACTS[s]["damage"])  # noqa: E731
+            chosen.append(min((rand.choice(told or pool) for _ in range(few)), key=quiet))
+        PLANS[match["id"]] = chosen
+    return PLANS[match["id"]]
+
+
+BREAK = 448  # the ticks between two rounds, as in the fixture
+STARTS: dict[str, list[int]] = {}
+
+
+def shift(match: dict[str, Any], n: int) -> int:
+    """What the ticks of the fixture's round are moved by, as round n of a match: they grow with the
+    rounds, as in a demo."""
+    if match["id"] not in STARTS:
+        starts, tick = [], 3000
+        for _, number in plan(match):
+            found = REPLAYS[number]
+            starts.append(tick - found["start_tick"])
+            tick += found["end_tick"] - found["start_tick"] + BREAK
+        STARTS[match["id"]] = starts
+    return STARTS[match["id"]][n - 1]
+
+
+def later(found: Any, by: int) -> Any:
+    """A replay, or a part of one, with all its ticks moved."""
+    if isinstance(found, list):
+        return [later(one, by) for one in found]
+    if not isinstance(found, dict):
+        return found
+    out = {}
+    for key, value in found.items():
+        if key == "ticks":
+            out[key] = [tick + by for tick in value]
+        elif (key == "tick" or key.endswith("_tick")) and value is not None:
+            out[key] = value + by
+        else:
+            out[key] = later(value, by)
+    return out
+
+
+def shown_in(match: dict[str, Any], n: int) -> Shown | None:
+    return plan(match)[n - 1] if REPLAYS else None
+
+
+def fixture_end(match: dict[str, Any], n: int) -> dict[str, Any] | None:
+    """How round n of a match ended, and where its bomb was planted (`None`: it was not)."""
+    if (shown := shown_in(match, n)) is None:
         return None
-    found = json.loads(json.dumps(base))
-    rename = lambda sid: REPLAY_NAMES.get(sid, (sid, ""))[0] if sid is not None else None  # noqa: E731
+    return {"reason": REPLAYS[shown[1]]["reason"], "site": planted_on(shown[1])}
+
+
+def planted_on(key: int) -> str | None:
+    """Where the bomb of a round was planted (`None`: it was not)."""
+    events = REPLAYS[key]["bomb"]["events"]
+    return next((e["site"] for e in events if e["type"] == "planted"), None)
+
+
+def replay_names(shown: Shown) -> dict[str, tuple[str, str]]:
+    """Who the fixture's players are in a round: "you" first, their team next, then the others."""
+    you, number = shown
+    players = REPLAYS[number]["players"]
+    side = next(p["side"] for p in players if p["steamid"] == you)
+    ids = [p["steamid"] for p in players]
+    ids += [str(k) for k in range(1, 11) if str(k) not in ids]  # a bot, whom the kills still name
+    mates = [p["steamid"] for p in players if p["side"] == side and p["steamid"] != you]
+    mates += [i for i in ids if i not in {p["steamid"] for p in players}][: 4 - len(mates)]
+    order = [you, *mates, *(i for i in ids if i != you and i not in mates)]
+    return {
+        sid: (ME if k == 0 else str(76561190000000100 + k), NAMES[k]) for k, sid in enumerate(order)
+    }
+
+
+def stand_in(found: dict[str, Any], bot: str) -> None:
+    """Gives the fixture's bot a place in a round where it is killed: a real demo names nobody
+    there. It stands where a teammate starts, until its death."""
+    kill = next((k for k in found["kills"] if k["victim"] is None), None)
+    if kill is None:
+        return
+    killer = next(p for p in found["players"] if p["steamid"] == kill["attacker"])
+    mate = next(p for p in found["players"] if p["side"] != killer["side"])
+    up = [tick < kill["tick"] for tick in found["ticks"]]
+    still = {key: next(v for v in mate[key] if v is not None) for key in ("x", "y", "z", "yaw")}
+    found["players"].append(
+        mate
+        | {"steamid": bot}
+        | {key: [value] * len(up) for key, value in still.items()}
+        | {key: [0] * len(up) for key in ("armor", "flash", "scoped", "defusing")}
+        | {"alive": [int(on) for on in up], "hp": [100 if on else 0 for on in up]}
+    )
+    kill["victim"] = bot
+    kill.update({f"victim_{axis}": still[axis] for axis in ("x", "y", "z")})
+
+
+def replay(match: dict[str, Any], n: int, shown: Shown | None = None) -> dict[str, Any] | None:
+    """The replay of round n of a match, or `shown` in its place; none on a map without rounds."""
+    if match["map"] not in POOLS:
+        return None
+    by = 0 if shown else shift(match, n)
+    shown = shown or shown_in(match, n)
+    if shown is None:
+        return None
+    found = later(json.loads(json.dumps(REPLAYS[shown[1]])), by)
+    names = replay_names(shown)
+    rename = lambda sid: names.get(sid, (sid, ""))[0] if sid is not None else None  # noqa: E731
+    present = {p["steamid"] for p in found["players"]}
+    if bot := next((sid for sid in names if sid not in present), None):
+        stand_in(found, bot)
+    # "You" are on the match's own team, whichever team the fixture's player is on.
+    own = FACTS[shown]["side"]
+    mine, theirs = ("A", "B") if match["my_team"] == "A" else ("B", "A")
     for player in found["players"]:
-        player["steamid"], player["name"] = REPLAY_NAMES[player["steamid"]]
+        player["steamid"], player["name"] = names[player["steamid"]]
+        player["team"] = mine if player["side"] == own else theirs
     for kill in found["kills"]:
         for key in ("attacker", "victim", "assister"):
             kill[key] = rename(kill[key])
@@ -439,22 +892,6 @@ def replay(match: dict[str, Any], n: int) -> dict[str, Any] | None:
     found.update({"match_id": match["id"], "round": n})
     if n % 9 == 0:  # a round the model does not cover: the viewer draws no curve
         found["winprob"] = None
-    if match["map"] == "de_anubis":
-        found.update({"map": "de_anubis", "radar": None})
-    if match["map"] == "de_nuke":
-        found["map"] = "de_nuke"
-        found["radar"] = NUKE
-        move = lambda z: None if z is None else z + NUKE_Z  # noqa: E731
-        for player in found["players"]:
-            player["z"] = [move(z) for z in player["z"]]
-        for kill in found["kills"]:
-            kill["attacker_z"], kill["victim_z"] = move(kill["attacker_z"]), move(kill["victim_z"])
-        for grenade in found["grenades"]:
-            grenade["path"]["z"] = [move(z) for z in grenade["path"]["z"]]
-            if grenade["detonate"]:
-                grenade["detonate"][2] = move(grenade["detonate"][2])
-        if found["bomb"]["planted_at"]:
-            found["bomb"]["planted_at"][2] = move(found["bomb"]["planted_at"][2])
     return found
 
 
@@ -473,28 +910,53 @@ def replay_gz(match: dict[str, Any], n: int) -> bytes | None:
     return REPLAY_CACHE[(match["id"], n)]
 
 
-def evidence_tick(n: int, i: int) -> int:
-    """A kill tick of the replay of round n, so that a round to review opens on its event."""
-    base = fixture_round(n)
-    if base is None or not base["kills"]:
-        return 40_000 + 9_000 * i
-    return base["kills"][i % len(base["kills"])]["tick"]
+def evidence(
+    matches: list[dict[str, Any]], rule: str, spot: tuple[str, str] | None = None
+) -> list[dict[str, Any]]:
+    """The moments of these matches that prove a finding. Those on a map without rounds
+    have no replay to open, as an old match in the API. `spot`: the side and the zone of a
+    recurring one."""
+    found = []
+    for match in matches if REPLAYS else []:
+        for n, shown in enumerate(plan(match), 1):
+            told, names = FACTS[shown], replay_names(shown)
+            if spot and spot != (told["side"], told["zone"]):
+                continue
+            killer = told["death"] and told["death"]["attacker"]
+            by = shift(match, n)
+            found += [
+                {
+                    "match_id": match["id"],
+                    "round": n,
+                    "tick": tick + by,
+                    "goto_tick": tick + by - 320,
+                    "map": match["map"],
+                    "side": told["side"],
+                    "killer": names[killer][0] if killer else None,
+                    **(
+                        {"nearest_teammate_distance": round(told["nearest"], 1)}
+                        if rule in ("trade.untraded_deaths", "trade.isolated_deaths")
+                        else {}
+                    ),
+                    **({"zone": spot[1]} if spot else {}),
+                }
+                for tick in told["proofs"][rule]
+            ]
+    return found
 
 
-def evidence(match: dict[str, Any], count: int, zone: str | None = None) -> list[dict[str, Any]]:
-    return [
-        {
-            "match_id": match["id"],
-            "round": 3 + 2 * i,
-            "tick": evidence_tick(3 + 2 * i, i),
-            "goto_tick": evidence_tick(3 + 2 * i, i) - 320,
-            "map": match["map"],
-            "side": "T" if i % 2 else "CT",
-            "killer": str(76561190000000106),
-            **({"zone": zone} if zone else {}),
-        }
-        for i in range(count)
-    ]
+def recurring(matches: list[dict[str, Any]]) -> tuple[str, str, str]:
+    """The map, the side and the bomb site where the most deaths nobody traded are, in these
+    matches: a zone every map has."""
+    counted: dict[tuple[str, str, str], int] = {}
+    for match in matches if REPLAYS else []:
+        for told in (FACTS[shown] for shown in plan(match)):
+            if told["untraded"] and told["zone"] in ("BombsiteA", "BombsiteB"):
+                key = (match["map"], told["side"], told["zone"])
+                counted[key] = counted.get(key, 0) + 1
+    return max(
+        counted, key=lambda key: counted[key], default=(matches[0]["map"], "CT", "BombsiteB")
+    )
 
 
 # Two evidence matches the API cannot serve, to see the report fall back to a plain list of rounds:
@@ -503,100 +965,181 @@ MISSING_MATCH = mock_id(1, 404)
 BROKEN_MATCH = mock_id(1, 500)
 
 
-def unavailable(
-    session_n: int, priority: int, events: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
+def unavailable(session_n: int, priority: int, finding: dict[str, Any]) -> dict[str, Any]:
+    """The same finding, resting on one match alone, which the API cannot serve."""
     target = {2: MISSING_MATCH, 3: BROKEN_MATCH}.get(priority) if session_n == 1 else None
-    return [{**event, "match_id": target} for event in events] if target else events
-
-
-def moments(rule: str, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Team flashes can blind two teammates in one round: a second moment in the first round, as
-    the real rule produces (several events per round)."""
-    if rule != "util.team_flashes" or not events:
-        return events
-    second = {
-        **events[0],
-        "tick": events[0]["tick"] + 640,
-        "goto_tick": events[0]["goto_tick"] + 640,
+    if target is None:
+        return finding
+    first = finding["evidence"][0]["match_id"]
+    events = [e for e in finding["evidence"] if e["match_id"] == first]
+    ends = won_rounds(next(m for m in MATCHES if m["id"] == first))
+    rounds = {e["round"] for e in events}
+    lost = sum(not ends[n - 1] for n in rounds)
+    counts = {"events": len(events), "rounds_touched": len(rounds), "rounds_lost": lost}
+    return finding | {
+        "args": finding["args"] | counts,
+        "evidence": [e | {"match_id": target} for e in events],
+        "cost": lost + 0.25 * (len(rounds) - lost),
     }
-    return [events[0], second, *events[1:]]
 
 
-def advice(session_n: int, match: dict[str, Any]) -> list[dict[str, Any]]:
-    return findings(session_n, match, 1, [
-        ("trade.untraded_deaths", "trade.untraded_deaths", "count", "per_round", 0.41, 0.29, 9, 7,
-         ["adjust.trade_distance", "adjust.play_with_entry", "drill.trade_timing"], {}),
-        ("pos.recurring_death_spot", "pos.recurring_death_spot", "table", "pattern", None, None, 4, 4,
-         ["adjust.change_position", "adjust.change_timing", "drill.prefire"],
-         {"map": match["map"], "side": "T", "zone": "BombsiteB", "history_events": 11}),
-        ("util.team_flashes", "util.teammates_flashed", "count", "per_round", 0.18, 0.09, 6, 4,
-         ["adjust.call_your_flashes", "drill.pop_flashes"], {}),
-    ])  # fmt: skip
+# The findings, in the order they are listed: the rule, its metric, that metric's unit and basis,
+# its actions. The three priorities first, then the rest of what fired.
+PRIORITIES = [
+    ("trade.untraded_deaths", "trade.untraded_deaths", "count", "per_round",
+     ["adjust.trade_distance", "adjust.play_with_entry", "drill.trade_timing"]),
+    ("pos.recurring_death_spot", "pos.recurring_death_spot", "table", "pattern",
+     ["adjust.change_position", "adjust.change_timing", "drill.prefire"]),
+    ("util.team_flashes", "util.teammates_flashed", "count", "per_round",
+     ["adjust.call_your_flashes", "drill.pop_flashes"]),
+]  # fmt: skip
+OTHERS = [
+    ("trade.isolated_deaths", "duel.isolated_death_pct", "pct", "value",
+     ["adjust.trade_distance", "adjust.info_before_peek"]),
+    ("duel.opening_deaths", "duel.opening_success_pct", "pct", "value",
+     ["drill.prefire", "adjust.info_before_peek", "adjust.use_utility_to_peek"]),
+    ("clutch.clutches_lost", "clutch.win_pct", "pct", "value",
+     ["adjust.clutch_time", "drill.retake_servers"]),
+    ("combat.rounds_without_impact", "base.kast", "pct", "value",
+     ["adjust.trade_distance", "adjust.use_utility_before_death"]),
+    ("trade.slow_trades", "trade.slow_trade_pct", "pct", "value",
+     ["drill.trade_timing", "adjust.follow_entry"]),
+    ("util.self_flashes", "util.self_flashed", "count", "per_round",
+     ["adjust.flash_from_cover", "drill.pop_flashes"]),
+    ("util.empty_flashes", "util.empty_flash_pct", "pct", "value",
+     ["adjust.flash_with_purpose", "drill.lineups"]),
+    ("util.he_team_hits", "util.he_team_hits", "count", "per_round",
+     ["adjust.check_team_before_he"]),
+    ("util.unused_grenades", "util.unused_grenade_round_pct", "pct", "value",
+     ["adjust.use_utility_before_death", "drill.lineups"]),
+]  # fmt: skip
+MIN_EVENTS = 2
 
 
-def other_findings(session_n: int, match: dict[str, Any]) -> list[dict[str, Any]]:
-    """The rest of what fired, past the three priorities."""
-    return findings(session_n, match, 4, [
-        ("trade.isolated_deaths", "duel.isolated_death_pct", "pct", "value", 46.0, 37.0, 5, 4,
-         ["adjust.trade_distance", "adjust.info_before_peek"], {}),
-        ("duel.opening_deaths", "duel.opening_success_pct", "pct", "value", 38.0, 49.0, 4, 3,
-         ["drill.prefire", "adjust.info_before_peek", "adjust.use_utility_to_peek"], {}),
-        ("clutch.clutches_lost", "clutch.win_pct", "pct", "value", 12.0, 24.0, 3, 3,
-         ["adjust.clutch_time", "drill.retake_servers"], {}),
-        ("combat.rounds_without_impact", "base.kast", "pct", "value", 66.0, 72.0, 8, 6,
-         ["adjust.trade_distance", "adjust.use_utility_before_death"], {}),
-        ("trade.slow_trades", "trade.slow_trade_pct", "pct", "value", 45.0, 28.0, 5, 3,
-         ["drill.trade_timing", "adjust.follow_entry"], {}),
-        ("util.self_flashes", "util.self_flashed", "count", "per_round", 0.14, 0.05, 5, 3,
-         ["adjust.flash_from_cover", "drill.pop_flashes"], {}),
-        ("util.empty_flashes", "util.empty_flash_pct", "pct", "value", 70.0, 56.0, 7, 4,
-         ["adjust.flash_with_purpose", "drill.lineups"], {}),
-        ("util.he_team_hits", "util.he_team_hits", "count", "per_round", 0.08, 0.01, 3, 2,
-         ["adjust.check_team_before_he"], {}),
-        ("util.unused_grenades", "util.unused_grenade_round_pct", "pct", "value", 30.0, 16.0, 6, 4,
-         ["adjust.use_utility_before_death", "drill.lineups"], {}),
-    ])  # fmt: skip
+def fired(matches: list[dict[str, Any]], rule: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The moments that prove a finding, and what it says of them besides."""
+    if rule != "pos.recurring_death_spot":
+        return evidence(matches, rule), {}
+    map_, side, zone = recurring(matches)
+    on = [m for m in matches if m["map"] == map_]
+    return evidence(on, rule, (side, zone)), {
+        "map": map_,
+        "side": side,
+        "zone": zone,
+        "history_events": 11,
+    }
 
 
-def findings(
-    session_n: int, match: dict[str, Any], first: int, base: list[tuple[Any, ...]]
-) -> list[dict[str, Any]]:
-    found = []
-    for priority, (
-        rule,
-        metric,
-        unit,
-        basis,
-        session,
-        reference,
-        events,
-        lost,
-        actions,
-        details,
-    ) in enumerate(base, first):
-        indicator = "trade.untraded_deaths" if rule.startswith("pos.") else metric
+# The shares whose bad cases are the moments of their finding.
+SHARES = {
+    "duel.isolated_death_pct",
+    "trade.slow_trade_pct",
+    "util.empty_flash_pct",
+    "util.unused_grenade_round_pct",
+}
+
+
+def quoted(
+    matches: list[dict[str, Any]], rounds: int, cases: dict[str, int | None]
+) -> dict[str, tuple[float, float]]:
+    """The figure each finding quotes and its reference, by metric: the table of the metrics says
+    the same. Counted where the replays can be."""
+    counts = {rule: len(evidence(matches, rule)) for rule, *_ in PRIORITIES + OTHERS}
+    found = {
+        metric: (counts[rule] / rounds, counts[rule] / rounds * 0.35)
+        for rule, metric, _, basis, _ in PRIORITIES + OTHERS
+        if basis == "per_round" and metric != "trade.untraded_deaths"
+    }
+    for rule, metric, unit, *_ in OTHERS:
+        if unit == "pct" and metric in SHARES:
+            share = 100 * counts[rule] / max(1, counts[rule], cases.get(metric) or 0)
+            found[metric] = (share, share * 0.45)
+    return found | {"clutch.win_pct": (0.0, 24.0)}
+
+
+def chance_of(rule: str, value: dict[str, Any], events: int, rounds: int) -> float | None:
+    """How likely that many events are at the reference's rate, as `untraded.advice.engine` counts
+    it: a total is a Poisson count, a percentage a binomial one among the metric's cases."""
+    from untraded.advice.engine import _binomial_tail, _poisson_tail
+
+    reference = value["reference"]
+    if value["unit"] != "pct":
+        return round(_poisson_tail(events, reference * rounds), 4)
+    bad = reference / 100 if value["better"] == "lower" else 1 - reference / 100
+    return round(_binomial_tail(events, max(value["cases"], events), bad), 4) if bad > 0 else None
+
+
+def findings(session: dict[str, Any], base: list[tuple[Any, ...]]) -> list[dict[str, Any]]:
+    """Those of a session that its rounds prove, the most expensive first, with the figures of its
+    table of metrics."""
+    if not REPLAYS:
+        return []
+    from untraded.advice import RULES
+
+    values = {v["metric_id"]: v for v in session["_values"]}
+    better = {m["id"]: m["better"] for m in METRICS}
+    rounds_played = session["rounds"]
+    ends = {m["id"]: won_rounds(m) for m in session["_matches"]}
+    found: list[dict[str, Any]] = []
+    for rule, metric, unit, basis, actions in base:
+        events, details = fired(session["_matches"], rule)
+        value = values.get(metric)
+        now, then = (value["session"], value["reference"]) if value else (None, None)
+        if then is not None and (now >= then if better[metric] == "higher" else now <= then):
+            continue  # no worse than usual: not a finding
+        events = events[: FEW_CASES.get(metric)]
+        if len(events) < MIN_EVENTS:
+            continue
+        rounds = {(e["match_id"], e["round"]) for e in events}
+        lost = sum(not ends[match][n - 1] for match, n in rounds)
+        chance = chance_of(rule, value, len(events), rounds_played) if value else None
+        if chance is not None and chance >= RULES[rule].param("advice.max_chance"):
+            continue  # no more than chance gives: not a finding either
+        strong = chance is not None and chance < RULES[rule].param("advice.strong_chance")
         found.append(
             {
-                "id": mock_id(3, session_n * 10 + priority),
                 "rule_id": rule,
                 "rule_version": "1.0.0",
-                "priority": priority,
                 "message_key": f"advice.{rule}",
                 "args": {
-                    "metric": metric, "unit": unit, "basis": basis, "session": session,
-                    "reference": reference, "events": events, "rounds_touched": events,
-                    "rounds_lost": lost, "actions": actions, "indicator": indicator,
-                    "strong": priority == 1, "chance": 0.01 if priority == 1 else 0.12, **details,
+                    "metric": metric, "unit": unit, "basis": basis, "session": now,
+                    "reference": then, "events": len(events), "rounds_touched": len(rounds),
+                    "rounds_lost": lost, "actions": actions,
+                    "indicator": "trade.untraded_deaths" if rule.startswith("pos.") else metric,
+                    "strong": strong, "chance": chance,
+                    **details,
                 },
-                "evidence": unavailable(
-                    session_n, priority, moments(rule, evidence(match, events, details.get("zone")))
-                ),
-                "cost": lost + 0.25 * (events - lost),
-                "my_vote": VOTES.get(mock_id(3, session_n * 10 + priority)),
+                "evidence": events,
+                "cost": lost + 0.25 * (len(rounds) - lost),
             }
         )  # fmt: skip
-    return found
+    return sorted(found, key=lambda f: -f["cost"])
+
+
+def numbered(session_n: int, found: list[dict[str, Any]], first: int) -> list[dict[str, Any]]:
+    listed = []
+    for priority, told in enumerate(found, first):
+        finding = unavailable(session_n, priority, told)
+        id_ = mock_id(3, session_n * 100 + priority)
+        listed.append({"id": id_, "priority": priority, "my_vote": VOTES.get(id_)} | finding)
+    return listed
+
+
+def session_findings(
+    n: int, session: dict[str, Any]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The three priorities of a session, and the rest of what fired. The priorities are the most
+    expensive findings, as in the real ones: what costs more than them is left out here."""
+    if session["_kind"] == "none" or n in QUIET:
+        return [], []
+    top, rest = findings(session, PRIORITIES), findings(session, OTHERS)
+    if top:
+        rest = [f for f in rest if f["cost"] <= top[0]["cost"]]
+    while len(top) < 3 and rest:
+        top.append(rest.pop(0))
+    top.sort(key=lambda f: -f["cost"])
+    rest = [f for f in rest if f["cost"] <= top[-1]["cost"]] if top else []
+    return numbered(n, top, 1), numbered(n, rest, len(top) + 1)
 
 
 VOTES: dict[str, int] = {}
@@ -634,13 +1177,15 @@ SESSION_MODES: dict[int, tuple[list[str], list[str]]] = {
 }
 
 # The key figures follow a slow improvement (the newest session first), so the progress page
-# draws something readable: (newest value, oldest value, noise, newest reference, oldest one).
+# draws something readable: (newest value, oldest value, noise, newest reference, oldest one). What a
+# match's line says is then counted from its rounds (`agree`), which get better too (`plan`).
 HEADLINE_TREND = {
-    "rating.untraded": (1.07, 0.93, 0.07, 1.02, 0.97),
-    "rating.untraded_level": (1.04, 0.97, 0.03, 1.01, 0.99),
-    "base.adr": (83.0, 72.0, 5.0, 81.0, 76.0),
-    "base.kast": (74.0, 66.0, 3.0, 72.0, 69.0),
-    "trade.untraded_deaths": (0.30, 0.46, 0.04, 0.35, 0.41),
+    "rating.untraded": (1.0, 1.0, 0.0, 1.02, 0.97),
+    "rating.untraded_level": (1.0, 1.0, 0.0, 1.01, 0.99),
+    "base.adr": (80.0, 80.0, 0.0, 80.0, 76.0),
+    "base.kast": (71.0, 71.0, 0.0, 72.0, 69.0),
+    "trade.untraded_deaths": (0.22, 0.32, 0.015, 0.13, 0.17),
+    "duel.dry_peek_pct": (48.0, 61.0, 4.0, 42.0, 45.0),
 }
 
 
@@ -666,23 +1211,117 @@ def headline(value: dict[str, Any], n: int, enough: bool) -> dict[str, Any]:
 QUIET = {2}
 
 
-# A session whose first priority rests on every one of its matches: three rounds in each.
-SPREAD = {4}
-
-
 def session_advice(n: int, session: dict[str, Any]) -> list[dict[str, Any]]:
-    if session["_kind"] == "none" or n in QUIET:
-        return []
-    found = advice(n, session["_matches"][0])
-    if n in SPREAD:
-        found[0]["evidence"] = [e for match in session["_matches"] for e in evidence(match, 3)]
-    return found
+    return session_findings(n, session)[0]
 
 
 def session_others(n: int, session: dict[str, Any]) -> list[dict[str, Any]]:
-    if session["_kind"] == "none" or n in QUIET:
-        return []
-    return other_findings(n, session["_matches"][0])
+    return session_findings(n, session)[1]
+
+
+# What a match's line says, by metric: its total (per round in a session), or an average.
+LINE_TOTALS = {
+    "base.kills": "kills", "base.deaths": "deaths", "trade.untraded_deaths": "untraded_deaths",
+    "base.kpr": "kills", "base.dpr": "deaths",
+}  # fmt: skip
+LINE_AVERAGES = {
+    "base.adr": "adr", "base.kast": "kast", "rating.untraded": "untraded",
+    "rating.untraded_level": "level", "rating.hltv1": "hltv1",
+}  # fmt: skip
+
+
+def settle(match: dict[str, Any]) -> None:
+    """A match's line is what its replays show. A figure missing on purpose stays so."""
+    if not REPLAYS:
+        return
+    told = [FACTS[shown] for shown in plan(match)]
+    match["my_line"] |= {
+        "kills": sum(f["kills"] for f in told),
+        "deaths": sum(f["death"] is not None for f in told),
+        "untraded_deaths": sum(f["untraded"] for f in told),
+    } | {k: None if match["my_line"][k] is None else v for k, v in line_of(told).items()}
+
+
+def line_of(told: list[dict[str, Any]]) -> dict[str, float]:
+    """The averages of a line over these rounds."""
+    of = len(told)
+    kills, deaths = sum(f["kills"] for f in told), sum(f["death"] is not None for f in told)
+    adr = sum(f["damage"] for f in told) / of
+    return averages(kills, deaths, adr, 100 * sum(f["kast"] for f in told) / of, of)
+
+
+def counted(told: list[dict[str, Any]]) -> dict[str, float]:
+    """What these rounds say of the metrics that can be counted on them: a total is for one round."""
+    of = len(told)
+    if not of:
+        return {}
+    each = lambda one: sum(map(one, told)) / of  # noqa: E731
+    kills, deaths = each(lambda f: f["kills"]), each(lambda f: f["death"] is not None)
+    assists, traded = each(lambda f: f["assists"]), each(lambda f: f["traded"])
+    first, fell = each(lambda f: f["opening"] > 0), each(lambda f: f["opening"] < 0)
+    many = {f"base.multikills_{n}": each(lambda f, n=n: f["kills"] == n) for n in range(1, 6)}
+    return many | {
+        "base.kills": kills, "base.kpr": kills, "base.deaths": deaths, "base.dpr": deaths,
+        "base.assists": assists, "base.apr": assists, "base.kd_diff": kills - deaths,
+        "base.adr": each(lambda f: f["damage"]), "base.kast": 100 * each(lambda f: f["kast"]),
+        "base.survival_pct": 100 * (1 - deaths),
+        "base.rounds_with_kill_pct": 100 * each(lambda f: f["kills"] > 0),
+        "trade.traded_deaths": traded,
+        "trade.untraded_deaths": each(lambda f: f["untraded"]),
+        "trade.traded_death_pct": 100 * traded / deaths if deaths else 0.0,
+        "duel.opening_kills": first, "duel.opening_deaths": fell,
+        "duel.opening_attempts": first + fell, "duel.opening_attempt_pct": 100 * (first + fell),
+        "duel.opening_success_pct": 100 * first / (first + fell) if first + fell else 0.0,
+    }  # fmt: skip
+
+
+def share_deaths(group: list[dict[str, Any]], total: int) -> None:
+    """Spreads a session's deaths without a trade over its matches."""
+    for i, match in enumerate(group):
+        match["my_line"]["untraded_deaths"] = total // len(group) + (i < total % len(group))
+
+
+def agree(value: dict[str, Any], group: list[dict[str, Any]], rounds: int) -> dict[str, Any]:
+    """A session's figure and the lines of its matches say the same: a total is counted from them,
+    an average is theirs, weighted by their rounds. What the lines do not say is counted on the
+    rounds when it can be; the rest is drawn, a total being then a whole number of times."""
+    metric = value["metric_id"]
+    told = [FACTS[shown] for m in group for shown in plan(m)] if REPLAYS else []
+    if metric in LINE_TOTALS:
+        session = sum(m["my_line"][LINE_TOTALS[metric]] for m in group) / rounds
+    elif metric in LINE_AVERAGES:
+        key = LINE_AVERAGES[metric]
+        having = [m for m in group if m["my_line"][key] is not None]
+        if not having:
+            return value
+        weight = sum(m["rounds_played"] for m in having)
+        session = sum(m["my_line"][key] * m["rounds_played"] for m in having) / weight
+    elif metric in (known := counted(told)):
+        session = known[metric]
+    elif value["unit"] == "count":
+        session = round(value["session"] * rounds) / rounds
+    else:
+        return value
+    return moved_to(value, session)
+
+
+def moved_to(value: dict[str, Any], session: float) -> dict[str, Any]:
+    """The same comparison with another session's figure."""
+    reference = value.get("reference")
+    delta = None if reference is None else round(session - reference, 4)
+    return value | {"session": round(session, 4), "delta": delta}
+
+
+def quote(value: dict[str, Any], figures: dict[str, tuple[float, float]]) -> dict[str, Any]:
+    """The table of the metrics says what the findings quote."""
+    if value["metric_id"] not in figures or value["reference"] is None:
+        return value
+    session, reference = figures[value["metric_id"]]
+    landmarks = {
+        "reference_p10": round(reference * 0.7, 4),
+        "reference_p90": round(reference * 1.25, 4),
+    }
+    return moved_to(value | {"reference": round(reference, 4)} | landmarks, session)
 
 
 def played(match: dict[str, Any]) -> dict[str, Any]:
@@ -701,6 +1340,15 @@ def played(match: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def play_together(matches: list[dict[str, Any]], n: int) -> None:
+    """Puts the matches of session `n` one after the other (the newest first), under an hour apart:
+    the first sessions on the last days, then one every five days, over 3 months."""
+    days = (0, 1, 3)[n] if n < 3 else 5 * n - 7
+    for i, match in enumerate(matches):
+        start = NOW - dt.timedelta(days=days, hours=10, minutes=50 * i)
+        match |= {"played_at": iso(start), "ended_at": iso(start + dt.timedelta(minutes=38))}
+
+
 def build_sessions() -> list[dict[str, Any]]:
     ready = [m for m in MATCHES if m["status"] == "ready"]
     found = []
@@ -711,12 +1359,23 @@ def build_sessions() -> list[dict[str, Any]]:
         start += size
         if not group:
             break
+        # With the matches that failed between them.
+        play_together(MATCHES[MATCHES.index(group[0]) : MATCHES.index(group[-1]) + 1], n)
         modes, reference_modes = SESSION_MODES.get(n, (["premier"], ["premier"]))
         for i, match in enumerate(group):
             match["mode"] = modes[i % len(modes)]
+            AGES[match["id"]] = n / (len(KINDS) - 1)
         enough = KINDS[n] != "none"
         rounds = sum(m["rounds_played"] for m in group)
-        values = with_cases([headline(comparison(m, enough), n, enough) for m in METRICS], rounds)
+        values = [headline(comparison(m, enough), n, enough) for m in METRICS]
+        if n > 0:  # those of the latest session are set with its matches
+            rate = next(v["session"] for v in values if v["metric_id"] == "trade.untraded_deaths")
+            share_deaths(group, round(rate * rounds))
+        for match in group:
+            settle(match)
+        values = with_cases([agree(v, group, rounds) for v in values], rounds)
+        figures = quoted(group, rounds, {v["metric_id"]: v["cases"] for v in values})
+        values = [quote(v, figures) for v in values]
         if not landmarks:
             for value in values:
                 value |= {"reference_p10": None, "reference_p90": None}
@@ -745,6 +1404,9 @@ def build_sessions() -> list[dict[str, Any]]:
 
 
 SESSIONS = build_sessions()
+for match in MATCHES:
+    if match["status"] == "ready":
+        settle(match)
 PUBLIC = {"_values", "_matches", "_kind", "_reference_matches", "_reference_modes"}
 
 
@@ -783,18 +1445,15 @@ def report(n: int) -> dict[str, Any]:
             ("trade.untraded_deaths", "Untraded deaths (5 s)", "count", "per_round", "lower"),
             ("duel.dry_peek_pct", "Peeks without the flash", "pct", "value", "lower"),
         ]:
-            values = [
-                round(rand.uniform(0.25, 0.45), 2)
-                if basis == "per_round"
-                else float(rand.randint(30, 65))
-                for _ in history
-            ]
+            # The sessions' own figures: the trend, the key figures and the metrics table agree.
+            found = [next(v for v in s["_values"] if v["metric_id"] == indicator) for s in history]
+            values = [v["session"] for v in found]
             follow.append(
                 {
                     "rule_id": "trade.untraded_deaths" if indicator.startswith("trade") else "util.wasted_utility",
                     "indicator": indicator, "name": name, "unit": unit, "basis": basis, "better": better,
                     "then": values[-2] if len(values) > 1 else None, "now": values[-1],
-                    "reference": 0.29 if basis == "per_round" else 42.0,
+                    "reference": found[-1]["reference"],
                     "history": [{"session_id": s["id"], "started_at": s["started_at"], "value": v} for s, v in zip(history, values, strict=True)],
                 }
             )  # fmt: skip
@@ -821,21 +1480,17 @@ def report(n: int) -> dict[str, Any]:
     }
 
 
-# The numbers the match page splits by side, drawn within plausible bounds (per side: ~12 rounds).
-SIDE_VALUES = {
-    "base.kills": (4, 16), "base.deaths": (5, 13), "base.adr": (45, 105), "base.kast": (55, 88),
-    "trade.untraded_deaths": (0, 5), "duel.opening_kills": (0, 3), "duel.opening_attempts": (3, 6),
-    "rating.untraded": (0.55, 1.45), "rating.untraded_level": (0.8, 1.2),
-}  # fmt: skip
-
-
 def player_rating(match_id: str, steam_id: str) -> dict[str, Any] | None:
     """`GET /matches/{id}/players/{steam_id}/rating`, as in `apps/api` (rating 2.0): the parts add
     up to the match rating, and the level sits closer to 1.00."""
     match = next((m for m in MATCHES if m["id"] == match_id), None)
     if match is None or match["status"] != "ready":
         return None
-    value = match["my_line"]["untraded"] if steam_id == ME else round(rand.uniform(0.7, 1.4), 2)
+    rand = random.Random(match_id + steam_id)  # the same rating at every request
+    # What the table of the players says, for each of them.
+    lines = {p["steam_id"]: p["line"] for p in match_detail(match)["players"]}
+    line_ = lines.get(steam_id)
+    value = line_["untraded"] if line_ else round(rand.uniform(0.7, 1.4), 2)
     if value is None:
         return {"value": None, "margin": None, "rounds": None, "parts": [], "level": None}
     parts = {
@@ -853,19 +1508,44 @@ def player_rating(match_id: str, steam_id: str) -> dict[str, Any] | None:
         "margin": round(rand.uniform(0.3, 0.5), 2),
         "rounds": match["rounds_played"],
         "parts": [{"part": k, "points": v} for k, v in parts.items()],
-        "level": round(1 + (value - 1) * rand.uniform(0.3, 0.5), 2),
+        "level": line_["level"] if line_ else round(1 + (value - 1) * 0.4, 2),
     }
 
 
 def player_metrics(match_id: str, steam_id: str) -> dict[str, Any]:
+    rand = random.Random(match_id + steam_id)  # the same figures at every request
+    match = next((m for m in MATCHES if m["id"] == match_id and m["status"] == "ready"), None)
+    players = match_detail(match)["players"] if match else []
+    line_ = next((p["line"] for p in players if p["steam_id"] == steam_id), None) or {}
+    told = [FACTS[s] for s in plan(match)] if match and steam_id == ME and REPLAYS else []
+    # What the player's line says of the match, its metrics say too.
+    known = {
+        "base.kills": "kills", "base.deaths": "deaths", "base.adr": "adr", "base.kast": "kast",
+        "trade.untraded_deaths": "untraded_deaths", "rating.untraded": "untraded",
+        "rating.untraded_level": "level",
+    }  # fmt: skip
+    of = (match and match["rounds_played"]) or 22
+    scopes = {"match": of, "ct": min(12, of), "t": max(0, of - 12)}
+    seen = {"match": told, "ct": told[:12], "t": told[12:]}
     values = []
     for m in METRICS:
-        for scope in ("match", "ct", "t"):
-            value = rand.uniform(0.1, 1.4) if m["unit"] in TOTALS else rand.uniform(5, 90)
-            if m["id"] in SIDE_VALUES:
-                low, high = SIDE_VALUES[m["id"]]
-                value = rand.randint(low, high) if isinstance(low, int) else rand.uniform(low, high)
-                value *= 2 if scope == "match" and m["unit"] in TOTALS else 1
+        usual = LIKELY.get(m["id"], 0.0) * rand.uniform(0.8, 1.2)
+        for scope, rounds in scopes.items():
+            total = m["unit"] in TOTALS
+            value = usual * rand.uniform(0.9, 1.1) * (rounds if total else 1)
+            if m["id"] in (found := counted(seen[scope])):
+                value = found[m["id"]] * (rounds if total else 1)
+            elif seen[scope] and known.get(m["id"]) in (averages_ := line_of(seen[scope])):
+                value = averages_[known[m["id"]]]
+            elif (said := line_.get(known.get(m["id"], ""))) is not None:
+                share = rounds / of if total else 1.06 if scope == "ct" else 0.94
+                value = said * (share if scope != "match" or total else 1)
+            if m["unit"] == "count":
+                value = round(value)
+            elif m["unit"] == "pct":
+                value = min(100.0, value)
+            if scope == "match" and line_.get(known.get(m["id"], "")) is not None:
+                value = line_[known[m["id"]]]
             values.append({"metric_id": m["id"], "version": m["version"], "name": m["name"], "unit": m["unit"], "better": m["better"], "scope": scope, "value": round(value, 3)})  # fmt: skip
     return {"match_id": match_id, "steam_id": steam_id, "metrics": values}
 
@@ -2350,7 +3030,7 @@ def drawn_rounds(m: dict[str, Any]) -> list[dict[str, Any]]:
     us_score = them_score = 0
     found = []
     for n in range(1, (m["rounds_played"] or 0) + 1):
-        side = "CT" if (ours == "A") == (n <= 12) else "T"
+        side = "CT" if n <= 12 else "T"
         if n in (1, 13):
             buy = enemy = "pistol"
         else:
@@ -2458,9 +3138,8 @@ def team_rounds(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]:
 
 
 # A team's rounds laid over the radar (`GET /teams/{slug}/rounds/overlay`): the API's own summary
-# (`uv run`) of the replays the viewer opens, each match a few pixels off the others, as the fixture
-# only has five rounds. So the positions are Cache's and the answer says so (`map: "de_cache"`),
-# but for Nuke (its transform, two levels) and Anubis (no radar: nothing to draw).
+# (`uv run`) of the replays the viewer opens, each match a few pixels off the others, as a map only
+# has a few rounds; none on a map without any (`POOLS`).
 # `/mock/overlay/<state>` switches it.
 OVERLAY_STATES = {
     "on": "each round as the viewer replays it",
@@ -2478,11 +3157,13 @@ OVERLAY_LIMIT = 100
 
 
 @functools.lru_cache
-def fixture_summary(map_: str, n: int) -> dict[str, Any] | None:
-    """The summary of the nth replay of the fixture, as a match on `map_` gets it."""
+def round_summary(key: int) -> dict[str, Any] | None:
+    """The summary of a round (`REPLAYS`), as a match on its map gets it."""
     from untraded_api.team_overlay import summarize
 
-    found = replay({"id": "", "map": map_}, n)
+    base = REPLAYS[key]
+    you = next(p["steamid"] for p in base["players"] if p["side"] == "CT")
+    found = replay({"id": "", "map": base["map"], "my_team": "A"}, 1, (you, key))
     return found and summarize(found)
 
 
@@ -2513,13 +3194,19 @@ def moved_kill(kill: dict[str, Any], a: tuple[int, int], b: tuple[int, int]) -> 
 
 def drawn_overlay(r: dict[str, Any], varied: bool) -> dict[str, Any] | None:
     """What a round of the list looks like, without what the list says of it."""
-    kinds = {None: [1, 3], "A": [5], "B": [2, 4]}  # the fixture's rounds, by where they plant
+    pool = POOLS.get(r["map"])
+    if not pool:
+        return None
     planted = r["plant"] != "none"
     n = r["round"]
     rng = random.Random(f"{r['match_id']}:{n if varied else 0}")
     if varied:
-        n = rng.choice(kinds.get(r["plant"] if planted else None, [2, 4, 5]))
-    base = fixture_summary(r["map"], n)
+        site = r["plant"] if planted else None
+        key = rng.choice([k for k in pool if planted_on(k) == site] or pool)
+    else:
+        shown = shown_in(next(m for m in MATCHES if m["id"] == r["match_id"]), n)
+        key = shown[1] if shown else pool[0]
+    base = round_summary(key)
     if base is None:
         return None
     seconds, plant, tracks = base["seconds"], base["plant"], base["tracks"]
@@ -2528,16 +3215,17 @@ def drawn_overlay(r: dict[str, Any], varied: bool) -> dict[str, Any] | None:
         plant = {"t": round(seconds * 0.6, 1), "at": None}
     off = lambda: (rng.randint(-7, 7), rng.randint(-7, 7))  # noqa: E731
     if varied:
-        others = [fixture_summary(r["map"], k) or base for k in range(1, 6)]
+        others = [round_summary(k) or base for k in pool]
         tracks = {
             side: [
                 moved(
-                    rng.choice(others)["tracks"][side][i] if rng.random() < 0.35 else track,
+                    other[i] if rng.random() < 0.35 and i < len(other) else track,
                     *off(),
                     rng.randint(0, 5),
                     seconds,
                 )
                 for i, track in enumerate(found)
+                for other in [rng.choice(others)["tracks"][side]]
             ]
             for side, found in tracks.items()
         }
@@ -2596,7 +3284,7 @@ def team_overlay(team: dict[str, Any], query: str) -> tuple[int, dict[str, Any]]
         ours = ("match_id", "round", "played_at", "side", "won", "score_us", "score_them")
         rounds.append({k: r[k] for k in ours} | found)
     return 200, {
-        "map": args["map"] if args["map"] in ("de_nuke", "de_anubis") else "de_cache",
+        "map": args["map"],
         "scale": scale,
         "levels": levels,
         "limit": OVERLAY_LIMIT,
@@ -3145,17 +3833,27 @@ UNSAFE = re.compile(
 )
 
 
-def round_tick(n: int, share: float) -> int:
+def fixture_of(match_id: str, n: int) -> dict[str, Any] | None:
+    """The fixture's round shown as round n of a match, its bounds as its replay has them."""
+    match = next((m for m in MATCHES if m["id"] == match_id and m["status"] == "ready"), None)
+    shown = shown_in(match, n) if match else None
+    if match is None or shown is None:
+        return None
+    base, by = REPLAYS[shown[1]], shift(match, n)
+    return base | {key: base[key] + by for key in ("start_tick", "freeze_end_tick", "end_tick")}
+
+
+def round_tick(match_id: str, n: int, share: float) -> int:
     """A tick at `share` of round `n`'s replay, past its freeze time: where a comment can be."""
-    base = fixture_round(n)
+    base = fixture_of(match_id, n)
     if base is None:
         return 3250
     start, end = base["freeze_end_tick"], base["end_tick"]
     return int(start + share * (end - start))
 
 
-def tick_in_round(n: int, tick: int) -> bool:
-    base = fixture_round(n)
+def tick_in_round(match_id: str, n: int, tick: int) -> bool:
+    base = fixture_of(match_id, n)
     return base is None or base["start_tick"] <= tick <= base["end_tick"]
 
 
@@ -3174,12 +3872,12 @@ def seed_review() -> None:
     kestrel = next((m for m in team["_members"] if m["display_name"] == "Kestrel"), None)
     k_id, k_name = (kestrel["user_id"], "Kestrel") if kestrel else (None, None)
     said = [
-        (3, round_tick(3, 0.45), ME_USER, "you",
+        (3, round_tick(first["id"], 3, 0.45), ME_USER, "you",
          "We gave up B too early. Hold the default\nuntil the flash."),
         (3, None, k_id, k_name, "Agreed. <b>Quill</b> rotates on the first sound, not the second."),
-        (3, round_tick(3, 0.7), k_id, k_name, "Here: two of us on the same angle, nobody on short."),
+        (3, round_tick(first["id"], 3, 0.7), k_id, k_name, "Here: two of us on the same angle, nobody on short."),
         (7, None, None, None, "Second contact: nobody traded the entry."),
-        (7, round_tick(7, 0.3), k_id, k_name, "{name} & <i>friends</i>: the flash came late."),
+        (7, round_tick(first["id"], 7, 0.3), k_id, k_name, "{name} & <i>friends</i>: the flash came late."),
     ]  # fmt: skip
     for n, (round_n, tick, author, name, body) in enumerate(said):
         REVIEW["comments"].append(
@@ -3413,7 +4111,9 @@ def review_write(
         elif text is None:
             refused(handler, 422, "comment_invalid")
         elif tick is not None and (
-            not isinstance(tick, int) or isinstance(tick, bool) or not tick_in_round(n, tick)
+            not isinstance(tick, int)
+            or isinstance(tick, bool)
+            or not tick_in_round(on_round[1], n, tick)
         ):
             refused(handler, 422, "tick_invalid")
         else:
@@ -4089,7 +4789,8 @@ HABIT_MODES = {
 }  # fmt: skip
 HABIT_CATALOGUE = [
     # metric, family, unit, direction, value, median, percentile, cases, rounds, cost
-    ("trade.traded_death_pct", "duels", "share", "low_is_bad", 0.27, 0.41, 12, 212, 155, 29.7),
+    # Of the 212, 85 with a teammate alive to trade, five a match as the sessions say.
+    ("trade.traded_death_pct", "duels", "share", "low_is_bad", 0.35, 0.44, 12, 212, 85, 16.3),
     ("duel.opening_success_pct", "duels", "share", "low_is_bad", 0.38, 0.5, 18, 96, 60, 11.5),
     ("duel.lost_without_damage_pct", "duels", "share", "high_is_bad", 0.36, 0.28, 22, 140, 50, 11.2),
     ("duel.nearest_teammate_at_death", "duels", "units", "high_is_bad", 812.0, 640.0, 24, 212, 212, 57.0),
@@ -4099,9 +4800,20 @@ HABIT_CATALOGUE = [
 HABIT_SPOTS = [("de_mirage", "T", "Apartments", 0.38, 9, 5.3), ("de_inferno", "CT", "BombsiteB", 0.31, 6, 2.1)]  # fmt: skip
 
 
-def habit_evidence(seed: int, count: int, map_: str | None = None) -> list[dict[str, Any]]:
-    """Rounds of the player's ready matches of the last 30 days (on `map_` when given), most recent
-    first."""
+HABIT_PROOFS = {
+    "trade.traded_death_pct": "trade.untraded_deaths",
+    "duel.opening_success_pct": "duel.opening_deaths",
+    "duel.nearest_teammate_at_death": "trade.isolated_deaths",
+    "clutch.win_pct": "clutch.clutches_lost",
+}
+"""The rule whose moments show a habit, for those a replay can show."""
+
+
+def habit_evidence(
+    seed: int, count: int, metric: str, map_: str | None = None, side: str | None = None
+) -> list[dict[str, Any]]:
+    """Rounds of the player's ready matches of the last 30 days (on `map_` and `side` when given),
+    most recent first: rounds that show the habit, one in each match."""
     recent = [
         m
         for m in MATCHES
@@ -4111,9 +4823,23 @@ def habit_evidence(seed: int, count: int, map_: str | None = None) -> list[dict[
         and map_ in (None, m["map"])
     ]
     picks = [recent[(seed + 3 * i) % len(recent)] for i in range(count)]
-    return [
-        {"match_id": m["id"], "round": 2 + (seed * 5 + 7 * i) % 18} for i, m in enumerate(picks)
-    ]
+    found: list[dict[str, Any]] = []
+    for i, m in enumerate(picks):
+        rounds = [
+            n for n in range(1, m["rounds_played"] + 1) if side in (None, "CT" if n <= 12 else "T")
+        ]
+        if REPLAYS:
+            told = {n: FACTS[plan(m)[n - 1]] for n in rounds}
+            rule = HABIT_PROOFS.get(metric)
+            rounds = (
+                [n for n in rounds if told[n]["proofs"][rule]]
+                if rule
+                else [n for n in rounds if told[n]["death"]]
+            )
+        rounds = [n for n in rounds if {"match_id": m["id"], "round": n} not in found]
+        if rounds:
+            found.append({"match_id": m["id"], "round": rounds[(seed * 5 + 7 * i) % len(rounds)]})
+    return found
 
 
 def habits_out(reference: str, asked_mode: str = "") -> dict[str, Any]:
@@ -4191,7 +4917,7 @@ def habits_out(reference: str, asked_mode: str = "") -> dict[str, Any]:
                     "direction": direction, "cases": cases, "chance": 0.003 + 0.004 * n,
                     "rounds": rounds, "cost": cost * (1.2 if above else 1.0),
                     "map": None, "side": None, "zone": None,
-                    "evidence": habit_evidence(n, 6 if n % 3 else 4),
+                    "evidence": habit_evidence(n, 6 if n % 3 else 4, metric_id),
                 }
             )  # fmt: skip
         not_enough.append(
@@ -4206,7 +4932,9 @@ def habits_out(reference: str, asked_mode: str = "") -> dict[str, Any]:
                     "percentile": None, "percentile_reason": None, "direction": "high_is_bad",
                     "cases": round(deaths / share), "chance": None, "rounds": deaths,
                     "cost": cost, "map": map_, "side": side, "zone": zone,
-                    "evidence": habit_evidence(10 + n, min(deaths, 6), map_),
+                    "evidence": habit_evidence(
+                        10 + n, min(deaths, 6), "pos.recurring_death_spot", map_, side
+                    ),
                 }
             )  # fmt: skip
         habits.sort(key=lambda h: -h["cost"])
@@ -4492,6 +5220,11 @@ def read_body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
     size = int(handler.headers.get("content-length") or 0)
     data: dict[str, Any] = json.loads(handler.rfile.read(size) or b"{}")
     return data
+
+
+class Server(ThreadingHTTPServer):
+    # Five by default: a few visitors at once, each page asking for several things, overflow it.
+    request_queue_size = 128
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -4959,4 +5692,4 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     print(f"mock Untraded API on http://127.0.0.1:{PORT} (web: {WEB})", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    Server(("127.0.0.1", PORT), Handler).serve_forever()
