@@ -4,6 +4,12 @@ import { describe, expect, it } from "vitest";
 import { listOf, whyOtherModes } from "../src/lib/reference";
 
 describe("whyOtherModes", () => {
+  it("tells players of another mode from those of the session's", () => {
+    expect(whyOtherModes({ kind: "level", modes: ["faceit"] }, ["premier"])).toBe("level");
+    expect(whyOtherModes({ kind: "level", modes: ["faceit"] }, ["premier", "faceit"])).toBeNull();
+    expect(whyOtherModes({ kind: "level", modes: [] }, ["premier"])).toBeNull();
+  });
+
   it("says nothing when the session is compared like for like", () => {
     expect(whyOtherModes({ kind: "self", modes: ["faceit"] }, ["faceit"])).toBeNull();
     expect(whyOtherModes({ kind: "level", modes: ["faceit"] }, ["faceit"])).toBeNull();

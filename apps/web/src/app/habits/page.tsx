@@ -80,14 +80,14 @@ export default async function Habits({
   return (
     <>
       <ContextBar label={t("context")} wrap>
-        <span className="text-[0.8125rem] tabular-nums">
+        <span className="text-sm tabular-nums">
           <span className="font-semibold">{t("window", { matches: report.matches, days })}</span>
           <span className="text-muted-foreground">
             {" · "}
             {t("compared", { count: report.compared_matches })}
           </span>
         </span>
-        <span className="text-[0.8125rem] tabular-nums">
+        <span className="text-sm tabular-nums">
           {band.low !== null && band.high !== null ? (
             <>
               <span className="font-semibold">
@@ -113,7 +113,7 @@ export default async function Habits({
         {switchable.length > 0 && (
           <nav
             aria-label={t("modeChoice")}
-            className="inline-flex shrink-0 overflow-hidden rounded-sm border border-border"
+            className="inline-flex shrink-0 overflow-hidden border border-border"
           >
             {switchable.map((m) => (
               <Link
@@ -125,7 +125,7 @@ export default async function Habits({
                   count: report.modes?.[m] ?? 0,
                 })}
                 className={cn(
-                  "flex h-8 items-center gap-1.5 border-l border-border px-3 text-[0.8125rem] first:border-l-0 hover:bg-muted focus-visible:outline-offset-[-2px] xl:h-7 xl:px-2.5 xl:text-xs",
+                  "flex h-8 items-center gap-1.5 border-l border-border px-3 text-[0.8125rem] first:border-l-0 hover:bg-muted focus-visible:outline-offset-[-2px] xl:h-7 xl:px-2.5 pointer-coarse:h-11",
                   m === mode && "bg-highlight-soft font-semibold hover:bg-highlight-soft",
                 )}
               >
@@ -139,7 +139,7 @@ export default async function Habits({
         {band.low !== null && (
           <nav
             aria-label={t("referenceChoice")}
-            className="inline-flex shrink-0 overflow-hidden rounded-sm border border-border"
+            className="inline-flex shrink-0 overflow-hidden border border-border"
           >
             {(["level", "above"] as const).map((r) => (
               <Link
@@ -147,7 +147,7 @@ export default async function Habits({
                 href={habitsHref(r, mode)}
                 aria-current={r === report.reference ? "page" : undefined}
                 className={cn(
-                  "flex h-8 items-center border-l border-border px-3 text-[0.8125rem] first:border-l-0 hover:bg-muted focus-visible:outline-offset-[-2px] xl:h-7 xl:px-2.5 xl:text-xs",
+                  "flex h-8 items-center border-l border-border px-3 text-[0.8125rem] first:border-l-0 hover:bg-muted focus-visible:outline-offset-[-2px] xl:h-7 xl:px-2.5 pointer-coarse:h-11",
                   r === report.reference &&
                     "bg-highlight-soft font-semibold hover:bg-highlight-soft",
                 )}
@@ -162,9 +162,9 @@ export default async function Habits({
         <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="flex min-w-0 flex-col gap-1.5">
             <h1 className="text-2xl font-semibold md:text-[1.75rem]">{t("title")}</h1>
-            <p className="max-w-prose text-sm text-muted-foreground">{t("lead", { days })}</p>
+            <p className="max-w-prose text-muted-foreground">{t("lead", { days })}</p>
             {band.used_low !== null && band.used_high !== null && band.players !== null && (
-              <p className="flex max-w-[78ch] gap-2.5 text-sm text-muted-foreground">
+              <p className="flex max-w-prose gap-2.5 text-muted-foreground">
                 <Scale aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                 <span>
                   {t(elo ? "referenceLineFaceit" : "referenceLine", {
@@ -180,6 +180,7 @@ export default async function Habits({
               action={setTone}
               name="tone"
               label={advice("tone")}
+              labelled
               value={tone}
               options={TONES.map((option) => ({ value: option, label: advice(option) }))}
             />
@@ -267,15 +268,13 @@ export default async function Habits({
               </Notice>
             )}
             {fellBack && notice === null && (
-              <p className="max-w-[78ch] text-sm text-muted-foreground">
-                {t("notice.noBandAbove")}
-              </p>
+              <p className="max-w-prose text-muted-foreground">{t("notice.noBandAbove")}</p>
             )}
             {report.habits.length === 0 ? (
               // Nothing stands out only when everything could be compared: otherwise the notice
               // above says what is missing.
               notice === null && (
-                <div className="flex max-w-[78ch] gap-3 rounded-lg border border-border bg-card px-3.5 py-3 text-sm">
+                <div className="flex max-w-prose gap-3 border-y border-border py-2.5">
                   <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-win" />
                   <div>
                     <p className="font-semibold">{t("noneTitle", { days })}</p>
@@ -309,14 +308,12 @@ export default async function Habits({
                       flush
                     >
                       {family === "positions" && (
-                        <p className="border-b border-line-soft px-4 py-2 text-[0.8125rem] text-muted-foreground sm:px-5">
+                        <p className="border-b border-line-soft py-2 text-sm text-muted-foreground">
                           {t("positionsNote")}
                         </p>
                       )}
                       {habits.length === 0 ? (
-                        <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5">
-                          {t("familyEmpty")}
-                        </p>
+                        <p className="py-3 text-sm text-muted-foreground">{t("familyEmpty")}</p>
                       ) : (
                         <ul className="divide-y divide-line-soft">
                           {habits.map((habit) => (
@@ -339,11 +336,11 @@ export default async function Habits({
               </>
             )}
             {report.not_enough.length > 0 && (
-              <details className="max-w-[78ch] text-sm text-muted-foreground">
-                <summary className="w-fit cursor-pointer rounded-sm py-1 underline decoration-dotted underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+              <details className="max-w-prose text-muted-foreground">
+                <summary className="w-fit cursor-pointer py-1 underline decoration-dotted underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                   {t("notEnough", { count: report.not_enough.length })}
                 </summary>
-                <ul className="mt-2 flex flex-col gap-1 rounded-lg border border-border bg-card px-3.5 py-3">
+                <ul className="mt-2 flex flex-col gap-1 border-y border-border py-2.5">
                   {report.not_enough.map((item) => (
                     <li key={item.id}>
                       <span className="text-foreground">
@@ -366,10 +363,7 @@ export default async function Habits({
 /** A note above the habits: why some, or all, are missing. */
 function Notice({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div
-      role="note"
-      className="flex max-w-[78ch] gap-3 rounded-lg border border-border bg-card px-3.5 py-3 text-sm"
-    >
+    <div role="note" className="flex max-w-prose gap-3 border-y border-border py-2.5">
       <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <div className="flex flex-col gap-0.5">
         <p className="font-semibold">{title}</p>

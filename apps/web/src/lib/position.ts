@@ -84,7 +84,8 @@ export function position(
     percentile < 10 ? 0 : percentile < 30 ? 1 : percentile < 70 ? 2 : percentile < 90 ? 3 : 4;
   const at = (x: number) => {
     const t = clamp((x - start) / (end - start), 0, 1);
-    return (flip ? 1 - t : t) * 100;
+    // A hundredth of the ruler is less than a pixel, and its digits are sent for every metric.
+    return Math.round((flip ? 1 - t : t) * 10_000) / 100;
   };
   const edges = [at(low), at(high)];
   return {

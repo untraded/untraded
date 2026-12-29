@@ -5,7 +5,15 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
-import { FollowUpList, FollowUpSkeleton } from "@/components/follow-up";
+import {
+  FollowUpList,
+  FollowUpSkeleton,
+  markOf,
+  standingText,
+  Verdict,
+} from "@/components/follow-up";
+import { FigureNote } from "@/components/gap-text";
+import { LoadFailed } from "@/components/load-failed";
 import { Legend } from "@/components/progress/legend";
 import { type ChartPoint, ProgressChart } from "@/components/progress/progress-chart";
 import { Loading } from "@/components/skeleton";
@@ -16,35 +24,42 @@ import { findSession, sessionsBack } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import {
   DIRECTION_ARROW,
-  delta,
   direction,
-  gapPercent,
   gapTrend,
-  isShare,
   metric,
-  relative,
   shortDay,
   shownDifference,
   style,
-  trendClass,
+  type Trend,
 } from "@/lib/format";
+import type { Judgement } from "@/lib/judge";
 import {
   change,
+  changeWord,
+  curvesAbove,
   geometry,
+  hasCurve,
   inPeriod,
   KEY_FIGURES,
   NARROW,
   PERIODS,
+  type Period,
   periodDays,
   pickPeriod,
+  placeOf,
   type Series,
   series,
   WIDE,
 } from "@/lib/progress";
+import { type Who, whoOf } from "@/lib/reference";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("progress"))("title") };
 }
+
+/** The page on a period: the usual one has the plain address. */
+const periodHref = (period: Period) =>
+  period === "days30" ? "/progress" : `/progress?period=${period}`;
 
 /** The short names the lists use for the key figures (`matches`). */
 const NAMES: Record<(typeof KEY_FIGURES)[number], string> = {
@@ -52,6 +67,13 @@ const NAMES: Record<(typeof KEY_FIGURES)[number], string> = {
   "base.adr": "adr",
   "base.kast": "kast",
   "trade.untraded_deaths": "untraded",
+};
+
+/** Whom the newest session is compared with, from its report: read once, streamed, "your reference"
+ * meanwhile. */
+const whoIn = async (session: string | null): Promise<Who | null> => {
+  const report = session ? await findSession(session) : null;
+  return report ? whoOf(report.reference) : null;
 };
 
 /**
@@ -81,21 +103,27 @@ export default async function Progress({
   const sessions = inPeriod(all, period, now);
   const first = sessions[0];
   const last = sessions.at(-1);
+  const newest = all[0]?.id ?? null;
+  const lines = KEY_FIGURES.flatMap((id) => {
+    const line = series(sessions, id);
+    return line ? [{ id, line }] : [];
+  });
+  const above = curvesAbove(lines.map(({ line }) => line));
 
   return (
     <>
       <ContextBar label={t("context")}>
         <nav
           aria-label={t("period")}
-          className="inline-flex shrink-0 overflow-hidden rounded-sm border border-border"
+          className="inline-flex shrink-0 overflow-hidden border border-border"
         >
           {PERIODS.map((p) => (
             <Link
               key={p}
-              href={p === "days30" ? "/progress" : `/progress?period=${p}`}
+              href={periodHref(p)}
               aria-current={p === period ? "page" : undefined}
               className={cn(
-                "flex h-8 items-center border-l border-border px-3 text-[0.8125rem] first:border-l-0 hover:bg-muted xl:h-7 xl:px-2.5 xl:text-xs",
+                "flex h-8 items-center border-l border-border px-3 text-[0.8125rem] first:border-l-0 hover:bg-muted xl:h-7 xl:px-2.5 pointer-coarse:h-11",
                 p === period && "bg-highlight-soft font-semibold hover:bg-highlight-soft",
               )}
             >
@@ -104,7 +132,7 @@ export default async function Progress({
           ))}
         </nav>
         {first && last && (
-          <span className="text-[0.8125rem] text-muted-foreground tabular-nums xl:min-w-0 xl:truncate">
+          <span className="text-sm text-muted-foreground tabular-nums xl:min-w-0 xl:truncate">
             {t("range", {
               count: sessions.length,
               from: shortDay(first.started_at, locale, timeZone),
@@ -112,33 +140,36 @@ export default async function Progress({
             })}
           </span>
         )}
+        {/* Not whose figures the line is: that can change from one session to the next. Each figure
+            names those of the last one. */}
         <Legend you={t("you")} reference={t("reference")} />
       </ContextBar>
-      <section className="flex flex-col gap-4">
+      <section className="flex flex-col gap-7">
         <header className="flex flex-col gap-1.5">
           <h1 className="text-2xl font-semibold md:text-[1.75rem]">{t("title")}</h1>
-          <p className="max-w-prose text-sm text-muted-foreground">{t("lead")}</p>
+          <p className="max-w-prose text-muted-foreground">{t("lead")}</p>
         </header>
 
         {sessions.length === 0 ? (
-          <p className="rounded-lg border border-border bg-card px-3.5 py-3 text-muted-foreground">
+          <p className="text-muted-foreground border-y border-border py-2.5">
             {all.length === 0 ? t("noSession") : t("noSessionInPeriod")}
           </p>
         ) : (
-          <div className="grid gap-3.5 md:grid-cols-2">
-            {KEY_FIGURES.map((id) => {
-              const line = series(sessions, id);
-              return line ? (
-                <FigureCard
-                  key={id}
-                  line={line}
-                  name={m(NAMES[id])}
-                  perRound={line.basis === "per_round" ? s("perRound") : null}
-                  locale={locale}
-                  timeZone={timeZone}
-                />
-              ) : null;
-            })}
+          <div className="grid grid-cols-1 gap-x-14 gap-y-9 md:grid-cols-2">
+            {lines.map(({ id, line }) => (
+              <FigureCard
+                key={id}
+                line={line}
+                session={newest}
+                name={m(NAMES[id])}
+                notes={[
+                  line.basis === "per_round" && s("perRound"),
+                  line.better === "lower" && s("lowerBetter"),
+                ]}
+                locale={locale}
+                timeZone={timeZone}
+              />
+            ))}
           </div>
         )}
 
@@ -152,7 +183,7 @@ export default async function Progress({
               </Loading>
             }
           >
-            <PreviousPriorities session={all[0]?.id ?? null} locale={locale} />
+            <PreviousPriorities session={newest} period={period} locale={locale} above={above} />
           </Suspense>
         </Panel>
       </section>
@@ -162,69 +193,116 @@ export default async function Progress({
 
 /** The previous priorities and their indicator, from the newest session's report: an extra the
  * page stands without, streamed so the figures do not wait on it. */
-async function PreviousPriorities({ session, locale }: { session: string | null; locale: Locale }) {
+async function PreviousPriorities({
+  session,
+  period,
+  locale,
+  above,
+}: {
+  session: string | null;
+  period: Period;
+  locale: Locale;
+  above: Record<string, string>;
+}) {
   const latest = session ? await findSession(session) : null;
   if (latest && latest.follow_up.length > 0) {
-    return <FollowUpList items={latest.follow_up} locale={locale} />;
+    return <FollowUpList report={latest} locale={locale} above={above} />;
+  }
+  // The session is in the list: without its report, nothing says there is no priority.
+  if (session && !latest) {
+    return <LoadFailed part="followed" href={periodHref(period)} className="py-0" />;
   }
   const t = await getTranslations("progress");
   return <p className="text-sm text-muted-foreground">{t("noPriority")}</p>;
 }
 
+/** Where a figure stands, in one sentence after one mark: against the period's first session, then
+ * against the reference, each with its figure. */
+async function Standing({
+  since,
+  moved,
+  standing,
+  reference,
+  who,
+}: {
+  /** "better than on 28 Nov (0.26)"; `null` with one session. */
+  since: string | null;
+  moved: Trend | null;
+  standing: Judgement | null;
+  reference: string;
+  who: Promise<Who | null> | null;
+}) {
+  const [advice, named] = await Promise.all([getTranslations("advice"), who]);
+  const said = [since, standing && standingText(advice, standing, moved, named, reference)];
+  const text = said.filter(Boolean).join(", ");
+  return text ? <Verdict mark={markOf(moved, standing)}>{text}</Verdict> : null;
+}
+
+/** A key figure over the period: the last session's, what it is worth in one sentence, and its
+ * curve. Each is said once: the curve names neither. */
 async function FigureCard({
   line,
+  session,
   name,
-  perRound,
+  notes,
   locale,
   timeZone,
 }: {
   line: Series;
+  /** The newest session, whose report says whom it is compared with. */
+  session: string | null;
   name: string;
-  perRound: string | null;
+  /** What it is counted in, and that less is better. */
+  notes: (string | false)[];
   locale: Locale;
   timeZone: string;
 }) {
   const t = await getTranslations("progress");
   const format = (value: number | null) => metric(value, line.unit, line.basis, locale);
   const { digits } = style(line.unit, line.basis);
-  // The change from the first session to the last, judged and written from the values as the
-  // card shows them (so that it never contradicts them), signed as the number moves: in points
-  // between two shares, else in the unit with its share of the first value said as such
-  // ("+0.05 (+5 %)").
+  // The change from the first session to the last is judged from the values as the card shows them,
+  // so that it never contradicts them.
   const shown = line.points.map((p) => ({
     ...p,
     value: p.value === null ? null : Number(p.value.toFixed(digits)),
   }));
   const moved = change(shown, line.better);
+  // Where that change starts: the period's name does not say it.
+  const since = shown.find((p) => p.value !== null)?.startedAt ?? null;
   const trend = gapTrend(moved);
   const newest = line.points.at(-1);
   const values = shown.flatMap((p) => (p.value === null ? [] : [p.value]));
-  const measured = values.length;
-  const first = values[0] ?? null;
-  const last = values.at(-1) ?? null;
-  const units = delta(shownDifference(last, first, digits), line.unit, line.basis, locale);
-  const movedText = isShare(line.unit, line.basis)
-    ? units
-    : `${units} (${gapPercent(relative(last, first), locale)})`;
+  const standing = {
+    since:
+      moved !== null && since
+        ? t(`since.${changeWord(moved)}`, {
+            date: shortDay(since, locale, timeZone),
+            value: format(values[0] ?? null),
+          })
+        : null,
+    moved: moved === null ? null : trend,
+    standing: line.standing,
+    reference: format(newest?.reference ?? null),
+  };
   const points: ChartPoint[] = line.points.map((p) => {
     const date = shortDay(p.startedAt, locale, timeZone);
     const reference = p.reference === null ? null : t("ref", { value: format(p.reference) });
-    // Judged on the two values as the card shows them, as the arrow is.
-    const share =
-      p.value === null || p.reference === null || line.better === "neutral"
-        ? null
-        : relative(Number(p.value.toFixed(digits)), Number(p.reference.toFixed(digits)));
-    const gap = share === null ? null : share * (line.better === "lower" ? -1 : 1);
     return {
+      href: `/sessions/${encodeURIComponent(p.sessionId)}`,
+      open: t("open", {
+        date,
+        value: format(p.value),
+        reference: reference ? `, ${reference}` : "",
+      }),
       date,
       value: format(p.value),
       reference,
-      trend: gap === null ? null : gapTrend(gap),
+      trend: p.trend,
       arrow: DIRECTION_ARROW[direction(shownDifference(p.value, p.reference, digits), digits)],
     };
   });
-  const wide = measured > 1 ? geometry(line.points, WIDE) : null;
-  const narrow = measured > 1 ? geometry(line.points, NARROW) : null;
+  const wide = hasCurve(line) ? geometry(line.points, WIDE) : null;
+  const narrow = hasCurve(line) ? geometry(line.points, NARROW) : null;
   const label = t("chart", {
     name,
     count: line.points.length,
@@ -233,36 +311,24 @@ async function FigureCard({
   });
   return (
     <Panel
-      className="@container"
-      bodyClassName="px-3.5 pt-2.5 pb-2"
+      id={placeOf(line.metricId)}
+      className="@container scroll-mt-14"
+      bodyClassName="pt-2.5 pb-2"
       title={
         <>
-          {name}
-          {perRound && (
-            <span className="ml-1.5 text-xs font-normal text-muted-foreground">{perRound}</span>
-          )}
+          {name} <FigureNote notes={notes} className="text-sm font-normal text-muted-foreground" />
         </>
       }
-      aside={
-        moved !== null && (
-          // The change over the period, signed as the number moves; its word and colour say
-          // whether that is better: never the colour alone.
-          <span className={cn("whitespace-nowrap tabular-nums", trendClass(trend))}>
-            {trend === "same"
-              ? t("stable")
-              : t(trend === "better" ? "betterBy" : "worseBy", { gap: movedText })}
-          </span>
-        )
-      }
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+      <p className="flex items-baseline gap-x-2">
         <span className="text-2xl font-semibold tabular-nums">{format(newest?.value ?? null)}</span>
-        <span className="text-[0.8125rem] text-muted-foreground tabular-nums">
-          {t("latest")}
-          {newest?.reference !== null &&
-            newest?.reference !== undefined &&
-            ` · ${t("ref", { value: format(newest.reference) })}`}
-        </span>
+        <span className="text-sm text-muted-foreground">{t("latest")}</span>
+      </p>
+      <div className="mt-0.5 min-h-[1lh] text-sm tabular-nums">
+        {/* The same words while the report says whom: only the name changes. */}
+        <Suspense fallback={<Standing {...standing} who={null} />}>
+          <Standing {...standing} who={whoIn(session)} />
+        </Suspense>
       </div>
       {wide && narrow ? (
         // Drawn at the card's width (a container query), so the axes keep a readable size; the
@@ -272,8 +338,10 @@ async function FigureCard({
             <div key={g.width} className={g === wide ? "hidden @md:block" : "@md:hidden"}>
               <ProgressChart
                 geometry={g}
+                label={label}
                 points={points}
                 ticks={g.ticks.map((tick) => format(tick.value))}
+                tapAgain={t("tapAgain")}
               />
             </div>
           ))}
@@ -302,7 +370,7 @@ async function FigureCard({
           </div>
         </div>
       ) : (
-        <p className="py-6 text-[0.8125rem] text-muted-foreground">{t("tooFew")}</p>
+        <p className="py-6 text-sm text-muted-foreground">{t("tooFew")}</p>
       )}
     </Panel>
   );

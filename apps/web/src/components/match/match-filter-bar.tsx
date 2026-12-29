@@ -1,14 +1,16 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
+import { SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { FilterLinks } from "@/components/filter-links";
-import { modeName } from "@/components/match/mode-tag";
+import { modeName } from "@/components/match/mode-name";
 import { Skeleton } from "@/components/skeleton";
 import { ContextBar } from "@/components/ui/context-bar";
 import type { FilteredList } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { mapName } from "@/lib/format";
+import { HIT } from "@/lib/hit";
 import {
   isFiltered,
   type MatchFilters,
@@ -52,6 +54,11 @@ export async function MatchFilterBar({
   if (modes.length === 0 && maps.length === 0) return null;
   return (
     <ContextBar label={t("context")} wrap>
+      {/* On a phone the choices alone, cut at the edge, do not read as filters. */}
+      <p className="flex w-full items-center gap-2 text-sm font-semibold md:hidden">
+        <SlidersHorizontal aria-hidden="true" className="size-4" />
+        {t("filter")}
+      </p>
       {modes.length > 0 && (
         <FilterLinks
           label={t("mode")}
@@ -97,7 +104,7 @@ export async function MatchFilterBar({
 }
 
 /**
- * Under the page's title: how many matches the list holds, its filters named, and the way out of
+ * Beside the page's title: how many matches the list holds, its filters named, and the way out of
  * them. Without a match it stands for the list ("No FACEIT match on Nuke"); a list that is empty
  * without a filter says why itself. A status, as the page's title does not change with the filters.
  */
@@ -119,14 +126,12 @@ export async function MatchCount({
         <p
           className={cn(
             "flex flex-wrap gap-x-3 text-muted-foreground tabular-nums",
-            total > 0
-              ? "-mt-2 text-[0.8125rem]"
-              : "rounded-lg border border-dashed border-border px-3.5 py-3 text-sm",
+            total > 0 && "text-sm sm:text-[0.9375rem]",
           )}
         >
           <span>{await countText(total, filters)}</span>
           {filtered && (
-            <Link href={base} className="text-link underline underline-offset-3">
+            <Link href={base} className={cn("text-link underline underline-offset-3", HIT)}>
               {t("clear")}
             </Link>
           )}
@@ -141,8 +146,12 @@ export async function MatchFilterBarSkeleton() {
   const t = await getTranslations("matchFilters");
   return (
     <ContextBar label={t("context")} wrap>
-      <Skeleton className="h-7 w-80 max-w-full rounded-sm" />
-      <Skeleton className="h-7 w-[36rem] max-w-full rounded-sm" />
+      <p className="flex w-full items-center gap-2 text-sm font-semibold md:hidden">
+        <SlidersHorizontal aria-hidden="true" className="size-4" />
+        {t("filter")}
+      </p>
+      <Skeleton className="h-9 w-80 max-w-full md:h-7" />
+      <Skeleton className="h-9 w-[36rem] max-w-full md:h-7" />
     </ContextBar>
   );
 }

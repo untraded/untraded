@@ -5,7 +5,9 @@ import { cn } from "@/lib/cn";
 import type { Trend } from "@/lib/format";
 import { sparkPoints } from "@/lib/sparkline";
 
-/** An indicator over the last sessions: a line, the last point marked in the trend's colour.
+/** An indicator over the last sessions: a line, its last step thicker, since the words beside it
+ * speak of that step (a figure may be better than last time while the line as a whole went the other
+ * way), and the last point marked in the trend's colour.
  * It stretches to its container's width; the dot is laid over it, so it stays round. */
 export function Sparkline({
   values,
@@ -18,6 +20,7 @@ export function Sparkline({
 }) {
   const points = sparkPoints(values);
   const last = points.at(-1);
+  const draw = (part: typeof points) => part.map((p) => `${p.x},${p.y}`).join(" ");
   if (!last) return null;
   return (
     <span aria-hidden="true" className={cn("relative block h-6 w-full", className)}>
@@ -28,12 +31,21 @@ export function Sparkline({
         className="block size-full overflow-visible"
       >
         <polyline
-          points={points.map((p) => `${p.x},${p.y}`).join(" ")}
+          points={draw(points)}
           fill="none"
           className="stroke-muted-foreground"
-          strokeWidth="1.5"
+          strokeWidth="1"
           vectorEffect="non-scaling-stroke"
         />
+        {points.length > 2 && (
+          <polyline
+            points={draw(points.slice(-2))}
+            fill="none"
+            className="stroke-foreground"
+            strokeWidth="2.5"
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
       </svg>
       <span
         className={cn(

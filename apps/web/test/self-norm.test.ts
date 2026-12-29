@@ -9,6 +9,7 @@ import {
   previousMatches,
   quantile,
   selfRows,
+  tally,
 } from "../src/lib/self-norm";
 
 const LINE: PlayerLine = {
@@ -101,9 +102,9 @@ describe("quantile", () => {
 });
 
 describe("norm", () => {
-  it("gives the count, mean, median and percentiles, whatever the order of the values", () => {
+  it("gives the count, median and percentiles, whatever the order of the values", () => {
     const found = norm([10, 1, 9, 2, 8, 3, 7, 4, 6, 5]);
-    expect(found).toMatchObject({ count: 10, mean: 5.5, median: 5.5 });
+    expect(found).toMatchObject({ count: 10, median: 5.5 });
     expect(found?.p10).toBeCloseTo(1.9, 10);
     expect(found?.p90).toBeCloseTo(9.1, 10);
   });
@@ -139,13 +140,29 @@ describe("selfRows", () => {
     match(n + 1, { my_line: { ...LINE, adr: 61 + n, untraded_deaths: n % 4 } }),
   );
 
-  it("places the match on the band of the previous values, gap to their mean", () => {
+  it("places the match on the band of the previous values, gap to their median", () => {
     const row = selfRows(match(0, { my_line: { ...LINE, adr: 80 } }), previous)[1];
     expect(row?.id).toBe("adr");
-    expect(row?.norm?.mean).toBeCloseTo(65.5, 10);
+    expect(row?.norm?.median).toBeCloseTo(65.5, 10);
     expect(row?.gap).toBeCloseTo(14.5, 10);
     expect(row?.position?.zone).toBe(4);
     expect(row?.missing).toBeNull();
+  });
+
+  it("stands the usual square on the number written, on the side the gap says", () => {
+    // K–D of a player with a few big wins: their mean (+1.3) is above their median (0).
+    const kds = [-3, -2, -1, 0, 0, 0, 1, 2, 7, 9];
+    const uneven = kds.map((kd, n) => match(n + 1, { my_line: { ...LINE, kills: 15 + kd } }));
+    const row = selfRows(match(0, { my_line: { ...LINE, kills: 16 } }), uneven)[3];
+    expect(row?.id).toBe("kd");
+    expect(row?.norm?.median).toBe(0);
+    expect(row?.gap).toBe(1);
+    expect(row?.position?.at).toBeGreaterThan(row?.position?.median ?? Number.NaN);
+    for (const { gap, position, better } of selfRows(match(0), previous)) {
+      if (!gap || !position) continue;
+      const up = better === "lower" ? gap < 0 : gap > 0;
+      expect(position.at > position.median).toBe(up);
+    }
   });
 
   it("reverses the axis for the deaths untraded: fewer is better", () => {
@@ -156,12 +173,19 @@ describe("selfRows", () => {
     expect(none?.position?.zone).toBeGreaterThanOrEqual(3);
   });
 
-  it("draws no ruler below the floor of previous values, but keeps the mean and the gap", () => {
+  it("draws no ruler below the floor of previous values, but keeps the usual figure and the gap", () => {
     const row = selfRows(match(0), previous.slice(0, 9))[1];
     expect(row?.position).toBeNull();
     expect(row?.missing).toBe("few");
     expect(row?.norm?.count).toBe(9);
     expect(row?.gap).not.toBeNull();
+  });
+
+  it("counts what is better, worse and as usual, and only what a ruler places", () => {
+    // ADR far over its band, no untraded death where there were some, the other three flat.
+    const over = match(0, { my_line: { ...LINE, adr: 80, untraded_deaths: 0 } });
+    expect(tally(selfRows(over, previous))).toEqual({ better: 2, worse: 0, same: 0 });
+    expect(tally(selfRows(over, previous.slice(0, 9)))).toBeNull();
   });
 
   it("says why: no value in the match, no previous value, values that do not spread", () => {

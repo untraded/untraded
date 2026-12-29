@@ -1,25 +1,36 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-import { Compass, Dumbbell, LoaderCircle, TriangleAlert } from "lucide-react";
+import { LoaderCircle, TriangleAlert } from "lucide-react";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
-import { Suspense } from "react";
+import { type ReactNode, Suspense } from "react";
+import { Climate, ClimateKept, FirstScreen } from "@/components/climate";
+import { findingText } from "@/components/finding-text";
+import { FirstPriority } from "@/components/first-priority";
 import { FollowUpList, FollowUpSkeleton } from "@/components/follow-up";
-import { describeReference } from "@/components/reference";
+import { HERO_LEAD, Hero, HeroSkeleton, HeroTitle } from "@/components/hero";
+import { KeyFigures, KeyFiguresSkeleton } from "@/components/key-figures";
+import { Later } from "@/components/later";
+import { ScreenFailed } from "@/components/load-failed";
+import { Actions, NoPriority } from "@/components/priorities";
+import { describeReference, ReferenceLine } from "@/components/reference";
+import { ReliefBare } from "@/components/relief-proof";
 import {
-  Figures,
+  FIGURES,
   SessionRow,
   SessionRowSkeleton,
   SessionRowsHeader,
 } from "@/components/session-row";
-import { Loading, Skeleton, SkeletonLine, slots } from "@/components/skeleton";
+import { Loading, SkeletonLine, slots } from "@/components/skeleton";
 import { FaceitReminder } from "@/components/start/faceit-reminder";
 import { FirstPriorities } from "@/components/start/first-priorities";
 import { FACEIT_ACTIONS, Ways } from "@/components/start/ways";
+import { TitleHint } from "@/components/term";
 import { buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { RefreshWhile } from "@/components/upload/refresh-while";
-import type { Locale, Tone } from "@/i18n/locale";
+import { type Locale, pickTheme, THEME_COOKIE, type Tone } from "@/i18n/locale";
 import {
   type Advice,
   type ExtensionState,
@@ -35,34 +46,37 @@ import {
 import { cn } from "@/lib/cn";
 import { faceitWay } from "@/lib/extension";
 import { countdown, justAnalysed, onTheWay, pendingOf } from "@/lib/first-report";
-import {
-  dateRange,
-  mapName,
-  metric,
-  type PluralLabel,
-  placeName,
-  shortDay,
-  time,
-} from "@/lib/format";
+import { dateRange, mapName, type PluralLabel, shortDay, time } from "@/lib/format";
+import { headline } from "@/lib/headline";
+import { HIT } from "@/lib/hit";
+import { SAMPLE } from "@/lib/landing";
 import type { Start } from "@/lib/onboarding";
+import { whoOf } from "@/lib/reference";
+import { sessionMap } from "@/lib/report";
 
 /** The sessions listed under the latest one. */
 const RECENT = 5;
-/** The body of the head panels (the latest session, the wait for a first one): roomier. */
-const HEAD_BODY = "px-3.5 py-3 md:px-5 md:py-4";
+/** The page's blocks, one under the other. */
+const BLOCKS = "flex flex-col gap-9";
+/** The page: its first screen touches the top of the content area, whose padding it takes back. */
+const PAGE = "relative -mt-6 flex flex-col md:-mt-8";
+/** The first screen's own space above it, the same as the area's. */
+const TOP = "pt-6 md:pt-8";
+/** Two blocks side by side, the first one wider. */
+const PAIR =
+  "grid grid-cols-1 items-start gap-x-14 gap-y-9 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]";
 
 /**
- * The signed-in home page, in one order of importance: the latest session with its priorities
- * and the one action, opening its report; then what to work on before playing again and the
- * progress of the previous priorities, side by side and quieter; then the sessions before it and
- * the matches still being analysed. On a phone it fits about one screen: shorter priorities, no
- * instructions, no recent sessions, the analysis in one line at the top.
+ * The signed-in home page. The first screen is the latest session's first priority, with the one
+ * action, watching its rounds, and the way to its report; then the session's key figures, its next
+ * priorities, what to do before playing again and the progress of the previous ones; then the
+ * sessions before it and the matches still being analysed. The first screen has the full light of
+ * its map, the rest of the page the calm one.
  *
- * No context bar: the page is not about one session or match but leads to them, and a bar would
- * repeat the latest session's panel right under it.
+ * No context bar: the page is not about one session or match but leads to them.
  *
- * The title is sent at once; the session's report and the matches being analysed each stream in
- * when the API gives them, so neither waits on the other.
+ * The page shows with its first screen; what stands under it (`Later`) and the matches being analysed
+ * stream in after it.
  */
 export async function Dashboard({
   me,
@@ -76,10 +90,8 @@ export async function Dashboard({
 }) {
   const t = await getTranslations("dashboard");
   return (
-    <div className="relative flex flex-col gap-3 md:gap-4">
-      <h1 className="sr-only text-2xl font-semibold md:not-sr-only md:text-[1.75rem]">
-        {t("title")}
-      </h1>
+    <div className={PAGE}>
+      <h1 className="sr-only">{t("title")}</h1>
       {!me.demo && (
         <Suspense fallback={null}>
           <Reminder />
@@ -93,24 +105,20 @@ export async function Dashboard({
       {me.source?.last_error && (
         <p
           role="status"
-          className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-destructive/40 bg-card px-3 py-2.5 text-sm"
+          className="my-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-y border-destructive/60 py-2 text-sm"
         >
           <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-destructive" />
           {t("codesBroken")}
-          <Link href="/settings" className={cn(buttonVariants({ variant: "link" }), "h-auto")}>
+          <Link href="/settings" className={cn("text-link underline underline-offset-3", HIT)}>
             {t("codesBrokenLink")}
           </Link>
         </p>
       )}
-      <Suspense
-        fallback={
-          <Loading announce={false} className="flex flex-col gap-3 md:gap-4">
-            <SessionsSkeleton />
-          </Loading>
-        }
-      >
+      {/* No placeholder of its own: the page's (`DashboardSkeleton`), the same, stays until the
+          first screen comes. */}
+      <div className={BLOCKS}>
         <Sessions me={me} tone={tone} start={start} />
-      </Suspense>
+      </div>
     </div>
   );
 }
@@ -138,6 +146,8 @@ async function importOffered(): Promise<boolean> {
   const report = await findSession(latest.id);
   if (report?.reference.kind !== "none") return false;
   const { reference } = report;
+  // Meanwhile the way is in the first screen, but beside a priority: `Latest`.
+  if (reference.level_pending && report.advice.length > 0) return false;
   const need = { matches: reference.min_matches, rounds: reference.min_rounds };
   return countdown(matches?.items ?? [], new Date(), need)?.mode === "faceit";
 }
@@ -177,7 +187,7 @@ async function PendingShort({ me }: { me: Me }) {
   const first = pending[0];
   if (coming === 0 || sessions?.items.length === 0) return null;
   return (
-    <p className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-2 text-[0.8125rem] text-muted-foreground md:hidden">
+    <p className="my-3 flex items-center gap-2 text-sm text-muted-foreground md:hidden">
       <LoaderCircle aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
       {first && coming === 1
         ? t("pendingShort", {
@@ -214,7 +224,7 @@ async function PendingPanel({ me }: { me: Me }) {
         </span>
       }
     >
-      <p className="text-[0.8125rem] text-muted-foreground">
+      <p className="text-sm text-muted-foreground">
         {first
           ? t("pendingBody", {
               map: mapName(first.map),
@@ -230,18 +240,28 @@ async function PendingPanel({ me }: { me: Me }) {
  * their way, or could be (codes given, extension linked) before the first priorities, the page
  * refreshes itself. */
 async function Sessions({ me, tone, start }: { me: Me; tone: Tone; start: Start | null }) {
-  const [sessions, matches, uploads, actions] = await Promise.all([
+  const [sessions, matches, uploads] = await Promise.all([
     findSessions(0),
     findMatches(0),
     me.demo ? null : findUploads(),
-    getTranslations("actions"),
   ]);
-  // Streamed after the page started: when the API fails, show nothing rather than an error
-  // screen, and never the "first session" wait for a player who has sessions.
-  if (sessions === null) return null;
+  // Streamed after the page started: when the API fails, its place says so, with the ways out, and
+  // never the "first session" wait for a player who has sessions.
+  if (sessions === null) return <Failed part="sessions" />;
   const latest = sessions.items[0];
   const report = latest ? await findSession(latest.id) : null;
-  if (latest && !report) return null;
+  if (latest && !report) {
+    return (
+      <>
+        <Failed part="report" />
+        <Recent items={sessions.items.slice(0, RECENT)} />
+      </>
+    );
+  }
+  // No session, and no telling whether matches are on their way.
+  if (!latest && (matches === null || (!me.demo && uploads === null))) {
+    return <Failed part="arrivals" />;
+  }
 
   const coming = onTheWay(matches?.items ?? [], uploads?.items ?? []);
   const starting = !me.demo && (!report || report.reference.kind === "none");
@@ -281,40 +301,75 @@ async function Sessions({ me, tone, start }: { me: Me; tone: Tone; start: Start 
   const left = starting
     ? countdown(matches?.items ?? [], new Date(), { matches: min_matches, rounds: min_rounds })
     : null;
-  // What to work on: the first priority's drills and adjustments this site can describe.
-  const first = report.advice[0];
-  const known = first
-    ? first.args.actions.filter((id) => actions.has(`${id}.title`)).slice(0, 2)
-    : [];
-  const work = first && known.length > 0 ? first : null;
+  const more = left && (await moreMatches(left.mode, extension, uploads?.refusal === "off"));
+  const [first, ...next] = report.advice;
+  const work = first && (await Actions({ ids: first.args.actions, max: 2 }));
   const follow = report.follow_up.length > 0;
   const recent = sessions.items.slice(1, 1 + RECENT);
   return (
     <>
       {refresh}
-      <Latest report={report} tone={tone} />
-      {left && (
+      <Climate map={sessionMap(report)} />
+      <FirstScreen map={sessionMap(report)} className={TOP}>
+        <Latest report={report} tone={tone} me={me} more={levelPending ? more : null} />
+      </FirstScreen>
+      {/* While FACEIT confirms the match, the first screen says so, with the way to more matches:
+          nothing to count. */}
+      {left && !levelPending && (
         <FirstPriorities
           countdown={left}
-          levelPending={report.reference.level_pending === true}
           established={report.advice.length > 0 || sessions.items.some((s) => s.enough)}
-          action={await moreMatches(left.mode, extension, uploads?.refusal === "off")}
+          action={more}
         />
       )}
-      {(work || follow) && (
-        // Side by side only when both are there: one alone takes the width.
-        <div className={cn("grid items-start gap-3 md:gap-4", work && follow && "lg:grid-cols-2")}>
-          {work && <WorkOn item={work} known={known} />}
-          {follow && <Progress report={report} />}
-        </div>
-      )}
-      {recent.length > 0 && <Recent items={recent} />}
-      {/* Nothing while loading: usually nothing to show, and it ends the page, so it moves
+      <Later>
+        <Beside
+          first={<LatestFigures report={report} />}
+          second={next.length > 0 ? <Next items={next} tone={tone} /> : null}
+        />
+        {(work || follow) && (
+          <Beside
+            first={work ? <WorkOn>{work}</WorkOn> : <Progress report={report} />}
+            second={work && follow ? <Progress report={report} /> : null}
+          />
+        )}
+        {recent.length > 0 && <Recent items={recent} />}
+        {/* Nothing while loading: usually nothing to show, and it ends the page, so it moves
           nothing when it comes. */}
-      <Suspense fallback={null}>
-        <PendingPanel me={me} />
-      </Suspense>
+        <Suspense fallback={null}>
+          <PendingPanel me={me} />
+        </Suspense>
+      </Later>
     </>
+  );
+}
+
+/** The first screen when the API did not answer: what is missing, then where to go meanwhile. */
+async function Failed({ part }: { part: "sessions" | "report" | "arrivals" }) {
+  const t = await getTranslations("loadFailed");
+  return (
+    <FirstScreen map={null} className={TOP}>
+      <ScreenFailed
+        part={part}
+        href="/"
+        ways={[
+          { href: "/sessions", label: t("toSessions") },
+          { href: "/matches", label: t("toMatches") },
+        ]}
+      />
+    </FirstScreen>
+  );
+}
+
+/** Two blocks side by side on a wide screen; one alone takes the width. */
+function Beside({ first, second }: { first: ReactNode; second: ReactNode }) {
+  return second ? (
+    <div className={PAIR}>
+      {first}
+      {second}
+    </div>
+  ) : (
+    first
   );
 }
 
@@ -365,60 +420,61 @@ async function FirstReport({
       : me.demo
         ? [d("waiting"), d("waitingOperator")]
         : [t("bring"), t("bringLead")];
+  const theme = pickTheme((await cookies()).get(THEME_COOKIE)?.value);
   return (
-    <Panel
-      title={
-        <span className="flex items-center gap-2">
-          {arriving && (
-            <LoaderCircle
-              aria-hidden="true"
-              className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
-            />
-          )}
-          {title}
-        </span>
-      }
-      bodyClassName={cn(HEAD_BODY, "flex flex-col gap-3")}
-    >
-      <p className="max-w-prose text-muted-foreground">{lead}</p>
-      {failed && !arriving && (
-        <p role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-          <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-destructive" />
-          {t("lastFailed")}{" "}
-          <Link href="/upload" className="text-link underline underline-offset-3">
-            {t("lastFailedLink")}
-          </Link>
-        </p>
-      )}
-      {!me.demo && (
-        <>
-          <Ways me={me} extension={extension} uploadsOff={uploadsOff} start={start} />
-          {!uploadsOff && (
-            <p className="text-[0.8125rem] text-muted-foreground">
-              {t("otherModes")}{" "}
+    <>
+      {/* The map of the sample report: the player has none of theirs yet. */}
+      <Climate map={SAMPLE.map} />
+      <FirstScreen map={SAMPLE.map} className={TOP}>
+        <Hero picture={<ReliefBare map={SAMPLE.map} theme={theme} />} labelledBy="first-report">
+          <HeroTitle id="first-report" size="medium">
+            {title}
+            {arriving && (
+              <LoaderCircle
+                aria-hidden="true"
+                className="ml-3 inline size-[0.7em] animate-spin text-muted-foreground motion-reduce:animate-none"
+              />
+            )}
+          </HeroTitle>
+          <p className={HERO_LEAD}>{lead}</p>
+          {failed && !arriving && (
+            <p role="status" className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+              <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-destructive" />
+              {t("lastFailed")}{" "}
               <Link href="/upload" className="text-link underline underline-offset-3">
-                {t("sendDemo")}
+                {t("lastFailedLink")}
               </Link>
             </p>
           )}
-        </>
-      )}
-    </Panel>
+          {!me.demo && (
+            <div className="mt-5 flex flex-col gap-3 sm:mt-7">
+              <Ways me={me} extension={extension} uploadsOff={uploadsOff} start={start} />
+              {!uploadsOff && (
+                <p className="text-sm text-muted-foreground">
+                  {t("otherModes")}{" "}
+                  <Link href="/upload" className="text-link underline underline-offset-3">
+                    {t("sendDemo")}
+                  </Link>
+                </p>
+              )}
+            </div>
+          )}
+        </Hero>
+      </FirstScreen>
+    </>
   );
 }
 
 /**
- * The whole page while it loads (`app/(home)/loading.tsx`): the title, then the report's place.
- * Nothing for the matches being analysed, as on the page while they load.
+ * The whole page while it loads (`app/(home)/loading.tsx`). Nothing for the matches being
+ * analysed, as on the page while they load.
  */
 export async function DashboardSkeleton() {
   const t = await getTranslations("dashboard");
   return (
-    <div className="flex flex-col gap-3 md:gap-4">
-      <h1 className="sr-only text-2xl font-semibold md:not-sr-only md:text-[1.75rem]">
-        {t("title")}
-      </h1>
-      <Loading className="flex flex-col gap-3 md:gap-4">
+    <div className={PAGE}>
+      <h1 className="sr-only">{t("title")}</h1>
+      <Loading className={BLOCKS}>
         <SessionsSkeleton />
       </Loading>
     </div>
@@ -427,61 +483,42 @@ export async function DashboardSkeleton() {
 
 /**
  * The page while the report loads, laid out as `Sessions` lays out a player with sessions (the
- * common case): the latest session with its figures, three priorities and its button, what to
- * work on and the previous priorities side by side, then the recent sessions on a computer, as their rows.
+ * common case): the first screen, the key figures and the next priorities, what to do and the
+ * previous priorities, then the recent sessions.
  */
 async function SessionsSkeleton() {
-  const t = await getTranslations("dashboard");
+  const [t, advice] = await Promise.all([getTranslations("dashboard"), getTranslations("advice")]);
   return (
     <>
-      <Panel title={t("latest")} bodyClassName={HEAD_BODY}>
-        <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
-          <div>
-            <SkeletonLine className="text-xl md:text-2xl" width="w-52" />
-            <SkeletonLine className="mt-1 text-sm" width="w-56" />
-          </div>
-          <div className="hidden grid-cols-[repeat(4,auto)] gap-x-6 md:grid">
-            {slots(4).map((i) => (
-              <div key={i} className="leading-tight">
-                <SkeletonLine className="text-[0.6875rem]" width="w-14" />
-                <SkeletonLine className="text-base" width="w-10" />
-                <SkeletonLine className="text-xs" width="w-10" />
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="mt-3 md:mt-4">
-          {slots(3).map((i) => (
-            <div
-              key={i}
-              className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 border-t border-line-soft py-2 md:grid-cols-[1.75rem_minmax(0,1fr)] md:py-2.5"
-            >
-              <SkeletonLine className="md:text-xl" width="w-3" />
-              <div>
-                <SkeletonLine className="text-[0.9375rem]" width="w-3/4" />
-                <SkeletonLine className="hidden text-[0.8125rem] md:block" width="w-48" />
-              </div>
+      <ClimateKept />
+      <FirstScreen map={null} className={TOP}>
+        <HeroSkeleton above />
+      </FirstScreen>
+      <div className={PAIR}>
+        <KeyFiguresSkeleton rows={FIGURES.length} />
+        <Panel title={advice("next")} flush>
+          {slots(2).map((i) => (
+            <div key={i} className="border-t border-line-soft py-3 first:border-t-0">
+              <SkeletonLine className="text-lg leading-snug" width="w-3/4" />
+              <SkeletonLine className="text-sm" width="w-32" />
             </div>
           ))}
-        </div>
-        <Skeleton className="mt-3 h-9 w-full rounded-md md:mt-4 md:w-40" />
-      </Panel>
-      <div className="grid items-start gap-3 md:gap-4 lg:grid-cols-2">
+        </Panel>
+      </div>
+      <div className={PAIR}>
         <Panel title={t("work")}>
-          <SkeletonLine className="hidden text-[0.9375rem] md:block" width="w-36" />
           {slots(2).map((i) => (
-            <div key={i} className="py-1.5 md:border-t md:border-line-soft md:py-2.5">
-              <SkeletonLine className="text-sm" width="w-48" />
-              <SkeletonLine className="mt-0.5 hidden text-sm md:block" width="w-full" />
+            <div key={i} className="py-1.5">
+              <SkeletonLine width="w-48" />
+              <SkeletonLine className="mt-0.5 text-sm" width="w-full" />
             </div>
           ))}
         </Panel>
         <Panel title={t("progress")}>
-          <SkeletonLine className="mb-2.5 hidden text-[0.8125rem] md:block" width="w-64" />
           <FollowUpSkeleton rows={2} compact />
         </Panel>
       </div>
-      <Panel title={t("recent")} className="hidden md:block" flush>
+      <Panel title={t("recent")} flush>
         <SessionRowsHeader />
         <div>
           {slots(RECENT).map((i) => (
@@ -494,153 +531,140 @@ async function SessionsSkeleton() {
 }
 
 /**
- * The latest session, the head of the page: its day, size and record with its four key figures,
- * its priorities in order, and the page's one primary action, opening the report. Larger type and
- * the only accent button keep it first.
+ * The page's first screen: the latest session, named with its size and its record, over its first
+ * priority and its proof. Without a priority, why, the report as the next step, and `more`: what
+ * brings the player's next matches, when nothing else on the page leads there.
  */
-async function Latest({ report, tone }: { report: SessionReport; tone: Tone }) {
-  const [t, sessions, advice, locale, timeZone] = await Promise.all([
+async function Latest({
+  report,
+  tone,
+  me,
+  more,
+}: {
+  report: SessionReport;
+  tone: Tone;
+  me: Me;
+  more: { href: string; label: string } | null;
+}) {
+  const [t, sessions, advice, locale, timeZone, store] = await Promise.all([
     getTranslations("dashboard"),
     getTranslations("sessions"),
     getTranslations("advice"),
     getLocale() as Promise<Locale>,
     getTimeZone(),
+    cookies(),
   ]);
-  const named = await describeReference(report.reference, locale);
-  return (
-    <Panel
-      title={t("latest")}
-      aside={
-        <span className="hidden tabular-nums md:inline">
-          {dateRange(report.started_at, report.ended_at, locale, timeZone)}
-        </span>
-      }
-      bodyClassName={HEAD_BODY}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
-        <div>
-          <p className="text-xl leading-tight font-semibold md:text-2xl">
-            {sessions("titleOf", { date: shortDay(report.started_at, locale, timeZone) })}
-          </p>
-          <p className="mt-1 flex flex-wrap gap-x-3.5 gap-y-0.5 text-sm text-muted-foreground">
-            <span>{sessions("count", { matches: report.matches, rounds: report.rounds })}</span>
-            <span className="font-semibold text-foreground tabular-nums">
-              {sessions("record", { wins: report.wins, losses: report.losses, ties: report.ties })}
-            </span>
-          </p>
-        </div>
-        <Figures
-          headlines={report.headlines}
-          enough={report.reference.enough}
-          className="hidden grid-cols-[repeat(4,auto)] gap-x-6 md:grid"
-          valueClassName="text-base"
-        />
-      </div>
-      {report.advice.length === 0 ? (
-        <p className="mt-3 border-t border-line-soft pt-3 text-sm text-muted-foreground md:mt-4">
-          {report.reference.enough
-            ? advice("none")
-            : advice(report.reference.level_pending ? "levelPending" : "noReference")}
-        </p>
-      ) : (
-        <ol className="mt-3 md:mt-4">
-          {report.advice.map((item) => (
-            <li
-              key={item.id}
-              className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-baseline gap-x-3 border-t border-line-soft py-2 md:grid-cols-[1.75rem_minmax(0,1fr)] md:py-2.5"
+  const theme = pickTheme(store.get(THEME_COOKIE)?.value);
+  const reportHref = `/sessions/${encodeURIComponent(report.id)}`;
+  const record = { wins: report.wins, losses: report.losses, ties: report.ties };
+  const above = (
+    <p className="mb-3 flex flex-wrap items-baseline gap-x-3 text-sm text-muted-foreground sm:mb-5">
+      <span className="text-base font-medium text-foreground sm:text-lg">
+        {sessions("titleOf", { date: shortDay(report.started_at, locale, timeZone) })}
+      </span>
+      <span className="max-sm:hidden">
+        {dateRange(report.started_at, report.ended_at, locale, timeZone)}
+      </span>
+      <span>{sessions("count", { matches: report.matches, rounds: report.rounds })}</span>
+      <span className="tabular-nums">
+        <span aria-hidden="true">{sessions("record", record)}</span>
+        <span className="sr-only">{sessions("recordLong", record)}</span>
+      </span>
+    </p>
+  );
+  const first = report.advice[0];
+  if (!first) {
+    return (
+      <NoPriority report={report} theme={theme} height="screen" above={above}>
+        <div className="mt-5 flex flex-wrap gap-2.5 sm:mt-7">
+          <Link href={reportHref} className={cn(buttonVariants(), "max-sm:w-full")}>
+            {t("openReport")}
+          </Link>
+          {more && (
+            <Link
+              href={more.href}
+              className={cn(buttonVariants({ variant: "outline" }), "max-sm:w-full")}
             >
-              <span className="font-semibold text-muted-foreground tabular-nums md:row-span-2 md:text-xl md:leading-none">
-                {item.priority}
-              </span>
-              <span className="text-[0.9375rem] font-semibold">
-                <span className="md:hidden">{advice(`rules.${item.rule_id}.label`)}</span>
-                <span className="hidden md:inline">{finding(item, tone, advice, locale)}</span>
-              </span>
-              <span className="text-[0.8125rem] whitespace-nowrap text-muted-foreground md:col-start-2">
-                <span className="md:hidden">
-                  {t("lostOf", { lost: item.args.rounds_lost, touched: item.args.rounds_touched })}
-                </span>
-                <span className="hidden md:inline">
-                  {advice("costLong", {
-                    touched: item.args.rounds_touched,
-                    lost: item.args.rounds_lost,
-                  })}
-                </span>
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
-      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 md:mt-4">
-        <Link
-          href={`/sessions/${encodeURIComponent(report.id)}`}
-          className={cn(buttonVariants(), "w-full md:w-auto")}
-        >
-          {t("openReport")}
-        </Link>
-        {named.short && (
-          <p className="hidden text-[0.8125rem] text-muted-foreground md:block">
-            {sessions("referenceLabel", { reference: named.short })}
-          </p>
-        )}
-      </div>
-    </Panel>
+              {more.label}
+            </Link>
+          )}
+        </div>
+      </NoPriority>
+    );
+  }
+  return (
+    <FirstPriority
+      item={first}
+      text={findingText(advice, first, tone, locale)}
+      report={report}
+      me={me.steam_id}
+      theme={theme}
+      above={above}
+      reportHref={reportHref}
+    />
   );
 }
 
-/** The finding of a priority, in the chosen tone (the same text as in the report). */
-function finding(
-  item: Advice,
-  tone: Tone,
-  t: Awaited<ReturnType<typeof getTranslations<"advice">>>,
-  locale: Locale,
-): string {
-  const { args } = item;
-  const basis = args.basis === "pattern" ? "value" : args.basis;
-  return t(`rules.${item.rule_id}.${tone}`, {
-    events: args.events,
-    session: metric(args.session, args.unit, basis, locale),
-    reference: metric(args.reference, args.unit, basis, locale),
-    zone: placeName(args.zone, (site) => t("bombsite", { site })),
-    map: mapName(args.map ?? null),
-    side: args.side ?? "",
-    history: args.history_events ?? 0,
-  });
+/** The latest session's four figures, against its named reference. */
+async function LatestFigures({ report }: { report: SessionReport }) {
+  const locale = (await getLocale()) as Locale;
+  const named = await describeReference(report.reference, locale, report.modes);
+  return (
+    <KeyFigures
+      figures={FIGURES.flatMap(
+        ({ id }) => report.headlines.find((found) => found.metric_id === id) ?? [],
+      )}
+      enough={report.reference.enough}
+      rounds={report.rounds}
+      locale={locale}
+      reference={<ReferenceLine named={named} />}
+      who={whoOf(report.reference)}
+    />
+  );
 }
 
-/** The first priority's drills and adjustments (`known`: those this site can describe). */
-async function WorkOn({ item, known }: { item: Advice; known: string[] }) {
-  const [t, advice, actions] = await Promise.all([
-    getTranslations("dashboard"),
+/** The session's other priorities: their headline and what they cost. The report has the rest. */
+async function Next({ items, tone }: { items: Advice[]; tone: Tone }) {
+  const [t, home, locale] = await Promise.all([
     getTranslations("advice"),
-    getTranslations("actions"),
+    getTranslations("dashboard"),
+    getLocale() as Promise<Locale>,
   ]);
   return (
-    <Panel title={t("work")} aside={<span className="hidden md:inline">{t("workLead")}</span>}>
-      <p className="hidden text-[0.9375rem] font-semibold md:block">
-        {advice(`rules.${item.rule_id}.label`)}
-      </p>
-      <ul className="md:mt-1">
-        {known.map((id) => {
-          const kind = id.split(".")[0] ?? "";
-          const Icon = kind === "drill" ? Dumbbell : Compass;
+    <Panel title={t("next")} flush>
+      <ol className="divide-y divide-line-soft">
+        {items.map((item) => {
+          const { fact } = headline(findingText(t, item, tone, locale));
           return (
-            <li
-              key={id}
-              className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2.5 py-1.5 md:border-t md:border-line-soft md:py-2.5 md:last:pb-0"
-            >
-              <Icon aria-hidden="true" className="mt-1 size-4 text-muted-foreground" />
-              <div className="text-sm">
-                <span className="font-semibold">{actions(`${id}.title`)}</span>{" "}
-                <span className="text-xs text-muted-foreground">{actions(`kinds.${kind}`)}</span>
-                <p className="mt-0.5 hidden text-muted-foreground md:block">
-                  {actions(`${id}.how`)}
+            <li key={item.id} className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 py-3">
+              <span className="font-heading text-lg leading-snug font-semibold text-muted-foreground tabular-nums">
+                {item.priority}
+              </span>
+              <div>
+                <h3 className="text-lg leading-snug font-semibold text-pretty">{fact}</h3>
+                <p className="text-sm text-muted-foreground tabular-nums">
+                  <TitleHint title={fact}>
+                    {home("lostOf", {
+                      lost: item.args.rounds_lost,
+                      touched: item.args.rounds_touched,
+                    })}
+                  </TitleHint>
                 </p>
               </div>
             </li>
           );
         })}
-      </ul>
+      </ol>
+    </Panel>
+  );
+}
+
+/** The first priority's drills and adjustments. */
+async function WorkOn({ children }: { children: ReactNode }) {
+  const t = await getTranslations("dashboard");
+  return (
+    <Panel title={t("work")} aside={<span className="hidden md:inline">{t("workLead")}</span>}>
+      {children}
     </Panel>
   );
 }
@@ -653,33 +677,27 @@ async function Progress({ report }: { report: SessionReport }) {
   ]);
   return (
     <Panel title={t("progress")}>
-      <p className="mb-2.5 hidden text-[0.8125rem] text-muted-foreground md:block">
-        {t("progressLead")}
-      </p>
-      <FollowUpList items={report.follow_up} locale={locale} compact />
+      <p className="mb-2.5 hidden text-sm text-muted-foreground md:block">{t("progressLead")}</p>
+      <FollowUpList report={report} locale={locale} compact />
     </Panel>
   );
 }
 
-/** The sessions before the latest, as rows of the session list (a computer only). */
+/** The sessions before the latest, as rows of the session list: three on a phone. */
 async function Recent({ items }: { items: SessionSummary[] }) {
   const t = await getTranslations("dashboard");
   return (
     <Panel
       title={t("recent")}
       aside={
-        <Link
-          href="/sessions"
-          className={cn(buttonVariants({ variant: "link" }), "h-auto text-xs")}
-        >
+        <Link href="/sessions" className={cn("text-link underline underline-offset-3", HIT)}>
           {t("allSessions")}
         </Link>
       }
-      className="hidden md:block"
       flush
     >
       <SessionRowsHeader />
-      <ul>
+      <ul className="max-md:[&>li:nth-child(n+4)]:hidden">
         {items.map((session) => (
           <SessionRow key={session.id} session={session} />
         ))}

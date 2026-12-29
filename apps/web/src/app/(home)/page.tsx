@@ -81,17 +81,17 @@ export default async function Home({
   const status = (
     <>
       {toFaceit && (
-        <p role="status" className="rounded border border-border bg-card px-4 py-3 text-sm">
+        <p role="status" className="border-l-[3px] border-l-foreground py-1 pl-3 text-sm">
           {t("toFaceit")}
         </p>
       )}
       {notice && (
-        <p role="status" className="rounded border border-border bg-card px-4 py-3 text-sm">
+        <p role="status" className="border-l-[3px] border-l-foreground py-1 pl-3 text-sm">
           {notice}
         </p>
       )}
       {problem && (
-        <p role="alert" className="rounded border border-loss/40 bg-loss/10 px-4 py-3 text-sm">
+        <p role="alert" className="border-l-[3px] border-l-loss py-1 pl-3 text-sm">
           {problem}
         </p>
       )}

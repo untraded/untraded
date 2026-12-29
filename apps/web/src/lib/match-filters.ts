@@ -5,7 +5,7 @@
 // and written to the page's address.
 
 /** The modes the API filters by, in the order it offers them. */
-export const MATCH_MODES = ["premier", "faceit", "esea", "scrim", "pro"] as const;
+const MATCH_MODES = ["premier", "faceit", "esea", "scrim", "pro"] as const;
 export type MatchMode = (typeof MATCH_MODES)[number];
 
 export interface MatchFilters {

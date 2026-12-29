@@ -4,8 +4,9 @@
 // What the session report derives from its findings: where "watch the rounds" leads, the rounds to
 // draw, and what it says next when it has no priority. Pure, tested without a browser.
 
-import type { AdviceEvent, FollowUp, SessionReport } from "./api";
-import { type Proof, playedMatches, proofsOf } from "./proof-nav";
+import type { Advice, AdviceEvent, FollowUp, SessionReport } from "./api";
+import { countRounds, type Proof, playedMatches, proofsOf } from "./proof-nav";
+import { isDrawn } from "./proof-view";
 
 type Matches = SessionReport["match_list"];
 
@@ -15,32 +16,95 @@ export interface RoundsToWatch {
   rounds: number;
   /** The proofs in those rounds, which the viewer counts: a round may hold several. */
   proofs: number;
+  /** Those rounds' numbers, by match, in the order played. */
+  matches: { matchId: string; map: string | null; rounds: number[] }[];
 }
 
 /**
  * The finding's first proof, in the viewer's own order, and the rounds it leads through from
- * there. `openable`: the matches that could be loaded, the others would open on nothing. `null`
+ * there. It counts by the session's own list, as the home page, the report and the viewer all can:
+ * they then say one number, even when the report could not load a match to draw its strip. `null`
  * when no proof can be opened.
  */
-export function roundsToWatch(
-  evidence: AdviceEvent[],
-  matches: Matches,
-  openable: { has: (matchId: string) => boolean },
-): RoundsToWatch | null {
-  const proofs = proofsOf(evidence, matches).filter((proof) => openable.has(proof.matchId));
+export function roundsToWatch(evidence: AdviceEvent[], matches: Matches): RoundsToWatch | null {
+  const proofs = proofsOf(evidence, matches);
   const first = proofs[0];
   if (!first) return null;
   const rounds = countRounds(proofs.map((p) => [p.matchId, p.round]));
-  return { first, rounds, proofs: proofs.length };
+  const byMatch = new Map<string, RoundsToWatch["matches"][number]>();
+  for (const { matchId, map, round } of proofs) {
+    const match = byMatch.get(matchId) ?? { matchId, map, rounds: [] };
+    byMatch.set(matchId, match);
+    if (!match.rounds.includes(round)) match.rounds.push(round);
+  }
+  // Read as a list, whatever order the viewer goes through them in.
+  for (const { rounds } of byMatch.values()) rounds.sort((a, b) => a - b);
+  const listed = playedMatches(matches).flatMap(({ id }) => byMatch.get(id) ?? []);
+  return { first, rounds, proofs: proofs.length, matches: listed };
 }
 
-/** How many rounds the evidence holds: a round flagged twice is one round to watch. */
-export function evidenceRounds(evidence: AdviceEvent[]): number {
-  return countRounds(evidence.map((event) => [event.match_id, event.round]));
+/** The map of the first priority's first proof, whose light the page takes; `null` without one. */
+export function firstProofMap({
+  advice,
+  match_list,
+}: Pick<SessionReport, "advice" | "match_list">): string | null {
+  return proofsOf(advice[0]?.evidence ?? [], match_list)[0]?.map ?? null;
 }
 
-const countRounds = (rounds: [match: string, round: number][]) =>
-  new Set(rounds.map(([match, round]) => `${match} ${round}`)).size;
+/** The map a session's page is about: its first proof's, else the first one played that we have
+ * drawn. A page without a proof then still has a model to show, and its light. */
+export function sessionMap(report: Pick<SessionReport, "advice" | "match_list">): string | null {
+  const drawn = playedMatches(report.match_list).find((match) => isDrawn(match.map));
+  return firstProofMap(report) ?? drawn?.map ?? null;
+}
+
+/** The map whose picture opens the home page and the report: the first priority's first proof, else
+ * nothing to show; without a priority, the session's map. */
+export function pictureMap(report: Pick<SessionReport, "advice" | "match_list">): string | null {
+  return report.advice.length > 0 ? firstProofMap(report) : sessionMap(report);
+}
+
+/**
+ * What a finding cost, in large type (keys of `advice`): the rounds it touches, then how many of
+ * them were lost. The rounds first: they are the ones the button under them opens, and "7
+ * rounds lost of 9" reads as 7 to watch, or as the session's record. They are called rounds to
+ * watch only when each of them can be opened (`watch`).
+ */
+export function costOf(
+  { rounds_lost, rounds_touched }: Pick<Advice["args"], "rounds_lost" | "rounds_touched">,
+  watch: Pick<RoundsToWatch, "rounds"> | null,
+) {
+  return {
+    figure: rounds_touched,
+    unit: watch?.rounds === rounds_touched ? "roundsToReview" : "roundsAffected",
+    among: rounds_lost > 0 ? "amongLost" : "noneLost",
+  } as const;
+}
+
+/** The one map all of a finding's rounds were played on, in a session that has others: a pattern
+ * the numbers alone do not show. `null` when there is nothing to say, or when some of its rounds
+ * cannot be opened and their map is not known here. */
+export function onlyMap(
+  watch: RoundsToWatch | null,
+  { rounds_touched }: Pick<Advice["args"], "rounds_touched">,
+  matches: Matches,
+): string | null {
+  const [first, ...others] = watch?.matches ?? [];
+  if (!first?.map || watch?.rounds !== rounds_touched) return null;
+  if (others.some(({ map }) => map !== first.map)) return null;
+  const elsewhere = playedMatches(matches).some(({ map }) => map !== null && map !== first.map);
+  return elsewhere ? first.map : null;
+}
+
+/** How many of a finding's rounds another one already leads to. */
+export function sharedRounds(watch: RoundsToWatch, other: RoundsToWatch | null): number {
+  const known = new Set(
+    other?.matches.flatMap(({ matchId, rounds }) => rounds.map((round) => `${matchId} ${round}`)),
+  );
+  return watch.matches
+    .flatMap(({ matchId, rounds }) => rounds.map((round) => `${matchId} ${round}`))
+    .filter((round) => known.has(round)).length;
+}
 
 /** One match's share of a finding's evidence. */
 export interface MatchEvidence {

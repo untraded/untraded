@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { LoadFailed } from "@/components/load-failed";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
 import type { RatingDetail } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { number, signed } from "@/lib/format";
+import { HIT } from "@/lib/hit";
 
 /** The order the parts read in: what was done, what it cost, then the scale's own parts. */
 const ORDER = [
@@ -27,9 +29,12 @@ const ORDER = [
  */
 export async function RatingCard({
   rating,
+  failed,
   locale,
 }: {
   rating: RatingDetail | null;
+  /** The page's address when the API failed to say: it is then a failure, not an absence. */
+  failed?: string;
   locale: Locale;
 }) {
   const t = await getTranslations("match.rating");
@@ -37,25 +42,28 @@ export async function RatingCard({
   const parts = ORDER.flatMap((part) => rating?.parts.filter((p) => p.part === part) ?? []);
   const widest = Math.max(0.01, ...parts.map((p) => Math.abs(p.points)));
   return (
-    // The context bar's rating links here (`#match-rating`).
-    <div id="match-rating">
+    // The rating's row among the match's figures links here (`#match-rating`).
+    <div id="match-rating" className="scroll-mt-6">
       <Panel
         title={
           <>
             {t("title")}{" "}
-            <span className="rounded-[3px] border border-border px-1 text-[0.6875rem] font-medium text-muted-foreground">
-              {m("beta")}
-            </span>
+            <span className="text-sm font-normal text-muted-foreground">{m("beta")}</span>
           </>
         }
         aside={
-          <Link href="/formulas/rating.untraded" className="text-link underline underline-offset-3">
+          <Link
+            href="/formulas/rating.untraded"
+            className={cn("text-link underline underline-offset-3", HIT)}
+          >
             {t("formula")}
           </Link>
         }
         bodyClassName="flex flex-col gap-3"
       >
-        {rating?.value == null ? (
+        {failed ? (
+          <LoadFailed part="rating" href={failed} className="py-0" />
+        ) : rating?.value == null ? (
           <p className="text-sm text-muted-foreground">{t("none")}</p>
         ) : (
           <>
@@ -69,7 +77,7 @@ export async function RatingCard({
                 </span>
               )}
               {rating.rounds !== null && (
-                <span className="text-xs text-muted-foreground">
+                <span className="text-[0.8125rem] text-muted-foreground">
                   {t("rounds", { rounds: rating.rounds })}
                 </span>
               )}
@@ -81,7 +89,14 @@ export async function RatingCard({
                   b: (chunks) => (
                     <span className="font-semibold text-foreground tabular-nums">{chunks}</span>
                   ),
-                })}
+                })}{" "}
+                <Link
+                  href="/formulas/rating.untraded_level"
+                  className={cn("text-link underline underline-offset-3", HIT)}
+                >
+                  {t("formula")}
+                  <span className="sr-only">{`, ${m("level")}`}</span>
+                </Link>
               </p>
             )}
             {parts.length > 0 && (
@@ -99,7 +114,7 @@ export async function RatingCard({
                     >
                       <span
                         className={cn(
-                          "absolute top-0 h-full rounded-[2px]",
+                          "absolute top-0 h-full",
                           p.points >= 0 ? "left-1/2 bg-win" : "right-1/2 bg-loss",
                         )}
                         style={{ width: `${(Math.abs(p.points) / widest) * 50}%` }}
@@ -112,7 +127,7 @@ export async function RatingCard({
                 ))}
               </ul>
             )}
-            <p className="text-xs text-muted-foreground">{t("hint")}</p>
+            <p className="text-sm text-muted-foreground">{t("hint")}</p>
           </>
         )}
       </Panel>

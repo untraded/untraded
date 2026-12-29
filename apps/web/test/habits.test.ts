@@ -70,11 +70,11 @@ function habit(overrides: Partial<Habit>): Habit {
 
 describe("habitValue", () => {
   it("writes a share in whole percent and a sum in dollars", () => {
-    expect(habitValue(0.274, "share", "en")).toBe("27 %");
-    expect(habitValue(4380, "dollars", "en")).toBe("4,380 $");
-    expect(habitValue(812.4, "units", "en")).toBe("20.6 m");
-    expect(habitValue(640, "units", "fr")).toBe("16,3 m");
-    expect(habitValue(1.84, "seconds", "en")).toBe("1.8 s");
+    expect(habitValue(0.274, "share", "en")).toBe("27%");
+    expect(habitValue(4380, "dollars", "en")).toBe("4,380\u00a0$");
+    expect(habitValue(812.4, "units", "en")).toBe("20.6\u00a0m");
+    expect(habitValue(640, "units", "fr")).toBe("16,3\u00a0m");
+    expect(habitValue(1.84, "seconds", "en")).toBe("1.8\u00a0s");
     expect(habitValue(0.416, "per_round", "en")).toBe("0.42");
   });
 

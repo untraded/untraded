@@ -6,7 +6,7 @@
 // browser).
 
 import type { MatchSummary } from "./api";
-import { type Better, MIN_SPREAD_MATCHES, type Position, position } from "./position";
+import { type Better, MIN_SPREAD_MATCHES, type Position, position, zoneTrend } from "./position";
 
 /** How many previous matches the match is compared with. */
 export const PREVIOUS_MATCHES = 30;
@@ -19,7 +19,7 @@ export const PREVIOUS_MATCHES = 30;
 export const MIN_ROUNDS = 10;
 
 /** The five figures, in the order the page shows them. */
-export const SELF_METRICS = [
+const SELF_METRICS = [
   { id: "untraded", better: "higher" },
   { id: "adr", better: "higher" },
   { id: "kast", better: "higher" },
@@ -114,19 +114,19 @@ export function quantile(sorted: readonly number[], q: number): number {
 export interface Norm {
   /** How many previous matches have a value. */
   count: number;
-  mean: number;
+  /** The player's usual figure, which one match out of the ordinary does not move: the number written,
+   * the mark on the ruler and what the gap is counted from, all three. */
   median: number;
   p10: number;
   p90: number;
 }
 
-/** The mean, median and 10th and 90th percentiles of `values`; `null` for none. */
+/** The median and the 10th and 90th percentiles of `values`; `null` for none. */
 export function norm(values: readonly number[]): Norm | null {
   const kept = values.filter(finite).sort((a, b) => a - b);
   if (kept.length === 0) return null;
   return {
     count: kept.length,
-    mean: kept.reduce((sum, x) => sum + x, 0) / kept.length,
     median: quantile(kept, 0.5),
     p10: quantile(kept, 0.1),
     p90: quantile(kept, 0.9),
@@ -149,7 +149,7 @@ export interface SelfRow {
   better: Better;
   value: number | null;
   norm: Norm | null;
-  /** The match's value minus the mean of the previous ones; `null` without both. */
+  /** The match's value minus the median of the previous ones; `null` without both. */
   gap: number | null;
   /** On the ruler: band = 10th to 90th percentile of the previous values, tick = their median. */
   position: Position | null;
@@ -162,7 +162,7 @@ export function selfRows(match: MatchSummary, previous: readonly MatchSummary[])
   return SELF_METRICS.map(({ id, better }) => {
     const value = lineValue(match, id);
     const found = norm(previous.map((m) => lineValue(m, id)).filter(finite));
-    const gap = value !== null && found ? value - found.mean : null;
+    const gap = value !== null && found ? value - found.median : null;
     const placed =
       value !== null && found && found.count >= MIN_SPREAD_MATCHES
         ? position(value, found.median, found.p10, found.p90, better)
@@ -178,4 +178,12 @@ export function selfRows(match: MatchSummary, previous: readonly MatchSummary[])
             : "flat";
     return { id, better, value, norm: found, gap, position: placed, missing };
   });
+}
+
+/** How many of the figures a ruler places are better, worse and as usual: what the rulers come to,
+ * without a score of our own. `null` when none is placed. */
+export function tally(rows: SelfRow[]): Record<"better" | "worse" | "same", number> | null {
+  const count = { better: 0, worse: 0, same: 0 };
+  for (const { position } of rows) if (position) count[zoneTrend(position.zone)] += 1;
+  return count.better + count.worse + count.same > 0 ? count : null;
 }
