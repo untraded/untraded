@@ -31,6 +31,8 @@ export function ConfirmSubmit({
   size?: "default" | "sm";
 }) {
   const [asking, setAsking] = useState(false);
+  // Cancelled: the focus goes back to the button that asked, which is drawn again.
+  const [cancelled, setCancelled] = useState(false);
   if (!asking) {
     return (
       <Button
@@ -38,6 +40,7 @@ export function ConfirmSubmit({
         variant="outline"
         size={size}
         aria-label={labelFor}
+        autoFocus={cancelled}
         onClick={() => setAsking(true)}
       >
         {label}
@@ -50,7 +53,15 @@ export function ConfirmSubmit({
       <Button type="submit" variant="destructive" size={size} name={name} value={value} autoFocus>
         {confirm}
       </Button>
-      <Button type="button" variant="ghost" size={size} onClick={() => setAsking(false)}>
+      <Button
+        type="button"
+        variant="ghost"
+        size={size}
+        onClick={() => {
+          setCancelled(true);
+          setAsking(false);
+        }}
+      >
         {cancel}
       </Button>
     </span>

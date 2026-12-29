@@ -4,7 +4,7 @@
 // Display helpers, pure (tested without a browser).
 
 import type { Locale } from "@/i18n/locale";
-import type { Comparison, PlayerLine } from "./api";
+import type { Comparison, MatchStatus, PlayerLine, Result } from "./api";
 
 const DASH = "–";
 
@@ -55,8 +55,14 @@ export function number(value: number | null | undefined, locale: Locale, digits 
 
 /** KAST and other shares, stored as 0 to 100. */
 export function percent(value: number | null | undefined, locale: Locale): string {
-  return value === null || value === undefined ? DASH : `${number(value, locale, 0)} %`;
+  return value === null || value === undefined
+    ? DASH
+    : `${number(value, locale, 0)}${percentSign(locale)}`;
 }
+
+/** The percent sign after a number: a space that never breaks before it in French, none in
+ * English. The only place that knows. */
+export const percentSign = (locale: Locale): string => (locale === "fr" ? "\u00a0%" : "%");
 
 /** A number rounded as `number()` writes it with `digits` decimals (half away from zero). */
 function rounded(value: number, digits: number): number {
@@ -65,7 +71,7 @@ function rounded(value: number, digits: number): number {
 
 /**
  * The one way a difference is written: `+` above zero, the minus sign `−` below, no sign when it
- * rounds to zero, with `digits` decimals and an optional `suffix` (`" pts"`, `" %"`). The sign
+ * rounds to zero, with `digits` decimals and an optional `suffix` (`" pts"`, `percentSign()`). The sign
  * always follows the number (a value minus its reference: `+` is higher, `−` is lower), never
  * whether that is better: a word and a colour say that. A dash when there is no number.
  */
@@ -150,13 +156,13 @@ export function style(
   if (basis === "per_round") return { digits: 2, suffix: "" };
   switch (unit) {
     case "pct":
-      return { digits: 1, suffix: " %" };
+      return { digits: 1, suffix: "%" };
     case "damage_per_round":
       return { digits: 1, suffix: "" };
     case "seconds":
-      return { digits: 2, suffix: " s" };
+      return { digits: 2, suffix: "\u00a0s" };
     case "dollars":
-      return { digits: 0, suffix: " $" };
+      return { digits: 0, suffix: "\u00a0$" };
     case "units":
       return { digits: 0, suffix: "" };
     default:
@@ -173,7 +179,7 @@ export function metric(
 ): string {
   if (value === null || !Number.isFinite(value)) return DASH;
   const { digits, suffix } = style(unit, basis);
-  return `${number(value, locale, digits)}${suffix}`;
+  return `${number(value, locale, digits)}${suffix === "%" ? percentSign(locale) : suffix}`;
 }
 
 /** Whether a metric's values are shares written in % (KAST, a success rate): a difference
@@ -193,7 +199,7 @@ export function delta(
   locale: Locale,
 ): string {
   const { digits, suffix } = style(unit, basis);
-  return signed(value, locale, digits, isShare(unit, basis) ? " pts" : suffix);
+  return signed(value, locale, digits, isShare(unit, basis) ? "\u00a0pts" : suffix);
 }
 
 /**
@@ -252,6 +258,22 @@ export function trend(comparison: Comparison): Trend {
   return shown > 0 === (better === "higher") ? "better" : "worse";
 }
 
+/**
+ * A gap in words, for a reader (key of `sessions.gapSaid`), with the figure without its sign: a
+ * bare "+0.05" was read as a gain where less is better. "Too much" is said only of what is judged
+ * worse. `null` for a gap that shows as nothing.
+ */
+export function gapWords(
+  gap: string,
+  better: Comparison["better"],
+  judged: Trend,
+): { way: "tooMuch" | "more" | "less"; size: string } | null {
+  const above = gap.startsWith("+");
+  if (!above && !gap.startsWith(MINUS)) return null;
+  const tooMuch = above && better === "lower" && judged === "worse";
+  return { way: tooMuch ? "tooMuch" : above ? "more" : "less", size: gap.slice(1) };
+}
+
 /** The word a trend is read with, a key of `sessions` (`better`, `worse`, `stable`). */
 export const TREND_WORD: Record<Trend, "better" | "worse" | "stable"> = {
   better: "better",
@@ -273,13 +295,8 @@ export function direction(value: number | null | undefined, digits = 0): Directi
  * is better; none when it did not move. */
 export const DIRECTION_ARROW: Record<Direction, string> = { up: "▲", down: "▼", flat: "" };
 
-/** Tailwind classes of a difference's colour. */
-export function trendClass(t: Trend): string {
-  return t === "better" ? "text-win" : t === "worse" ? "text-loss" : "text-muted-foreground";
-}
-
 /** Below this share of the reference (in %), a gap reads as stable. */
-export const STABLE_GAP = 5;
+const STABLE_GAP = 5;
 
 /**
  * How far the session is from the reference, in % of the reference, oriented so that a positive
@@ -363,7 +380,7 @@ export function relativeGap(comparison: Comparison): number | null {
 
 /** A relative gap, signed, in whole percent: `+12 %`, `−24 %`. */
 export function gapPercent(value: number | null, locale: Locale): string {
-  return signed(value, locale, 0, " %");
+  return signed(value, locale, 0, percentSign(locale));
 }
 
 /**
@@ -388,6 +405,11 @@ export function shortDay(iso: string, locale: Locale, timeZone: string): string 
 export function time(iso: string | null, locale: Locale, timeZone: string): string {
   if (!iso) return DASH;
   return dateFormat(locale, { timeStyle: "short", timeZone }).format(new Date(iso));
+}
+
+/** Whether a time of day is written in two halves of twelve hours, and so half as long again. */
+export function twelveHours(locale: Locale): boolean {
+  return dateFormat(locale, { timeStyle: "short" }).resolvedOptions().hour12 === true;
 }
 
 /**
@@ -544,6 +566,33 @@ export function byPeriod<T extends { played_at: string | null }>(
     else groups.push({ period: found, items: [item] });
   }
   return groups;
+}
+
+/** What a period's matches came to. Those without a result are counted too, by what they are missing
+ * (still being analysed, never analysed, no score): the wins and losses then add up to the matches. */
+export function tally<T extends { status: MatchStatus }>(
+  items: readonly T[],
+  resultOf: (item: T) => Result | null,
+) {
+  const found = { wins: 0, losses: 0, ties: 0, waiting: 0, missing: 0, unscored: 0 };
+  for (const item of items) {
+    const result = resultOf(item);
+    if (result) found[result === "win" ? "wins" : result === "loss" ? "losses" : "ties"] += 1;
+    else if (item.status === "ready") found.unscored += 1;
+    else if (item.status === "failed" || item.status === "unavailable") found.missing += 1;
+    else found.waiting += 1;
+  }
+  return found;
+}
+
+/** The items that open a day, in a list in the order of time: the only rows that write it. */
+export function dayStarts<T extends { played_at: string | null }>(
+  items: T[],
+  timeZone: string,
+): Set<T> {
+  const day = (item: T | undefined) =>
+    item?.played_at ? localDate(item.played_at, timeZone) : undefined;
+  return new Set(items.filter((item, i) => i === 0 || day(item) !== day(items[i - 1])));
 }
 
 /** A message with a number in it, for a client component: `one` and `other`, with `{count}`. */

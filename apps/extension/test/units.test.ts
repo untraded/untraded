@@ -281,20 +281,9 @@ describe("the colours", () => {
     .slice(1, 4)
     .map((text) => block(text));
 
-  test("are the site's", () => {
-    const site = read("../../web/src/app/globals.css");
-    const pairs = new Map(
-      [...site.matchAll(/--([\w-]+): light-dark\((#\w+), (#\w+)\);/g)].map(
-        ([, name, day, night]) => [name, [day, night]],
-      ),
-    );
-    const root = site.split(/\n:root/);
-    const chrome = [block(root[1] ?? ""), block(root[3] ?? "")];
+  test("are the same, chosen dark or by the system", () => {
     expect(Object.keys(light).length).toBeGreaterThan(10);
-    for (const name of Object.keys(light)) {
-      const expected = pairs.get(name) ?? chrome.map((colours) => colours[name]);
-      expect([light[name], dark[name]], name).toEqual(expected);
-    }
+    expect(Object.keys(dark)).toEqual(Object.keys(light));
     expect(system).toEqual(dark);
   });
 

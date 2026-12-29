@@ -15,7 +15,7 @@ export function InstallSetting({
 }) {
   if (!useCanInstall()) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3 first:border-t-0">
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft py-3 first:border-t-0">
       <div className="min-w-0">
         <h3 className="text-sm font-semibold">{labels.title}</h3>
         <p className="text-[0.8125rem] text-muted-foreground">{labels.hint}</p>

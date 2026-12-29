@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useRef } from "react";
 import { lazyModule } from "@/lib/lazy";
 import { useLazyPopup } from "./lazy-popup";
 import { MORE_TRIGGER_CLASS, MoreTriggerFace } from "./more-trigger";
+import { isUnder, SECTIONS } from "./nav";
 
 export interface MoreSheetProps {
   /** `admin` is null for players who are not admins: no entry then. */
@@ -44,6 +46,22 @@ export interface MoreSheetProps {
   stratbookHref?: string;
 }
 
+/** Whether the current page is one of the panel's own: its tab is then marked, as no other is. */
+export function useHoldsPage({ labels, ...to }: MoreSheetProps): boolean {
+  return isUnder(usePathname(), [
+    labels.habits && SECTIONS.habits.href,
+    labels.progress && SECTIONS.progress.href,
+    labels.stats && to.statsHref,
+    labels.rounds && to.roundsHref,
+    labels.review && to.reviewHref,
+    labels.stratbook && to.stratbookHref,
+    labels.upload && (to.uploadHref ?? SECTIONS.upload.href),
+    SECTIONS.formulas.href,
+    SECTIONS.settings.href,
+    labels.admin && SECTIONS.admin.href,
+  ]);
+}
+
 const popup = lazyModule(() => import("./more-sheet-popup").then((m) => m.MoreSheetPopup));
 
 /** The phone's fourth tab: a panel with what does not fit in the tab bar. The panel's code loads
@@ -51,13 +69,15 @@ const popup = lazyModule(() => import("./more-sheet-popup").then((m) => m.MoreSh
 export function MoreSheet(props: MoreSheetProps) {
   const standIn = useRef<HTMLButtonElement>(null);
   const { Component, start, preload, open } = useLazyPopup(popup, standIn);
-  if (Component) return <Component {...props} {...start} />;
+  const current = useHoldsPage(props);
+  if (Component) return <Component {...props} {...start} current={current} />;
   return (
     <button
       ref={standIn}
       type="button"
       aria-haspopup="dialog"
       aria-expanded={false}
+      aria-current={current || undefined}
       className={MORE_TRIGGER_CLASS}
       onPointerEnter={preload}
       onFocus={preload}

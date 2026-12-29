@@ -6,7 +6,7 @@
 
 /** Set by the browser on the first visit (`TimeZoneSync`), from `Intl`. */
 export const TIME_ZONE_COOKIE = "untraded_tz";
-export const DEFAULT_TIME_ZONE = "Europe/Paris";
+const DEFAULT_TIME_ZONE = "Europe/Paris";
 
 /** Whether `Intl` knows this IANA time zone (an unknown one would throw when formatting). */
 export function isTimeZone(value: string | undefined | null): value is string {

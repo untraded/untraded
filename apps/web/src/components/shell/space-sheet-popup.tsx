@@ -33,12 +33,9 @@ export function SpaceSheetPopup({
       <SheetContent
         side="bottom"
         showCloseButton={false}
-        className="gap-1 rounded-t-xl px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]"
+        className="gap-1 px-3 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
       >
-        <div aria-hidden="true" className="mx-auto mb-2 h-1 w-9 rounded-full bg-border" />
-        <SheetTitle className="px-2 pb-1 text-[0.8125rem] font-normal text-muted-foreground">
-          {title}
-        </SheetTitle>
+        <SheetTitle className="px-2.5 pb-2">{title}</SheetTitle>
         {spaces.map((space) => {
           const here = space.key === current.key;
           return (
@@ -47,7 +44,7 @@ export function SpaceSheetPopup({
               href={space.href}
               aria-current={here ? "true" : undefined}
               onClick={() => setOpen(false)}
-              className="flex min-h-13 items-center gap-3 rounded-md px-2.5 text-[0.9375rem] hover:bg-muted aria-[current=true]:bg-muted aria-[current=true]:font-semibold"
+              className="flex min-h-13 items-center gap-3 px-2.5 text-[0.9375rem] hover:bg-muted aria-[current=true]:bg-highlight-soft aria-[current=true]:font-semibold aria-[current=true]:shadow-[inset_3px_0_0_var(--highlight)]"
             >
               <SpaceBadge space={space} className="size-8 text-xs" />
               <span className="min-w-0 flex-1 truncate">{space.menuName}</span>

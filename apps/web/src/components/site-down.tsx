@@ -17,13 +17,14 @@ import {
 } from "@/i18n/locale";
 import { cn } from "@/lib/cn";
 import { readCookie } from "@/lib/cookie";
+import { boundAll } from "@/lib/punctuation";
 
 type Texts = Record<
   "tag" | "title" | "pageTitle" | "lead" | "next" | "more" | "retry" | "home",
   string
 >;
 /** `messages/*.json`, `siteDown`, in both languages: written here by the build (`next.config.ts`). */
-const TEXTS = JSON.parse(process.env.SITE_DOWN_TEXTS ?? "") as Record<Locale, Texts>;
+const TEXTS = boundAll(JSON.parse(process.env.SITE_DOWN_TEXTS ?? "") as Record<Locale, Texts>);
 const never = () => () => {};
 
 /** The visitor's language and theme, read in the browser as the server reads them: their cookies,
@@ -69,7 +70,7 @@ export function SiteDown({
           <p className="text-muted-foreground">{t.lead}</p>
         </div>
       </div>
-      <Panel title={t.next} bodyClassName="flex flex-col gap-4 px-4 py-3.5">
+      <Panel title={t.next} bodyClassName="flex flex-col gap-4 py-3.5">
         <p className="text-sm">{t.more}</p>
         <div className="flex flex-wrap gap-2 border-t border-line-soft pt-3.5">
           <Button onClick={() => window.location.reload()}>{t.retry}</Button>

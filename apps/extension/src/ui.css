@@ -2,10 +2,10 @@
  * SPDX-FileCopyrightText: 2026 The Untraded Authors
  * SPDX-License-Identifier: AGPL-3.0-only
  *
- * The look the popup and the box on FACEIT share: the site's. Its colours are those of the site
- * (`apps/web/src/app/globals.css`, a test compares them), on any element of class `ui`: the
- * browser decides between light and dark, unless `data-theme` does. Written out twice rather than
- * with light-dark(), which Chrome 120 does not know.
+ * The look the popup and the box on FACEIT share, on any element of class `ui`. Its colours are its
+ * own: the site's now follow the map. The browser decides between light and dark, unless
+ * `data-theme` does. Written out twice rather than with light-dark(), which Chrome 120 does not
+ * know: a test compares the two.
  */
 .ui {
   color-scheme: light;

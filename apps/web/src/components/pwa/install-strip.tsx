@@ -26,7 +26,7 @@ export interface InstallStripLabels {
 }
 
 /**
- * The phone's offer to install the app, just above the tabs, in the dark chrome: from the third
+ * The phone's offer to install the app, just above the tabs, in the shell: from the third
  * day the player opens the site, until they install it or close the strip (remembered in this
  * browser). Its button installs (or, on an iPhone, opens the two-tap help, once); either way the
  * strip is then gone for good, and "Install the app" stays in "More" and the settings.
@@ -56,7 +56,7 @@ export function InstallStrip({ labels }: { labels: InstallStripLabels }) {
       aria-label={labels.label}
       className="flex items-center gap-3 border-t border-chrome-line py-1.5 pr-1 pl-3 group-has-[[data-notify-offer]]/shell:hidden"
     >
-      <AppIcon className="size-8 shrink-0 rounded-[7px]" />
+      <AppIcon className="size-8 shrink-0" />
       <div className="min-w-0 flex-1 leading-tight">
         <p className="truncate text-[0.8125rem] font-semibold">{labels.title}</p>
         <p className="text-xs text-chrome-muted">{labels.lead}</p>
@@ -75,7 +75,7 @@ export function InstallStrip({ labels }: { labels: InstallStripLabels }) {
         aria-label={labels.dismiss}
         title={labels.dismiss}
         onClick={close}
-        className="grid size-11 shrink-0 place-items-center rounded-md text-chrome-muted outline-none hover:text-chrome-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className="grid size-11 shrink-0 place-items-center text-chrome-muted hover:text-chrome-foreground focus-visible:-outline-offset-3"
       >
         <X aria-hidden="true" className="size-[18px]" />
       </button>

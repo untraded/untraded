@@ -24,7 +24,12 @@ export function MoreSheetPopup({
   stratbookHref,
   defaultOpen,
   focusTrigger,
-}: MoreSheetProps & LazyStart) {
+  current,
+}: MoreSheetProps &
+  LazyStart & {
+    /** The current page is one of the panel's. */
+    current: boolean;
+  }) {
   const [open, setOpen] = useState(defaultOpen);
   const [, startTransition] = useTransition();
   const canInstall = useCanInstall();
@@ -43,18 +48,21 @@ export function MoreSheetPopup({
   const Review = SECTIONS.review.icon;
   const Stratbook = SECTIONS.stratbook.icon;
   const row =
-    "flex h-11 w-full items-center gap-3 rounded-md px-3 text-[0.9375rem] hover:bg-muted [&_svg]:size-[18px] [&_svg]:text-muted-foreground";
+    "flex h-11 w-full items-center gap-3 px-3 text-[0.9375rem] font-medium hover:bg-muted [&_svg]:size-[18px] [&_svg]:text-muted-foreground";
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger ref={trigger} className={MORE_TRIGGER_CLASS}>
+      <SheetTrigger
+        ref={trigger}
+        aria-current={current || undefined}
+        className={MORE_TRIGGER_CLASS}
+      >
         <MoreTriggerFace label={labels.more} />
       </SheetTrigger>
       <SheetContent
         side="bottom"
         showCloseButton={false}
-        className="gap-1 rounded-t-xl px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]"
+        className="gap-0 px-3 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]"
       >
-        <div aria-hidden="true" className="mx-auto mb-2 h-1 w-9 rounded-full bg-border" />
         <SheetTitle className="sr-only">{labels.more}</SheetTitle>
         {labels.habits && (
           <Link href={SECTIONS.habits.href} className={row} onClick={() => setOpen(false)}>
@@ -102,7 +110,7 @@ export function MoreSheetPopup({
             {labels.upload}
           </Link>
         )}
-        <div aria-hidden="true" className="mx-3 my-1 border-t border-border" />
+        <div aria-hidden="true" className="mx-3 my-1.5 border-t border-border" />
         <Link href={SECTIONS.formulas.href} className={row} onClick={() => setOpen(false)}>
           <Formulas aria-hidden="true" />
           {labels.formulas}

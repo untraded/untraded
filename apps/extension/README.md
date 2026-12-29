@@ -73,7 +73,7 @@ For a self-hosted instance, open the extension's settings (the gear), then "Link
 
 ## Its look
 
-The popup and the box look like the site: `src/ui.css` has the site's colours, and a test keeps them so. Light or dark is what the linked instance's site last showed: on its pages, the script above reads `data-theme` on `<html>`, `light` or `dark`, or else what the browser gives the page, and nothing more. The browser decides only until then: it may give the popup another theme than the pages (Firefox's popup follows the toolbar). The theme is forgotten when the player unlinks.
+The popup and the box share the colours of `src/ui.css`, their own: the site's follow the map. Light or dark is what the linked instance's site last showed: on its pages, the script above reads `data-theme` on `<html>`, `light` or `dark`, or else what the browser gives the page, and nothing more. The browser decides only until then: it may give the popup another theme than the pages (Firefox's popup follows the toolbar). The theme is forgotten when the player unlinks.
 
 The popup's font is IBM Plex Sans, packed from `@fontsource/ibm-plex-sans` with its licence (SIL Open Font License). The box uses it only if the player has it: no file of the extension is open to web pages.
 

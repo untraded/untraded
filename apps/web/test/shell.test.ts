@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from "vitest";
-import { sectionOf } from "../src/components/shell/nav";
+import { isUnder, sectionOf } from "../src/components/shell/nav";
 import { pickTheme } from "../src/i18n/locale";
 
 describe("shell", () => {
@@ -20,6 +20,16 @@ describe("shell", () => {
     expect(sectionOf("/admin/health")).toBe("admin");
     expect(sectionOf("/report")).toBeNull();
     expect(sectionOf("/sessionsx")).toBeNull();
+  });
+
+  it("marks the More tab on the pages its panel leads to", () => {
+    const panel = ["/habits", "/progress", null, undefined, "/settings"];
+    expect(isUnder("/habits", panel)).toBe(true);
+    expect(isUnder("/progress", panel)).toBe(true);
+    expect(isUnder("/settings/source", panel)).toBe(true);
+    expect(isUnder("/", panel)).toBe(false);
+    expect(isUnder("/matches/0000", panel)).toBe(false);
+    expect(isUnder("/habitsx", panel)).toBe(false);
   });
 
   it("follows the system unless the player chose a theme", () => {

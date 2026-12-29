@@ -99,9 +99,9 @@ describe("offline page and service worker", () => {
   });
 
   it("colours the browser's bar like the chrome", () => {
-    expect(themeColor("dark")).toBe(CHROME_DARK);
-    expect(themeColor("light")).toBe(CHROME_LIGHT);
-    expect(themeColor("system")).toEqual([
+    expect(themeColor("dark", true)).toBe(CHROME_DARK);
+    expect(themeColor("light", true)).toBe(CHROME_LIGHT);
+    expect(themeColor("system", true)).toEqual([
       { media: "(prefers-color-scheme: light)", color: CHROME_LIGHT },
       { media: "(prefers-color-scheme: dark)", color: CHROME_DARK },
     ]);

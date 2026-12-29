@@ -2,16 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { PANEL_HEAD, PANEL_TITLE, panelBody } from "@/components/ui/panel";
 import { cn } from "@/lib/cn";
-
-const PULSE = "animate-pulse rounded-[3px] bg-muted motion-reduce:animate-none";
 
 /**
  * A muted block standing for content on its way: a chart, a button, a box. Never the accent,
  * which is kept for actions and selection. Still for players who ask for reduced motion.
  */
 export function Skeleton({ className }: { className?: string }) {
-  return <span aria-hidden="true" className={cn("block", PULSE, className)} />;
+  return <span aria-hidden="true" className={cn("skeleton", className)} />;
 }
 
 /**
@@ -28,7 +27,7 @@ export function SkeletonLine({
 }) {
   return (
     <span aria-hidden="true" className={cn("block", className)}>
-      <span className={cn("inline-block h-[0.75em] max-w-full align-middle", PULSE, width)} />
+      <span className={cn("skeleton skeleton-bar", width)} />
     </span>
   );
 }
@@ -67,9 +66,9 @@ export function slots(count: number): string[] {
 }
 
 /**
- * A panel while it loads: the title band of `Panel` (the title known, or a placeholder), with a
+ * A panel while it loads: the title line of `Panel` (the title known, or a placeholder), with a
  * placeholder line at its right, then the body with the same paddings. Pages and parts of pages
- * share it, so a skeleton's band is always exactly the real one's height.
+ * share it, so a skeleton's title line is always exactly the real one's height.
  */
 export function PanelSkeleton({
   title,
@@ -95,20 +94,20 @@ export function PanelSkeleton({
   children?: ReactNode;
 }) {
   return (
-    <div className={cn("rounded-lg border border-border bg-card", className)}>
-      <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-t-[3px] border-b border-border bg-panel-head px-3.5 py-1.5">
+    <div className={className}>
+      <div className={PANEL_HEAD}>
         {title ? (
-          <h2 className="text-[0.8125rem] font-semibold">{title}</h2>
+          <h2 className={PANEL_TITLE}>{title}</h2>
         ) : (
-          <SkeletonLine className="text-[0.8125rem]" width="w-28" />
+          <SkeletonLine className={PANEL_TITLE} width="w-28" />
         )}
         {note ? (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">{note}</div>
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">{note}</div>
         ) : (
-          aside && <SkeletonLine className={cn("text-xs", asideClassName)} width={aside} />
+          aside && <SkeletonLine className={cn("text-sm", asideClassName)} width={aside} />
         )}
       </div>
-      <div className={cn(!flush && "px-3.5 py-3", bodyClassName)}>{children}</div>
+      <div className={panelBody(flush, bodyClassName)}>{children}</div>
     </div>
   );
 }
@@ -124,13 +123,13 @@ export function RowsSkeleton({ rows, className }: { rows: number; className?: st
         <div
           key={i}
           className={cn(
-            "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-t border-line-soft px-3.5 py-2.5 first:border-t-0",
+            "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-t border-line-soft py-2.5 first:border-t-0",
             className,
           )}
         >
           <div>
             <SkeletonLine width="w-40 max-w-full" />
-            <SkeletonLine className="mt-1 text-xs" width="w-28" />
+            <SkeletonLine className="mt-1 text-[0.8125rem]" width="w-28" />
           </div>
           <SkeletonLine className="text-sm" width="w-14" />
         </div>

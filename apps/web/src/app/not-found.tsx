@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { written } from "@/components/later";
 import { SearchingCrosshair } from "@/components/searching-crosshair";
 import { buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
@@ -14,6 +15,8 @@ import { discordUrl } from "@/lib/site";
  * where to go from here (home, and for a signed-in player their matches and sessions).
  */
 export default async function NotFound() {
+  // Every page carries this one, in case: after what it shows itself.
+  await written();
   const [me, t] = await Promise.all([getMe(), getTranslations("notFound")]);
   const discord = discordUrl();
   return (
@@ -26,7 +29,7 @@ export default async function NotFound() {
           <p className="text-muted-foreground">{t("lead")}</p>
         </div>
       </div>
-      <Panel title={t("why")} bodyClassName="flex flex-col gap-4 px-4 py-3.5">
+      <Panel title={t("why")} bodyClassName="flex flex-col gap-4 py-3.5">
         <ul className="flex list-disc flex-col gap-1.5 pl-4 text-sm leading-relaxed marker:text-muted-foreground">
           <li>{t("reasonLink")}</li>
           <li>{t("reasonMatch")}</li>

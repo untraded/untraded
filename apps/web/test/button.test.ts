@@ -6,7 +6,7 @@ import { buttonVariants } from "../src/components/ui/button";
 describe("a link that looks like a button", () => {
   it("keeps the border of the outline, not the transparent one of every button", () => {
     const classes = buttonVariants({ variant: "outline" }).split(" ");
-    expect(classes).toContain("border-border");
+    expect(classes).toContain("border-input");
     expect(classes).not.toContain("border-transparent");
   });
 });

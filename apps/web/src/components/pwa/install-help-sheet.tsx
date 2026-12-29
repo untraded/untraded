@@ -16,23 +16,21 @@ import type { InstallHelpLabels } from "./install-help";
 
 /** The two taps that install the app on an iPhone or iPad, in a sheet from the bottom. */
 export function InstallHelpSheet({ open, labels }: { open: boolean; labels: InstallHelpLabels }) {
-  const step =
-    "flex items-center gap-3 rounded-md border border-border bg-card px-3 py-2.5 text-[0.9375rem]";
+  const step = "flex items-center gap-3 border-t border-border py-2.5 text-[0.9375rem]";
   return (
     <Sheet open={open} onOpenChange={(next) => setHelpOpen(next)}>
       <SheetContent
         side="bottom"
         closeLabel={labels.close}
-        className="mx-auto max-w-md gap-3 rounded-t-xl px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:border-x"
+        className="mx-auto max-w-md gap-3 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:border-x-2"
       >
-        <div aria-hidden="true" className="mx-auto h-1 w-9 rounded-full bg-border" />
         <div className="pr-8">
-          <SheetTitle className="text-base font-semibold">{labels.title}</SheetTitle>
+          <SheetTitle className="pr-2">{labels.title}</SheetTitle>
           <SheetDescription className="text-[0.8125rem] text-muted-foreground">
             {labels.lead}
           </SheetDescription>
         </div>
-        <ol className="flex flex-col gap-2">
+        <ol className="flex flex-col border-b border-border">
           <li className={step}>
             <span aria-hidden="true" className="font-mono text-xs text-muted-foreground">
               1

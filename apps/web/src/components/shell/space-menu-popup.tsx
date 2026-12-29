@@ -53,7 +53,7 @@ function SpaceItem({ space, current }: { space: SpaceLink; current: boolean }) {
   return (
     <DropdownMenuItem
       render={<Link href={space.href} aria-current={current ? "true" : undefined} />}
-      className="gap-2.5 py-1.5 aria-[current=true]:bg-muted"
+      className="gap-2.5 py-1.5 aria-[current=true]:shadow-[inset_3px_0_0_var(--highlight)]"
     >
       <SpaceBadge space={space} className="size-6 text-[0.625rem]" />
       <span className={cn("min-w-0 flex-1 truncate", current && "font-semibold")}>

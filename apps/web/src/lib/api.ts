@@ -765,6 +765,41 @@ async function sessionHeader(): Promise<Record<string, string>> {
 
 export class ApiError extends Error {}
 
+/** Before each new try of a read that got no answer. */
+const RETRY_MS = [100, 400];
+/** Past this, an API that does not answer is not asked again: the player waits for a page. */
+const PATIENCE_MS = 3000;
+
+/**
+ * A GET to the API, asked again when no answer came at all: a connection refused, or closed as we
+ * reused it (the API drops an idle one after a few seconds, or restarts). One such miss is no reason
+ * to tell a player that their sessions could not be loaded. An answer is never asked again, even an
+ * error: the API spoke. For reads only: a write may have gone through.
+ */
+async function read(path: string): Promise<Response> {
+  const url = `${internalApiUrl()}${path}`;
+  const options = { headers: await sessionHeader(), cache: "no-store" } as const;
+  const started = Date.now();
+  try {
+    return await fetch(url, options);
+  } catch (error) {
+    let last = error;
+    for (const wait of RETRY_MS) {
+      // `fetch` throws a `TypeError` for the network, and nothing else is one of its failures.
+      if (!(last instanceof TypeError) || Date.now() - started > PATIENCE_MS) break;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      try {
+        // With a signal of its own: without one, Next.js takes it for the same request and gives
+        // back the first failure (`dedupe-fetch`).
+        return await fetch(url, { ...options, signal: new AbortController().signal });
+      } catch (again) {
+        last = again;
+      }
+    }
+    throw last;
+  }
+}
+
 /**
  * GET from the API. `null` when not signed in; `notFound()` on 404, and on an address the API
  * cannot read (`refusedAddress`); on a team that waits for the player's agreement, leads to it
@@ -774,10 +809,7 @@ export class ApiError extends Error {}
  * user).
  */
 export const apiGet = cache(async function apiGet<T>(path: string): Promise<T | null> {
-  const response = await fetch(`${internalApiUrl()}${path}`, {
-    headers: await sessionHeader(),
-    cache: "no-store",
-  });
+  const response = await read(path);
   if (response.status === 401) return null;
   if (response.status === 404) notFound();
   if (response.status === 422 && refusedAddress(422, await response.json().catch(() => null))) {
@@ -791,24 +823,32 @@ export const apiGet = cache(async function apiGet<T>(path: string): Promise<T | 
   return (await response.json()) as T;
 });
 
+/** What the API said for a part of a page: its data, or none, and then whether that is a failure
+ * (a server error, no answer) or an answer (there is none, or not for this player). */
+export interface Asked<T> {
+  data: T | null;
+  failed: boolean;
+}
+
 /**
- * GET from the API, tolerant: `null` on any failure (not signed in, missing, server error, no
- * answer), for data a page can do without, such as the matches behind a priority's evidence.
- * Called once per path within one request, as `apiGet`.
+ * GET from the API for a part of a page, which stands without it: never throws. A page that would
+ * say "there is none" reads `failed` first. Called once per path within one request, as `apiGet`.
  */
-export const apiGetOptional = cache(async function apiGetOptional<T>(
-  path: string,
-): Promise<T | null> {
+const apiAsk = cache(async function apiAsk<T>(path: string): Promise<Asked<T>> {
   try {
-    const response = await fetch(`${internalApiUrl()}${path}`, {
-      headers: await sessionHeader(),
-      cache: "no-store",
-    });
-    return response.ok ? ((await response.json()) as T) : null;
+    const response = await read(path);
+    if (response.ok) return { data: (await response.json()) as T, failed: false };
+    return { data: null, failed: response.status >= 500 || response.status === 429 };
   } catch {
-    return null;
+    return { data: null, failed: true };
   }
 });
+
+/** The same without the reason: `null` on any failure (not signed in, missing, server error, no
+ * answer), for data whose absence says nothing, such as the matches behind a priority's evidence. */
+export async function apiGetOptional<T>(path: string): Promise<T | null> {
+  return (await apiAsk<T>(path)).data;
+}
 
 /** What a write answered: its status, and the `detail` of an error (e.g. `{ field }` on 422). */
 export interface ApiResult {
@@ -959,6 +999,8 @@ export interface AdviceEvent {
   map?: string;
   side?: string;
   zone?: string;
+  /** Of a death nobody traded, in the game's units. */
+  nearest_teammate_distance?: number | null;
   [detail: string]: unknown;
 }
 
@@ -1193,8 +1235,8 @@ export const getInvitationRequests = () =>
 export const findMatch = (id: string) =>
   apiGetOptional<MatchDetail>(`/matches/${encodeURIComponent(id)}`);
 /** A player's metrics in a match, on each scope: `null` when the API cannot give them. */
-export const findPlayerMetrics = (matchId: string, steamId: string) =>
-  apiGetOptional<PlayerMetrics>(
+export const askPlayerMetrics = (matchId: string, steamId: string) =>
+  apiAsk<PlayerMetrics>(
     `/matches/${encodeURIComponent(matchId)}/players/${encodeURIComponent(steamId)}`,
   );
 
@@ -1202,26 +1244,33 @@ export const findPlayerMetrics = (matchId: string, steamId: string) =>
 const SESSION_PAGES = 5;
 
 /**
- * The session a match belongs to, found in the list of sessions (newest first): `null` when none
- * holds it, or when the API fails. Stops at the first page that reaches back before the match.
+ * The session a match belongs to, found in the list of sessions (newest first): none when no
+ * session holds it, or when the API fails (`failed`). Stops at the first page that reaches back
+ * before the match.
  */
-export async function findSessionOf(
+export async function askSessionOf(
   matchId: string,
   playedAt: string | null,
-): Promise<SessionSummary | null> {
+): Promise<Asked<SessionSummary>> {
+  const none = { data: null, failed: false };
   const played = playedAt ? Date.parse(playedAt) : Number.NaN;
   for (let page = 0; page < SESSION_PAGES; page++) {
-    const list = await apiGetOptional<SessionList>(`/sessions?limit=20&offset=${page * 20}`);
-    if (!list) return null;
+    const { data: list, failed } = await apiAsk<SessionList>(
+      `/sessions?limit=20&offset=${page * 20}`,
+    );
+    if (!list) return { data: null, failed };
     const found = list.items.find((s) => s.maps.some((m) => m.match_id === matchId));
-    if (found) return found;
+    if (found) return { data: found, failed: false };
     const oldest = list.items.at(-1);
     if (list.items.length < list.limit || !oldest || Date.parse(oldest.started_at) < played) {
-      return null;
+      return none;
     }
   }
-  return null;
+  return none;
 }
+/** The same without the reason: `null` when no session holds the match, or when the API fails. */
+export const findSessionOf = async (matchId: string, playedAt: string | null) =>
+  (await askSessionOf(matchId, playedAt)).data;
 
 /** A session's report the page can do without: `null` when it is missing or the API fails. */
 export const findSession = (id: string) =>
@@ -1230,8 +1279,8 @@ export const findSession = (id: string) =>
 export const findSessions = (offset = 0) =>
   apiGetOptional<SessionList>(`/sessions?limit=20&offset=${offset}`);
 /** The matches, for a part streamed after the page started: `null` when the API fails. */
-export const findMatches = (offset = 0) =>
-  apiGetOptional<MatchList>(`/matches?limit=30&offset=${offset}`);
+export const findMatches = (offset = 0) => apiGetOptional<MatchList>(matchesPath(offset));
+const matchesPath = (offset: number) => `/matches?limit=30&offset=${offset}`;
 export const getUploads = () => apiGet<UploadList>("/uploads");
 /** The player's uploads, for a page that can do without: `null` when the API fails. */
 export const findUploads = () => apiGetOptional<UploadList>("/uploads");
@@ -1483,13 +1532,13 @@ export const getTeamStats = (
 };
 /** What stands out in a team's rounds, which its pages stand without: `null` on any failure, an API
  * that predates it included. */
-export const findTeamFindings = (
+export const askTeamFindings = (
   slug: string,
   filters: { map: string | null; days: number; type: TeamMatchType },
 ) => {
   const query = new URLSearchParams({ days: String(filters.days), type: filters.type });
   if (filters.map) query.set("map", filters.map);
-  return apiGetOptional<TeamFindings>(`/teams/${encodeURIComponent(slug)}/findings?${query}`);
+  return apiAsk<TeamFindings>(`/teams/${encodeURIComponent(slug)}/findings?${query}`);
 };
 /** A team's rounds over its matches, read in pages of `TEAM_ROUND_PAGE`. */
 export const TEAM_ROUND_PAGE = 50;
@@ -1516,8 +1565,8 @@ export async function findTagChoices(slug: string): Promise<{ value: string; lab
 }
 /** A team's home figures, which the page can do without: `null` on any failure (a role without
  * `matches.read` included). */
-export const findTeamOverview = (slug: string) =>
-  apiGetOptional<TeamOverview>(`/teams/${encodeURIComponent(slug)}/overview`);
+export const askTeamOverview = (slug: string) =>
+  apiAsk<TeamOverview>(`/teams/${encodeURIComponent(slug)}/overview`);
 
 /** A team's review of one of its matches, which the match page stands without: `null` on any
  * failure. */
@@ -1636,30 +1685,28 @@ export interface Funnel {
 
 /** How a new account gets into this instance (`GET /signup`, `UNTRADED_SIGNUP`). */
 export interface Signup {
-  /** `open`: signing in with Steam creates an account; `invite`: it needs an invitation. */
-  mode: "open" | "invite";
+  /** `open`: signing in with Steam creates an account; `invite`: it needs an invitation; `null`: the
+   * API did not say (no answer, an error, an older API), and the texts claim neither. */
+  mode: "open" | "invite" | null;
   /** In `open` mode, the beta reached its cap (`UNTRADED_MAX_USERS`): newcomers ask for a place. */
   full: boolean;
   /** Whether the landing page says it was shown (`CountVisit`). */
   counted: boolean;
 }
 
-/** The invitation wording, when the API cannot say (an older API, or no answer). */
-const INVITE_ONLY: Signup = { mode: "invite", full: false, counted: false };
+const UNKNOWN: Signup = { mode: null, full: false, counted: false };
 
 /** How a new account gets in, for the texts of the landing page and the demo: never throws. */
 export const getSignup = cache(async function getSignup(): Promise<Signup> {
   try {
     // Kept 30 s: every anonymous visit to the home page reads it, and it changes rarely.
     const response = await fetch(`${internalApiUrl()}/signup`, { next: { revalidate: 30 } });
-    if (!response.ok) return INVITE_ONLY;
-    const body = (await response.json()) as Partial<Signup>;
-    const counted = body.counted === true;
-    return body.mode === "open"
-      ? { mode: "open", full: body.full === true, counted }
-      : { ...INVITE_ONLY, counted };
+    if (!response.ok) return UNKNOWN;
+    const { mode, full, counted } = (await response.json()) as Partial<Signup>;
+    if (mode !== "open" && mode !== "invite") return UNKNOWN;
+    return { mode, full: mode === "open" && full === true, counted: counted === true };
   } catch {
-    return INVITE_ONLY;
+    return UNKNOWN;
   }
 });
 
@@ -1669,24 +1716,26 @@ const PREVIOUS_PAGES = 10;
 
 /**
  * The player's matches played before a match, newest first, at most `count` (see
- * `previousMatches`), read page by page from the newest and no further than needed. `null` when
- * the API fails, or when the pages read (at most `PREVIOUS_PAGES`) find nothing played before it:
- * a match too old to tell, which the page says with the failure.
+ * `previousMatches`), read page by page from the newest and no further than needed. None when
+ * the API fails (`failed`), or when the pages read (at most `PREVIOUS_PAGES`) find nothing played
+ * before it: a match too old to tell.
  */
 export async function matchesBefore(
   target: { id: string; played_at: string | null },
   count: number,
-): Promise<MatchSummary[] | null> {
+): Promise<Asked<MatchSummary[]>> {
   const seen: MatchSummary[] = [];
   for (let page = 0; page < PREVIOUS_PAGES; page++) {
-    const list = await findMatches(page * 30);
-    if (!list) return null;
+    const { data: list, failed } = await apiAsk<MatchList>(matchesPath(page * 30));
+    if (!list) return { data: null, failed };
     seen.push(...list.items);
     const found = previousMatches(seen, target, count);
-    if (found.length >= count || list.items.length < list.limit) return found;
+    if (found.length >= count || list.items.length < list.limit) {
+      return { data: found, failed: false };
+    }
   }
   const found = previousMatches(seen, target, count);
-  return found.length > 0 ? found : null;
+  return { data: found.length > 0 ? found : null, failed: false };
 }
 
 /** How many pages of sessions the progress page reads at most (20 per page). */
@@ -1741,7 +1790,7 @@ export interface RatingDetail {
 }
 
 /** A player's rating detail, an extra the match page stands without. */
-export const findRating = (matchId: string, steamId: string) =>
-  apiGetOptional<RatingDetail>(
+export const askRating = (matchId: string, steamId: string) =>
+  apiAsk<RatingDetail>(
     `/matches/${encodeURIComponent(matchId)}/players/${encodeURIComponent(steamId)}/rating`,
   );

@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Link from "next/link";
 import type { getTranslations } from "next-intl/server";
+import { MapThumb } from "@/components/map-thumb";
+import { ResultLetter } from "@/components/round-mark";
+import type { Theme } from "@/i18n/locale";
 import type { PlayedMap } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { mapName } from "@/lib/format";
@@ -28,50 +31,63 @@ import { mapName } from "@/lib/format";
 export function MapChips({
   maps,
   t,
+  theme,
   matchHref,
   moreHref,
 }: {
   maps: PlayedMap[];
   t: Awaited<ReturnType<typeof getTranslations<"sessions">>>;
+  /** With the small model of each map, its name over its result: a line twice as high. */
+  theme?: Theme;
   matchHref?: (matchId: string) => string;
   moreHref?: string;
 }) {
   return (
     <span
       aria-hidden="true"
-      className="flex h-5 min-w-min flex-1 flex-wrap gap-x-2.5 overflow-hidden leading-5"
+      className={cn(
+        "flex min-w-min flex-1 flex-wrap overflow-hidden",
+        theme ? "h-9 gap-x-3 leading-[1.125rem]" : "h-5 gap-x-2.5 leading-5",
+      )}
     >
       {maps.map((played, i) => {
         const after = maps.length - 1 - i;
-        const content = (
+        const result = played.result && (
+          <ResultLetter result={played.result} letter={t(`resultShort.${played.result}`)} />
+        );
+        const name = (
+          <span
+            translate="no"
+            className={cn("whitespace-nowrap", matchHref && "group-hover/chip:underline")}
+          >
+            {mapName(played.map)}
+          </span>
+        );
+        const score = played.my_score !== null && played.their_score !== null && (
+          <span className="whitespace-nowrap text-muted-foreground tabular-nums">
+            {played.my_score}–{played.their_score}
+          </span>
+        );
+        const content = theme ? (
           <>
-            {played.result && (
-              <span
-                className={cn(
-                  "rounded-sm px-1 text-[0.6875rem] leading-4 font-semibold",
-                  played.result === "win" && "bg-win/15",
-                  played.result === "loss" && "bg-loss/15",
-                  played.result === "tie" && "bg-muted",
-                )}
-              >
-                {t(`resultShort.${played.result}`)}
+            <MapThumb map={played.map} theme={theme} className="h-8 w-12" />
+            <span className="flex flex-col">
+              {name}
+              <span className="flex items-baseline gap-1.5">
+                {result}
+                {score}
               </span>
-            )}
-            <span
-              translate="no"
-              className={cn("whitespace-nowrap", matchHref && "group-hover/chip:underline")}
-            >
-              {mapName(played.map)}
             </span>
-            {played.my_score !== null && played.their_score !== null && (
-              <span className="whitespace-nowrap text-muted-foreground tabular-nums">
-                {played.my_score}–{played.their_score}
-              </span>
-            )}
+          </>
+        ) : (
+          <>
+            {result}
+            {name}
+            {score}
           </>
         );
         const more = (
-          <span className="inline-block rounded-sm px-1 text-[0.6875rem] leading-4 font-semibold text-muted-foreground ring-1 ring-border ring-inset group-hover/more:text-foreground">
+          <span className="inline-block px-1 text-[0.8125rem] leading-4 font-semibold text-muted-foreground ring-1 ring-border ring-inset group-hover/more:text-foreground">
             {t("more", { count: after })}
           </span>
         );
@@ -79,7 +95,8 @@ export function MapChips({
           <span
             key={played.match_id}
             className={cn(
-              "relative inline-flex items-baseline gap-1.5 bg-card group-hover:bg-muted",
+              "relative inline-flex gap-1.5 bg-background group-hover:bg-muted",
+              theme ? "h-9 items-center" : "items-baseline",
               after > 0 && "pr-11",
               i > 0 && "-ml-11",
             )}
@@ -99,7 +116,10 @@ export function MapChips({
               // The room `pr-11` keeps, less the gap: the next chip, when on this line, covers it.
               <span
                 title={t("moreMatches", { count: after })}
-                className="absolute top-0 right-0 w-[2.125rem] pl-0.5"
+                className={cn(
+                  "absolute top-0 right-0 w-[2.125rem] pl-0.5",
+                  theme && "flex h-9 items-center",
+                )}
               >
                 {moreHref ? (
                   <a href={moreHref} tabIndex={-1} className="group/more">
