@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from "vitest";
 import type { Advice, AdviceEvent, MatchSummary, SessionReport } from "../src/lib/api";
-import { findProof, proofPlace, sessionParam } from "../src/lib/proof-nav";
+import { findProof, proofPlace, proofsOf, sessionParam } from "../src/lib/proof-nav";
 
 const event = (match_id: string, round: number, tick: number): AdviceEvent => ({
   match_id,
@@ -75,10 +75,41 @@ describe("proofPlace", () => {
     expect(place?.place).toBe(4);
   });
 
+  it("puts first the deaths where no teammate was close, and leaves none out", () => {
+    const death = (match: string, round: number, far: number | null) => ({
+      ...event(match, round, 1000 * round),
+      nearest_teammate_distance: far,
+    });
+    const evidence = [
+      death("early", 5, 210),
+      death("early", 3, 1750),
+      death("late", 2, 1500),
+      death("late", 9, 1000),
+      // The closest one is not known: nothing says that they were near.
+      death("early", 8, null),
+    ];
+    const order = proofsOf(evidence, report.match_list).map((p) => [p.matchId, p.round]);
+    expect(order).toEqual([
+      ["early", 3],
+      ["early", 8],
+      ["late", 2],
+      ["early", 5],
+      ["late", 9],
+    ]);
+    const mixed = { ...report, advice: [finding(DEATHS, evidence)] };
+    expect(at("late", 2, 2000, DEATHS, mixed)).toMatchObject({
+      place: 3,
+      total: 5,
+      rounds: 5,
+      next: { matchId: "early", round: 5 },
+    });
+  });
+
   it("reads the other findings too, each with its own proofs", () => {
     expect(at("early", 3, 2000, "util.team_flashes")).toEqual({
       place: 1,
       total: 1,
+      rounds: 1,
       previous: null,
       next: null,
     });

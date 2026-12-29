@@ -4,6 +4,7 @@
 // Round replays for the 2D viewer (`docs/replay-format.md`, version 2), and what the viewer
 // computes from them: where a moment falls between samples, where a world point falls on the
 // radar, the level, the clock and the bomb. Pure, tested without a browser.
+import { PUBLIC_API_PATH } from "./api-path";
 
 export type Side = "CT" | "T";
 
@@ -34,11 +35,11 @@ export interface ReplayPlayer {
   weapon: (number | null)[];
 }
 
+/** A bot that nobody controls has no SteamID and no place: as a victim it is null, and as an attacker
+ * it is told from the bomb and the map by the weapon alone (`killerless`). */
 export interface ReplayKill {
   tick: number;
-  /** Null for the bomb, the map, and a bot. */
   attacker: string | null;
-  /** Null for a bot nobody controlled, whose place is then unknown too. */
   victim: string | null;
   assister: string | null;
   weapon: string;
@@ -135,15 +136,40 @@ export function replayPath(matchId: string, round: number): string {
   return `/matches/${encodeURIComponent(matchId)}/rounds/${round}/replay?v=${REPLAY_VERSION}&c=2`;
 }
 
+/** The address the browser asks for, letter for letter the same on the server (`preload`) and in the
+ * page (`fetch`): another one would be fetched twice. */
+export function replaySrc(matchId: string, round: number): string {
+  return `${PUBLIC_API_PATH}${replayPath(matchId, round)}`;
+}
+
+/** How a server's page asks for a file (a replay, a model) ahead of the script that fetches it: as a
+ * plain `fetch(address)` does, in mode `cors` with the site's own cookies, which is what `anonymous`
+ * means here. Without it, the browser would keep the two requests apart. */
+export const FETCHED = { as: "fetch", crossOrigin: "anonymous" } as const;
+
+/** The map we draw that a name stands for, however it is written (`workshop/123/DE_Nuke`); null for
+ * any other. */
+function drawnMap(name: string | null | undefined): string | null {
+  const map = name?.split(/[\\/]/).at(-1)?.toLowerCase() ?? "";
+  return RADAR_MAPS.has(map) ? map : null;
+}
+
 /** A replay as the API answered it, or what the viewer says instead: `missing` (none for this
  * round), `failed` (any other answer, a body that is not JSON, such as a gzipped body sent
- * without its `Content-Encoding`, or another format version). Never throws. */
-export async function readReplay(response: Response): Promise<Replay | "missing" | "failed"> {
+ * without its `Content-Encoding`, or another format version). `map`: the match's; a round played on
+ * another map we draw is not this match's, and is never shown as its own. In doubt (either map
+ * unknown), the replay is shown. Never throws. */
+export async function readReplay(
+  response: Response,
+  map: string | null = null,
+): Promise<Replay | "missing" | "failed"> {
   if (response.status === 404) return "missing";
   if (!response.ok) return "failed";
   try {
     const data = (await response.json()) as Replay | null;
-    return data?.version === REPLAY_VERSION ? data : "failed";
+    if (data?.version !== REPLAY_VERSION) return "failed";
+    const [asked, played] = [drawnMap(map), drawnMap(data.map)];
+    return asked && played && asked !== played ? "missing" : data;
   } catch {
     return "failed";
   }
@@ -267,33 +293,9 @@ export function frameOf(replay: Pick<Replay, "radar" | "players">): Frame {
 
 export type Level = "upper" | "lower";
 
-/** Whether the round is drawn on two levels: a map with a lower level, and its transform. */
-export function hasLevels(replay: Pick<Replay, "radar">): boolean {
-  return replay.radar?.lower_below !== null && replay.radar?.lower_below !== undefined;
-}
-
 export function levelOf(replay: Pick<Replay, "radar">, z: number | null): Level {
   const below = replay.radar?.lower_below;
   return below !== null && below !== undefined && z !== null && z < below ? "lower" : "upper";
-}
-
-/**
- * The level a player stands on at a tick, for the viewer to show it on its own. Where their height
- * is not known at that moment (no sample yet, dead), their last known height counts, else the
- * next one; upper when there is none, or when the map has one level.
- */
-export function levelAt(
-  replay: Pick<Replay, "radar" | "ticks" | "players">,
-  steamid: string | null,
-  tick: number,
-): Level {
-  const player = replay.players.find((p) => p.steamid === steamid);
-  if (!player || !hasLevels(replay)) return "upper";
-  const sample = sampleAt(replay.ticks, tick);
-  let z = between(player.z, sample);
-  for (let i = sample.i0; z === null && i >= 0; i--) z = player.z[i] ?? null;
-  for (let i = sample.i1; z === null && i < player.z.length; i++) z = player.z[i] ?? null;
-  return levelOf(replay, z);
 }
 
 /** What the clock shows: the buy time left, the round time left, or the bomb's. */
@@ -329,36 +331,6 @@ export function radarSrc(map: string, level: Level): string {
  * frames (a hidden tab, a busy page), the playback goes on from where it was instead of leaping. */
 export const MAX_STEP_MS = 100;
 
-/** Where the playback is `elapsed` ms of wall time after `tick`, at `speed`: never past `end`. */
-export function playbackStep(
-  replay: Pick<Replay, "tickrate" | "end_tick">,
-  tick: number,
-  elapsed: number,
-  speed: number,
-): number {
-  const ms = Math.min(MAX_STEP_MS, Math.max(0, elapsed));
-  return Math.min(replay.end_tick, tick + (ms / 1000) * replay.tickrate * speed);
-}
-
-/** Each player's side, by Steam ID (the first entry wins, as a search would find it). */
-export function sidesById(players: readonly Pick<ReplayPlayer, "steamid" | "side">[]) {
-  const sides = new Map<string, Side>();
-  for (const player of players) {
-    if (!sides.has(player.steamid)) sides.set(player.steamid, player.side);
-  }
-  return sides;
-}
-
-/** The players in drawing order: as listed, the highlighted one last (on top). */
-export function focusLast<T extends Pick<ReplayPlayer, "steamid">>(
-  players: readonly T[],
-  focus: string | null,
-): T[] {
-  const others = players.filter((p) => p.steamid !== focus);
-  const focused = players.filter((p) => p.steamid === focus);
-  return others.concat(focused);
-}
-
 /** Who carries the bomb at a tick: `null` once dropped or planted, or when unknown. */
 export function bombCarrier(replay: Pick<Replay, "bomb">, tick: number): string | null {
   let carrier: string | null = null;
@@ -368,89 +340,6 @@ export function bombCarrier(replay: Pick<Replay, "bomb">, tick: number): string 
     if (event.type === "dropped" || event.type === "planted") carrier = null;
   }
   return carrier;
-}
-
-/** The tick the viewer opens on: the one asked for, within the round, else the freeze end. */
-export function startTick(
-  replay: Pick<Replay, "start_tick" | "end_tick" | "freeze_end_tick">,
-  asked: number | null,
-): number {
-  if (asked === null || !Number.isFinite(asked)) return replay.freeze_end_tick;
-  return Math.min(replay.end_tick, Math.max(replay.start_tick, asked));
-}
-
-/**
- * Whether a kill of the round is the death of a bot. Either the victim has no id, or the player
- * had already died in the round: nobody comes back within a round, so they had taken over a bot of
- * their team, and it is the bot that dies (`docs/canonical-tables.md`, `victim_bot`).
- */
-function isBotDeath<K extends Pick<ReplayKill, "victim">>(kills: readonly K[], kill: K): boolean {
-  return kill.victim === null || kills.find((k) => k.victim === kill.victim) !== kill;
-}
-
-/**
- * The kill at a moment to review, if it is one: the highlighted player's kill or death within a
- * second of `moment`. Null otherwise: the moment is something else (a flash on a teammate, a
- * position), and a nearby kill of others would read as the wrong proof.
- */
-export function momentKill(
-  replay: Pick<Replay, "kills" | "tickrate">,
-  moment: number,
-  focus: string | null,
-): ReplayKill | null {
-  if (focus === null) return null;
-  const near = replay.kills
-    .filter((kill) => Math.abs(kill.tick - moment) <= replay.tickrate)
-    .sort((a, b) => Math.abs(a.tick - moment) - Math.abs(b.tick - moment));
-  return (
-    near.find((kill) =>
-      // The death of a bot they had taken over is not theirs, even by its own hand.
-      kill.victim === focus ? !isBotDeath(replay.kills, kill) : kill.attacker === focus,
-    ) ?? null
-  );
-}
-
-/** How a kill reads: the player killed someone, was killed by someone, died of the bomb or the
- * map (no attacker), of something the replay does not tell (no cause), or by their own hand (their
- * grenade, a fall). */
-export type KillStory =
-  | { kind: "kills" | "killed" }
-  | { kind: "dies"; cause: "bomb" | "world" | null }
-  | { kind: "suicide"; grenade: boolean };
-
-export function killStory(
-  kill: Pick<ReplayKill, "attacker" | "victim" | "weapon">,
-  focus: string | null,
-): KillStory {
-  if (kill.attacker !== null && kill.attacker === kill.victim) {
-    return { kind: "suicide", grenade: /grenade|inferno|molotov/.test(kill.weapon) };
-  }
-  const bomb = weaponKind(kill.weapon) === "c4";
-  if (bomb || kill.weapon === "world") {
-    return { kind: "dies", cause: bomb ? "bomb" : "world" };
-  }
-  // A gun or a knife needs a hand: with no attacker, a bot's. A grenade or a fire does not say
-  // whose it was.
-  if (kill.attacker === null && !isHeld(kill.weapon)) return { kind: "dies", cause: null };
-  return { kind: kill.attacker !== null && kill.attacker === focus ? "kills" : "killed" };
-}
-
-/** Who a kill of the round names, in words. A player without an id is a bot, never the map; the
- * killer is null when the replay does not tell who or what killed: only the death is said. */
-export function killNames<K extends Pick<ReplayKill, "attacker" | "victim" | "weapon">>(
-  kills: readonly K[],
-  kill: K,
-  name: (steamid: string) => string,
-  labels: { bot: string; world: string },
-): { attacker: string | null; victim: string } {
-  const victim = kill.victim === null || isBotDeath(kills, kill) ? labels.bot : name(kill.victim);
-  if (kill.attacker !== null) {
-    // By their own hand: the same one twice, a bot taken over included.
-    return { attacker: kill.attacker === kill.victim ? victim : name(kill.attacker), victim };
-  }
-  const story = killStory(kill, null);
-  if (story.kind !== "dies") return { attacker: labels.bot, victim };
-  return { attacker: story.cause === null ? null : labels.world, victim };
 }
 
 /** The weapons the viewer names in the player's language; the guns keep their own name. */
@@ -519,9 +408,14 @@ function gunName(weapon: string): string | null {
   return Object.hasOwn(KILL_WEAPONS, gun) ? (KILL_WEAPONS[gun] ?? null) : null;
 }
 
-/** Whether a kill's weapon is a gun or a knife, one we know: nothing is said of the others. */
-function isHeld(weapon: string): boolean {
-  return gunName(weapon) !== null || weaponKind(weapon) === "knife";
+/** Who or what killed when a kill has no attacker. A gun or a knife was in the hands of someone
+ * without a SteamID: a bot. A grenade or a fire may also be of a player who has left since: nobody
+ * can say. */
+export function killerless(weapon: string): "bomb" | "world" | "bot" | "unknown" {
+  const kind = weaponKind(weapon);
+  if (kind === "c4") return "bomb";
+  if (weapon === "world") return "world";
+  return kind === "knife" || gunName(weapon) !== null ? "bot" : "unknown";
 }
 
 /** A weapon as the viewer writes it, in hand or of a kill; `null` for none, or for the map's own

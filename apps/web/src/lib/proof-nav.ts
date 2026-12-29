@@ -6,6 +6,15 @@
 
 import type { AdviceEvent, SessionReport } from "./api";
 
+/** A teammate within this distance could have traded (`isolation.radius` of the metrics), in the
+ * game's units. */
+export const CLOSE = 1000;
+
+/** Whether a death shows less well why to stay close: a teammate was, and did not trade. The events
+ * of an untraded death say how far the closest one was; the others say nothing of it. */
+const beside = ({ nearest_teammate_distance: far }: AdviceEvent) =>
+  typeof far === "number" && far <= CLOSE;
+
 /** A moment a finding rests on, as the viewer opens it. */
 export interface Proof {
   matchId: string;
@@ -20,6 +29,8 @@ export interface Proof {
 export interface ProofPlace {
   place: number;
   total: number;
+  /** The rounds they are in, which the report's button counts: a round may hold several. */
+  rounds: number;
   previous: Proof | null;
   next: Proof | null;
 }
@@ -49,7 +60,9 @@ export function playedMatches(matches: SessionReport["match_list"]): SessionRepo
 }
 
 /**
- * The finding's proofs, in the order they were played. Events on the same instant (one flash on
+ * The finding's proofs, in the order they were played; of deaths nobody traded, first those where no
+ * teammate was close, which show what the priority asks, then the others: they count as much, and
+ * none is left out. Events on the same instant (one flash on
  * two teammates) are one proof: the viewer would open twice on the same picture. A match that
  * cannot be opened (not ready, or not in the session any more) is left out.
  */
@@ -64,20 +77,25 @@ export function proofsOf(evidence: AdviceEvent[], matches: SessionReport["match_
       seen.add(key);
       return true;
     })
+    .sort(
+      (a, b) =>
+        Number(beside(a)) - Number(beside(b)) ||
+        (order.get(a.match_id)?.i ?? 0) - (order.get(b.match_id)?.i ?? 0) ||
+        a.round - b.round ||
+        a.tick - b.tick,
+    )
     .map((event) => ({
       matchId: event.match_id,
       map: order.get(event.match_id)?.map ?? null,
       round: event.round,
       tick: event.goto_tick,
       event: event.tick,
-    }))
-    .sort(
-      (a, b) =>
-        (order.get(a.matchId)?.i ?? 0) - (order.get(b.matchId)?.i ?? 0) ||
-        a.round - b.round ||
-        a.event - b.event,
-    );
+    }));
 }
+
+/** How many different rounds: one flagged twice is one round to watch. */
+export const countRounds = (rounds: [match: string, round: number][]) =>
+  new Set(rounds.map(([match, round]) => `${match} ${round}`)).size;
 
 /**
  * Where the opened moment stands among the proofs of the finding of `rule`, a priority or not.
@@ -102,6 +120,7 @@ export function proofPlace(
     return {
       place: index + 1,
       total: proofs.length,
+      rounds: countRounds(proofs.map((proof) => [proof.matchId, proof.round])),
       previous: proofs[index - 1] ?? null,
       next: proofs[index + 1] ?? null,
     };

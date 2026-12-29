@@ -15,7 +15,7 @@ export type DemoTexts = Readonly<Record<string, string>>;
 const FRENCH: DemoTexts = french;
 
 /** The demo's team (`untraded.demo_team.TEAM_SLUG`). */
-export const DEMO_TEAM_SLUG = "demo-esports";
+const DEMO_TEAM_SLUG = "demo-esports";
 
 /** The texts to show the demo account on its team's pages in `locale`; `null` for anyone
  * else, any other team, or in English. */

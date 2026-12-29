@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from "vitest";
 import type { Replay, ReplayWinProb } from "../src/lib/replay";
-import { chanceAt, curve, events, keyMoments, marked, points } from "../src/lib/winprob";
+import { chanceAt, curve, events, keyMoments, points, stepAt } from "../src/lib/winprob";
 
 // A round: the freeze ends at 100; a kill at 300 helps the CT (0.5 → 0.7), a small one at 400
 // helps the T (0.7 → 0.65), the bomb is planted at 500 (0.65 → 0.4), the T win at 800.
@@ -67,6 +67,73 @@ describe("winprob", () => {
       swings: [{ tick: 200, event: "kill", player: "1", side: "CT", swing: 0.15 }],
     };
     expect(events(flat)[0]?.ct).toBeCloseTo(0.15);
+  });
+
+  it("counts the action that decides the round, whose tick has the result too", () => {
+    const won: ReplayWinProb = {
+      model: "1.0",
+      ticks: [100, 200, 200, 200],
+      p_ct: [0.6, 0.575, 1, 1],
+      swings: [{ tick: 200, event: "defuse", player: "6", side: "CT", swing: 0.425 }],
+    };
+    expect(events(won)[0]?.ct).toBeCloseTo(0.425);
+    expect(stepAt(won, 200)).toEqual({ before: 0.575, after: 1 });
+  });
+
+  it("tells apart two actions of one tick, and covers both when asked for the tick", () => {
+    // Each step is counted from the state before the tick; the next point has seen both.
+    const both: ReplayWinProb = {
+      model: "1.0",
+      ticks: [100, 200, 200, 200, 200, 200, 264],
+      p_ct: [0.5, 0.31, 0.5, 0.35, 0.5, 0.4, 0.27],
+      swings: [
+        { tick: 200, event: "kill", player: "7", side: "T", swing: 0.15 },
+        { tick: 200, event: "plant", player: "8", side: "T", swing: 0.1 },
+      ],
+    };
+    expect(events(both).map((e) => [e.event, Number(e.ct.toFixed(2))])).toEqual([
+      ["kill", -0.15],
+      ["plant", -0.1],
+    ]);
+    expect(stepAt(both, 200)).toEqual({ before: 0.5, after: 0.27 });
+  });
+
+  it("covers two kills of one tick, which share a step", () => {
+    const pair: ReplayWinProb = {
+      model: "1.0",
+      ticks: [100, 200, 200, 264, 264, 264],
+      p_ct: [0.5, 0.5, 0.4, 0.1, 0.3, 0.1],
+      swings: [
+        { tick: 200, event: "kill", player: "7", side: "T", swing: 0.1 },
+        { tick: 264, event: "kill", player: "7", side: "T", swing: 0.2 },
+      ],
+    };
+    expect(stepAt(pair, 200)).toEqual({ before: 0.5, after: 0.4 });
+    // Past the sample that has seen the next kill already.
+    expect(stepAt(pair, 200, 2)).toEqual({ before: 0.5, after: 0.3 });
+  });
+
+  it("does not credit two kills with a round that ends on its own a moment later", () => {
+    const late: ReplayWinProb = {
+      model: "1.0",
+      ticks: [100, 200, 200, 230],
+      p_ct: [0.6, 0.6, 0.7, 1],
+      swings: [{ tick: 200, event: "kill", player: "7", side: "CT", swing: 0.1 }],
+    };
+    expect(stepAt(late, 200, 2)).toEqual({ before: 0.6, after: 0.7 });
+    // They were the last of their side: the result is theirs.
+    expect(stepAt(late, 200, 2, true)).toEqual({ before: 0.6, after: 1 });
+  });
+
+  it("finds the actions that weighed most", () => {
+    const list = events(winprob);
+    expect(keyMoments(list, 2).map((e) => e.tick)).toEqual([500, 300]);
+  });
+
+  it("writes shares as signed points", () => {
+    expect(points(0.349)).toBe("+35");
+    expect(points(-0.08)).toBe("−8");
+    expect(points(0.001)).toBe("0");
   });
 
   it("keeps the move of the action that ends the round, whose tick also holds the result", () => {
@@ -152,17 +219,5 @@ describe("winprob", () => {
       swings: [{ tick: 400, event: "kill", player: "6", side: "T", swing: -0.1 }],
     };
     expect(events(fallen)[0]?.ct).toBeCloseTo(0.1);
-  });
-
-  it("marks plants, defuses and the kills that moved the chance enough", () => {
-    const list = events(winprob);
-    expect(marked(list).map((e) => e.tick)).toEqual([300, 500]);
-    expect(keyMoments(list, 2).map((e) => e.tick)).toEqual([500, 300]);
-  });
-
-  it("writes shares as signed points", () => {
-    expect(points(0.349)).toBe("+35");
-    expect(points(-0.08)).toBe("−8");
-    expect(points(0.001)).toBe("0");
   });
 });

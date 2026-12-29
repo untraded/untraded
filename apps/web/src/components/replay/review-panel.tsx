@@ -49,7 +49,7 @@ export interface ReviewLabels {
 }
 
 /**
- * A team's review of the round in its 2D viewer (`ReplayViewer`): the round's comments, in the
+ * A team's review of the round on its page (`RoundPlayer`): the round's comments, in the
  * order they were written; the form to write one at the current instant, for the roles allowed
  * to; else why there is none.
  */
