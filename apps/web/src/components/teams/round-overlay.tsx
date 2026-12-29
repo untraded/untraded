@@ -5,6 +5,7 @@
 import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play, X } from "lucide-react";
 import Link from "next/link";
 import {
+  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
@@ -19,6 +20,10 @@ import {
 } from "react";
 import { preload } from "react-dom";
 import { readColors, watchTheme } from "@/components/replay/colors";
+import { PRESS } from "@/components/replay/round-layout";
+import { Shape } from "@/components/replay/shapes";
+import { RowsWaiting } from "@/components/replay/waiting";
+import { ResultMark } from "@/components/round-mark";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
@@ -26,6 +31,7 @@ import { PUBLIC_API_PATH } from "@/lib/api-path";
 import { cn } from "@/lib/cn";
 import { type PluralLabel, pluralLabel, shortDay } from "@/lib/format";
 import { roundHref } from "@/lib/match";
+import { drawnAt, fitRadar, radarRatio, sizeOf } from "@/lib/radar-fit";
 import {
   BOMB_SECONDS,
   clockText,
@@ -69,6 +75,8 @@ import {
 } from "@/lib/team-overlay";
 import { type RadarShow, roundKey } from "@/lib/team-rounds";
 import { AddressLink } from "./address-link";
+import { type Form, reachOf } from "./overlay-form";
+import { BAND, INSTEAD, LIST, LIST_BODY, MAP, RADAR, ROUNDS } from "./overlay-layout";
 import { OverlayRounds, type RowWords } from "./overlay-rounds";
 import type { OverlayScene } from "./overlay-scene";
 import { useAddress } from "./use-address";
@@ -96,21 +104,28 @@ const loadScene = () => import("./overlay-scene");
 const fill = (template: string, values: Record<string, string>) =>
   template.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? "");
 
-/** One choice among a few, the current one pressed. */
+/** One choice among a few, the current one underlined, after its name when it is `shown`. */
 function Choices<T extends string>({
   legend,
+  shown = false,
   options,
   value,
   onChange,
 }: {
   legend: string;
+  shown?: boolean;
   options: readonly { value: T; label: ReactNode; disabled?: boolean }[];
   value: T;
   onChange: (value: T) => void;
 }) {
   return (
-    <fieldset className="m-0 inline-flex shrink-0 rounded-md border border-border bg-card p-0.5">
+    <fieldset className="m-0 inline-flex shrink-0 items-center">
       <legend className="sr-only">{legend}</legend>
+      {shown && (
+        <span aria-hidden="true" className="mr-1 text-xs text-muted-foreground">
+          {legend}
+        </span>
+      )}
       {options.map((option) => (
         <button
           key={option.value}
@@ -118,7 +133,7 @@ function Choices<T extends string>({
           aria-pressed={value === option.value}
           disabled={option.disabled}
           onClick={() => onChange(option.value)}
-          className="h-9 rounded-sm px-2.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums hover:text-foreground disabled:pointer-events-none disabled:opacity-50 aria-pressed:bg-highlight-soft aria-pressed:font-semibold aria-pressed:text-foreground md:h-6"
+          className={cn(PRESS, "text-[0.8125rem] lg:px-2.5")}
         >
           {option.label}
         </button>
@@ -133,8 +148,8 @@ function Choices<T extends string>({
  * positions, a dot per player alive with the last seconds of their way, all at the instant of the
  * slider; or the grenades of one kind, or the kills and the deaths, from what the rounds are lined
  * up on to that instant. A click on the radar, or the list beside, chooses a round, which stands
- * out; its link opens it in the 2D viewer at this instant, or a little before the kill or the
- * grenade chosen. Nobody is named.
+ * out; its link opens its page at this instant, or a little before the kill or the grenade
+ * chosen. It is laid out by the page's grid (`overlay-layout.ts`). Nobody is named.
  */
 export function RoundOverlay({
   slug,
@@ -422,14 +437,14 @@ export function RoundOverlay({
     loadScene()
       .then(({ createOverlayScene }) =>
         probe.current && live
-          ? createOverlayScene(box, shownMap, box.clientWidth || 600, readColors(probe.current))
+          ? createOverlayScene(box, shownMap, sizeOf(box), readColors(probe.current))
           : null,
       )
       .then((made) => {
         if (!made) return;
         if (!live) return made.destroy();
         scene.current = made;
-        made.resize(box.clientWidth);
+        made.resize(sizeOf(box));
         // A canvas whose graphics context comes back (lost to the GPU) is drawn again. Its own: the
         // one before may still be in the page.
         made.canvas.addEventListener("webglcontextrestored", () => live && draw(true));
@@ -437,7 +452,7 @@ export function RoundOverlay({
       })
       .catch(() => live && setNoGraphics(true));
     const resize = new ResizeObserver(() => {
-      scene.current?.resize(box.clientWidth);
+      scene.current?.resize(sizeOf(box));
       draw();
     });
     resize.observe(box);
@@ -542,7 +557,11 @@ export function RoundOverlay({
   function onRadar(event: MouseEvent<HTMLDivElement>) {
     if (!data || noGraphics) return;
     const box = event.currentTarget.getBoundingClientRect();
-    const unit = 1024 / box.width;
+    const size = [box.width, box.height] as const;
+    const drawn = drawnAt(fitRadar(shownMap, ...size), size);
+    /** The places as the canvas has them. */
+    const inPicture = <P extends Place>(places: readonly P[]) =>
+      leveled(places).map((place) => ({ ...place, x: drawn.x(place.x), y: drawn.y(place.y) }));
     const here = { x: event.clientX - box.left, y: event.clientY - box.top };
     const before = clicked.current;
     const again =
@@ -552,13 +571,12 @@ export function RoundOverlay({
     // of the rounds around it would leave some out.
     const at = again ? before : here;
     clicked.current = at;
-    const point = { x: at.x * unit, y: at.y * unit };
-    const reach = REACH[pressedWith.current] * unit;
+    const reach = REACH[pressedWith.current];
     const time = timeRef.current;
     if (show === "positions") {
-      const spots = leveled(spotsAt(rounds, { anchor, time, camp }));
+      const spots = inPicture(spotsAt(rounds, { anchor, time, camp }));
       const picked = pick(
-        nearest(spots, point, reach, (spot) => spot.round),
+        nearest(spots, at, reach, (spot) => spot.round),
         chosenAt,
         again,
       );
@@ -567,7 +585,7 @@ export function RoundOverlay({
     } else {
       const shown = marksUpTo(marks, anchor, time);
       const picked = pick(
-        nearest(leveled(handlesOf(shown)), point, reach, (handle) => handle.event),
+        nearest(inPicture(handlesOf(shown)), at, reach, (handle) => handle.event),
         eventId,
         again,
       );
@@ -585,10 +603,10 @@ export function RoundOverlay({
   );
   const many = (label: PluralLabel, count: number) => pluralLabel(label, count, locale);
 
-  // Every round without a 2D view: nothing to draw, said in place of the radar.
+  // Every round without a replay: nothing to draw, said in place of the radar.
   if (nothing) {
     return (
-      <p className="max-w-prose rounded-lg border border-dashed border-border px-3.5 py-3 text-sm text-muted-foreground">
+      <p className={cn(INSTEAD, "max-w-prose py-3 text-sm text-muted-foreground")}>
         {labels.noneDrawn}
       </p>
     );
@@ -619,7 +637,9 @@ export function RoundOverlay({
       ? labels.whole[anchor]
       : fill(labels[positions ? "after" : "until"][anchor], { time: elapsedText(time) });
   const when = whenAt(time);
-  const before = marksBefore(marks);
+  // The same sentence, its time in large figures.
+  const [before = "", after = ""] = labels[positions ? "after" : "until"][anchor].split("{time}");
+  const early = marksBefore(marks);
   const reason = data && !positions ? emptyReason(anchor, marks, upTo, shownMarks) : null;
   const clock =
     anchor === "start"
@@ -632,33 +652,77 @@ export function RoundOverlay({
         data.unavailable > 0 && many(labels.unavailable, data.unavailable),
         !planted && labels.noPlants,
         unplanted > 0 && many(labels.withoutPlant, unplanted),
-        before.length > 0 && fill(labels.beforePlant, { what: told(before) }),
+        early.length > 0 && fill(labels.beforePlant, { what: told(early) }),
       ].filter((note) => note !== false)
     : [];
   const share = `${(time / length) * 100}%`;
 
   return (
-    // As the 2D viewer: on a computer the radar is as tall as leaves its controls in view under it,
-    // and the rounds stand beside, as tall as it.
-    <section
-      aria-label={labels.radar}
-      onKeyDown={onKey}
-      className="flex flex-col gap-3.5 [--map:clamp(20rem,calc(100dvh-17rem),44rem)] lg:grid lg:[--map:clamp(20rem,min(calc(100dvh-17rem),calc(100cqw-23rem)),44rem)] lg:grid-cols-[minmax(0,var(--map))_minmax(0,1fr)]"
-    >
+    // The parts of the page's own grid (`BOARD`): the keys of the playback work from any of them.
+    <section aria-label={labels.radar} onKeyDown={onKey} className="contents">
       <span ref={probe} aria-hidden="true" className="hidden" />
-      <Panel
-        title={labels.radar}
-        aside={
+      <div className={MAP}>
+        {/* The list beside chooses a round without a pointer: the drawing is hidden from
+            assistive technologies, which get the sentence under it. */}
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: see above */}
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents: see above */}
+        <div
+          onPointerDown={(event) => {
+            pressedWith.current = event.pointerType === "mouse" ? "mouse" : "touch";
+          }}
+          onClick={onRadar}
+          className={cn(RADAR, data && !noGraphics && "cursor-pointer")}
+          // The map asked for, known from the start: the box never changes, whatever is drawn in it.
+          style={{ "--radar": radarRatio(map).toFixed(3) } as CSSProperties}
+        >
+          <div ref={host} aria-hidden="true" className="absolute inset-0" />
+          {(noGraphics || !data) && (
+            <div className="absolute inset-0 grid place-items-center p-6">
+              {data ? (
+                <Notice alert>{labels.noGraphics}</Notice>
+              ) : found === null ? (
+                <Notice>{many(labels.loading, expected)}</Notice>
+              ) : (
+                <Notice alert>
+                  {found === "busy" ? labels.busy : labels.failed}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-2.5 pointer-coarse:h-11"
+                    onClick={() => {
+                      setAttempt(attempt + 1);
+                      // The button goes away while it asks again: the focus stays here.
+                      slider.current?.focus({ preventScroll: true });
+                    }}
+                  >
+                    {labels.retry}
+                  </Button>
+                </Notice>
+              )}
+            </div>
+          )}
+          {reason && !noGraphics && show !== "positions" && (
+            // Under the pointer's way: a click still reaches the radar.
+            <div className="pointer-events-none absolute inset-x-0 top-0 grid place-items-center p-3">
+              <Notice quiet={playing}>
+                {fill(labels.empty[reason], {
+                  none: labels.noneOf[show],
+                  camp: labels.ofCamp[camp],
+                })}
+              </Notice>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className={BAND}>
+        <div className="flex flex-wrap items-center gap-x-5">
           <Choices
             legend={labels.show}
             value={positions || show === "kills" ? show : "grenades"}
             onChange={(group) => showNext(group === "grenades" ? memory.current.kind : group)}
             options={GROUPS.map((value) => ({ value, label: labels.shows[value] }))}
           />
-        }
-        flush
-      >
-        <div className="flex flex-wrap items-center gap-2 border-b border-border px-3.5 py-2">
           {!positions && show !== "kills" && (
             <Choices
               legend={labels.kind}
@@ -667,15 +731,92 @@ export function RoundOverlay({
               options={KINDS.map((value) => ({ value, label: labels.kinds[value] }))}
             />
           )}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <Button
+            size="icon-sm"
+            className="h-10 w-13 pointer-coarse:h-11"
+            disabled={!data}
+            aria-label={playing ? labels.pause : labels.play}
+            title={playing ? labels.pause : labels.play}
+            onClick={toggle}
+          >
+            {playing ? (
+              <Pause aria-hidden="true" fill="currentColor" />
+            ) : (
+              <Play aria-hidden="true" fill="currentColor" />
+            )}
+          </Button>
+          <div
+            ref={slider}
+            role="slider"
+            tabIndex={0}
+            aria-label={positions ? labels.timeline : labels.timelineUntil}
+            aria-valuemin={0}
+            aria-valuemax={length}
+            aria-valuenow={Math.floor(toldTime)}
+            aria-valuetext={whenAt(toldTime)}
+            onPointerDown={(event) => {
+              event.currentTarget.setPointerCapture(event.pointerId);
+              onSlide(event);
+            }}
+            onPointerMove={(event) => {
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) onSlide(event);
+            }}
+            className="relative h-10 min-w-32 flex-1 cursor-pointer touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:h-11"
+          >
+            <span className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 bg-highlight-soft" />
+            <span
+              ref={done}
+              className="absolute top-1/2 left-0 h-1 -translate-y-1/2 bg-foreground"
+              style={{ width: share }}
+            />
+            <span
+              ref={head}
+              className="absolute top-1/2 h-5 w-[3px] -translate-x-1/2 -translate-y-1/2 bg-foreground"
+              style={{ left: share }}
+            />
+          </div>
+          <p className="flex min-h-8 items-center gap-2.5 tabular-nums max-md:w-full">
+            {ended ? (
+              <span className="font-medium">{when}</span>
+            ) : (
+              <>
+                {before && <span className="text-xs leading-tight font-medium">{before}</span>}
+                <strong className="min-w-[2.2em] font-heading text-[1.75rem] leading-none font-bold tracking-tighter">
+                  {elapsedText(time)}
+                </strong>{" "}
+                <span className="text-xs leading-tight">
+                  <span className="block font-medium">{after}</span>{" "}
+                  <span className="block text-muted-foreground">{clock}</span>
+                </span>
+              </>
+            )}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-5">
+          <Choices
+            legend={labels.anchor}
+            shown
+            value={anchor}
+            onChange={lineUp}
+            options={ANCHORS.map((value) => ({
+              value,
+              label: labels.anchors[value],
+              disabled: value === "plant" && !planted,
+            }))}
+          />
           <Choices
             legend={labels.camp}
             value={camp}
             onChange={setCamp}
             options={CAMPS.map((value) => ({ value, label: labels.camps[value] }))}
           />
-          {data?.levels && (
+          {/* There from the start for a map that has two. */}
+          {(data ? data.levels : TWO_LEVELS.has(map)) && (
             <Choices
               legend={labels.level}
+              shown
               value={level}
               onChange={(next) => {
                 levelPicked.current = true;
@@ -686,15 +827,24 @@ export function RoundOverlay({
                 const count = places.filter((place) => onLevel(place, value)).length;
                 return {
                   value,
+                  disabled: !data,
                   label: (
                     <>
-                      {labels[value]} <span aria-hidden="true">{count}</span>
-                      <span className="sr-only">
-                        ,{" "}
-                        {positions
-                          ? many(labels.levelCount, count)
-                          : fill(labels.onLevel, { count: String(count) })}
+                      {labels[value]}
+                      <span
+                        aria-hidden="true"
+                        className="ml-1 min-w-[1.4em] text-left text-xs font-normal text-muted-foreground"
+                      >
+                        {data && count}
                       </span>
+                      {data && (
+                        <span className="sr-only">
+                          ,{" "}
+                          {positions
+                            ? many(labels.levelCount, count)
+                            : fill(labels.onLevel, { count: String(count) })}
+                        </span>
+                      )}
                     </>
                   ),
                 };
@@ -702,195 +852,79 @@ export function RoundOverlay({
             />
           )}
         </div>
-        <div className="bg-muted">
-          {/* The list beside chooses a round without a pointer: the drawing is hidden from
-              assistive technologies, which get the sentence under it. */}
-          {/* biome-ignore lint/a11y/noStaticElementInteractions: see above */}
-          {/* biome-ignore lint/a11y/useKeyWithClickEvents: see above */}
-          <div
-            onPointerDown={(event) => {
-              pressedWith.current = event.pointerType === "mouse" ? "mouse" : "touch";
-            }}
-            onClick={onRadar}
-            className={cn(
-              "relative mx-auto aspect-square w-full md:max-lg:max-w-(--map)",
-              data && !noGraphics && "cursor-pointer",
-            )}
-          >
-            <div ref={host} aria-hidden="true" className="absolute inset-0" />
-            {(noGraphics || !data) && (
-              <div className="absolute inset-0 grid place-items-center p-6">
-                {data ? (
-                  <Notice alert>{labels.noGraphics}</Notice>
-                ) : found === null ? (
-                  <Notice>{many(labels.loading, expected)}</Notice>
-                ) : (
-                  <Notice alert>
-                    {found === "busy" ? labels.busy : labels.failed}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="mt-2.5"
-                      onClick={() => {
-                        setAttempt(attempt + 1);
-                        // The button goes away while it asks again: the focus stays here.
-                        slider.current?.focus({ preventScroll: true });
-                      }}
-                    >
-                      {labels.retry}
-                    </Button>
-                  </Notice>
-                )}
-              </div>
-            )}
-            {reason && !noGraphics && show !== "positions" && (
-              // Under the pointer's way: a click still reaches the radar.
-              <div className="pointer-events-none absolute inset-x-0 top-0 grid place-items-center p-3">
-                <Notice quiet={playing}>
-                  {fill(labels.empty[reason], {
-                    none: labels.noneOf[show],
-                    camp: labels.ofCamp[camp],
-                  })}
-                </Notice>
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="flex flex-col gap-1 border-t border-border px-3.5 py-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-            <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
-              <span aria-hidden="true">{labels.anchor}</span>
-              <Choices
-                legend={labels.anchor}
-                value={anchor}
-                onChange={lineUp}
-                options={ANCHORS.map((value) => ({
-                  value,
-                  label: labels.anchors[value],
-                  disabled: value === "plant" && !planted,
-                }))}
-              />
-            </span>
-            <p className="text-sm tabular-nums">
-              <span className="font-semibold">{when}</span>
-              {!ended && <span className="text-xs text-muted-foreground"> ({clock})</span>}
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Button
-              variant="outline"
-              size="icon-sm"
-              className="max-md:size-9"
-              disabled={!data}
-              aria-label={playing ? labels.pause : labels.play}
-              title={playing ? labels.pause : labels.play}
-              onClick={toggle}
-            >
-              {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
-            </Button>
-            <div
-              ref={slider}
-              role="slider"
-              tabIndex={0}
-              aria-label={positions ? labels.timeline : labels.timelineUntil}
-              aria-valuemin={0}
-              aria-valuemax={length}
-              aria-valuenow={Math.floor(toldTime)}
-              aria-valuetext={whenAt(toldTime)}
-              onPointerDown={(event) => {
-                event.currentTarget.setPointerCapture(event.pointerId);
-                onSlide(event);
-              }}
-              onPointerMove={(event) => {
-                if (event.currentTarget.hasPointerCapture(event.pointerId)) onSlide(event);
-              }}
-              className="relative h-9 flex-1 cursor-pointer touch-none rounded-sm outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              <span className="absolute inset-x-0 top-4 h-1 rounded-full bg-muted" />
-              <span
-                ref={done}
-                className="absolute top-4 left-0 h-1 rounded-full bg-foreground/55"
-                style={{ width: share }}
-              />
-              <span
-                ref={head}
-                className="absolute top-[11px] h-3.5 w-1 -translate-x-1/2 rounded-full bg-foreground"
-                style={{ left: share }}
-              />
-            </div>
-          </div>
-          <p className="flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-muted-foreground">
-            {data && (
-              <span className="font-medium text-foreground tabular-nums">
-                {positions
-                  ? fill(labels.underWay, {
-                      count: String(underWay),
-                      total: String(rounds.length - unplanted),
-                    })
-                  : fill(labels.countIn, { what: told(shownMarks), rounds: inRounds(shownMarks) })}
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1.5">
-              <i aria-hidden="true" className="size-2 rounded-full bg-side-ct" />
-              CT
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <i aria-hidden="true" className="size-2 rounded-full bg-side-t" />T
-            </span>
-            {camp !== "them" && <span>{labels.legend.us}</span>}
-            {(camp !== "us" || eventMarks.some((mark) => !mark.ours)) && (
-              <span>{labels.legend.them}</span>
-            )}
-            {positions ? (
-              <span>{labels.legend.trail}</span>
-            ) : (
-              <Legend show={show} labels={labels} />
-            )}
-            <span className="hidden md:inline">{labels.keys}</span>
+        {/* On its own line, there before the rounds: nothing around it moves when they come. */}
+        <p className="mt-1.5 min-h-4 text-xs font-medium tabular-nums">
+          {data &&
+            (positions
+              ? fill(labels.underWay, {
+                  count: String(underWay),
+                  total: String(rounds.length - unplanted),
+                })
+              : fill(labels.countIn, { what: told(shownMarks), rounds: inRounds(shownMarks) }))}
+        </p>
+        <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          {/* The form says the side, full or hollow whose it is: the colour only adds to it. */}
+          <span className="inline-flex items-center gap-1.5">
+            <Shape of="CT" />
+            CT
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <Shape of="T" />T
+          </span>
+          {camp !== "them" && <span>{labels.legend.us}</span>}
+          {(camp !== "us" || eventMarks.some((mark) => !mark.ours)) && (
+            <span>{labels.legend.them}</span>
+          )}
+          {positions ? (
+            <span>{labels.legend.trail}</span>
+          ) : (
+            <Legend show={show} full={camp !== "them"} labels={labels} />
+          )}
+          <span className="hidden md:inline pointer-coarse:hidden">{labels.keys}</span>
+        </p>
+        {data && (
+          <p className="sr-only">
+            {positions
+              ? fill(labels.summary, {
+                  when,
+                  players: many(labels.players, shown.length),
+                  rounds: inRounds(shown),
+                })
+              : fill(labels.summaryUntil, {
+                  period: when,
+                  what: fill(labels.countIn, {
+                    what: told(shownMarks),
+                    rounds: inRounds(shownMarks),
+                  }),
+                })}
           </p>
-          {data && (
-            <p className="sr-only">
-              {positions
-                ? fill(labels.summary, {
-                    when,
-                    players: many(labels.players, shown.length),
-                    rounds: inRounds(shown),
-                  })
-                : fill(labels.summaryUntil, {
-                    period: when,
-                    what: fill(labels.countIn, {
-                      what: told(shownMarks),
-                      rounds: inRounds(shownMarks),
-                    }),
-                  })}
-            </p>
-          )}
-          {(notes.length > 0 || sides) && (
-            <ul className="flex flex-col gap-1 text-xs tabular-nums">
-              {sides && (
-                <li>
-                  {labels.bothSides}{" "}
-                  {(["CT", "T"] as const).map((side) => (
-                    <AddressLink
-                      key={side}
-                      href={sides[side]}
-                      params={{ side }}
-                      className="mr-2 font-semibold text-link underline underline-offset-3"
-                    >
-                      {side}
-                    </AddressLink>
-                  ))}
-                </li>
-              )}
-              {notes.map((note) => (
-                <li key={note}>{note}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </Panel>
-      <div className="relative min-w-0">
-        <div className="flex flex-col gap-3.5 lg:absolute lg:inset-0">
+        )}
+        {(notes.length > 0 || sides) && (
+          <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums">
+            {sides && (
+              <li>
+                {labels.bothSides}{" "}
+                {(["CT", "T"] as const).map((side) => (
+                  <AddressLink
+                    key={side}
+                    href={sides[side]}
+                    params={{ side }}
+                    className="mr-2 font-semibold text-link underline underline-offset-3"
+                  >
+                    {side}
+                  </AddressLink>
+                ))}
+              </li>
+            )}
+            {notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className={LIST}>
+        <div className={LIST_BODY}>
           <ChosenRound
             slug={slug}
             round={chosen}
@@ -918,23 +952,31 @@ export function RoundOverlay({
               slider.current?.focus({ preventScroll: true });
             }}
           />
-          {data && (
+          {/* In its place from the start: the rounds take the place of the bars. */}
+          {(data || found === null) && (
             <Panel
               title={labels.roundList}
-              aside={<span className="hidden md:inline">{labels.listKeys}</span>}
+              aside={<span className="max-md:hidden pointer-coarse:hidden">{labels.listKeys}</span>}
               flush
               className="flex min-h-0 flex-col"
               // Positioned: the rows' words for screen readers are, and would lengthen the page.
-              bodyClassName="relative min-h-0 overflow-y-auto max-lg:max-h-96"
+              bodyClassName={ROUNDS}
             >
-              <OverlayRounds
-                rounds={rounds}
-                chosen={chosenKey}
-                onChoose={chooseRound}
-                onFocus={setFocusKey}
-                dayOf={dayOf}
-                words={words}
-              />
+              {data ? (
+                <OverlayRounds
+                  rounds={rounds}
+                  chosen={chosenKey}
+                  onChoose={chooseRound}
+                  onFocus={setFocusKey}
+                  dayOf={dayOf}
+                  words={words}
+                />
+              ) : (
+                <RowsWaiting
+                  rows={Math.min(expected, 30)}
+                  className="min-h-9 border-t px-2 first:border-t-0 pointer-coarse:min-h-11"
+                />
+              )}
             </Panel>
           )}
         </div>
@@ -958,36 +1000,77 @@ function Notice({
     <div
       role={alert ? "alert" : "status"}
       aria-live={quiet ? "off" : undefined}
-      className="flex max-w-sm flex-col items-center rounded-md border border-border bg-card px-3.5 py-2.5 text-center text-sm"
+      className="flex max-w-sm flex-col items-center bg-background px-3.5 py-2.5 text-center text-sm"
     >
       {children}
     </div>
   );
 }
 
-/** What the marks of the kills or the grenades mean: never the colour alone. */
-function Legend({ show, labels }: { show: Events; labels: OverlayLabels }) {
+/** The marks of the drawing in the legend: the same forms, in the colour of the text. */
+function FormMark({ form, size = 4 }: { form: Form; size?: number }) {
+  const { side, full, cross } = form;
+  const r = reachOf(side, size) - (full ? 0 : 0.75);
+  const shape = full ? "fill-current" : "fill-none stroke-current";
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="-5.5 -5.5 11 11"
+      strokeWidth="1.5"
+      className="size-[0.6875rem]"
+    >
+      {side === "CT" ? (
+        <circle r={r} className={shape} />
+      ) : (
+        <path d={`M0 ${-r}L${r} 0L0 ${r}L${-r} 0Z`} className={shape} />
+      )}
+      {cross && (
+        <path
+          d="M-2 -2L2 2M2 -2L-2 2"
+          className={full ? "stroke-background forced-colors:stroke-[Canvas]" : "stroke-current"}
+        />
+      )}
+    </svg>
+  );
+}
+
+/** What the marks of the kills or the grenades mean: never the colour alone. Both sides' forms each
+ * time, so that none is taken for the meaning. */
+function Legend({ show, full, labels }: { show: Events; full: boolean; labels: OverlayLabels }) {
   const { legend } = labels;
-  const item = (mark: ReactNode, text: string) => (
+  const item = (text: string, { cross = false, size }: { cross?: boolean; size?: number } = {}) => (
     <span className="inline-flex items-center gap-1.5">
-      <svg aria-hidden="true" viewBox="0 0 10 10" className="size-2.5 fill-current stroke-current">
-        {mark}
-      </svg>
+      <span className="inline-flex items-center gap-0.5">
+        <FormMark form={{ side: "CT", full, cross }} size={size} />
+        <FormMark form={{ side: "T", full, cross }} size={size} />
+      </span>
       {text}
     </span>
   );
-  const disc = <circle cx="5" cy="5" r="4" stroke="none" />;
   return show === "kills" ? (
     <>
-      {item(disc, legend.kill)}
-      {item(<path d="M1.5 1.5l7 7m0-7l-7 7" fill="none" strokeWidth="2" />, legend.death)}
+      {item(legend.kill)}
+      {item(legend.death, { cross: true })}
       <span>{legend.untilKilled}</span>
     </>
   ) : (
     <>
-      {item(<circle cx="5" cy="5" r="1.75" stroke="none" />, legend.thrown)}
-      {item(disc, legend.lands)}
-      {(show === "smoke" || show === "fire") && <span>{legend.area}</span>}
+      {item(legend.thrown, { size: 2.5 })}
+      {item(legend.lands)}
+      {(show === "smoke" || show === "fire") && (
+        <span className="inline-flex items-center gap-1.5">
+          <svg aria-hidden="true" viewBox="-7 -7 14 14" className="size-3.5">
+            <circle
+              r="6.25"
+              pathLength="42"
+              strokeDasharray="4 3"
+              strokeWidth="1.5"
+              className="fill-none stroke-current"
+            />
+          </svg>
+          {legend.area}
+        </span>
+      )}
       <span>{legend.untilThrown}</span>
     </>
   );
@@ -1007,7 +1090,7 @@ function eventName(
   };
 }
 
-/** The round chosen, and its link to the 2D viewer at the instant shown. With kills or grenades
+/** The round chosen, and the link to its page at the instant shown. With kills or grenades
  * shown (`events`), those of the round one after the other, the link then opening a little before
  * the one chosen: what a click on the radar does, for the keyboard and screen readers too. */
 function ChosenRound({
@@ -1070,7 +1153,12 @@ function ChosenRound({
   const next = tellRound(said, { text, event: event?.event ?? null, steps, playing });
   if (next !== said) setSaid(next);
   return (
-    <Panel title={labels.chosen} className="shrink-0">
+    // Its place is kept, so that the rounds under it do not move when one is chosen.
+    <Panel
+      title={labels.chosen}
+      className="shrink-0"
+      bodyClassName={events ? "md:@3xl:min-h-52" : "md:@3xl:min-h-36"}
+    >
       <p role="status" className="sr-only">
         {said.text}
       </p>
@@ -1080,10 +1168,12 @@ function ChosenRound({
         <div ref={keepFocus} className="flex flex-col gap-2.5">
           <div className="flex items-start justify-between gap-2">
             <p className="min-w-0 text-sm tabular-nums">
-              <span className="font-semibold">
-                R{round.round} · {day}
+              <span className="flex items-center gap-2 text-base leading-tight font-semibold">
+                <ResultMark result={round.won ? "win" : "loss"} />
+                {words.round} {round.round}
+                <span className="text-xs font-normal text-muted-foreground">{day}</span>
               </span>
-              <span className="block text-xs text-muted-foreground">
+              <span className="mt-1 block text-xs text-muted-foreground">
                 {fill(labels.facts, {
                   score: `${round.score_us}–${round.score_them}`,
                   side: round.side,
@@ -1099,7 +1189,7 @@ function ChosenRound({
             <Button
               variant="ghost"
               size="icon-sm"
-              className="max-md:size-9"
+              className="-mt-1.5 max-md:size-9 pointer-coarse:size-11"
               aria-label={labels.clear}
               title={labels.clear}
               onClick={onClear}
@@ -1128,7 +1218,7 @@ function ChosenRound({
                       key={by}
                       variant="outline"
                       size="icon-sm"
-                      className="max-md:size-9"
+                      className="max-md:size-9 pointer-coarse:size-11"
                       aria-label={by < 0 ? labels.previous : labels.next}
                       title={by < 0 ? labels.previous : labels.next}
                       onClick={() => events.onStep(by)}
@@ -1148,7 +1238,7 @@ function ChosenRound({
             <Link
               href={roundHref(round.match_id, round.round, { team: slug, at: tick })}
               prefetch={false}
-              className={buttonVariants()}
+              className={cn(buttonVariants({ variant: "outline" }), "pointer-coarse:h-11")}
             >
               {tick === null ? labels.openRound : labels.openMoment}
               <ArrowRight aria-hidden="true" />

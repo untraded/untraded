@@ -3,12 +3,26 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { Loading, Skeleton } from "@/components/skeleton";
+import { gapText } from "@/components/gap-text";
+import { Judged } from "@/components/judged";
+import { Loading, SkeletonLine } from "@/components/skeleton";
 import { ContextBar } from "@/components/ui/context-bar";
 import type { Locale } from "@/i18n/locale";
 import { apiGetOptional, type SessionList, type SessionReport } from "@/lib/api";
-import { cn } from "@/lib/cn";
-import { compare, metric, referenceGap, TREND_WORD, trendClass, verdict } from "@/lib/format";
+import { compare, deltaOf, metric, referenceGap } from "@/lib/format";
+import { againstOf, judge } from "@/lib/judge";
+import { whoOf } from "@/lib/reference";
+
+/** The bar's title, with the metric's name over its id where the bar is one line. Its width is its
+ * own there, so that neither the facts nor what is under the bar move when the player's value
+ * comes. */
+export const TITLE =
+  "flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 xl:w-72 xl:shrink-0 xl:flex-col xl:flex-nowrap xl:items-start";
+
+/** The place of the player's value: as wide and, on a phone, as tall, whether it is there, on its way
+ * or missing. */
+const VALUE =
+  "grid min-w-0 max-w-full basis-96 content-start leading-tight max-sm:min-h-12 lg:ml-auto";
 
 /**
  * A formula's context bar, which also holds the page's title: the metric's name and id, then its
@@ -43,7 +57,7 @@ export async function FormulaContext({
   ];
   return (
     <ContextBar label={label}>
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+      <div className={TITLE}>
         <h1 className="text-lg leading-tight font-semibold text-balance">{name}</h1>
         <code translate="no" className="font-mono text-xs break-all text-muted-foreground">
           {id}
@@ -62,14 +76,12 @@ export async function FormulaContext({
   );
 }
 
-/** The place of the player's value while it loads: as tall as the value, never announced. */
+/** The player's value while it loads, never announced. */
 export function YourSessionSkeleton() {
   return (
-    <Loading announce={false}>
-      <div className="grid gap-1 lg:ml-auto xl:shrink-0">
-        <Skeleton className="h-3 w-24" />
-        <Skeleton className="h-4.5 w-32" />
-      </div>
+    <Loading announce={false} className={VALUE}>
+      <SkeletonLine className="text-[0.6875rem]" width="w-24" />
+      <SkeletonLine className="text-[0.9375rem]" width="w-32" />
     </Loading>
   );
 }
@@ -77,8 +89,9 @@ export function YourSessionSkeleton() {
 /**
  * The player's value on their last session, an extra the page stands without: streamed, so the
  * formula does not wait on the session's report. The value opens the report; the gap to the
- * reference follows when the metric is ranked, as the report writes it (signed as the number
- * moves, in points between two shares), with its word: never the colour alone.
+ * reference follows when there is one to compare with, as the report writes it (which way the number
+ * went, in points between two shares), after the report's own verdict or why there is none: never
+ * the colour alone. Without a value to give, a dash in its place: it had one while it loaded.
  */
 export async function YourSession({ id, locale }: { id: string; locale: Locale }) {
   const latest = (await apiGetOptional<SessionList>("/sessions?limit=1&offset=0"))?.items[0];
@@ -86,13 +99,28 @@ export async function YourSession({ id, locale }: { id: string; locale: Locale }
     ? await apiGetOptional<SessionReport>(`/sessions/${encodeURIComponent(latest.id)}`)
     : null;
   const mine = report?.metrics.find((c) => c.metric_id === id);
-  if (!mine || !report) return null;
   const [t, s] = await Promise.all([getTranslations("formulas"), getTranslations("sessions")]);
-  const compared = compare(mine, report.rounds);
-  const moved = compared.kind === "ranked" ? verdict(mine) : null;
+  const label = <dt className="text-[0.6875rem] text-muted-foreground">{t("yourSession")}</dt>;
+  if (!mine || !report) {
+    return (
+      <dl className={VALUE}>
+        {label}
+        <dd className="text-[0.9375rem] text-muted-foreground">
+          {metric(null, "", "value", locale)}
+        </dd>
+      </dl>
+    );
+  }
+  const { kind } = compare(mine, report.rounds);
+  const { trend, word } = judge(mine, report.rounds);
+  const who = whoOf(report.reference);
+  const against = who && againstOf(word);
+  // A signed figure has no share of its reference: its gap is a difference.
+  const signed = kind === "units" ? deltaOf(mine, locale) : referenceGap(mine, locale);
+  const gap = gapText(s, signed, mine.better, trend);
   return (
-    <dl className="grid leading-tight lg:ml-auto xl:shrink-0">
-      <dt className="text-[0.6875rem] text-muted-foreground">{t("yourSession")}</dt>
+    <dl className={VALUE}>
+      {label}
       <dd className="flex flex-wrap items-baseline gap-x-2 tabular-nums">
         <Link
           href={`/sessions/${encodeURIComponent(report.id)}`}
@@ -101,10 +129,10 @@ export async function YourSession({ id, locale }: { id: string; locale: Locale }
           <span className="sr-only">{t("openReport")}, </span>
           {metric(mine.session, mine.unit, mine.basis, locale)}
         </Link>
-        {moved && (
-          <span className={cn("text-xs whitespace-nowrap", trendClass(moved))}>
-            {referenceGap(mine, locale)} {s(TREND_WORD[moved])}
-          </span>
+        {kind !== "neutral" && kind !== "none" && (
+          <Judged trend={trend} className="text-xs sm:whitespace-nowrap">
+            {`${s(word)}${against ? ` ${s(`against.${against}`, { who })}` : ""} · ${gap}`}
+          </Judged>
         )}
         <span className="text-xs whitespace-nowrap text-muted-foreground">
           {s("vsReference", { value: metric(mine.reference, mine.unit, mine.basis, locale) })}

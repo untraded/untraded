@@ -20,20 +20,20 @@ export default async function TeamMembersLoading() {
   return (
     <>
       <TeamTitle title={t("members")} />
-      <Loading className="flex flex-col gap-4">
+      <Loading className="flex flex-col gap-9">
         <PanelSkeleton title={t("members")} aside="w-20" flush>
           <div
-            className={`hidden gap-4 border-b border-line-soft px-3.5 py-1.5 text-xs xl:grid ${COLUMNS}`}
+            className={`hidden gap-4 border-b border-line-soft py-1.5 text-xs xl:grid ${COLUMNS}`}
           >
             <SkeletonLine width="w-full" />
           </div>
           {slots(5).map((i) => (
             <div
               key={i}
-              className={`grid gap-x-4 gap-y-2.5 border-t border-line-soft px-3.5 py-3 text-sm first:border-t-0 sm:grid-cols-2 xl:items-center ${COLUMNS}`}
+              className={`grid gap-x-4 gap-y-2.5 border-t border-line-soft py-3 text-sm first:border-t-0 sm:grid-cols-2 xl:items-center ${COLUMNS}`}
             >
               <div className="flex items-center gap-3">
-                <Skeleton className="size-8 shrink-0 rounded-sm" />
+                <Skeleton className="size-8 shrink-0" />
                 <div>
                   <SkeletonLine width="w-28" />
                   <SkeletonLine className="text-xs" width="w-20" />
@@ -41,13 +41,13 @@ export default async function TeamMembersLoading() {
               </div>
               <div>
                 <span className={CAPTION}>{t("role")}</span>
-                <Skeleton className="h-8 w-40 rounded-md" />
+                <Skeleton className="h-8 w-40" />
               </div>
               <div>
                 <span className={CAPTION}>{t("roster")}</span>
-                <Skeleton className="h-8 w-56 max-w-full rounded-md" />
+                <Skeleton className="h-8 w-56 max-w-full" />
               </div>
-              <Skeleton className="h-8 w-20 rounded-md" />
+              <Skeleton className="h-8 w-20" />
             </div>
           ))}
         </PanelSkeleton>

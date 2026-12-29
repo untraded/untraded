@@ -33,7 +33,7 @@ export function CheckChip({
   return (
     <span
       className={cn(
-        "inline-flex h-6 items-center gap-1.5 rounded-sm bg-muted px-2 text-xs font-semibold whitespace-nowrap",
+        "inline-flex h-6 items-center gap-1.5 bg-muted px-2 text-xs font-semibold whitespace-nowrap",
         state === "fail" && "bg-destructive/10",
         TONE[state],
         className,

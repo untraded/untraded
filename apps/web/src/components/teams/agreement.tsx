@@ -29,14 +29,14 @@ export async function AgreementText({ version, team }: { version: string; team: 
   const text = t.raw(key) as Record<string, unknown> & { short: Record<string, string> };
   const sections = consentSections(text);
   return (
-    <Panel title={t(`${key}.title`, { team })} bodyClassName="flex flex-col gap-4 sm:px-5 sm:py-4">
+    <Panel title={t(`${key}.title`, { team })} bodyClassName="flex flex-col gap-4">
       <ul className="flex max-w-[70ch] flex-col gap-2.5 text-[0.9375rem] leading-relaxed">
         {Object.keys(text.short).map((item) => (
           <li key={item}>{line(`short.${item}`)}</li>
         ))}
       </ul>
-      <details className="group max-w-[70ch] rounded-md border border-border">
-        <summary className="flex cursor-pointer list-none items-start gap-2 rounded-md px-3 py-2.5 hover:bg-muted [&::-webkit-details-marker]:hidden">
+      <details className="group max-w-[70ch] border border-border">
+        <summary className="flex cursor-pointer list-none items-start gap-2 px-3 py-2.5 hover:bg-muted [&::-webkit-details-marker]:hidden">
           <ChevronRight
             aria-hidden="true"
             className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
@@ -113,7 +113,7 @@ export async function AgreeForm({
       ))}
       <input type="hidden" name="text_version" value={version} />
       {children}
-      <label className="flex max-w-[70ch] cursor-pointer gap-3 rounded-md border border-border bg-background p-3 text-[0.9375rem] has-checked:border-foreground has-aria-invalid:border-destructive">
+      <label className="flex max-w-[70ch] cursor-pointer gap-3 border border-border bg-background p-3 text-[0.9375rem] has-checked:border-foreground has-aria-invalid:border-destructive">
         <input
           type="checkbox"
           name="agree"

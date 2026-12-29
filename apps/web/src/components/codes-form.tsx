@@ -67,7 +67,7 @@ export function CodesForm({ labels, next }: { labels: CodesLabels; next: string 
     return found === "format" && !left[field] ? null : found;
   };
   const input =
-    "h-9 w-full max-w-md rounded-md border border-input bg-card px-3 font-mono text-sm aria-invalid:border-destructive";
+    "h-9 w-full max-w-md border border-input bg-card px-3 font-mono text-sm aria-invalid:border-destructive";
   return (
     <form action={action} className="flex flex-col gap-5">
       <input type="hidden" name="next" value={next} />
@@ -93,7 +93,7 @@ export function CodesForm({ labels, next }: { labels: CodesLabels; next: string 
               <Marker n={n + 1} />
               <span className="font-semibold">{text.label}</span>
               <span
-                className="rounded border border-border px-1.5 font-mono text-[0.75rem] font-semibold break-all"
+                className="border border-border px-1.5 font-mono text-[0.75rem] font-semibold break-all"
                 translate="no"
               >
                 {FORMATS[field]}
@@ -128,19 +128,19 @@ export function CodesForm({ labels, next }: { labels: CodesLabels; next: string 
               <p
                 id={`${field}-error`}
                 aria-live="polite"
-                className="max-w-prose text-[0.8125rem] font-medium text-destructive"
+                className="max-w-prose text-sm font-medium text-destructive"
               >
                 {error}
               </p>
             )}
-            <p id={`${field}-help`} className="max-w-prose text-[0.8125rem] text-muted-foreground">
+            <p id={`${field}-help`} className="max-w-prose text-sm text-muted-foreground">
               {text.help}
             </p>
           </div>
         );
       })}
       {state.error && (
-        <p role="alert" className="max-w-prose text-sm text-destructive">
+        <p role="alert" className="max-w-prose text-destructive">
           {labels.errors[state.error]}
         </p>
       )}
@@ -172,17 +172,17 @@ function Marker({ n, className }: { n: number; className?: string }) {
  */
 function HelpPageMap({ labels }: { labels: CodesLabels["map"] }) {
   const line = "h-1.5 rounded-full bg-muted-foreground/25";
-  const zone = "relative rounded-md border-2 border-dashed border-foreground/60 p-2.5 pl-8";
+  const zone = "relative border-2 border-dashed border-foreground/60 p-2.5 pl-8";
   return (
     <figure className="flex max-w-md flex-col gap-1.5">
       <div
         aria-hidden="true"
-        className="overflow-hidden rounded-lg border border-border bg-card text-[0.75rem]"
+        className="overflow-hidden border border-border bg-card text-[0.75rem]"
       >
         <div className="flex items-center gap-1.5 border-b border-border bg-muted px-2.5 py-1.5">
           <span className="size-2 rounded-full bg-muted-foreground/40" />
           <span className="size-2 rounded-full bg-muted-foreground/40" />
-          <span className="ml-1.5 truncate rounded bg-card px-2 py-0.5 font-mono text-[0.6875rem] text-muted-foreground">
+          <span className="ml-1.5 truncate bg-card px-2 py-0.5 font-mono text-[0.6875rem] text-muted-foreground">
             help.steampowered.com
           </span>
         </div>
@@ -193,16 +193,16 @@ function HelpPageMap({ labels }: { labels: CodesLabels["map"] }) {
             <Marker n={1} className="absolute top-2.5 left-2" />
             <p className="font-semibold">{labels.auth}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
-              <span className="rounded border border-border bg-background px-1.5 py-0.5 font-mono">
+              <span className="border border-border bg-background px-1.5 py-0.5 font-mono">
                 AAAA-AAAAA-AAAA
               </span>
-              <span className="rounded bg-muted-foreground/20 px-1.5 py-0.5">{labels.create}</span>
+              <span className="bg-muted-foreground/20 px-1.5 py-0.5">{labels.create}</span>
             </div>
           </div>
           <div className={zone}>
             <Marker n={2} className="absolute top-2.5 left-2" />
             <p className="font-semibold">{labels.share}</p>
-            <span className="mt-1.5 inline-block max-w-full truncate rounded border border-border bg-background px-1.5 py-0.5 font-mono">
+            <span className="mt-1.5 inline-block max-w-full truncate border border-border bg-background px-1.5 py-0.5 font-mono">
               CSGO-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX
             </span>
           </div>

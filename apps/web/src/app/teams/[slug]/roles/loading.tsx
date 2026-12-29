@@ -16,18 +16,18 @@ export default async function TeamRolesLoading() {
         {t("roleEditor.title")}
       </h1>
       <SkeletonLine className="mb-5 text-[0.8125rem]" width="w-40" />
-      <Loading className="flex flex-col gap-4">
+      <Loading className="flex flex-col gap-9">
         <PanelSkeleton title={t("roleEditor.matrix")} aside="w-20" flush>
           {slots(9).map((i) => (
             <div
               key={i}
-              className="flex items-center justify-between gap-4 border-t border-line-soft px-3.5 py-2 text-sm first:border-t-0"
+              className="flex items-center justify-between gap-4 border-t border-line-soft py-2 text-sm first:border-t-0"
             >
               <div className="min-w-0 flex-1">
                 <SkeletonLine width="w-36" />
                 <SkeletonLine className="text-xs" width="w-56 max-w-full" />
               </div>
-              <Skeleton className="h-4 w-24 shrink-0 rounded-sm md:w-80" />
+              <Skeleton className="h-4 w-24 shrink-0 md:w-80" />
             </div>
           ))}
         </PanelSkeleton>

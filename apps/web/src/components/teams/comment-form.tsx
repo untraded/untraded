@@ -56,7 +56,7 @@ export function CommentForm({
         onChange={(event) => setText(event.target.value)}
         aria-invalid={state.error ? true : undefined}
         aria-describedby={state.error ? error : undefined}
-        className="min-h-16 w-full rounded-md border border-input bg-card px-3 py-2 text-sm aria-invalid:border-destructive"
+        className="min-h-16 w-full border border-input bg-card px-3 py-2 text-sm aria-invalid:border-destructive"
       />
       {state.error && (
         <p id={error} role="alert" className="flex items-start gap-2 text-sm text-destructive">

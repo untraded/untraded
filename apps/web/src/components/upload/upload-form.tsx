@@ -408,7 +408,7 @@ export function UploadForm({
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
         className={cn(
-          "rounded-md",
+          "",
           empty &&
             "flex flex-col items-center gap-2.5 border-[1.5px] border-dashed border-border bg-background px-4 py-8 text-center",
           dragging && (empty ? "border-foreground bg-muted" : "outline-2 outline-foreground"),
@@ -419,7 +419,7 @@ export function UploadForm({
           <>
             <Upload aria-hidden="true" className="size-6 text-muted-foreground" />
             <p className="font-semibold">{labels.dropTitle}</p>
-            <p className="max-w-prose text-[0.8125rem] text-muted-foreground">{labels.dropHint}</p>
+            <p className="max-w-prose text-sm text-muted-foreground">{labels.dropHint}</p>
             <Button
               ref={choose}
               id={CHOOSE_FILES}
@@ -433,7 +433,7 @@ export function UploadForm({
             {quota && <p className="text-xs text-muted-foreground tabular-nums">{quota}</p>}
           </>
         ) : (
-          <ul className="overflow-hidden rounded-md border border-border bg-background">
+          <ul className="border-y border-border">
             {files.map((entry) => (
               <UploadFile
                 key={entry.id}
@@ -458,15 +458,11 @@ export function UploadForm({
       </div>
 
       {ready.length > 0 && !running && (
-        <p className="max-w-prose text-xs text-muted-foreground">
+        <p className="max-w-prose text-sm text-muted-foreground">
           {ready.some((f) => f.dateFrom === "file") ? labels.dateHint : labels.dateFaceit}
         </p>
       )}
-      {over && (
-        <p className="rounded-md border border-border border-l-[3px] border-l-loss bg-background px-3 py-2 text-sm">
-          {over}
-        </p>
-      )}
+      {over && <p className="border-l-[3px] border-l-loss text-sm py-1 pl-3">{over}</p>}
 
       {!empty && (
         <div className="flex flex-wrap items-center gap-2">
@@ -517,9 +513,7 @@ export function UploadForm({
         aria-live="polite"
         className={cn(
           "text-sm outline-none",
-          summary
-            ? "rounded-md border border-l-[3px] border-border bg-background px-3 py-2"
-            : "sr-only",
+          summary ? "border-l-[3px] py-1 pl-3" : "sr-only",
           summary && (counts.received === files.length ? "border-l-win" : "border-l-loss"),
         )}
       >

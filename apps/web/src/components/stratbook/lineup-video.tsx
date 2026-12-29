@@ -31,7 +31,7 @@ export function LineupVideo({
     return (
       <p
         role="status"
-        className="flex aspect-video items-center justify-center rounded-md border border-dashed border-border bg-background px-4 text-center text-sm text-muted-foreground"
+        className="flex aspect-video items-center justify-center bg-background px-4 text-center text-sm text-muted-foreground"
       >
         {unplayable}
       </p>
@@ -50,7 +50,7 @@ export function LineupVideo({
       aria-label={label}
       src={src}
       onError={() => setFailed(true)}
-      className="aspect-video w-full rounded-md bg-black"
+      className="aspect-video w-full bg-black"
     />
   );
 }

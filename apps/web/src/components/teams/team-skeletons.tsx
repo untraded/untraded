@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
+import { getLocale } from "next-intl/server";
+import { clockRoom } from "@/components/match/match-cells";
 import { SkeletonLine, slots } from "@/components/skeleton";
 import { TEAM_MATCH_COLUMNS } from "@/components/teams/team-match-row";
+import type { Locale } from "@/i18n/locale";
 import { cn } from "@/lib/cn";
 
 /**
@@ -25,32 +28,35 @@ export function TeamTitle({ title }: { title?: string }) {
  * score, then when and the mode, then the players; in a wide one (`@3xl` of the list) one line in the columns of the heads. The
  * parent is the size container (`@container`), as on the page.
  */
-export function TeamMatchRowsSkeleton({ rows }: { rows: number }) {
+export async function TeamMatchRowsSkeleton({ rows }: { rows: number }) {
+  const clock = clockRoom((await getLocale()) as Locale);
   return (
     <div>
       {slots(rows).map((i) => (
         <div
           key={i}
           className={cn(
-            "grid grid-cols-[minmax(0,1fr)_auto_1rem] gap-x-3 gap-y-1 border-t border-line-soft px-3.5 py-2.5 first:border-t-0 @3xl:px-4 @3xl:py-2",
+            "grid min-h-[2.875rem] grid-cols-[3.75rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 border-t border-line-soft py-1.5 first:border-t-0",
             TEAM_MATCH_COLUMNS,
+            clock,
           )}
         >
+          <span className="col-start-1 row-span-2 row-start-1 h-10 @3xl:col-start-3 @3xl:row-span-1" />
           <SkeletonLine
-            className="col-start-1 row-start-2 text-xs @3xl:row-start-1 @3xl:text-sm"
+            className="col-start-2 row-start-2 text-xs @3xl:col-span-2 @3xl:col-start-1 @3xl:row-start-1 @3xl:text-sm"
             width="w-24"
           />
-          <SkeletonLine className="col-start-1 row-start-1 @3xl:col-start-2" width="w-24" />
+          <SkeletonLine className="col-start-2 row-start-1 @3xl:col-start-4" width="w-24" />
           <SkeletonLine
-            className="col-start-2 row-start-1 text-right @3xl:col-start-3 @3xl:text-left"
+            className="col-start-3 row-start-1 text-right @3xl:col-start-5 @3xl:text-left"
             width="w-16"
           />
           <SkeletonLine
-            className="col-start-2 row-start-2 text-right text-xs @3xl:col-start-4 @3xl:row-start-1 @3xl:text-left @3xl:text-sm"
+            className="col-start-3 row-start-2 text-right text-xs @3xl:col-start-6 @3xl:row-start-1 @3xl:text-left @3xl:text-sm"
             width="w-12"
           />
           <SkeletonLine
-            className="col-span-2 col-start-1 row-start-3 text-xs @3xl:col-span-1 @3xl:col-start-5 @3xl:row-start-1 @3xl:text-sm"
+            className="col-span-2 col-start-2 row-start-3 text-xs @3xl:col-span-1 @3xl:col-start-7 @3xl:row-start-1 @3xl:text-sm"
             width="w-48 max-w-full"
           />
         </div>

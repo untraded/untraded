@@ -39,7 +39,7 @@ export function FaceitSetUp({
   const way = setUp(browser, install);
   if (way.kind === "computer" && !here) {
     return (
-      <div className="px-3.5 py-3">
+      <div className="py-3">
         <SendLink labels={labels.computer} />
       </div>
     );
@@ -58,8 +58,8 @@ export function FaceitSetUp({
     );
   }
   return (
-    <div className="flex flex-col items-start gap-2.5 px-3.5 py-3">
-      <p className="max-w-prose text-sm text-muted-foreground">{labels.how}</p>
+    <div className="flex flex-col items-start gap-2.5 py-3">
+      <p className="max-w-prose text-muted-foreground">{labels.how}</p>
       <Link href="/welcome?play=faceit" className={buttonVariants()}>
         {here ? labels.link : labels.setUp}
       </Link>

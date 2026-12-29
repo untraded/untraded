@@ -125,7 +125,7 @@ export default async function AdminPlayers({
           <p
             role={refused ? "alert" : "status"}
             className={cn(
-              "flex items-start gap-2 rounded-lg border px-3.5 py-2.5 text-sm",
+              "flex items-start gap-2 text-sm border-y border-border py-2.5",
               refused ? "border-destructive/40 text-destructive" : "border-border bg-card",
             )}
           >
@@ -163,7 +163,7 @@ export default async function AdminPlayers({
           flush
         >
           {(showDemo || demoHidden > 0) && (
-            <p className="border-b border-line-soft px-3.5 py-2 text-xs text-muted-foreground">
+            <p className="border-b border-line-soft py-2 text-xs text-muted-foreground">
               {showDemo ? t("demoShown") : t("demoHidden", { count: demoHidden })}{" "}
               <Link
                 href={showDemo ? "/admin" : "/admin?demo=1"}
@@ -174,12 +174,12 @@ export default async function AdminPlayers({
             </p>
           )}
           {players.length === 0 ? (
-            <p className="px-3.5 py-3 text-sm text-muted-foreground">{t("empty")}</p>
+            <p className="py-3 text-sm text-muted-foreground">{t("empty")}</p>
           ) : (
             <>
               <div
                 aria-hidden="true"
-                className="hidden grid-cols-[minmax(0,1.3fr)_7rem_minmax(0,1fr)_minmax(0,1.2fr)_5rem_minmax(0,1.4fr)] gap-4 border-b border-line-soft px-3.5 py-1.5 text-xs font-medium text-muted-foreground lg:grid"
+                className="hidden grid-cols-[minmax(0,1.3fr)_7rem_minmax(0,1fr)_minmax(0,1.2fr)_5rem_minmax(0,1.4fr)] gap-4 border-b border-line-soft py-1.5 text-xs font-medium text-muted-foreground lg:grid"
               >
                 <span>{t("player")}</span>
                 <span>{t("state")}</span>
@@ -227,12 +227,12 @@ async function PlayerRow({
   // Labels shown on phones only, where there is no column header.
   const caption = "text-xs text-muted-foreground lg:hidden";
   return (
-    <li className="grid gap-x-4 gap-y-2 border-t border-line-soft px-3.5 py-3 text-sm first:border-t-0 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.3fr)_7rem_minmax(0,1fr)_minmax(0,1.2fr)_5rem_minmax(0,1.4fr)] lg:items-start">
+    <li className="grid gap-x-4 gap-y-2 border-t border-line-soft py-3 text-sm first:border-t-0 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.3fr)_7rem_minmax(0,1fr)_minmax(0,1.2fr)_5rem_minmax(0,1.4fr)] lg:items-start">
       <div className="min-w-0">
         <p className="flex min-w-0 items-center gap-1.5">
           <span className="truncate font-semibold">{player.display_name}</span>
           {player.demo && (
-            <span className="shrink-0 rounded-sm border border-border px-1 py-px text-[0.6875rem] font-medium text-muted-foreground">
+            <span className="shrink-0 border border-border px-1 py-px text-[0.6875rem] font-medium text-muted-foreground">
               {t("demoBadge")}
             </span>
           )}
@@ -245,7 +245,7 @@ async function PlayerRow({
         <span className={caption}>{t("state")} </span>
         <span
           className={cn(
-            "inline-block rounded-sm bg-muted px-1.5 py-0.5 text-xs font-medium",
+            "inline-block bg-muted px-1.5 py-0.5 text-xs font-medium",
             (player.state === "withdrawn" || player.state === "paused") && "text-muted-foreground",
           )}
         >
@@ -384,20 +384,20 @@ async function Requests({
   const t = await getTranslations("admin");
   const locale = (await getLocale()) as Locale;
   const timeZone = await getTimeZone();
-  const input = "h-8 w-40 rounded-md border border-input bg-card px-2 text-sm";
+  const input = "h-8 w-40 border border-input bg-card px-2 text-sm";
   return (
     <Panel
       title={<span id="requests">{t("requestsTitle")}</span>}
       aside={<span className="tabular-nums">{t("requestsCount", { count: requests.length })}</span>}
       flush
     >
-      <p className="border-b border-line-soft px-3.5 py-2 text-xs text-muted-foreground">
+      <p className="border-b border-line-soft py-2 text-xs text-muted-foreground">
         {t("requestsLead")}
       </p>
       {note && (
         <p
           role="alert"
-          className="flex items-start gap-2 border-b border-line-soft px-3.5 py-2 text-sm text-destructive"
+          className="flex items-start gap-2 border-b border-line-soft py-2 text-sm text-destructive"
         >
           <OctagonX aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           {t(note)}
@@ -407,7 +407,7 @@ async function Requests({
         {requests.map((r) => (
           <li
             key={r.steam_id}
-            className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-soft px-3.5 py-2.5 first:border-t-0"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-soft py-2.5 first:border-t-0"
           >
             <div className="min-w-0 flex-1 max-sm:basis-full">
               <p className="truncate font-semibold">{r.persona_name ?? r.steam_id}</p>

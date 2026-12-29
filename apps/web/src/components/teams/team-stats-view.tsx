@@ -4,6 +4,7 @@ import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Fragment, type ReactNode } from "react";
+import { Judged } from "@/components/judged";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
 import type {
@@ -17,7 +18,8 @@ import type {
   TeamStats,
 } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { mapName, number } from "@/lib/format";
+import { mapName, number, percent } from "@/lib/format";
+import { HIT } from "@/lib/hit";
 import { countedIn, crossedBuys } from "@/lib/team-rounds";
 
 /** Below this many rounds a rate is shown, but neither drawn as a bar nor tinted: a team's
@@ -30,7 +32,7 @@ export function rate(count: RoundCount): number | null {
 }
 
 function percentOf(value: number | null, locale: Locale): string {
-  return value === null ? "–" : `${number(value * 100, locale)} %`;
+  return percent(value === null ? null : value * 100, locale);
 }
 
 /** The rounds a number counts, as the address of their list (`countedIn`). */
@@ -96,11 +98,8 @@ async function RateRow({
       {/* Too few rounds: no track either, which would read as 0 %. */}
       <span aria-hidden="true" className="hidden sm:block">
         {enough && value !== null && (
-          <span className="block h-2 overflow-hidden rounded-full bg-muted">
-            <span
-              className="block h-full rounded-full bg-foreground/70"
-              style={{ width: `${value * 100}%` }}
-            />
+          <span className="block h-2 overflow-hidden bg-muted">
+            <span className="block h-full bg-foreground/70" style={{ width: `${value * 100}%` }} />
           </span>
         )}
       </span>
@@ -122,7 +121,10 @@ async function RateRow({
 async function How({ metric, of }: { metric: string; of: string }) {
   const t = await getTranslations("teamStats");
   return (
-    <Link href={`/formulas/${metric}`} className="text-link underline underline-offset-3">
+    <Link
+      href={`/formulas/${metric}`}
+      className={cn("text-link underline underline-offset-3", HIT)}
+    >
       {t("how")}
       <span className="sr-only">{`, ${of}`}</span>
     </Link>
@@ -335,7 +337,7 @@ async function TradeNetwork({ stats }: { stats: TeamStats }) {
   const window = stats.trade_window_s ?? 5;
   return (
     <Panel title={t("trades")} aside={<How metric="team.trades" of={t("trades")} />}>
-      <p className="mb-2 max-w-prose text-xs text-muted-foreground">
+      <p className="mb-2 max-w-prose text-sm text-muted-foreground">
         {t("tradesHint", { window: number(window, locale) })}
       </p>
       {players.length === 0 ? (
@@ -376,9 +378,7 @@ async function TradeNetwork({ stats }: { stats: TeamStats }) {
                         <span
                           title={t("cell", { trader: row.name, victim: col.name, count })}
                           className={
-                            count === 0
-                              ? "block rounded-sm py-1.5 text-muted-foreground"
-                              : "block rounded-sm py-1.5"
+                            count === 0 ? "block py-1.5 text-muted-foreground" : "block py-1.5"
                           }
                           style={
                             tinted
@@ -416,10 +416,10 @@ async function TradeNetwork({ stats }: { stats: TeamStats }) {
 }
 
 /** Below this many rounds a take row is greyed: the API gives no gap under it either. */
-export const TAKE_MIN_ROUNDS = 20;
+const TAKE_MIN_ROUNDS = 20;
 
 /** Whether the 95 % interval of a take's gap to the map's other T rounds excludes zero. */
-export function takeVerdict(count: TakeCount): "above" | "below" | null {
+function takeVerdict(count: TakeCount): "above" | "below" | null {
   if (count.rounds < TAKE_MIN_ROUNDS || !count.gap) return null;
   if (count.gap[0] > 0) return "above";
   if (count.gap[1] < 0) return "below";
@@ -452,7 +452,6 @@ async function TakeRow({
   ]);
   const value = rate(count);
   const enough = count.rounds >= TAKE_MIN_ROUNDS;
-  const tone = verdict === "above" ? "text-win" : verdict === "below" ? "text-loss" : "";
   const bar = verdict === "above" ? "bg-win" : verdict === "below" ? "bg-loss" : "bg-foreground/70";
   return (
     <li
@@ -480,19 +479,20 @@ async function TakeRow({
           ) : (
             <span className="sr-only">{`, ${t("few")}`}</span>
           ))}
-        {verdict && <span className={cn("block font-medium", tone)}>{t(verdict)}</span>}
-      </span>
-      <span aria-hidden="true" className="hidden sm:block">
-        {enough && value !== null && (
-          <span className="block h-2 overflow-hidden rounded-full bg-muted">
-            <span
-              className={cn("block h-full rounded-full", bar)}
-              style={{ width: `${value * 100}%` }}
-            />
+        {verdict && (
+          <span className="block font-medium">
+            <Judged trend={verdict === "above" ? "better" : "worse"}>{t(verdict)}</Judged>
           </span>
         )}
       </span>
-      <span className={cn("text-right tabular-nums", enough && "font-semibold", tone)}>
+      <span aria-hidden="true" className="hidden sm:block">
+        {enough && value !== null && (
+          <span className="block h-2 overflow-hidden bg-muted">
+            <span className={cn("block h-full", bar)} style={{ width: `${value * 100}%` }} />
+          </span>
+        )}
+      </span>
+      <span className={cn("text-right tabular-nums", enough && "font-semibold")}>
         {percentOf(value, locale)}
       </span>
     </li>
@@ -537,7 +537,7 @@ async function TakeMapBlock({ take, open }: { take: TakeMap; open: boolean }) {
   if (take.rounds === 0) return <TakeMapNote map={take.map}>{t("takesPending")}</TakeMapNote>;
   return (
     <details name="takes" open={open} className="group border-t border-line-soft first:border-t-0">
-      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2.5 px-3.5 py-1.5 text-sm select-none hover:bg-muted [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2.5 -mx-2 py-1.5 text-sm select-none hover:bg-muted [&::-webkit-details-marker]:hidden px-2">
         <ChevronRight
           aria-hidden="true"
           className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
@@ -547,7 +547,7 @@ async function TakeMapBlock({ take, open }: { take: TakeMap; open: boolean }) {
           {t("takesMap", { rounds: take.rounds, rate: percentOf(rate(take), locale) })}
         </span>
       </summary>
-      <ul className="max-w-3xl px-3.5 pb-3 sm:pl-10">
+      <ul className="max-w-3xl pb-3 sm:pl-10">
         {take.sites.map((s) => {
           const site = t(`take.${s.site}`);
           return (
@@ -566,7 +566,7 @@ async function TakeMapBlock({ take, open }: { take: TakeMap; open: boolean }) {
 /** A map without takes to show, and why. */
 function TakeMapNote({ map, children }: { map: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-10 flex-wrap items-center gap-x-2.5 border-t border-line-soft px-3.5 py-1.5 text-sm first:border-t-0 sm:pl-10">
+    <div className="flex min-h-10 flex-wrap items-center gap-x-2.5 border-t border-line-soft py-1.5 text-sm first:border-t-0 sm:pl-10">
       <h3 className="font-semibold">{mapName(map)}</h3>
       <p className="ml-auto text-xs text-muted-foreground">{children}</p>
     </div>
@@ -583,11 +583,11 @@ async function TakesPanel({ takes, unavailable }: { takes: TakeMap[]; unavailabl
   );
   return (
     <Panel title={t("takes")} aside={<How metric="team.take_t" of={t("takes")} />} flush>
-      <p className="max-w-prose px-3.5 pt-3 pb-2 text-xs text-muted-foreground">
+      <p className="max-w-prose pt-3 pb-2 text-sm text-muted-foreground">
         {t("takesHint", { min: TAKE_MIN_ROUNDS })}
       </p>
       {takes.length === 0 && unavailable.length === 0 ? (
-        <p className="px-3.5 pb-3 text-sm text-muted-foreground">{t("noRounds")}</p>
+        <p className="pb-3 text-sm text-muted-foreground">{t("noRounds")}</p>
       ) : (
         <div className="border-t border-line-soft">
           {takes.map((take) => (
@@ -611,8 +611,8 @@ export async function TeamStatsView({ slug, stats }: { slug: string; stats: Team
   const t = await getTranslations("teamStats");
   const rounds = countedIn(slug, stats);
   return (
-    <div className="flex flex-col gap-4">
-      <div className="grid gap-4 lg:grid-cols-2">
+    <div className="flex flex-col gap-9">
+      <div className="grid grid-cols-1 gap-x-14 gap-y-9 lg:grid-cols-2">
         <Panel title={t("sites")} aside={<How metric="team.site_t" of={t("sites")} />}>
           <p className="mb-2 text-xs text-muted-foreground">
             {t("sitesHint", { min: MIN_ROUNDS })}

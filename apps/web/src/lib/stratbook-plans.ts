@@ -22,7 +22,7 @@ import {
   TITLE_MAX,
 } from "./stratbook";
 
-export const PLAN_TYPES = ["strat", "exec"] as const;
+const PLAN_TYPES = ["strat", "exec"] as const;
 export type PlanType = (typeof PLAN_TYPES)[number];
 
 /** The roles in the game a step or a task can be given to. */
@@ -35,7 +35,6 @@ export const GAME_ROLES = [
   "anchor",
   "rotator",
 ] as const;
-export type GameRole = (typeof GAME_ROLES)[number];
 
 /** The limits the API enforces, mirrored on the forms. */
 export const ROWS_MAX = 12;

@@ -85,19 +85,31 @@ export function RoleMatrix({
     }
     const mayGive = grantable.includes(permission.key);
     const name = fill(labels.cell, { role: role.label, permission: permission.label });
+    // Alone in its cell, the box answers a click around it too; in a block, its line's label does.
+    const Around = place === "block" ? "span" : "label";
     return (
-      <input
-        type="checkbox"
-        // In a block the text beside the box names it; in the table nothing else does.
-        aria-label={
-          place === "block" && mayGive ? undefined : mayGive ? name : `${name}. ${labels.notYours}`
+      <Around
+        className={
+          place === "block" ? "flex" : "grid size-7 place-items-center pointer-coarse:size-11"
         }
-        title={mayGive ? undefined : labels.notYours}
-        checked={on}
-        disabled={!mayGive}
-        onChange={(event) => toggle(role, permission.key, event.target.checked)}
-        className="size-4 shrink-0 accent-primary disabled:opacity-40"
-      />
+      >
+        <input
+          type="checkbox"
+          // In a block the text beside the box names it; in the table nothing else does.
+          aria-label={
+            place === "block" && mayGive
+              ? undefined
+              : mayGive
+                ? name
+                : `${name}. ${labels.notYours}`
+          }
+          title={mayGive ? undefined : labels.notYours}
+          checked={on}
+          disabled={!mayGive}
+          onChange={(event) => toggle(role, permission.key, event.target.checked)}
+          className="size-4 shrink-0 accent-primary disabled:opacity-40"
+        />
+      </Around>
     );
   };
 
@@ -133,7 +145,7 @@ export function RoleMatrix({
             <tr className="border-b border-border align-bottom">
               <th
                 scope="col"
-                className="sticky left-0 z-10 min-w-60 bg-card px-3.5 py-2 text-left text-xs font-medium text-muted-foreground"
+                className="sticky left-0 z-10 min-w-60 bg-card py-2 text-left text-xs font-medium text-muted-foreground"
               >
                 {labels.permission}
               </th>
@@ -153,10 +165,7 @@ export function RoleMatrix({
           <tbody>
             {permissions.map((permission) => (
               <tr key={permission.key} className="border-b border-line-soft">
-                <th
-                  scope="row"
-                  className="sticky left-0 z-10 bg-card px-3.5 py-2 text-left font-normal"
-                >
+                <th scope="row" className="sticky left-0 z-10 bg-card py-2 text-left font-normal">
                   <span className="block font-medium">{permission.label}</span>
                   <span className="block text-xs text-muted-foreground">{permission.hint}</span>
                 </th>
@@ -182,7 +191,7 @@ export function RoleMatrix({
       </div>
       <ul className="md:hidden">
         {roles.map((role) => (
-          <li key={role.id} className="border-t border-border px-3.5 py-3 first:border-t-0">
+          <li key={role.id} className="border-t border-border py-3 first:border-t-0">
             <h3 className="text-sm font-semibold break-words">{role.label}</h3>
             <p className="text-xs text-muted-foreground">
               {role.members}

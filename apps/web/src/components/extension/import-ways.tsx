@@ -151,7 +151,7 @@ export function ImportWays({
 /** Why no file is taken now. */
 export function FormClosed({ closed }: { closed: NonNullable<ImportWaysLabels["closed"]> }) {
   return (
-    <p className="max-w-prose rounded-md border border-l-[3px] border-border border-l-loss bg-background px-3 py-2 text-sm">
+    <p className="max-w-prose border-l-[3px] border-l-loss py-1 pl-3 text-sm">
       {closed.text}{" "}
       {closed.openSettings && (
         <Link href="/settings#consent" className="text-link underline underline-offset-3">
@@ -162,13 +162,13 @@ export function FormClosed({ closed }: { closed: NonNullable<ImportWaysLabels["c
   );
 }
 
-const ROW = "border-t border-line-soft px-3.5 py-3 text-sm first:border-t-0";
+const ROW = "border-t border-line-soft py-3 text-sm first:border-t-0";
 const STEPS =
   "flex max-w-prose list-decimal flex-col gap-1.5 pl-5 text-sm marker:font-semibold marker:tabular-nums";
 
 function Way({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="flex min-w-0 flex-col items-start gap-2.5 border-t border-line-soft px-3.5 py-3.5 first:border-t-0">
+    <section className="flex min-w-0 flex-col items-start gap-2.5 border-t border-line-soft py-3.5 first:border-t-0">
       <h3 className="text-[0.9375rem] font-semibold">{title}</h3>
       {children}
     </section>

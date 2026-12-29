@@ -32,7 +32,7 @@ import {
 
 const START: PlanState = { error: null, field: null };
 const FIELD =
-  "h-9 w-full rounded-md border border-input bg-card px-2.5 text-sm aria-invalid:border-destructive";
+  "h-9 w-full border border-input bg-card px-2.5 text-sm aria-invalid:border-destructive";
 const LABEL = "text-[0.8125rem] font-medium";
 const HINT = "text-xs text-muted-foreground";
 
@@ -201,7 +201,7 @@ function RowList<T>({
               key={item.key}
               data-row={item.key}
               className={cn(
-                "grid items-start gap-x-2 gap-y-1.5 rounded-md border bg-background p-2",
+                "grid items-start gap-x-2 gap-y-1.5 border bg-background p-2",
                 invalid ? "border-destructive/60" : "border-line-soft",
                 wide
                   ? "grid-cols-[1.25rem_minmax(0,1fr)_auto] sm:grid-cols-[1.25rem_11rem_minmax(0,1fr)_auto]"

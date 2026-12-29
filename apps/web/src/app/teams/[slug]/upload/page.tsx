@@ -67,10 +67,10 @@ export default async function TeamUploadPage({ params }: Params) {
       : solo(`refusals.${key}.${part}`);
 
   return (
-    <section className="flex max-w-3xl flex-col gap-3.5">
-      <header className="mb-2 flex flex-col gap-1.5">
+    <section className="flex max-w-3xl flex-col gap-7">
+      <header className="flex flex-col gap-1.5">
         <h1 className="text-2xl font-semibold md:text-[1.75rem]">{t("title")}</h1>
-        <p className="max-w-prose text-sm text-muted-foreground">{t("lead")}</p>
+        <p className="max-w-prose text-muted-foreground">{t("lead")}</p>
       </header>
 
       {refusal && refusal !== "forbidden" && (
@@ -84,7 +84,7 @@ export default async function TeamUploadPage({ params }: Params) {
                   : t("refusals.roster_not_agreed.titleCount", { count: agreed })
                 : refusalText(refusal, "title")
             }
-            className="border-l-[3px] border-l-loss"
+            className="border-l-[3px] border-l-loss pl-4"
           >
             <p className="text-sm text-muted-foreground">
               {refusalText(refusal, "text")}{" "}
@@ -122,7 +122,7 @@ export default async function TeamUploadPage({ params }: Params) {
 
       {refusal === "forbidden" ? (
         // A role that may not send reads the history only: no form to try.
-        <p className="max-w-prose text-sm text-muted-foreground">{t("readOnly")}</p>
+        <p className="max-w-prose text-muted-foreground">{t("readOnly")}</p>
       ) : (
         <Panel title={solo("file")} aside={t("rule")}>
           <UploadForm
@@ -139,7 +139,7 @@ export default async function TeamUploadPage({ params }: Params) {
 
       <Panel title={t("history")} aside={solo("historyHint")} flush>
         {list.items.length === 0 ? (
-          <p className="px-3.5 py-3 text-sm text-muted-foreground">{t("empty")}</p>
+          <p className="py-3 text-sm text-muted-foreground">{t("empty")}</p>
         ) : (
           <ul>
             {list.items.map((item) => (

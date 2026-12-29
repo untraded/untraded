@@ -3,6 +3,7 @@
 import { ChevronRight, MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
+import { ResultLetter, SideMark } from "@/components/round-mark";
 import type { Locale } from "@/i18n/locale";
 import type { TeamRound } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -13,7 +14,7 @@ import { roundKey } from "@/lib/team-rounds";
 /** The columns of a wide list (56rem and more, a container query): result, match, round and score,
  * side, buys, first kill, plant, how it ended, tags and comments, chevron. */
 const COLUMNS =
-  "@4xl:grid-cols-[1.25rem_minmax(8.5rem,1.2fr)_5.5rem_2rem_minmax(9.25rem,0.9fr)_4.5rem_6.5rem_minmax(6rem,0.9fr)_minmax(2.25rem,1.1fr)_1rem] @4xl:items-center @4xl:gap-x-3";
+  "@4xl:grid-cols-[1.75rem_minmax(8.5rem,1.2fr)_5.5rem_2.5rem_minmax(9.25rem,0.9fr)_4.5rem_6.5rem_minmax(6rem,0.9fr)_minmax(2.25rem,1.1fr)_1rem] @4xl:items-center @4xl:gap-x-3";
 const TICK = "w-10 shrink-0";
 
 /** The column names of a wide list (hidden from screen readers: each row names its parts). */
@@ -42,9 +43,9 @@ export async function RoundHeads({ select }: { select: boolean }) {
 }
 
 /**
- * One round, a link to it in the team's 2D viewer: its match, its number with the score as it
+ * One round, a link to its page in the team's space: its match, its number with the score as it
  * started, our side, the two buys (ours first), whose first kill, the plant with the players alive
- * then, and how it ended. The result is a letter and its word, never the colour alone. With
+ * then, and how it ended. The result is its square and letter, never a colour. With
  * `select`, a box beside the link ticks the round for a playlist.
  */
 export async function RoundRow({
@@ -102,18 +103,13 @@ export async function RoundRow({
         // Fifty rows a page: a replay is only fetched once asked for.
         prefetch={false}
         className={cn(
-          "grid min-w-0 flex-1 grid-cols-[1.25rem_minmax(0,1fr)_auto_1rem] items-center gap-x-2.5 gap-y-1 py-2 pr-3.5 text-sm hover:bg-muted @4xl:py-1.5 @4xl:pr-4",
+          "grid min-w-0 flex-1 grid-cols-[1.75rem_minmax(0,1fr)_auto_1rem] items-center gap-x-2.5 gap-y-1 py-2 pr-3.5 text-sm hover:bg-muted @4xl:py-1.5 @4xl:pr-4",
           select ? "" : "pl-3.5 @4xl:pl-4",
           COLUMNS,
         )}
       >
-        <span
-          className={cn(
-            "grid size-5 place-items-center rounded-[3px] text-[0.6875rem] font-semibold",
-            r.won ? "bg-win/15" : "bg-loss/15",
-          )}
-        >
-          <span aria-hidden="true">{s(`resultShort.${result}`)}</span>
+        <span className="inline-flex">
+          <ResultLetter result={result} letter={s(`resultShort.${result}`)} />
           <span className="sr-only">{results(result)}, </span>
         </span>
         <span className="min-w-0 truncate">
@@ -136,7 +132,7 @@ export async function RoundRow({
         <span className="col-span-2 col-start-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs @4xl:contents @4xl:text-sm">
           <span className="font-medium @4xl:text-[0.8125rem]">
             <span className="sr-only">, {t("side")} </span>
-            {r.side}
+            <SideMark side={r.side} className="text-foreground" />
           </span>
           <span className="@4xl:text-[0.8125rem]">
             <span className="sr-only">, {t("buys")} </span>
@@ -202,11 +198,7 @@ export async function RoundRow({
             </span>
           )}
           {r.tags.map((tag) => (
-            <span
-              key={tag}
-              title={tag}
-              className="max-w-40 truncate rounded-sm border border-border px-1.5"
-            >
+            <span key={tag} title={tag} className="max-w-40 truncate border border-border px-1.5">
               {tag}
             </span>
           ))}

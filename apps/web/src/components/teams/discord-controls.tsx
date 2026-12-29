@@ -42,7 +42,7 @@ export interface DiscordLabels {
   errors: Record<string, string>;
 }
 
-const control = "h-9 rounded-md border border-input bg-card px-2.5 text-sm";
+const control = "h-9 border border-input bg-card px-2.5 text-sm";
 
 /**
  * What a member who manages Discord does with the team's channel: link it (the webhook's address,
@@ -220,7 +220,7 @@ export function DiscordControls({
             action={action}
             hidden={!replacing}
             className={cn(
-              "flex-col items-start gap-3 rounded-md border border-border bg-background p-3",
+              "flex-col items-start gap-3 border-l-2 border-border pl-4",
               replacing && "flex",
             )}
           >
@@ -229,7 +229,7 @@ export function DiscordControls({
             <input type="hidden" name="replace" value="1" />
             <input type="hidden" name="mode" value={link.mode} />
             <input type="hidden" name="locale" value={link.locale} />
-            <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
+            <p className="max-w-prose text-sm text-muted-foreground">
               {labels.replaceLead} <span id={`${id}-secret`}>{labels.secret}</span>
             </p>
             {replacing && address}
@@ -247,7 +247,7 @@ export function DiscordControls({
         <form action={action} className="flex flex-col items-start gap-4">
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="intent" value="link" />
-          <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
+          <p className="max-w-prose text-sm text-muted-foreground">
             {labels.help} <span id={`${id}-secret`}>{labels.secret}</span>
           </p>
           {address}
@@ -263,8 +263,8 @@ export function DiscordControls({
             key={state.seq}
             id={`${id}-answer`}
             className={cn(
-              "flex items-start gap-2 rounded-lg border px-3.5 py-2.5 text-sm",
-              state.error ? "border-destructive/40 text-destructive" : "border-border bg-card",
+              "flex items-start gap-2 py-2.5 text-sm border-y",
+              state.error ? "border-destructive/40 text-destructive" : "border-border",
             )}
           >
             {state.error ? (

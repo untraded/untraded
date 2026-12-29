@@ -13,16 +13,13 @@ export default async function TeamReviewLoading() {
   return (
     <>
       <TeamTitle title={t("title")} />
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-5">
         <p className="text-sm text-muted-foreground">{t("pageLead")}</p>
-        <Loading className="grid items-start gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
+        <Loading className="grid grid-cols-1 items-start gap-x-14 gap-y-9 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
           <PanelSkeleton title={t("playlists")} aside="w-16" flush>
             <div className="py-1">
               {slots(3).map((i) => (
-                <div
-                  key={i}
-                  className="flex items-baseline justify-between gap-3 px-3.5 py-2 text-sm"
-                >
+                <div key={i} className="flex items-baseline justify-between gap-3 py-2 text-sm">
                   <SkeletonLine width="w-32" />
                   <SkeletonLine className="text-xs" width="w-14" />
                 </div>
@@ -30,13 +27,13 @@ export default async function TeamReviewLoading() {
             </div>
           </PanelSkeleton>
           <PanelSkeleton aside="w-16" flush>
-            <div className="border-b border-line-soft px-3.5 py-2.5">
+            <div className="border-b border-line-soft py-2.5">
               <SkeletonLine className="text-sm" width="w-64 max-w-full" />
             </div>
             {slots(5).map((i) => (
               <div
                 key={i}
-                className="flex items-center gap-x-3 border-b border-line-soft px-3.5 py-2 last:border-b-0"
+                className="flex items-center gap-x-3 border-b border-line-soft py-2 last:border-b-0"
               >
                 <SkeletonLine className="w-6 shrink-0 text-xs" width="w-3" />
                 <div className="flex-1">

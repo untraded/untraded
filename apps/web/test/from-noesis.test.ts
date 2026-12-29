@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createTranslator } from "next-intl";
-import { renderToStaticMarkup } from "react-dom/server";
+import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import english from "../messages/en.json";
 import french from "../messages/fr.json";
@@ -36,7 +36,9 @@ vi.mock("@/lib/api", () => ({
 const { default: FromNoesis, generateMetadata } = await import("../src/app/from-noesis/page");
 
 async function html(): Promise<string> {
-  return renderToStaticMarkup(await FromNoesis()).replaceAll("&#x27;", "'");
+  // Waits for what the page streams.
+  const { prelude } = await prerender(await FromNoesis());
+  return (await new Response(prelude).text()).replaceAll("&#x27;", "'");
 }
 
 const DISCORD = "https://discord.gg/example";
@@ -136,12 +138,26 @@ describe("/from-noesis", () => {
     [{ mode: "open", full: false }, true],
     [{ mode: "open", full: true }, false],
     [{ mode: "invite", full: false }, false],
+    [{ mode: null, full: false }, false],
   ])("offers to sign in, and to join only when anyone can (%o)", async (signup, joins) => {
     now.signup = signup;
     const page = await html();
     expect(page).toContain('href="/api/auth/steam"');
     expect(page).toContain(english.home.signIn);
     expect(page.includes(english.home.signInJoin)).toBe(joins);
+  });
+
+  it("says nothing of the beta when the API did not answer", async () => {
+    now.signup = { mode: null, full: false };
+    const { betaOnly, betaOpen, betaFull, demoNote } = english.landing;
+    const without = await html();
+    for (const note of [betaOnly, betaOpen, betaFull, demoNote])
+      expect(without).not.toContain(note);
+    expect(without).not.toMatch(/<p[^>]*><\/p>/);
+    vi.stubEnv("UNTRADED_DEMO_STEAM_ID", "76561190000100001");
+    const page = await html();
+    expect(page).toContain(`${demoNote}</p>`);
+    expect(page).not.toContain(betaOnly);
   });
 
   it("keeps one main button: the demo's, or Steam's without a demo", async () => {

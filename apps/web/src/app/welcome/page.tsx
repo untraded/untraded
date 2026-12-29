@@ -5,11 +5,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import type { ReactNode } from "react";
+import { type ReactNode, Suspense } from "react";
 import { choosePlay, giveConsent } from "@/app/actions";
 import { CodesForm } from "@/components/codes-form";
 import { codesLabels } from "@/components/codes-labels";
 import { ConsentText, knowsConsentText } from "@/components/consent-text";
+import { Loading, PanelSkeleton, SkeletonLine, slots } from "@/components/skeleton";
 import { FaceitStep } from "@/components/start/faceit-step";
 import { StartLater } from "@/components/start/start-later";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -36,6 +37,9 @@ export async function generateMetadata(): Promise<Metadata> {
  * skipped, and opened again from the home page. The home page sends a player here once. Each step
  * is a panel. No context bar: the three steps sit under the title, and the page is about no
  * session or match.
+ *
+ * Who has nothing to do here is sent away before anything is sent: a `loading.tsx` would answer
+ * first, and leave the redirect to a script.
  */
 export default async function Welcome({
   searchParams,
@@ -101,14 +105,31 @@ export default async function Welcome({
           error={error}
           next={next ?? (play ? `/welcome?play=${play}` : "/welcome")}
         />
-      ) : play === null ? (
-        <PlayStep me={me} />
-      ) : play === "faceit" ? (
-        <FaceitPlay me={me} />
       ) : (
-        <PremierPlay me={me} both={play === "both"} />
+        <Suspense fallback={<StepWaiting />}>
+          {play === null ? (
+            <PlayStep me={me} />
+          ) : play === "faceit" ? (
+            <FaceitPlay me={me} />
+          ) : (
+            <PremierPlay me={me} both={play === "both"} />
+          )}
+        </Suspense>
       )}
     </section>
+  );
+}
+
+/** A step while what it depends on is read, whichever it is. */
+function StepWaiting() {
+  return (
+    <Loading>
+      <PanelSkeleton aside={null}>
+        {slots(4).map((i) => (
+          <SkeletonLine key={i} width="w-full max-w-prose" />
+        ))}
+      </PanelSkeleton>
+    </Loading>
   );
 }
 
@@ -151,7 +172,7 @@ async function PlayStep({ me }: { me: Me }) {
     { play: "both", name: t("both"), text: t("chooseBoth") },
   ];
   return (
-    <Panel title={t("where")} bodyClassName="flex flex-col gap-4 sm:px-5 sm:py-4">
+    <Panel title={t("where")} bodyClassName="flex flex-col gap-4 sm:py-4">
       <p className="max-w-prose text-[0.9375rem]">{t("whereLead")}</p>
       <form action={choosePlay} className="grid gap-2.5 sm:grid-cols-3">
         {choices.map((choice) => (
@@ -160,7 +181,7 @@ async function PlayStep({ me }: { me: Me }) {
             type="submit"
             name="play"
             value={choice.play}
-            className="flex cursor-pointer flex-col gap-1 rounded-md border border-border bg-background p-3.5 text-left outline-none hover:border-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="flex cursor-pointer flex-col gap-1 border border-border bg-background p-3.5 text-left outline-none hover:border-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <span className="flex items-center justify-between gap-2 font-semibold">
               {choice.name}
@@ -208,12 +229,12 @@ async function PremierPlay({ me, both }: { me: Me; both: boolean }) {
   const faceit = "/welcome?play=faceit";
   return (
     <>
-      <Panel title={t("stepCodes")} bodyClassName="flex flex-col gap-4 sm:px-5 sm:py-4">
+      <Panel title={t("stepCodes")} bodyClassName="flex flex-col gap-4 sm:py-4">
         {me.can_add_source ? (
           <>
             <p className="max-w-prose text-[0.9375rem]">{t("codesLead")}</p>
             {team && (
-              <p className="max-w-prose text-sm text-muted-foreground">
+              <p className="max-w-prose text-muted-foreground">
                 {t("codesOptional")}{" "}
                 <Link href={teamHref(team.slug)} className={LINK}>
                   {t("codesLater")}
@@ -278,7 +299,7 @@ async function ConsentStep({
       ? Object.keys(text.raw(`v${version}.news`) as Record<string, string>)
       : [];
   const box = (name: string, required: boolean, path: string, hintId?: string) => (
-    <label className="flex max-w-[70ch] cursor-pointer gap-3 rounded-md border border-border bg-background p-3 text-[0.9375rem] has-checked:border-foreground">
+    <label className="flex max-w-[70ch] cursor-pointer gap-3 border border-border bg-background p-3 text-[0.9375rem] has-checked:border-foreground">
       <input
         type="checkbox"
         name={name}
@@ -293,7 +314,7 @@ async function ConsentStep({
     <div className="flex flex-col gap-3.5">
       <p className="max-w-prose text-muted-foreground">{notice}</p>
       {news.length > 0 && (
-        <Panel title={t("changes")} bodyClassName="flex flex-col gap-3 sm:px-5 sm:py-4">
+        <Panel title={t("changes")} bodyClassName="flex flex-col gap-3 sm:py-4">
           <ul className="flex max-w-[70ch] list-disc flex-col gap-1.5 pl-5 text-[0.9375rem] marker:text-muted-foreground">
             {news.map((item) => (
               <li key={item}>{text.rich(`v${version}.news.${item}`, bold)}</li>
@@ -312,11 +333,11 @@ async function ConsentStep({
       )}
       {/* The text in two panels, in its own order: its title in the first band, its last section
           ("8. Your consent", the two boxes) in the second. */}
-      <Panel title={text(`v${version}.title`)} bodyClassName="sm:px-5 sm:py-4">
+      <Panel title={text(`v${version}.title`)} bodyClassName="sm:py-4">
         <ConsentText version={version} titled={false} />
         <p className="mt-4 text-[0.8125rem] text-muted-foreground">{text(`v${version}.version`)}</p>
       </Panel>
-      <Panel title={text(`v${version}.agree`)} bodyClassName="sm:px-5 sm:py-4">
+      <Panel title={text(`v${version}.agree`)} bodyClassName="sm:py-4">
         <form action={giveConsent} className="flex flex-col gap-3">
           <input type="hidden" name="text_version" value={version} />
           <input type="hidden" name="next" value={next} />
@@ -328,7 +349,7 @@ async function ConsentStep({
             </p>
           )}
           {error && (
-            <p role="alert" className="max-w-prose text-sm text-destructive">
+            <p role="alert" className="max-w-prose text-destructive">
               {t(error === "version" ? "errorVersion" : "errorFailed")}
             </p>
           )}

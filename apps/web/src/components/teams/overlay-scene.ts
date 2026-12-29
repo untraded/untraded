@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// Many rounds at one instant on a map's radar, with PixiJS: a dot per player alive, ours full and
-// theirs hollow, and the last seconds of their way, fading; or the grenades or the kills up to that
-// instant. Only ever imported lazily.
+// Many rounds at one instant on a map's radar, with PixiJS: a mark per player alive and the last
+// seconds of their way, fading; or the grenades or the kills up to that instant. What the marks
+// look like is in `overlay-form.ts`. Only ever imported lazily.
 //
 // A hundred rounds are a thousand players and five thousand pieces of way, all moving at each frame.
 // Drawn as shapes (`Graphics`) they would be cut into triangles again each time, which a phone does
@@ -12,8 +12,21 @@
 import { CanvasSource, Particle, ParticleContainer, Texture } from "pixi.js";
 import type { SceneColors } from "@/components/replay/colors";
 import { createCanvas, createRadar } from "@/components/replay/radar-layer";
-import { FIRE_RADIUS, type Level, SMOKE_RADIUS, TWO_LEVELS } from "@/lib/replay";
+import { drawnAt, type Fit, fitRadar, type Size } from "@/lib/radar-fit";
+import { FIRE_RADIUS, type Level, type Side, SMOKE_RADIUS, TWO_LEVELS } from "@/lib/replay";
 import { type Events, type Mark, onLevel, type Spot, TRAIL_SECONDS } from "@/lib/team-overlay";
+import {
+  drawCross,
+  drawForm,
+  drawRim,
+  type Form,
+  formKey,
+  formOf,
+  PIECES,
+  type Piece,
+  piecesOf,
+  reachOf,
+} from "./overlay-form";
 
 export interface OverlayFrame {
   /** Everyone at the instant shown, on both levels: only `level` is drawn. */
@@ -36,7 +49,7 @@ export interface OverlayFrame {
 
 export interface OverlayScene {
   draw: (frame: OverlayFrame) => void;
-  resize: (size: number) => void;
+  resize: (size: Size) => void;
   setColors: (colors: SceneColors) => void;
   destroy: () => void;
   canvas: HTMLCanvasElement;
@@ -47,7 +60,7 @@ const FADE = [0.6, 0.45, 0.32, 0.2, 0.1];
 /** How strong a round is when another one is chosen. */
 const PALE = 0.22;
 
-/** The dots on a canvas `size` pixels wide: the more rounds, the smaller and the clearer, so that
+/** The dots on a radar `size` pixels wide: the more rounds, the smaller and the clearer, so that
  * a crowded place is stronger than a single dot rather than one flat patch. */
 function dotLook(rounds: number, size: number): { radius: number; strength: number } {
   const [radius, strength] = rounds <= 25 ? [5, 0.85] : rounds <= 60 ? [4.25, 0.7] : [3.5, 0.6];
@@ -56,45 +69,54 @@ function dotLook(rounds: number, size: number): { radius: number; strength: numb
   return { radius: Math.round(wanted * 4) / 4, strength };
 }
 
-type Shape = "disc" | "ring" | "cross" | "hollowCross";
+/** What a layer's picture is: a mark's form, the cross over it, or a smoke's real size, full or its
+ * rim only. */
+type Picture = Form | "cross" | "disc" | "rim";
 
-/** A white shape of this radius to be tinted: a disc, a ring 1.5 pixels thick within it, a cross or
- * the outline of one. From a 2D canvas, `resolution` (a whole number) pixels per pixel: PixiJS sends
- * it again by itself when the graphics context is lost and comes back. */
-function shapeTexture(radius: number, shape: Shape, resolution: number): Texture {
-  const side = Math.ceil(radius) * 2 + 2;
+/** A white picture of this radius, to be tinted. From a 2D canvas, `resolution` (a whole number)
+ * pixels per pixel: PixiJS sends it again by itself when the graphics context is lost and comes
+ * back. */
+function pictureTexture(picture: Picture, radius: number, resolution: number): Texture {
+  const reach = typeof picture === "string" ? radius : reachOf(picture.side, radius);
+  const width = Math.ceil(reach) * 2 + 2;
   const canvas = document.createElement("canvas");
-  canvas.width = side * resolution;
+  canvas.width = width * resolution;
   canvas.height = canvas.width;
   const pen = canvas.getContext("2d");
   if (pen) {
     pen.scale(resolution, resolution);
+    pen.translate(width / 2, width / 2);
     pen.fillStyle = pen.strokeStyle = "#fff";
-    pen.beginPath();
-    if (shape === "disc" || shape === "ring") {
-      pen.arc(side / 2, side / 2, shape === "ring" ? radius - 0.75 : radius, 0, 2 * Math.PI);
-      pen.lineWidth = 1.5;
-      if (shape === "ring") pen.stroke();
-      else pen.fill();
-    } else {
-      const thick = Math.max(1.75, radius * 0.4);
-      const near = side / 2 - radius * 0.72;
-      const far = side - near;
-      pen.moveTo(near, near);
-      pen.lineTo(far, far);
-      pen.moveTo(far, near);
-      pen.lineTo(near, far);
-      pen.lineWidth = shape === "cross" ? thick : thick + 1.5;
-      pen.stroke();
-      if (shape === "hollowCross") {
-        // Its inside is taken away: the radar shows through.
-        pen.globalCompositeOperation = "destination-out";
-        pen.lineWidth = thick - 0.5;
-        pen.stroke();
-      }
+    if (typeof picture !== "string") drawForm(pen, picture, radius);
+    else if (picture === "cross") drawCross(pen, radius);
+    else if (picture === "rim") drawRim(pen, radius);
+    else {
+      pen.beginPath();
+      pen.arc(0, 0, radius, 0, 2 * Math.PI);
+      pen.fill();
     }
   }
   return new Texture({ source: new CanvasSource({ resource: canvas, resolution }) });
+}
+
+/** The pictures drawn so far. All kept until the end: PixiJS may still hold the last ones. */
+class Pictures {
+  private readonly made = new Map<string, Texture>();
+
+  get(picture: Picture, radius: number, resolution: number): Texture {
+    const name = typeof picture === "string" ? picture : formKey(picture);
+    const key = `${name} ${radius} ${resolution}`;
+    let texture = this.made.get(key);
+    if (!texture) {
+      texture = pictureTexture(picture, radius, resolution);
+      this.made.set(key, texture);
+    }
+    return texture;
+  }
+
+  destroy() {
+    for (const texture of this.made.values()) texture.destroy(true);
+  }
 }
 
 /** Copies of one picture, set anew at each frame: the particles are kept from one to the next. */
@@ -132,6 +154,13 @@ class Layer {
     one.rotation = rotation;
   }
 
+  /** A line from one point to the other, `thick`: the picture stretched and turned. */
+  line(x0: number, y0: number, x1: number, y1: number, color: number, thick: number) {
+    const [dx, dy] = [x1 - x0, y1 - y0];
+    if (dx === 0 && dy === 0) return;
+    this.add((x0 + x1) / 2, (y0 + y1) / 2, color, Math.hypot(dx, dy), thick, Math.atan2(dy, dx));
+  }
+
   /** Shows what was added since the last time, and nothing else. */
   finish() {
     const shown = this.view.particleChildren;
@@ -149,44 +178,74 @@ class Layer {
 const packed = (tint: string, alpha: number): number =>
   new Particle({ texture: Texture.WHITE, tint, alpha }).color;
 
-/** The shapes drawn so far by radius. All kept until the end: PixiJS may still hold the last ones. */
-class Shapes {
-  private readonly made = new Map<string, Texture>();
+const SIDES = ["CT", "T"] as const;
+const perSide = <V>(make: (side: Side) => V): Record<Side, V> => ({ CT: make("CT"), T: make("T") });
 
-  get(shape: Shape, radius: number, resolution: number): Texture {
-    const key = `${shape} ${radius} ${resolution}`;
-    let texture = this.made.get(key);
-    if (!texture) {
-      texture = shapeTexture(radius, shape, resolution);
-      this.made.set(key, texture);
+const newLayers = () => perSide(() => new Layer(Texture.WHITE));
+
+/** Marks of one kind and one size, piece over piece (`PIECES`). One layer a side: a container of
+ * particles takes one picture. */
+class Marks {
+  private readonly pieces: Record<Piece, Record<Side, Layer>> = {
+    edge: newLayers(),
+    theirs: newLayers(),
+    ours: newLayers(),
+    cross: newLayers(),
+  };
+  readonly layers = PIECES.flatMap((piece) => SIDES.map((side) => this.pieces[piece][side]));
+  private wider = 1;
+
+  /** `cross`: they are deaths. `resolution`: whole, as PixiJS works the picture's size out again
+   * from it, and clears one that is a hair off. */
+  look(pictures: Pictures, radius: number, resolution: number, cross = false) {
+    this.wider = (radius + 1) / radius;
+    for (const side of SIDES) {
+      const full = pictures.get({ side, full: true, cross: false }, radius, resolution);
+      this.pieces.edge[side].setTexture(full);
+      this.pieces.ours[side].setTexture(full);
+      this.pieces.theirs[side].setTexture(
+        pictures.get({ side, full: false, cross }, radius, resolution),
+      );
+      if (cross) {
+        this.pieces.cross[side].setTexture(pictures.get("cross", radius, resolution));
+      }
     }
-    return texture;
   }
 
-  destroy() {
-    for (const texture of this.made.values()) texture.destroy(true);
+  add(
+    form: Form,
+    x: number,
+    y: number,
+    colors: { full: Record<Side, number>; hollow: Record<Side, number>; edge: number },
+  ) {
+    const { side } = form;
+    for (const piece of piecesOf(form)) {
+      const layer = this.pieces[piece][side];
+      if (piece === "edge") layer.add(x, y, colors.edge, this.wider, this.wider);
+      else if (piece === "cross") layer.add(x, y, colors.edge);
+      else layer.add(x, y, (piece === "ours" ? colors.full : colors.hollow)[side]);
+    }
   }
 }
 
 /** Some rounds: their ways, then the dots over them. */
 class Crowd {
   private readonly ways = new Layer(Texture.WHITE);
-  // An edge of the background's colour, under all of ours: over them, the edges of a crowd would
-  // hide its colour.
-  private readonly edges = new Layer(Texture.WHITE);
-  private readonly theirs = new Layer(Texture.WHITE);
-  private readonly ours = new Layer(Texture.WHITE);
-  readonly views = [this.ways, this.edges, this.theirs, this.ours].map((layer) => layer.view);
+  private readonly dots = new Marks();
+  private readonly layers = [this.ways, ...this.dots.layers];
+  readonly views = this.layers.map((layer) => layer.view);
 
-  constructor(private readonly shapes: Shapes) {}
+  constructor(private readonly pictures: Pictures) {}
 
   draw(
     spots: readonly Spot[],
     look: {
       colors: SceneColors;
       level: Level;
-      /** Pixels of the canvas per pixel of the radar, and of the screen per pixel of the canvas. */
-      scale: number;
+      /** Where the radar stands in the canvas, and how large that is. */
+      fit: Fit;
+      size: Size;
+      /** Pixels of the screen per pixel of the canvas. */
       resolution: number;
       radius: number;
       /** How thick the ways are. */
@@ -197,44 +256,29 @@ class Crowd {
       all: number;
     },
   ) {
-    const { colors, level, scale, radius } = look;
-    // Whole: PixiJS works the picture's size out again from it, and clears one that is a hair off.
-    const sharp = Math.ceil(look.resolution) * 2;
-    this.edges.setTexture(this.shapes.get("disc", radius, sharp));
-    this.ours.setTexture(this.shapes.get("disc", radius, sharp));
-    this.theirs.setTexture(this.shapes.get("ring", radius, sharp));
+    const { colors, level, radius } = look;
+    const at = drawnAt(look.fit, look.size);
+    this.dots.look(this.pictures, radius, Math.ceil(look.resolution) * 2);
     const of = (alpha: number) => ({
       CT: packed(colors.ct, alpha * look.all),
       T: packed(colors.t, alpha * look.all),
     });
     const ages = FADE.map((strength) => of(Math.min(1, strength * look.ways)));
-    const full = of(look.strength);
-    const hollow = of(1);
-    const edge = packed(colors.card, look.all);
+    const inks = { full: of(look.strength), hollow: of(1), edge: packed(colors.card, look.all) };
     for (const spot of spots) {
       for (let i = spot.trail.length - 1; i > 0; i--) {
         const to = spot.trail[i];
         const from = spot.trail[i - 1];
         if (!to || !from || !onLevel(to, level) || !onLevel(from, level)) continue;
         const color = ages[Math.min(TRAIL_SECONDS - 1, Math.floor(to.age))]?.[spot.side];
-        const dx = (to.x - from.x) * scale;
-        const dy = (to.y - from.y) * scale;
         // Someone who holds an angle leaves no way.
-        if (color === undefined || (dx === 0 && dy === 0)) continue;
-        const x = ((to.x + from.x) / 2) * scale;
-        const y = ((to.y + from.y) / 2) * scale;
-        this.ways.add(x, y, color, Math.hypot(dx, dy), look.line, Math.atan2(dy, dx));
+        if (color === undefined) continue;
+        this.ways.line(at.x(from.x), at.y(from.y), at.x(to.x), at.y(to.y), color, look.line);
       }
       if (!onLevel(spot, level)) continue;
-      const x = spot.x * scale;
-      const y = spot.y * scale;
-      if (spot.ours) {
-        const wider = (radius + 1) / radius;
-        this.edges.add(x, y, edge, wider, wider);
-        this.ours.add(x, y, full[spot.side]);
-      } else this.theirs.add(x, y, hollow[spot.side]);
+      this.dots.add(formOf(spot), at.x(spot.x), at.y(spot.y), inks);
     }
-    for (const layer of [this.ways, this.edges, this.theirs, this.ours]) layer.finish();
+    for (const layer of this.layers) layer.finish();
   }
 }
 
@@ -246,32 +290,25 @@ function markLook(marks: number): { strength: number; area: number; way: number 
   return { strength: 0.7, area: 0.03, way: 0.12 };
 }
 
-/** Kills (a disc where one of a side kills, a cross where one dies) or grenades (their flight, a
- * small dot at the throw, one where they go off, a smoke and a fire at their real size). */
+/** Kills (the killer's form, and the victim's with a cross on it) or grenades (their flight, their
+ * side's form where they go off, a small one at the throw, a smoke and a fire at their real
+ * size). */
 class Traces {
   private readonly areas = new Layer(Texture.WHITE);
   private readonly rims = new Layer(Texture.WHITE);
   private readonly ways = new Layer(Texture.WHITE);
-  private readonly edges = new Layer(Texture.WHITE);
-  private readonly rings = new Layer(Texture.WHITE);
-  private readonly discs = new Layer(Texture.WHITE);
-  private readonly crossEdges = new Layer(Texture.WHITE);
-  private readonly hollows = new Layer(Texture.WHITE);
-  private readonly crosses = new Layer(Texture.WHITE);
+  private readonly throws = new Marks();
+  private readonly dots = new Marks();
+  private readonly deaths = new Marks();
   private readonly layers = [
     this.areas,
     this.rims,
     this.ways,
-    this.edges,
-    this.rings,
-    this.discs,
-    this.crossEdges,
-    this.hollows,
-    this.crosses,
+    ...[this.throws, this.dots, this.deaths].flatMap(({ layers }) => layers),
   ];
   readonly views = this.layers.map((layer) => layer.view);
 
-  constructor(private readonly shapes: Shapes) {}
+  constructor(private readonly pictures: Pictures) {}
 
   draw(
     marks: readonly Mark[],
@@ -280,7 +317,8 @@ class Traces {
       events: Events | null;
       unit: number | null;
       level: Level;
-      scale: number;
+      fit: Fit;
+      size: Size;
       resolution: number;
       radius: number;
       line: number;
@@ -291,37 +329,35 @@ class Traces {
       all: number;
     },
   ) {
-    const { colors, events, unit, level, scale } = look;
+    const { colors, events, unit, level } = look;
+    const { scale } = look.fit;
+    const at = drawnAt(look.fit, look.size);
     const sharp = Math.ceil(look.resolution) * 2;
     const real = events === "smoke" ? SMOKE_RADIUS : events === "fire" ? FIRE_RADIUS : 0;
     const wide = unit ? (real / unit) * scale : 0;
-    // Where a smoke lands is the middle of its circle: a smaller dot is enough.
-    const dot = wide > 0 ? Math.max(2.5, look.radius - 1) : look.radius;
-    // A cross has less ink than a disc: it is larger.
-    const cross = look.radius + 1.5;
-    this.edges.setTexture(this.shapes.get("disc", dot, sharp));
-    this.discs.setTexture(this.shapes.get("disc", dot, sharp));
-    this.rings.setTexture(this.shapes.get("ring", dot, sharp));
-    this.crossEdges.setTexture(this.shapes.get("cross", cross + 1, sharp));
-    this.crosses.setTexture(this.shapes.get("cross", cross, sharp));
-    this.hollows.setTexture(this.shapes.get("hollowCross", cross, sharp));
+    // Where a smoke lands is the middle of its circle: a smaller dot is enough. Never as small as
+    // the one at the throw.
+    const dot = Math.max(3, wide > 0 ? look.radius - 1 : look.radius);
+    this.dots.look(this.pictures, dot, sharp);
+    this.throws.look(this.pictures, Math.max(2, dot / 2), sharp);
+    // Larger, for the cross to be read.
+    this.deaths.look(this.pictures, look.radius + 2, sharp, true);
     const drawn = Math.max(1, Math.round(wide));
-    this.areas.setTexture(this.shapes.get("disc", drawn, sharp));
-    this.rims.setTexture(this.shapes.get("ring", drawn, sharp));
+    this.areas.setTexture(this.pictures.get("disc", drawn, sharp));
+    this.rims.setTexture(this.pictures.get("rim", drawn, sharp));
     const of = (alpha: number) => ({
       CT: packed(colors.ct, Math.min(1, alpha) * look.all),
       T: packed(colors.t, Math.min(1, alpha) * look.all),
     });
-    const full = of(look.strength);
-    const hollow = of(1);
+    const inks = { full: of(look.strength), hollow: of(1), edge: packed(colors.card, look.all) };
     const area = of(look.area);
     const rim = of(look.area * 3);
     const way = of(look.way);
-    const edge = packed(colors.card, look.all);
     // A kill has two marks, and one line.
     const lined = new Set<string>();
     for (const mark of marks) {
       const { side, ours } = mark;
+      const form = formOf(mark);
       if (look.way > 0 && !lined.has(mark.event)) {
         lined.add(mark.event);
         for (let i = 1; i < mark.way.length; i++) {
@@ -329,75 +365,58 @@ class Traces {
           const to = mark.way[i];
           // It leads from one level to the other: drawn on both.
           if (!from || !to || !(onLevel(from, level) || onLevel(to, level))) continue;
-          const dx = (to.x - from.x) * scale;
-          const dy = (to.y - from.y) * scale;
-          if (dx === 0 && dy === 0) continue;
-          const x = ((to.x + from.x) / 2) * scale;
-          const y = ((to.y + from.y) / 2) * scale;
-          this.ways.add(x, y, way[side], Math.hypot(dx, dy), look.line, Math.atan2(dy, dx));
+          this.ways.line(at.x(from.x), at.y(from.y), at.x(to.x), at.y(to.y), way[side], look.line);
         }
       }
       const thrown = mark.shape === "landing" ? mark.way[0] : undefined;
       if (thrown && onLevel(thrown, level)) {
-        this.discs.add(thrown.x * scale, thrown.y * scale, full[side], 0.5, 0.5);
+        this.throws.add(form, at.x(thrown.x), at.y(thrown.y), inks);
       }
       if (!onLevel(mark, level)) continue;
-      const x = mark.x * scale;
-      const y = mark.y * scale;
-      if (mark.shape === "death") {
-        if (ours) {
-          this.crossEdges.add(x, y, edge);
-          this.crosses.add(x, y, full[side]);
-        } else this.hollows.add(x, y, hollow[side]);
-        continue;
-      }
+      const x = at.x(mark.x);
+      const y = at.y(mark.y);
       if (wide > 0) {
         const size = wide / drawn;
         if (ours) this.areas.add(x, y, area[side], size, size);
         this.rims.add(x, y, rim[side], size, size);
       }
-      if (ours) {
-        const wider = (dot + 1) / dot;
-        this.edges.add(x, y, edge, wider, wider);
-        this.discs.add(x, y, full[side]);
-      } else this.rings.add(x, y, hollow[side]);
+      (form.cross ? this.deaths : this.dots).add(form, x, y, inks);
     }
     for (const layer of this.layers) layer.finish();
   }
 }
 
-/** Draws rounds over a map's radar in `host`, a square `size` pixels wide. Rejects when WebGL is
- * not available. */
+/** Draws rounds over a map's radar in `host`, of this size. Rejects when WebGL is not available. */
 export async function createOverlayScene(
   host: HTMLElement,
   map: string,
-  size: number,
+  size: Size,
   initial: SceneColors,
 ): Promise<OverlayScene> {
   const app = await createCanvas(host, size);
   const radar = await createRadar(map, TWO_LEVELS.has(map));
-  const shapes = new Shapes();
-  const crowd = new Crowd(shapes);
+  const pictures = new Pictures();
+  const crowd = new Crowd(pictures);
   // The chosen round, over all the others.
-  const front = new Crowd(shapes);
+  const front = new Crowd(pictures);
   // The same for the kills and the grenades, then the one chosen in its round.
-  const traces = new Traces(shapes);
-  const frontTraces = new Traces(shapes);
-  const single = new Traces(shapes);
+  const traces = new Traces(pictures);
+  const frontTraces = new Traces(pictures);
+  const single = new Traces(pictures);
   app.stage.addChild(
     radar.view,
     ...[crowd, front, traces, frontTraces, single].flatMap((drawn) => drawn.views),
   );
   let colors = initial;
-  let width = size;
+  let shown = size;
+  let fit = fitRadar(map, ...shown);
 
   return {
     draw({ spots, marks, events, event, unit, level, chosen, rounds }) {
-      const scale = width / 1024;
       const { resolution } = app.renderer;
-      radar.show({ scale, level, tint: colors.radar });
-      const { radius, strength } = dotLook(rounds, width);
-      const same = { colors, level, scale, resolution };
+      radar.show({ fit, level, tint: colors.radar });
+      const { radius, strength } = dotLook(rounds, fit.scale * 1024);
+      const same = { colors, level, fit, size: shown, resolution };
       crowd.draw(chosen === null ? spots : spots.filter((spot) => spot.round !== chosen), {
         ...same,
         radius,
@@ -450,15 +469,16 @@ export async function createOverlayScene(
       app.render();
     },
     resize(next) {
-      width = next;
-      app.renderer.resize(next, next);
+      shown = next;
+      fit = fitRadar(map, ...next);
+      app.renderer.resize(...next);
     },
     setColors(next) {
       colors = next;
     },
     destroy() {
       app.destroy({ removeView: true }, { children: true });
-      shapes.destroy();
+      pictures.destroy();
     },
     canvas: app.canvas,
   };

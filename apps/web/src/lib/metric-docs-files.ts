@@ -19,13 +19,14 @@ import {
   parseMetricPage,
   translate,
 } from "./metric-docs";
+import { bound, boundAll } from "./punctuation";
 
 const CANDIDATES = [join("docs", "metrics"), join("..", "..", "docs", "metrics")];
 
 let cache: { docs: MetricDoc[]; index: MetricIndex } | null = null;
 
 /** Every page and the index, in the registry's English, read once. */
-export function metricDocs(): { docs: MetricDoc[]; index: MetricIndex } {
+function metricDocs(): { docs: MetricDoc[]; index: MetricIndex } {
   if (cache) return cache;
   const dir = CANDIDATES.map((c) => join(process.cwd(), c)).find((d) =>
     existsSync(join(d, "README.md")),
@@ -38,9 +39,17 @@ export function metricDocs(): { docs: MetricDoc[]; index: MetricIndex } {
   return cache;
 }
 
+const frenchDocs: MetricDocsCatalog = { ...french, names: boundAll(french.names) };
+
 /** The catalog for a language: `null` for English, the pages' own language. */
 export function catalogFor(locale: Locale): MetricDocsCatalog | null {
-  return locale === "fr" ? (french as MetricDocsCatalog) : null;
+  return locale === "fr" ? frenchDocs : null;
+}
+
+/** A metric's name in the player's language, from its id and the English name the API gives: its
+ * units held to their numbers, as in the messages. */
+export function metricName(id: string, english: string, locale: Locale): string {
+  return catalogFor(locale)?.names[id] ?? bound(english);
 }
 
 /** One metric's page in a language, or `null` when there is no such metric or the site does not

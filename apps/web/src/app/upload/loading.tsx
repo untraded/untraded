@@ -9,7 +9,8 @@ export default async function UploadLoading() {
   return (
     <UploadSkeleton
       title={t("title")}
-      lead={t("lead")}
+      lead={t("short")}
+      more={t("more")}
       file={t("file")}
       history={t("history")}
       historyHint={t("historyHint")}

@@ -45,12 +45,20 @@ export default async function UploadPage({
   );
   const faceit = extension?.enabled === true && !me?.demo;
   const header = (
-    <header className="mb-2 flex flex-col gap-1.5">
+    <header className="flex flex-col gap-1.5">
       <h1 className="text-2xl font-semibold md:text-[1.75rem]">{t("title")}</h1>
+      <p className="max-w-prose">{t(faceit ? "shortFaceit" : "short")}</p>
+      {/* Whose match it becomes: to read before sending, never behind a fold. */}
       <p className="max-w-prose text-sm text-muted-foreground">
-        {t(faceit ? "leadFaceit" : "lead")}{" "}
         {t(list.faceit_checked ? "countsShared" : "countsAlone")}
       </p>
+      {/* The rest, once: what to send, how long it takes. */}
+      <details className="max-w-prose text-muted-foreground">
+        <summary className="w-fit cursor-pointer py-1 text-sm underline decoration-dotted underline-offset-4 hover:text-foreground">
+          {t("more")}
+        </summary>
+        <p className="mt-1">{t(faceit ? "leadFaceit" : "lead")}</p>
+      </details>
     </header>
   );
   const form = (disabled: boolean) => (
@@ -78,7 +86,7 @@ export default async function UploadPage({
   // The read-only demo: the page as an account has it, disabled, so the feature can be found.
   if (me?.demo) {
     return (
-      <section className="flex max-w-3xl flex-col gap-3.5">
+      <section className="flex max-w-3xl flex-col gap-7">
         {header}
         <DemoUploadNote />
         {form(true)}
@@ -87,7 +95,7 @@ export default async function UploadPage({
   }
 
   return (
-    <section className="flex max-w-3xl flex-col gap-3.5">
+    <section className="flex max-w-3xl flex-col gap-7">
       {header}
 
       {refusal && (
@@ -96,7 +104,7 @@ export default async function UploadPage({
           {/* Not in the colour of a problem while demos are only waiting for their turn. */}
           <Panel
             title={t(`refusals.${refusal}.title`)}
-            className={refusal === "busy" ? undefined : "border-l-[3px] border-l-loss"}
+            className={refusal === "busy" ? undefined : "border-l-[3px] border-l-loss pl-4"}
           >
             <p className="text-sm text-muted-foreground">
               {t(`refusals.${refusal}.text`)}{" "}
@@ -112,14 +120,14 @@ export default async function UploadPage({
 
       {!filesFirst && importing}
       {/* Too many analyses under way: the files chosen wait for one to end. */}
-      <div id="files" tabIndex={-1} className="scroll-mt-16 outline-none">
+      <div id="files" tabIndex={-1} className="scroll-mt-4 outline-none">
         {form(refusal !== null && refusal !== "busy")}
       </div>
       {filesFirst && importing}
 
       <Panel title={t("history")} aside={t("historyHint")} flush>
         {list.items.length === 0 ? (
-          <p className="px-3.5 py-3 text-sm text-muted-foreground">{t("empty")}</p>
+          <p className="py-3 text-sm text-muted-foreground">{t("empty")}</p>
         ) : (
           <ul>
             {list.items.map((item) => (

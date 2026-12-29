@@ -27,7 +27,7 @@ export function CopyLink({ path, labels }: { path: string; labels: CopyLinkLabel
         spellCheck={false}
         translate="no"
         onFocus={(e) => e.currentTarget.select()}
-        className="h-9 min-w-0 flex-1 basis-64 rounded-md border border-input bg-card px-2.5 font-mono text-[0.8125rem]"
+        className="h-9 min-w-0 flex-1 basis-64 border border-input bg-card px-2.5 font-mono text-[0.8125rem]"
       />
       <Button
         type="button"

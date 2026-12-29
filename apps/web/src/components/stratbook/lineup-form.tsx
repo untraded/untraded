@@ -25,7 +25,7 @@ import {
 
 const START: LineupState = { error: null };
 const FIELD =
-  "h-9 w-full rounded-md border border-input bg-card px-2.5 text-sm aria-invalid:border-destructive";
+  "h-9 w-full border border-input bg-card px-2.5 text-sm aria-invalid:border-destructive";
 const LABEL = "text-[0.8125rem] font-medium";
 const HINT = "text-xs text-muted-foreground";
 
@@ -75,12 +75,12 @@ export function Choice<T extends string>({
   return (
     <fieldset className="min-w-0">
       <legend className={cn(LABEL, "mb-1.5")}>{legend}</legend>
-      <div className="inline-flex max-w-full flex-wrap overflow-hidden rounded-md border border-border">
+      <div className="inline-flex max-w-full flex-wrap overflow-hidden border border-border">
         {options.map((option) => (
           <label
             key={option}
             className={cn(
-              "-ml-px flex h-8 cursor-pointer items-center border-l border-border px-3 text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-ring",
+              "-ml-px flex h-8 cursor-pointer items-center border-l border-border px-3 text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-ring pointer-coarse:h-11",
               value === option && "bg-highlight-soft font-semibold",
             )}
           >

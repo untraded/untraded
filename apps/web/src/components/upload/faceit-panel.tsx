@@ -3,7 +3,7 @@
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
 import { setUpLabels } from "@/components/extension/setup-labels";
 import { SetUpSkeleton } from "@/components/extension/setup-skeleton";
-import { PanelSkeleton, RowsSkeleton, SkeletonLine } from "@/components/skeleton";
+import { SkeletonLine } from "@/components/skeleton";
 import { Panel } from "@/components/ui/panel";
 import { FaceitList } from "@/components/upload/faceit-list";
 import { FaceitSetUp } from "@/components/upload/faceit-set-up";
@@ -41,7 +41,7 @@ export async function FaceitPanel({
   const install = safeInstall(extension.install);
   const uploadsOff = uploads.refusal === "off";
   return (
-    <section id="faceit" aria-label={t("title")} className="scroll-mt-16">
+    <section id="faceit" aria-label={t("title")} className="scroll-mt-4">
       {extension.linked_at ? (
         <FaceitList
           said={uploads.refusal}
@@ -58,6 +58,7 @@ export async function FaceitPanel({
           labels={{
             title: t("title"),
             loading: t("loading"),
+            noScript: t("noScript"),
             steps: {
               computer: t("steps.computer"),
               chromium: t("steps.chromium"),
@@ -116,13 +117,10 @@ export async function FaceitPanel({
             </div>
           }
           skeleton={
-            <PanelSkeleton title={t("title")} flush>
-              <div className="border-b border-line-soft px-3.5 py-3">
-                <SkeletonLine className="text-sm" width="w-full max-w-prose" />
-                <SkeletonLine className="text-sm" width="w-64 max-w-full" />
-              </div>
-              <RowsSkeleton rows={4} />
-            </PanelSkeleton>
+            <>
+              <SkeletonLine className="text-sm" width="w-40" />
+              <SkeletonLine className="text-sm" width="w-20" />
+            </>
           }
         />
       ) : (

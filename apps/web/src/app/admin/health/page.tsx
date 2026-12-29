@@ -114,7 +114,7 @@ export default async function AdminHealth() {
                   <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">
                     {t("offsiteRaw")}
                   </summary>
-                  <pre className="mt-1.5 overflow-x-auto rounded-sm bg-muted p-2 font-mono">
+                  <pre className="mt-1.5 overflow-x-auto bg-muted p-2 font-mono">
                     {JSON.stringify(backups.offsite, null, 2)}
                   </pre>
                 </details>
@@ -137,7 +137,7 @@ export default async function AdminHealth() {
                     })}
                   </span>
                 </p>
-                <div aria-hidden="true" className="mt-2 h-2 overflow-hidden rounded-sm bg-muted">
+                <div aria-hidden="true" className="mt-2 h-2 overflow-hidden bg-muted">
                   <div
                     className={cn(
                       "h-full",
@@ -179,17 +179,17 @@ export default async function AdminHealth() {
           flush
         >
           {health.failed_jobs.length === 0 ? (
-            <p className="px-3.5 py-3 text-sm text-muted-foreground">{t("noFailedJobs")}</p>
+            <p className="py-3 text-sm text-muted-foreground">{t("noFailedJobs")}</p>
           ) : (
             <>
-              <p className="border-b border-line-soft px-3.5 py-2 text-xs text-muted-foreground">
+              <p className="border-b border-line-soft py-2 text-xs text-muted-foreground">
                 {t("failedJobsLead")}
               </p>
               <ul>
                 {health.failed_jobs.map((job) => (
                   <li
                     key={`${job.kind}-${job.at}`}
-                    className="grid gap-x-4 gap-y-0.5 border-t border-line-soft px-3.5 py-2 first:border-t-0 sm:grid-cols-[6rem_minmax(0,1fr)_auto]"
+                    className="grid gap-x-4 gap-y-0.5 border-t border-line-soft py-2 first:border-t-0 sm:grid-cols-[6rem_minmax(0,1fr)_auto]"
                   >
                     <span className="font-mono text-[0.8125rem] font-semibold" translate="no">
                       {job.kind}

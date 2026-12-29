@@ -13,7 +13,7 @@ import { PUBLIC_API_PATH } from "./api-path";
 import { teamHref } from "./teams";
 
 /** The maps a stratbook covers: those the site has a radar for (`public/radars`). */
-export const STRATBOOK_MAPS = [
+const STRATBOOK_MAPS = [
   "de_mirage",
   "de_inferno",
   "de_nuke",
@@ -33,7 +33,6 @@ export const STRAT_KINDS = ["default", "pistol", "eco", "antieco", "force", "ret
 export type Side = (typeof SIDES)[number];
 export type Site = (typeof SITES)[number];
 export type Grenade = (typeof GRENADES)[number];
-export type Throw = (typeof THROWS)[number];
 export type StratKind = (typeof STRAT_KINDS)[number];
 
 /** The limits the API enforces, mirrored on the form. */

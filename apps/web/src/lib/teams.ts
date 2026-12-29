@@ -7,7 +7,7 @@
 import type { Me, Role, TeamPermission, WorkspaceRef } from "./api";
 
 /** The four roles every team starts with: the site translates their names. */
-export const DEFAULT_ROLES = ["owner", "coach", "player", "viewer"] as const;
+const DEFAULT_ROLES = ["owner", "coach", "player", "viewer"] as const;
 export type DefaultRole = (typeof DEFAULT_ROLES)[number];
 
 export function isDefaultRole(name: string): name is DefaultRole {

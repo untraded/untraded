@@ -30,7 +30,7 @@ export async function UploadRow({
     item.reason && t.has(`reasons.${item.reason}`) ? t(`reasons.${item.reason}`) : null;
   const received = dateTime(item.received_at, locale, timeZone);
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 border-t border-line-soft px-3.5 py-2.5 first:border-t-0">
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 border-t border-line-soft py-2.5 first:border-t-0">
       <div className="min-w-0">
         <p className="font-semibold">
           {item.map ? (

@@ -4,8 +4,10 @@ import { X } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { getLocale, getMessages, getTimeZone, getTranslations } from "next-intl/server";
+import { Climate } from "@/components/climate";
 import { type PageLinkProps, Pager } from "@/components/pager";
 import { AddressLink } from "@/components/teams/address-link";
+import { BOARD, INSTEAD, SEARCH } from "@/components/teams/overlay-layout";
 import {
   type FilterField,
   type FilterOption,
@@ -70,7 +72,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 /**
- * The team's rounds over its matches: the ones a coach looks for, by situation, to replay in 2D
+ * The team's rounds over its matches: the ones a coach looks for, by situation, to replay
  * and gather in a playlist. The filters are the page's address, so a search can be shared, and
  * every number of the Stats page that counts rounds opens on its own. The rounds are listed, or
  * those of one map laid over each other on its radar (`view=radar`, same filters, `show` what it
@@ -199,37 +201,9 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
       </ul>
     </div>
   );
-  return (
-    <AddressProvider>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h1 className="text-2xl font-semibold break-words md:text-[1.75rem]">{t("title")}</h1>
-        <nav
-          aria-label={overlay("view")}
-          className="inline-flex shrink-0 overflow-hidden rounded-sm border border-border bg-card"
-        >
-          {(["list", "radar"] as const).map((v) => (
-            <AddressLink
-              key={v}
-              href={roundsHref(team.slug, filters, v, show)}
-              // The list has nothing of what the radar shows.
-              params={
-                v === "list" ? { view: null, show: null, offset: null } : { view: v, offset: null }
-              }
-              aria-current={v === view ? "page" : undefined}
-              className={cn(
-                "flex h-9 items-center border-l border-border px-3.5 text-sm first:border-l-0 hover:bg-muted focus-visible:outline-offset-[-2px] md:h-8",
-                v === view && "bg-highlight-soft font-semibold hover:bg-highlight-soft",
-              )}
-            >
-              {overlay(v)}
-            </AddressLink>
-          ))}
-        </nav>
-      </div>
-      <section className="flex flex-col gap-4" aria-label={t("title")}>
-        <p className="max-w-prose text-sm text-muted-foreground">
-          {radar ? overlay("lead") : manager ? t("leadManage") : t("lead")}
-        </p>
+  const search = (
+    <>
+      <div className="relative">
         <RoundFilters
           action={teamHref(team.slug, "rounds")}
           keep={viewParams(view, show)}
@@ -247,66 +221,141 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
             fields.tag,
           ]}
           active={active.length}
+          beside={radar}
           labels={{
             form: t("filters"),
             toggle: t("filters"),
             apply: t("apply"),
           }}
         />
-        {active.length > 0 && (
-          <ul aria-label={t("activeFilters")} className="flex flex-wrap items-center gap-1.5">
-            {active.map((key) => {
-              const { label, value, options, groups } = fields[key];
-              const every = [...options, ...(groups ?? []).flatMap((g) => g.options)];
-              const chosen = every.find((o) => o.value === value)?.label ?? value;
-              return (
-                <li key={key}>
-                  <AddressLink
-                    href={roundsHref(team.slug, without(filters, key), view, show)}
-                    params={withoutParams(key)}
-                    aria-label={t("removeFilter", { label, value: chosen })}
-                    className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-highlight bg-highlight-soft px-2.5 text-[0.8125rem] hover:border-foreground"
-                  >
-                    <span className="text-muted-foreground">{label}</span>
-                    <span className="font-semibold">{chosen}</span>
-                    <X aria-hidden="true" className="size-3.5" />
-                  </AddressLink>
-                </li>
-              );
-            })}
-            {active.length > 1 && (
-              <li>
+        {radar && (
+          // Beside the filters' button, over what is under it: it takes no height from the radar.
+          <details className="absolute top-0 right-0 text-sm @6xl:hidden [@media(scripting:none)]:static">
+            <summary className="flex h-8 cursor-pointer items-center justify-end text-link underline underline-offset-3 pointer-coarse:h-11">
+              {overlay("how")}
+            </summary>
+            <p className="absolute top-full right-0 z-10 mt-1 w-72 max-w-[calc(100cqw-2rem)] border border-border bg-popover p-3 shadow-md [@media(scripting:none)]:static">
+              {overlay("lead")}
+            </p>
+          </details>
+        )}
+      </div>
+      {active.length > 0 && (
+        <ul aria-label={t("activeFilters")} className="flex flex-wrap items-center gap-1.5">
+          {active.map((key) => {
+            const { label, value, options, groups } = fields[key];
+            const every = [...options, ...(groups ?? []).flatMap((g) => g.options)];
+            const chosen = every.find((o) => o.value === value)?.label ?? value;
+            return (
+              <li key={key}>
                 <AddressLink
-                  href={roundsHref(team.slug, { days: filters.days }, view, show)}
-                  params={NO_FILTERS}
-                  className="px-1 text-[0.8125rem] text-link underline underline-offset-3"
+                  href={roundsHref(team.slug, without(filters, key), view, show)}
+                  params={withoutParams(key)}
+                  aria-label={t("removeFilter", { label, value: chosen })}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-highlight bg-highlight-soft px-2.5 text-[0.8125rem] hover:border-foreground"
                 >
-                  {t("clearFilters")}
+                  <span className="text-muted-foreground">{label}</span>
+                  <span className="font-semibold">{chosen}</span>
+                  <X aria-hidden="true" className="size-3.5" />
                 </AddressLink>
               </li>
-            )}
-          </ul>
+            );
+          })}
+          {active.length > 1 && (
+            <li>
+              <AddressLink
+                href={roundsHref(team.slug, { days: filters.days }, view, show)}
+                params={NO_FILTERS}
+                className="px-1 text-[0.8125rem] text-link underline underline-offset-3"
+              >
+                {t("clearFilters")}
+              </AddressLink>
+            </li>
+          )}
+        </ul>
+      )}
+      <div role="status" className="text-sm tabular-nums">
+        {list.total > 0 && (
+          <p>
+            <strong className="font-semibold">{t("total", { rounds: list.total })}</strong>{" "}
+            {t("summary", {
+              matches: list.matches,
+              won: list.won,
+              rate: number((list.won / list.total) * 100, locale),
+            })}
+          </p>
         )}
-        <div role="status" className="text-sm tabular-nums">
-          {list.total > 0 && (
-            <p>
-              <strong className="font-semibold">{t("total", { rounds: list.total })}</strong>{" "}
-              {t("summary", {
-                matches: list.matches,
-                won: list.won,
-                rate: number((list.won / list.total) * 100, locale),
-              })}
-            </p>
-          )}
-          {list.pending > 0 && (
-            <p className="text-xs text-muted-foreground">
-              {stats("pending", { count: list.pending })}
-            </p>
-          )}
+        {list.pending > 0 && (
+          <p className="text-xs text-muted-foreground">
+            {stats("pending", { count: list.pending })}
+          </p>
+        )}
+      </div>
+    </>
+  );
+  const views = (
+    <nav aria-label={overlay("view")} className="flex shrink-0">
+      {(["list", "radar"] as const).map((v) => (
+        <AddressLink
+          key={v}
+          href={roundsHref(team.slug, filters, v, show)}
+          // The list has nothing of what the radar shows.
+          params={
+            v === "list" ? { view: null, show: null, offset: null } : { view: v, offset: null }
+          }
+          aria-current={v === view ? "page" : undefined}
+          className="inline-flex h-10 items-center px-3 text-sm font-medium hover:bg-muted focus-visible:outline-offset-[-2px] aria-[current=page]:font-semibold aria-[current=page]:shadow-[inset_0_-3px_0_var(--primary)] pointer-coarse:h-11"
+        >
+          {overlay(v)}
+        </AddressLink>
+      ))}
+    </nav>
+  );
+  const none =
+    list.items.length === 0
+      ? list.total > 0
+        ? t("beyond")
+        : active.length > 0
+          ? t("emptyFilters")
+          : stats("empty")
+      : null;
+
+  // One tree for both views: from one to the other, the focus stays on its link and the filters stay
+  // open.
+  return (
+    <AddressProvider>
+      <Climate map={mapOf(filters, list)} />
+      <section aria-label={t("title")} className={radar ? BOARD : "flex flex-col gap-4"}>
+        <div className={radar ? SEARCH : "flex flex-col gap-4"}>
+          <div
+            className={cn(
+              "flex flex-wrap items-center justify-between gap-x-4",
+              !radar && "mb-1 gap-y-2",
+            )}
+          >
+            <h1
+              className={cn(
+                "font-semibold",
+                radar ? "text-xl leading-tight" : "text-2xl break-words md:text-[1.75rem]",
+              )}
+            >
+              {t("title")}
+            </h1>
+            {views}
+          </div>
+          <p
+            className={cn(
+              "text-sm text-muted-foreground",
+              radar ? "@max-6xl:hidden" : "max-w-prose",
+            )}
+          >
+            {radar ? overlay("lead") : manager ? t("leadManage") : t("lead")}
+          </p>
+          {search}
         </div>
-        {list.items.length === 0 ? (
-          <p className="max-w-prose rounded-lg border border-dashed border-border px-3.5 py-3 text-sm text-muted-foreground">
-            {list.total > 0 ? t("beyond") : active.length > 0 ? t("emptyFilters") : stats("empty")}
+        {none ? (
+          <p className={cn(radar && INSTEAD, "max-w-prose py-3 text-sm text-muted-foreground")}>
+            {none}
           </p>
         ) : radar ? (
           <RadarView slug={team.slug} filters={filters} show={show} list={list} />
@@ -383,6 +432,11 @@ export default async function TeamRoundsPage({ params, searchParams }: Params) {
   );
 }
 
+/** The map the page is about: the one of the filters, else the team's only one. */
+function mapOf(filters: Filters, list: TeamRoundList): string | null {
+  return filters.map ?? (list.maps.length === 1 ? (list.maps[0] ?? null) : null);
+}
+
 /** Another page of the list, with the filters just asked for. */
 function RoundsPageLink({ offset, ...link }: PageLinkProps) {
   return <AddressLink {...link} scroll params={{ offset: offset > 0 ? String(offset) : null }} />;
@@ -413,11 +467,11 @@ async function RadarView({
     getTimeZone(),
   ]);
   const view: RoundsView = "radar";
-  const map = filters.map ?? (list.maps.length === 1 ? (list.maps[0] ?? null) : null);
+  const map = mapOf(filters, list);
   const drawn = list.maps.filter((m) => RADAR_MAPS.has(m));
   if (map === null && drawn.length > 0) {
     return (
-      <Panel title={t("chooseMap")}>
+      <Panel title={t("chooseMap")} className={INSTEAD}>
         <ul aria-label={t("maps")} className="flex flex-wrap gap-2">
           {drawn.map((m) => (
             <li key={m}>
@@ -436,7 +490,7 @@ async function RadarView({
   }
   if (map === null || !RADAR_MAPS.has(map)) {
     return (
-      <p className="max-w-prose rounded-lg border border-dashed border-border px-3.5 py-3 text-sm text-muted-foreground">
+      <p className={cn(INSTEAD, "max-w-prose py-3 text-sm text-muted-foreground")}>
         {t("noRadar")}
       </p>
     );

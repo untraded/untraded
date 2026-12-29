@@ -156,7 +156,7 @@ export function RoundSelection({
     >
       <input type="hidden" name="slug" value={slug} />
       {children}
-      <div className="sticky bottom-[calc(3.2rem+env(safe-area-inset-bottom))] z-[5] flex flex-col gap-2 rounded-b-lg border-t border-border bg-panel-head px-3.5 py-2.5 md:bottom-0">
+      <div className="sticky bottom-[calc(3.2rem+env(safe-area-inset-bottom))] z-[5] flex flex-col gap-2 border-t border-border bg-background px-3.5 py-2.5 md:bottom-0">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span
             className="text-sm font-medium tabular-nums [@media(scripting:none)]:hidden"

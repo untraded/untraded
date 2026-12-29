@@ -9,10 +9,7 @@ import { signupLink } from "@/lib/signup";
 export async function DemoUploadNote({ team = false }: { team?: boolean }) {
   const [demo, signup] = await Promise.all([getTranslations("demo"), getSignup()]);
   return (
-    <div
-      role="note"
-      className="rounded-md border border-dashed border-border bg-card px-3.5 py-2.5 text-sm"
-    >
+    <div role="note" className="text-sm border-y border-border py-2.5">
       <p className="font-semibold">{demo("uploadAvailable")}</p>
       <p className="text-muted-foreground">
         {demo(team ? "teamUploadText" : "uploadText")}{" "}

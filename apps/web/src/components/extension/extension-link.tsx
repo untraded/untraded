@@ -29,6 +29,7 @@ import {
   SHOP_NAMES,
   setUp,
 } from "@/lib/extension";
+import { HIT } from "@/lib/hit";
 import { SEND_FILES } from "@/lib/upload";
 
 /** How long the extension has to say it took the token. */
@@ -359,7 +360,7 @@ export function ExtensionLink({
     </Button>
   );
   const row =
-    "flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3 first:border-t-0";
+    "flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft py-3 first:border-t-0";
 
   return (
     <>
@@ -368,7 +369,7 @@ export function ExtensionLink({
       ) : !browser ? (
         skeleton
       ) : onComputer ? (
-        <div className="px-3.5 py-3">
+        <div className="py-3">
           <SendLink labels={labels.computer} />
         </div>
       ) : missing && way?.kind === "elsewhere" ? (
@@ -426,7 +427,10 @@ export function ExtensionLink({
                     href={install[way.other] ?? undefined}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="basis-full text-[0.8125rem] text-link underline underline-offset-3 hover:decoration-2"
+                    className={cn(
+                      "basis-full text-link underline underline-offset-3 hover:decoration-2",
+                      HIT,
+                    )}
                   >
                     {labels.installOther.replaceAll("{browser}", SHOP_NAMES[way.other])}
                     <span className="sr-only"> {labels.newTab}</span>
@@ -443,9 +447,7 @@ export function ExtensionLink({
             <h3 className="text-sm font-semibold">{labels.account}</h3>
             <p className="text-[0.8125rem] text-muted-foreground">{status}</p>
             {enabled && here && !linked && (
-              <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
-                {labels.linkHint}
-              </p>
+              <p className="max-w-prose text-sm text-muted-foreground">{labels.linkHint}</p>
             )}
             {!enabled && <p className="text-[0.8125rem] text-muted-foreground">{labels.off}</p>}
           </div>
@@ -478,11 +480,11 @@ export function ExtensionLink({
         </div>
       )}
       {enabled && byHand && !code && (
-        <section className="flex flex-col items-start gap-2.5 border-t border-line-soft px-3.5 py-3">
+        <section className="flex flex-col items-start gap-2.5 border-t border-line-soft py-3">
           <h3 className="text-sm font-semibold">{labels.byHand}</h3>
-          <p className="max-w-prose text-[0.8125rem] text-muted-foreground">{labels.byHandLead}</p>
+          <p className="max-w-prose text-sm text-muted-foreground">{labels.byHandLead}</p>
           {way?.kind === "elsewhere" && (
-            <p className="max-w-prose text-[0.8125rem] text-muted-foreground">{privacy}</p>
+            <p className="max-w-prose text-sm text-muted-foreground">{privacy}</p>
           )}
           <div className="w-full max-w-md">
             <CopyField
@@ -498,29 +500,25 @@ export function ExtensionLink({
       )}
       {enabled && missing && !byHand && !onComputer && (
         <details className="border-t border-line-soft">
-          <summary className="cursor-pointer px-3.5 py-2.5 text-[0.8125rem] font-medium hover:bg-muted">
+          <summary className="-mx-2 cursor-pointer px-2 py-2.5 text-[0.8125rem] font-medium hover:bg-muted">
             {labels.codeFold}
           </summary>
-          <div className="flex flex-col items-start gap-2.5 px-3.5 pt-1 pb-3">
-            <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
-              {labels.codeFoldHint}
-            </p>
-            <p className="max-w-prose text-[0.8125rem] text-muted-foreground">{privacy}</p>
+          <div className="flex flex-col items-start gap-2.5 pt-1 pb-3">
+            <p className="max-w-prose text-sm text-muted-foreground">{labels.codeFoldHint}</p>
+            <p className="max-w-prose text-sm text-muted-foreground">{privacy}</p>
             {getCode}
           </div>
         </details>
       )}
       {/* Always there, so that a change in it is read out; the token stays outside it. */}
-      <div className={cn(said && "px-3.5 pb-3")}>
+      <div className={cn(said && "pb-3")}>
         <p
           ref={message}
           tabIndex={-1}
           aria-live="polite"
           className={cn(
             "text-sm outline-none",
-            said &&
-              !working &&
-              "rounded-md border border-l-[3px] border-border bg-background px-3 py-2",
+            said && !working && "border-l-[3px] py-1 pl-3",
             said && !working && (bad ? "border-l-loss" : "border-l-win"),
           )}
         >
@@ -528,7 +526,7 @@ export function ExtensionLink({
         </p>
       </div>
       {code && (
-        <div className="flex flex-col items-start gap-3 px-3.5 pb-3">
+        <div className="flex flex-col items-start gap-3 pb-3">
           {code.by === "extension" && (
             <Link href="/upload#faceit" className={buttonVariants()}>
               {labels.seeMatches}
@@ -538,15 +536,13 @@ export function ExtensionLink({
             // A new token opens or closes it afresh.
             key={code.token}
             open={code.by !== "extension"}
-            className="group w-full rounded-md border border-border"
+            className="w-full"
           >
-            <summary className="cursor-pointer rounded-md px-3 py-2 text-sm font-medium group-open:rounded-b-none hover:bg-muted">
+            <summary className="w-fit cursor-pointer py-1 text-sm font-medium underline decoration-dotted underline-offset-4 hover:decoration-solid">
               {code.by === "extension" ? labels.otherBrowser : labels.code}
             </summary>
-            <div className="flex flex-col gap-3 border-t border-line-soft p-3">
-              <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
-                {labels.codeHint}
-              </p>
+            <div className="flex flex-col gap-3 pt-2">
+              <p className="max-w-prose text-sm text-muted-foreground">{labels.codeHint}</p>
               <CopyField
                 label={labels.address}
                 value={window.location.origin}

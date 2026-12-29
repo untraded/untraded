@@ -49,18 +49,14 @@ const GRENADE_ICONS: Record<Grenade, LucideIcon> = {
   molotov: Flame,
   he: Bomb,
 };
-const TAG =
-  "inline-flex h-5 items-center rounded-sm border border-border px-1.5 text-[0.6875rem] font-medium whitespace-nowrap";
+const TAG = "text-[0.8125rem] whitespace-nowrap";
 
-/** A lineup's side, site and grenade as small tags; the side keeps its colour and its letters. */
+/** A lineup's side, site and grenade in small; the side keeps its colour and its letters. */
 function Tags({ lineup, t }: { lineup: Lineup; t: T }) {
   return (
     <>
       <span
-        className={cn(
-          TAG,
-          lineup.side === "CT" ? "border-side-ct/50 text-side-ct" : "border-side-t/50 text-side-t",
-        )}
+        className={cn(TAG, "font-semibold", lineup.side === "CT" ? "text-side-ct" : "text-side-t")}
       >
         {t(`sides.${lineup.side}`)}
       </span>
@@ -106,13 +102,13 @@ function LineupCard({
         href={`${stratbookHref(slug, { ...view, lineup: lineup.id, form: null })}#lineup`}
         aria-current={open ? "true" : undefined}
         className={cn(
-          "relative flex h-full items-start gap-3 rounded-md border border-border bg-card p-2.5 hover:border-muted-foreground",
-          "aria-[current=true]:border-highlight aria-[current=true]:bg-highlight-soft",
+          "relative flex h-full items-start gap-3 border-t border-border px-2 py-3 hover:bg-muted",
+          "aria-[current=true]:bg-highlight-soft",
           // The open lineup also has a bar on its left edge: a shape, not only a colour.
-          "aria-[current=true]:before:absolute aria-[current=true]:before:inset-y-2 aria-[current=true]:before:left-0 aria-[current=true]:before:w-[3px] aria-[current=true]:before:rounded-full aria-[current=true]:before:bg-highlight forced-colors:aria-[current=true]:before:bg-[CanvasText]",
+          "aria-[current=true]:before:absolute aria-[current=true]:before:inset-y-2 aria-[current=true]:before:left-0 aria-[current=true]:before:w-[3px] aria-[current=true]:before:bg-highlight forced-colors:aria-[current=true]:before:bg-[CanvasText]",
         )}
       >
-        <span className="relative flex aspect-video w-28 shrink-0 items-center justify-center overflow-hidden rounded-sm border border-line-soft bg-background text-muted-foreground">
+        <span className="relative flex aspect-video w-28 shrink-0 items-center justify-center overflow-hidden border border-line-soft bg-background text-muted-foreground">
           {thumbnail ? (
             // biome-ignore lint/performance/noImgElement: the API's own thumbnail, behind the session: nothing for the image optimizer
             <img
@@ -128,7 +124,7 @@ function LineupCard({
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-1.5">
           <span className="text-sm leading-snug font-medium break-words">{lineup.title}</span>
-          <span className="flex flex-wrap items-center gap-1">
+          <span className="flex flex-wrap items-center gap-x-2.5">
             <Tags lineup={lineup} t={t} />
           </span>
           <span className="text-xs text-muted-foreground">
@@ -221,15 +217,12 @@ async function LineupDetail({
           />
         )}
         {clip?.status === "pending" && (
-          <p
-            role="status"
-            className="rounded-md border border-dashed border-border bg-background px-3 py-2.5 text-sm text-muted-foreground"
-          >
+          <p role="status" className="bg-background px-3 py-2.5 text-sm text-muted-foreground">
             {t("clip.pending")}
           </p>
         )}
         {rejected && canEdit && (
-          <p className="rounded-md border border-border border-l-[3px] border-l-loss bg-background px-3 py-2 text-sm">
+          <p className="border-l-[3px] border-l-loss pl-3 text-sm">
             <strong className="font-semibold">{t("clip.rejectedTitle")}.</strong>{" "}
             {t(
               `clip.rejected.${clipRejection(clips?.items.find((i) => i.id === clip.id)?.reason)}`,
@@ -489,7 +482,7 @@ export async function LineupsBlock({
       id="lineups"
       aria-label={t("lineups.title")}
       className={cn(
-        "grid scroll-mt-4 items-start gap-4",
+        "grid scroll-mt-4 items-start gap-x-14 gap-y-9",
         beside && "lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]",
       )}
     >
@@ -518,7 +511,7 @@ export async function LineupsBlock({
         {lineups.length > 0 && (
           <nav
             aria-label={t("lineups.filters")}
-            className="flex flex-col gap-2 border-b border-line-soft px-3.5 py-3"
+            className="flex flex-col gap-2 border-b border-line-soft py-3"
           >
             <FilterLinks
               label={t("lineups.side")}
@@ -535,12 +528,12 @@ export async function LineupsBlock({
           </nav>
         )}
         {view.lineup && !open && (
-          <p role="status" className="border-b border-line-soft px-3.5 py-2.5 text-sm">
+          <p role="status" className="border-b border-line-soft py-2.5 text-sm">
             {t("lineups.gone")}
           </p>
         )}
         {shown.length === 0 ? (
-          <p className="max-w-prose px-3.5 py-4 text-sm text-muted-foreground">
+          <p className="max-w-prose py-4 text-muted-foreground">
             {lineups.length === 0 ? (
               canEdit ? (
                 t("lineups.emptyEdit", { map, seconds: clips?.max_seconds ?? CLIP_MAX_SECONDS })
@@ -562,7 +555,7 @@ export async function LineupsBlock({
         ) : (
           <ul
             className={cn(
-              "grid gap-2 p-2.5",
+              "-mx-2 -mt-px grid gap-x-4",
               !beside && "sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4",
             )}
           >
@@ -580,7 +573,7 @@ export async function LineupsBlock({
           </ul>
         )}
         {filtered && shown.length > 0 && shown.length < lineups.length && (
-          <p className="border-t border-line-soft px-3.5 py-2.5 text-[0.8125rem]">
+          <p className="border-t border-line-soft py-2.5 text-[0.8125rem]">
             <Link
               href={filter({ side: null, site: null, grenade: null })}
               className="text-link underline underline-offset-3"

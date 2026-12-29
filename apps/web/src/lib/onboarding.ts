@@ -32,7 +32,7 @@ export function consentGap(me: Me): "outdated" | "withdrawn" | null {
 }
 
 /** Where a player plays, as `/welcome?play=` and the cookie name it. */
-export const PLAYS = ["faceit", "premier", "both"] as const;
+const PLAYS = ["faceit", "premier", "both"] as const;
 export type Play = (typeof PLAYS)[number];
 /** What the cookie keeps: their choice, or `later` when they skipped it. */
 export type Start = Play | "later";

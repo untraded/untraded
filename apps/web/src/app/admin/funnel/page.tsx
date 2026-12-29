@@ -42,7 +42,7 @@ export default async function AdminFunnel({ searchParams }: Params) {
   // Turned off, and nothing counted in the period: a sentence, not rows without a number.
   const shown = visits.some((step) => step.count !== null);
   const back = returned && share(returned.seen_again, returned.accounts);
-  const lead = "border-b border-line-soft px-3.5 py-2 text-xs text-muted-foreground";
+  const lead = "border-b border-line-soft py-2 text-xs text-muted-foreground";
   return (
     <>
       <AdminHeader current="funnel">
@@ -56,7 +56,7 @@ export default async function AdminFunnel({ searchParams }: Params) {
           }))}
         />
       </AdminHeader>
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-9">
         <Panel title={t("visitsTitle")} aside={t("visitsNote")} flush>
           <div className={lead}>
             <p className="max-w-prose">
@@ -146,7 +146,7 @@ export default async function AdminFunnel({ searchParams }: Params) {
                   })}
                 </p>
               )}
-              <p className="mt-1 max-w-prose text-xs text-muted-foreground">{t("returnedRule")}</p>
+              <p className="mt-1 max-w-prose text-sm text-muted-foreground">{t("returnedRule")}</p>
             </>
           )}
         </Panel>

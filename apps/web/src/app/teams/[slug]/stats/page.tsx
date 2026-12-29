@@ -5,10 +5,13 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { FilterLinks } from "@/components/filter-links";
+import { LoadFailed } from "@/components/load-failed";
 import { StatsFindings } from "@/components/teams/findings";
 import { MIN_ROUNDS, TeamStatsView } from "@/components/teams/team-stats-view";
-import { findTeamFindings, getMe, getTeam, getTeamStats } from "@/lib/api";
+import { askTeamFindings, getMe, getTeam, getTeamStats } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { mapName } from "@/lib/format";
+import { HIT } from "@/lib/hit";
 import { roundsHref } from "@/lib/team-rounds";
 import { filtersOf, PERIODS, type StatsQuery, statsHref, TYPES } from "@/lib/team-stats";
 import { readsMatches, validTeamParam } from "@/lib/teams";
@@ -37,7 +40,7 @@ export default async function TeamStatsPage({ params, searchParams }: Params) {
   if (!readsMatches(team.my_role.permissions)) notFound();
   const [stats, findings] = await Promise.all([
     getTeamStats(team.slug, filters),
-    findTeamFindings(team.slug, filters),
+    askTeamFindings(team.slug, filters),
   ]);
   if (!stats) redirect("/");
   const [t, teamsT] = await Promise.all([getTranslations("teamStats"), getTranslations("teams")]);
@@ -49,10 +52,8 @@ export default async function TeamStatsPage({ params, searchParams }: Params) {
       <h1 className="mb-5 text-2xl font-semibold break-words md:text-[1.75rem]">
         {teamsT("stats")}
       </h1>
-      <section className="flex flex-col gap-4" aria-label={teamsT("stats")}>
-        <p className="max-w-prose text-sm text-muted-foreground">
-          {t("pageLead", { min: MIN_ROUNDS })}
-        </p>
+      <section className="flex flex-col gap-5" aria-label={teamsT("stats")}>
+        <p className="max-w-prose text-muted-foreground">{t("pageLead", { min: MIN_ROUNDS })}</p>
         <nav aria-label={t("filters")} className="flex flex-col gap-2">
           <FilterLinks
             label={t("period")}
@@ -100,7 +101,7 @@ export default async function TeamStatsPage({ params, searchParams }: Params) {
                 {" · "}
                 <Link
                   href={roundsHref(team.slug, filters)}
-                  className="text-link underline underline-offset-3"
+                  className={cn("text-link underline underline-offset-3", HIT)}
                 >
                   {t("seeRounds")}
                 </Link>
@@ -114,12 +115,16 @@ export default async function TeamStatsPage({ params, searchParams }: Params) {
           </p>
         )}
         {stats.matches === 0 && stats.pending > 0 ? null : stats.matches === 0 ? (
-          <p className="max-w-prose rounded-lg border border-dashed border-border px-3.5 py-3 text-sm text-muted-foreground">
-            {t("empty")}
-          </p>
+          <p className="max-w-prose py-3 text-muted-foreground">{t("empty")}</p>
         ) : (
           <>
-            {findings && <StatsFindings slug={team.slug} findings={findings} />}
+            {findings.data ? (
+              <StatsFindings slug={team.slug} findings={findings.data} />
+            ) : (
+              findings.failed && (
+                <LoadFailed part="teamFindings" href={statsHref(team.slug, filters)} />
+              )
+            )}
             <TeamStatsView slug={team.slug} stats={stats} />
           </>
         )}

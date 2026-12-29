@@ -514,10 +514,10 @@ export function pick<K>(near: readonly K[], chosen: K | null, again: boolean): K
   return near[(at + 1) % Math.max(1, near.length)] ?? null;
 }
 
-/** How long before a kill or a grenade the 2D viewer opens, in seconds. */
+/** How long before a kill or a grenade the round's page opens, in seconds. */
 const LEAD_SECONDS = 5;
 
-/** The tick the 2D viewer opens on to show an event coming. */
+/** The tick the round's page opens on to show an event coming. */
 export function leadTick(
   round: Pick<OverlayRound, "freeze_end_tick" | "tickrate">,
   second: number,
@@ -525,7 +525,7 @@ export function leadTick(
   return Math.max(0, tickAt(round, second - LEAD_SECONDS));
 }
 
-/** The tick of a round's replay at one of its seconds: what the 2D viewer opens on. */
+/** The tick of a round's replay at one of its seconds: what the round's page opens on. */
 export function tickAt(
   round: Pick<OverlayRound, "freeze_end_tick" | "tickrate">,
   second: number,

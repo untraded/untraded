@@ -19,9 +19,9 @@ export default async function AdminFunnelLoading() {
   return (
     <>
       <AdminHeader current="funnel">
-        <Skeleton className="h-7 w-56 rounded-sm" />
+        <Skeleton className="h-7 w-56" />
       </AdminHeader>
-      <Loading className="flex flex-col gap-4">
+      <Loading className="flex flex-col gap-9">
         <PanelSkeleton title={t("visitsTitle")} note={t("visitsNote")} flush>
           <Rows count={4} />
         </PanelSkeleton>
@@ -40,7 +40,7 @@ export default async function AdminFunnelLoading() {
 function Rows({ count }: { count: number }) {
   return (
     <>
-      <div className="border-b border-line-soft px-3.5 py-2">
+      <div className="border-b border-line-soft py-2">
         <SkeletonLine className="text-xs" width="w-80" />
         <SkeletonLine className="text-xs" width="w-64" />
       </div>
@@ -51,7 +51,7 @@ function Rows({ count }: { count: number }) {
             <SkeletonLine className="text-xs" width="w-44" />
           </div>
           <SkeletonLine className="text-base lg:order-3 lg:justify-self-end" width="w-8" />
-          <Skeleton className="col-span-2 h-2 self-center rounded-sm lg:order-2 lg:col-span-1" />
+          <Skeleton className="col-span-2 h-2 self-center lg:order-2 lg:col-span-1" />
           <SkeletonLine
             className="col-span-2 text-xs lg:order-4 lg:col-span-1 lg:justify-self-end"
             width="w-20"
