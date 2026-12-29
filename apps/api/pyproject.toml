@@ -10,7 +10,7 @@ license = "AGPL-3.0-only"
 requires-python = ">=3.14"
 dependencies = [
     # Encrypts the match history codes players give on the site (AES-256-GCM).
-    "cryptography==50.0.2",
+    "cryptography==51.0.1",
     "fastapi==0.165.0",
     # Calls Steam's OpenID endpoint; also FastAPI's TestClient.
     "httpx==0.29.0",
