@@ -21,8 +21,21 @@ function parse(text: string): URL | null {
   }
 }
 
-/** The match a download is the FACEIT demo of, or null when it is anything else. The server
- * applies the same rule to the hosts. */
+/** Where FACEIT keeps its demos outside its own domain: whole names, the server's list
+ * (`STORAGE_HOSTS` in `faceit_fetch.py`). */
+export const STORAGE: ReadonlySet<string> = new Set([
+  "demos-europe-central-faceit-cdn.s3.eu-central-003.backblazeb2.com",
+  "demos-us-east-faceit-cdn.s3.us-east-005.backblazeb2.com",
+]);
+
+/** Whether an address is on one of FACEIT's demo hosts we know. */
+export function isKnownHost(text: string): boolean {
+  const host = parse(text)?.hostname ?? "";
+  return STORAGE.has(host) || host.endsWith(".faceit-cdn.net");
+}
+
+/** The match a download looks like the FACEIT demo of, or null when it is anything else. The host
+ * may be one we do not know yet (another region): that alone never has it sent (`onDownload`). */
 export function demoMatch(text: string): string | null {
   const url = parse(text);
   if (url?.protocol !== "https:" || url.port || url.username || url.password) return null;
@@ -51,12 +64,13 @@ export function roomMatch(text: string): string | null {
   return ROOM.exec(url.pathname)?.[1]?.toLowerCase() ?? null;
 }
 
-/** Whether a download may come from FACEIT: from its pages, or from a place the browser does not
- * tell. Another site must not pass its files off as a match's demo. */
-export function mayComeFromFaceit(referrer: string | undefined): boolean {
-  if (!referrer) return true;
-  const host = parse(referrer)?.hostname ?? "";
-  return host === "faceit.com" || host.endsWith(".faceit.com");
+/** Where a download comes from: FACEIT's pages, another site, or `null`, a place the browser does
+ * not tell. */
+export function cameFrom(referrer: string | undefined): "faceit" | "other" | null {
+  if (!referrer) return null;
+  const page = parse(referrer);
+  if (page?.protocol !== "https:") return "other";
+  return /(?:^|\.)faceit\.com$/.test(page.hostname) ? "faceit" : "other";
 }
 
 /** The match page to open: the one the instance gave when it is that match's FACEIT page, else

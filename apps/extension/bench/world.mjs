@@ -13,7 +13,7 @@ import https from "node:https";
 import net from "node:net";
 import { join } from "node:path";
 
-export const CDN = "demos-bench-faceit-cdn.s3.eu-central-003.backblazeb2.com";
+export const CDN = "demos-europe-central-faceit-cdn.s3.eu-central-003.backblazeb2.com";
 const HOSTS = ["www.faceit.com", "app.untraded.gg", CDN];
 const SIZE = 250 * 1024 * 1024;
 
@@ -68,6 +68,8 @@ function faceit(request, response, maps) {
      <p id="captcha" hidden><label><input type="checkbox" id="human"> I am human</label></p>
      <script nonce="bench">${script}</script>`,
     {
+      // Half the matches: the browser may then not say where the download comes from.
+      "Referrer-Policy": /[02468]$/.test(match) ? "no-referrer" : "origin",
       "Content-Security-Policy":
         "default-src 'self'; script-src 'nonce-bench'; style-src 'nonce-bench'",
     },

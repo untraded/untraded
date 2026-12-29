@@ -5,8 +5,8 @@
 // this only sees the download that starts, hands its link to the linked instance, and cancels the
 // download once the instance took it. It never acts on FACEIT's page.
 
-import { getUpload, type Link, type Match, Refused, sendLink } from "./api";
-import { demoFile, demoMatch, fileMap, fileMatch, mayComeFromFaceit } from "./faceit";
+import { getUpload, isPlainHttp, type Link, type Match, Refused, sendLink } from "./api";
+import { cameFrom, demoFile, demoMatch, fileMap, fileMatch, isKnownHost } from "./faceit";
 import { sameLink } from "./mark";
 import {
   BATCH,
@@ -34,6 +34,7 @@ const FAILURE_LIMIT = 24 * 60 * 60_000; // a failure, until it is old news
 const FOLLOW_LIMIT = 15 * 60_000; // a demo sent, until it is fetched
 const NEW = 60_000; // a download just started
 const DOUBLE_CLICK = 1000;
+const FRESH = 30 * 60_000; // the list is asked for this often, except without encryption
 const AGAIN = 15_000; // the same demo, downloaded twice in a row
 const COMING = 10_000; // a tab just opened, until its page answers
 const PAGE_EVERY = 5000; // between two tabs a page of the instance has opened
@@ -312,10 +313,12 @@ export const isNew = (item: chrome.downloads.DownloadItem): boolean =>
 export async function onDownload(item: chrome.downloads.DownloadItem): Promise<void> {
   const url = item.finalUrl || item.url;
   const faceitId = demoMatch(url);
-  if (faceitId === null || item.incognito || !mayComeFromFaceit(item.referrer)) return;
+  if (faceitId === null || item.incognito) return;
+  const from = cameFrom(item.referrer);
+  if (from === "other") return;
   const file = demoFile(url);
   await repair();
-  const { link, run, ended, always, sent: before } = await load();
+  const { link, run, ended, always, waiting, sent: before } = await load();
   if (!link) return;
   // A second click on the demo just sent, not a download wanted after the import was stopped.
   const again = (demo: Sent) =>
@@ -329,6 +332,22 @@ export async function onDownload(item: chrome.downloads.DownloadItem): Promise<v
     return;
   }
   if (!expected && !always) return; // outside a run, downloads are left alone
+  // When the browser does not say where it comes from, only a demo on a host of FACEIT's is sent,
+  // for the match asked for or one the instance waits for (not without encryption: the player may
+  // have clicked nothing). Said rather than dropped in silence.
+  const secure = !isPlainHttp(link.instance);
+  const awaited = secure && waiting?.ids.includes(faceitId);
+  if (from === null && !(isKnownHost(url) && (expected || awaited))) {
+    // What the instance would most likely have answered, had it been sent.
+    const fresh = secure && waiting && Date.now() - waiting.at < FRESH;
+    const refusal = fresh ? waiting.refusal : null;
+    const there = before.some((demo) => demo.file === file && demo.failed === null);
+    const known = refusal !== null && FINAL.has(refusal) ? refusal : there ? "already" : null;
+    const why = (isKnownHost(url) && known) || "origin";
+    if (run) await patchRun({ notice: why });
+    else await note(link, why);
+    return;
+  }
 
   if (run && expected) {
     await patchRun({ phase: "sending", notice: null, touched: Date.now() });
@@ -418,14 +437,17 @@ async function repair(): Promise<boolean> {
   return true;
 }
 
-/** Asks what became of the demos sent: their download was cancelled, so a failure must be told. */
-export async function follow(): Promise<void> {
-  const { link, sent } = await load();
+/** Asks what became of the demos sent: their download was cancelled, so a failure must be told.
+ * Without encryption, only during an import or once the player opens the popup (`asked`), as for
+ * the list (`look`). */
+export async function follow(asked = false): Promise<void> {
+  const { link, run, sent } = await load();
   if (!link) return;
+  const quiet = isPlainHttp(link.instance) && !run && !asked;
   const news = new Map<string, string | null>(); // upload: why it failed, or null once fetched
   for (const { upload, at, failed } of sent) {
     const age = Date.now() - at;
-    if (failed !== null) {
+    if (failed !== null || quiet) {
       if (age > FAILURE_LIMIT) news.set(upload, null);
       continue;
     }
@@ -435,8 +457,10 @@ export async function follow(): Promise<void> {
       else if (state === "refused" || state === "failed") news.set(upload, reason ?? "failed");
       else if (age > FOLLOW_LIMIT) news.set(upload, null);
     } catch (error) {
-      if (age > FOLLOW_LIMIT) news.set(upload, null);
-      if (reasonOf(error) === "unreachable") break; // the others at the next tick
+      const unreachable = reasonOf(error) === "unreachable";
+      // Asked rarely without encryption: out of reach now, the instance may not be next time.
+      if (age > (unreachable && asked ? FAILURE_LIMIT : FOLLOW_LIMIT)) news.set(upload, null);
+      if (unreachable) break; // the others at the next tick
     }
   }
   if (news.size === 0) return;
@@ -481,7 +505,9 @@ async function goOn(link: Link, run: Run): Promise<void> {
 /** Whether `tick` still has something to do. */
 export async function active(): Promise<boolean> {
   const { link, run, sent } = await load();
-  return link !== null && (run !== null || sent.some((demo) => demo.failed === null));
+  if (!link) return false;
+  const follows = !isPlainHttp(link.instance) && sent.some((demo) => demo.failed === null);
+  return run !== null || follows;
 }
 
 /** Ends the run too, at once: one starts in turn only, so what is in progress there finds no run,

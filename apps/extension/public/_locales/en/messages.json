@@ -105,7 +105,10 @@
     "message": "This match is already on Untraded."
   },
   "reason_bad_link": {
-    "message": "Untraded did not recognise this demo's link."
+    "message": "Untraded did not recognise this demo's link. If you got it with “Watch demo”, send its file from the site's upload page."
+  },
+  "reason_origin": {
+    "message": "Your browser does not say where this download comes from. If this match is not on Untraded yet, click “Watch demo” on its page; if you just did, send its file from the site's upload page."
   },
   "reason_demo": {
     "message": "The demo account cannot import matches."
@@ -330,7 +333,7 @@
     "message": "Send your next matches in one click?"
   },
   "always_text": {
-    "message": "With “Always send”, clicking “Watch demo” on FACEIT is all it takes, at any time. Every FACEIT demo you download then goes to Untraded instead of your disk, even of a match you did not play."
+    "message": "With “Always send”, clicking “Watch demo” on FACEIT is all it takes, at any time. The FACEIT demos you download then go to Untraded instead of your disk, even those of matches you did not play."
   },
   "always_off": {
     "message": "Without it, outside an import, your browser downloads the demo as usual. You can change this in the settings."

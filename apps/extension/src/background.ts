@@ -4,7 +4,7 @@
 // The background script: it may be stopped and started again at any time. Listeners are set
 // synchronously, and nothing lives in its memory but the queue below, and what waits in it.
 
-import { DEFAULT_INSTANCE, instancePattern, isToken, Refused } from "./api";
+import { DEFAULT_INSTANCE, instancePattern, isPlainHttp, isToken, Refused } from "./api";
 import { roomMatch } from "./faceit";
 import { isMark } from "./mark";
 import type {
@@ -197,8 +197,10 @@ async function fromPopup(request: PopupRequest): Promise<unknown> {
       return popupState(state, await missingAccess(state.instance));
     }
     case "matches": {
-      const state = await load();
-      return state.link && list(state.link);
+      const { link } = await load();
+      // Elsewhere, an alarm asks.
+      if (link && isPlainHttp(link.instance)) run.follow(true).catch(console.error);
+      return link && list(link);
     }
     case "start":
       return inTurn(() => run.start(request.count));

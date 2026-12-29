@@ -68,10 +68,13 @@ function failuresText(sent: Sent[]): string {
 export const isPrimary = (view: View, button: Button): boolean =>
   button in PAGES || (button === "resume" && view.tone !== "wait");
 
+/** The refusals the player can get round by sending the demo's file. */
+const BY_FILE = new Set(["failed", "bad_link"]);
+
 /** The page that helps with a refusal, or the reports. */
 const pageFor = (why: string): Page => {
   if (why === "consent") return "consent";
-  if (why === "failed") return "upload";
+  if (BY_FILE.has(why)) return "upload";
   return why === "unauthorized" ? "settings" : "open";
 };
 
