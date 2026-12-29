@@ -14,12 +14,24 @@ precedence = "closest"
 SPDX-FileCopyrightText = "2026 The Untraded Authors"
 SPDX-License-Identifier = "MIT"
 
-# Our radars for the 2D viewer, drawn from the maps' navigation meshes (`untraded radars`).
+# Our radars, drawn from the maps' navigation meshes (`untraded radars`), and the models of the maps
+# made from them.
 [[annotations]]
-path = "apps/web/public/radars/**"
+path = [
+  "apps/web/public/radars/**",
+  "apps/web/public/relief/**",
+]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 The Untraded Authors"
 SPDX-License-Identifier = "CC-BY-4.0"
+
+# The public page's round: cut from the anonymized fixture of `packages/untraded-py`
+# (`apps/web/dev/sample_round.py`), under the fixture's own licence.
+[[annotations]]
+path = "apps/web/public/relief/sample-round.json"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 The Untraded Authors"
+SPDX-License-Identifier = "MIT"
 
 # The Untraded name and logo: trademarks, all rights reserved, never under the code's licences
 # (`LICENSES/LicenseRef-Untraded-Trademark.txt`). The `Logo` component carries the same identifier
