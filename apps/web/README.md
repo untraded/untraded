@@ -5,7 +5,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 # web
 
-The web app (Next.js, React Server Components, Tailwind, PixiJS for the 2D viewer).
+The web app (Next.js, React Server Components, Tailwind, a small WebGL2 engine of our own for the
+models of the maps, PixiJS for the flat radars).
 AGPL-3.0-only. In English and French.
 
 ```bash
@@ -29,12 +30,12 @@ pnpm --filter @untraded/web dev    # http://localhost:3000, with the API on http
 
 | Page | |
 |---|---|
-| `/` | signed out: the landing page (an example priority with its rounds, where matches come from), with sign-in with Steam (and why it failed, `?signin=`) and the demo when the instance has one. Signed in: the home page (the latest session and its priorities, what to work on before playing again, the previous priorities' progress, the matches still being analysed), `/welcome` while the consent is missing, or once for a new player with nothing coming in yet. Before the first priorities, it says how many matches are missing and what brings the next ones |
+| `/` | signed out: the landing page (one death of a real round on the model of its map, an example priority with its rounds, where matches come from), with sign-in with Steam (and why it failed, `?signin=`) and the demo when the instance has one. Signed in: the home page (the latest session and its priorities, what to work on before playing again, the previous priorities' progress, the matches still being analysed), `/welcome` while the consent is missing, or once for a new player with nothing coming in yet. Before the first priorities, it says how many matches are missing and what brings the next ones |
 | `/welcome` | a new player's first steps: the consent text (box 1, box 2), "Where do you play?" (FACEIT, Premier, both, or later), then `?play=faceit` (install and link the extension where the browser has a link for it, else send files; on a phone, the link to `/faceit` to go on at the computer) or `?play=premier` (their two Steam codes). Only the consent is required; the answer is kept in the `untraded_start` cookie |
 | `/faceit` | the short address of the FACEIT step, to open on a computer or in another browser: redirects to `/welcome?play=faceit`, or, signed out, to `/` with the `untraded_go` cookie (one hour): back from Steam, the API sends the player here again. The cookie is `Secure` when `UNTRADED_SITE_URL` is `https` |
 | `/sessions`, `/sessions/{id}` | the play sessions, and a session's report (the product's central screen): reference, priorities with their evidence and rounds to review, follow-up, every metric against the reference |
 | `/matches`, `/matches/{id}` | the matches, and a match seen from the player: rounds, the rounds the priorities flag, their numbers on each side, both teams |
-| `/matches/{id}/rounds/{n}` | the 2D viewer: one round replayed from above on our own radars (`public/radars/`), with its win-probability curve and swings (`?t=` the tick it opens on, `?player=` the player followed); opened from a finding of a report (`?p=` its rule, `?s=` the session), it leads from one of its proofs to the next |
+| `/matches/{id}/rounds/{n}` | one round, replayed on the model of its map (`public/relief/`) or, at the player's choice, flat on our own radar (`public/radars/`), with its win-probability curve and swings (`?t=` the tick it opens on, `?player=` the player followed); opened from a finding of a report (`?e=` the event's tick, `?p=` the finding's rule, `?s=` the session), it asks that finding's question, answers it, and leads from one of its proofs to the next |
 | `/habits` | what the player always does over 30 days, against their level or the one above, in Premier or on FACEIT (`docs/habits.md`) |
 | `/progress` | the player's key figures session after session against their reference (last 10 sessions, 30 days, 3 months or all), and the previous priorities |
 | `/upload` | sending a demo (FACEIT, ESEA, a scrim, or a Premier match the bot missed), with what became of those of the last 30 days |
@@ -52,7 +53,7 @@ pnpm --filter @untraded/web dev    # http://localhost:3000, with the API on http
 - **Server first.** Pages call the API from the server and forward the session cookie. Forms
   (sign-out, language, tone, theme, votes, consent, codes, erasure, the admin's actions) are
   server actions. Client JavaScript is kept to what needs it: the upload form (progress bar),
-  the 2D viewer, the charts, menus.
+  the round viewer, the charts, menus.
 - **One origin.** The web relays `/api/*` to the API (`app/api/[...path]/route.ts`), redirects,
   cookies and streamed bodies included: the API's session cookie is the web's, and a reverse
   proxy only has to reach the web. The browser itself calls `/api` for the sign-in, the upload
@@ -63,20 +64,22 @@ pnpm --filter @untraded/web dev    # http://localhost:3000, with the API on http
 - **Languages.** No locale in the URL: the `untraded_locale` cookie (set by the switcher), else
   the browser's languages (`next-intl`, `messages/{en,fr}.json`). Every string goes through
   the messages. The other choices are cookies too: `untraded_tone`, `untraded_theme`,
-  `untraded_sidebar`.
+  `untraded_sidebar`, and `untraded_round_view` (`model` or `flat`: how a round is looked at).
 - **When a page fails.** `app/error.tsx` (a page, inside the site's frame) and
   `app/global-error.tsx` (the frame itself: the API is down or restarting) say so in the player's
   language and theme, with a button that loads the page again. They call nothing, and show nothing
   of the error, which stays in the server's log (or the browser's console).
-- **The landing page's screenshots** (`public/showcase/`) are taken on the mock API, one file per
-  language and theme (`lib/landing.ts` holds their size). Never take them on a real account.
+- **The pictures of the repository's README** (`public/showcase/`) are taken on the mock API, one file
+  per theme; the site shows none of them. Never take them on a real account.
 
 ## Working without the API
 
 `apps/web/dev/mock_api.py` mocks the API with invented, seeded data covering every screen: the
 three kinds of reference, priorities with evidence, follow-up, matches in every status, uploads,
-the admin pages, and round replays for the 2D viewer (from the `premier-half` fixture, with
-`uv run`). Signing in goes straight through, with no Steam.
+the admin pages, and round replays for the viewer (with `uv run`). Each
+is on the map of its match: Cache and Dust2, from the fixtures. A match on another map has none,
+unless `MOCK_ROUNDS` names a folder with rounds of your own, one fixture per map (see the top of the
+file). Signing in goes straight through, with no Steam.
 
 ```bash
 uv run python apps/web/dev/mock_api.py                     # http://127.0.0.1:8077 (MOCK_PORT)

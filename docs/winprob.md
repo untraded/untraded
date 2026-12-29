@@ -188,7 +188,7 @@ Each event changes the state, and the model gives the probability just before an
 
 Every parsed match keeps its swings in the derived table `swing` ([round model](round-model.md)), and the metric **`rating.swing`** adds up each player's swings per round played, in percentage points ([metrics-v1](metrics-v1.md) § 6). `untraded winprob swings <match directory>` prints them.
 
-The 2D viewer's round replays carry the curve and the swings ([replay format](replay-format.md), version 2).
+The viewer's round replays carry the curve and the swings ([replay format](replay-format.md), version 2).
 
 ## The ledger (rating 2.0, in progress)
 

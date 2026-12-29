@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 `compose.yaml` runs Untraded: the Valve matches of the players you follow, and the demos players
 send from the site, are downloaded, parsed and analysed into PostgreSQL, and the site shows each
-player their sessions, matches and rounds (2D viewer) after signing in with Steam. Phase 2 is
+player their sessions, matches and rounds (replayed on a model of the map) after signing in with Steam. Phase 2 is
 under way (see `docs/roadmap.md`).
 
 ```
@@ -259,7 +259,7 @@ included; a block like the one above can send them to the API directly too (`max
 Keep `encode` from compressing them: Caddy's default types leave `video/*` out.
 
 `encode` matters too: the web sends `/api/*` uncompressed (Next.js drops the `Content-Encoding`
-of a route's response, so the relay cannot gzip it itself), and a round replay of the 2D viewer
+of a route's response, so the relay cannot gzip it itself), and a round replay of the viewer
 is about ten times smaller compressed.
 
 ### Installing it as an app
@@ -947,7 +947,7 @@ docker compose exec worker untraded-worker reanalyze --force # every match; once
 docker compose exec worker untraded-worker backfill-spread   # once after migration 0015: the spread of older sessions' references (no session is recomputed)
 docker compose exec worker untraded-worker backfill-team-stats   # after migration 0020 and after a new team metric (the T takes): the team metrics of older matches (nothing else is recomputed)
 docker compose exec worker untraded-worker swings --force    # the swing table alone (reanalyze writes it too, with the rating and the replays)
-docker compose exec worker untraded-worker replays --force   # a new round replay format (2D viewer)
+docker compose exec worker untraded-worker replays --force   # a new round replay format (round viewer)
 ```
 
 **Before updating to a version with migration 0035** ("One import for the lobby"), if you use

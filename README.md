@@ -25,7 +25,7 @@ Untraded is an open-source, self-hostable Counter-Strike 2 analyzer and coach. I
 ## What it does
 
 - **Session reports.** Up to three priorities, from [open rules](docs/advice.md). Each has its rounds, a drill or an adjustment, and an indicator followed in the next sessions. A summary with a link to the report can reach you as an app notification or a Discord message.
-- **2D round viewer.** A priority opens its rounds just before the moment to review, and takes you from one example to the next. The [win-probability](docs/winprob.md) curve shows what swung the round.
+- **Round viewer.** Each round is replayed on a scale model of its map, or flat on our own radar. A priority opens its rounds just before the moment to review, and takes you from one example to the next. The [win-probability](docs/winprob.md) curve shows what swung the round.
 - **Fair comparisons.** A session is compared with your own last 30 days, in the same mode when you have enough matches in it. While you have too few matches, a Premier or FACEIT session is compared with players of your level, once the instance has enough of them.
 - **Habits and progress.** The [habits](docs/habits.md) that come back over your last 30 days, and your key figures session after session.
 - **An open rating.** The Untraded Rating (beta) measures how much your actions moved the round's win probability, and shows its parts and its margin.
@@ -92,7 +92,7 @@ Its shared stats are [checked against CS Demo Manager](docs/validation-csdm.md) 
 | `corpus/` | Manifest of reference demos (the demos are never committed) | AGPL-3.0-only |
 | `spikes/` | Early experiments, kept for the record | AGPL-3.0-only |
 
-Every file declares its license ([REUSE](https://reuse.software)). The 2D viewer's radars (`apps/web/public/radars/`), which we draw from the maps' navigation meshes, are CC BY 4.0. The logo has its own terms (see [Name and logo](#name-and-logo)).
+Every file declares its license ([REUSE](https://reuse.software)). Our radars (`apps/web/public/radars/`), which we draw from the maps' navigation meshes, and the models of the maps made from them (`apps/web/public/relief/`) are CC BY 4.0, except `sample-round.json`, MIT like the fixture it is cut from. The logo has its own terms (see [Name and logo](#name-and-logo)).
 
 ## Contributing
 
