@@ -10,7 +10,7 @@ license = "AGPL-3.0-only"
 requires-python = ">=3.14"
 dependencies = [
     # Seals the secrets kept in the database (AES-256-GCM); paramiko needs it too.
-    "cryptography==50.0.2",
+    "cryptography==51.0.1",
     # The SFTP backend of the clip store (a Hetzner Storage Box in the hosted version).
     "paramiko==5.1.0",
     # Web Push (a player's report, by a notification of the installed app): the message's
