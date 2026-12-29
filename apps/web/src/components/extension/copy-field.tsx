@@ -52,7 +52,7 @@ export function CopyField({
             event.clipboardData.setData("text/plain", value);
             setOutcome("copied");
           }}
-          className="h-9 min-w-0 flex-1 rounded-md border border-input bg-card px-2.5 font-mono text-[0.8125rem]"
+          className="h-9 min-w-0 flex-1 border border-input bg-card px-2.5 font-mono text-[0.8125rem]"
         />
         {secret && (
           <Button

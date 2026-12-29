@@ -71,5 +71,6 @@ def test_both_languages_have_the_same_messages() -> None:
 def test_placeholders_match_between_languages() -> None:
     english, french = (load(lang) for lang in LANGUAGES)
     for key in keys(english):
-        found = [set(re.findall(r"\{(\w+)", str(at(m, key)))) for m in (english, french)]
+        # `{name}` or `{name, plural, …}`: the words of a plural's choice are no placeholder.
+        found = [set(re.findall(r"\{(\w+)[,}]", str(at(m, key)))) for m in (english, french)]
         assert found[0] == found[1], key

@@ -44,10 +44,10 @@ export async function NotificationsPanel({
   // One yellow action at most, and none once a channel is on.
   const quiet = push.enabled || discord.enabled;
   return (
-    <section id="notifications" aria-label={t("title")} className="scroll-mt-16">
+    <section id="notifications" aria-label={t("title")} className="scroll-mt-4">
       <Panel title={t("title")} flush>
-        <div className="flex flex-col gap-2.5 px-3.5 py-3">
-          <p className="max-w-prose text-[0.8125rem] text-muted-foreground">{t("lead")}</p>
+        <div className="flex flex-col gap-2.5 py-3">
+          <p className="max-w-prose text-sm text-muted-foreground">{t("lead")}</p>
           {linked && (
             <LinkOutcome good={linked === "linked"} text={t(`discord.outcome.${linked}`)} />
           )}
@@ -171,13 +171,13 @@ async function DiscordSetting({
     </a>
   );
   return (
-    <div className="flex flex-col gap-2.5 border-t border-line-soft px-3.5 py-3">
+    <div className="flex flex-col gap-2.5 border-t border-line-soft py-3">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
         <div className="min-w-0">
           <KeptHeading state={discord.linked} describedBy="discord-state">
             {t("title")}
           </KeptHeading>
-          <p id="discord-state" className="max-w-prose text-[0.8125rem] text-muted-foreground">
+          <p id="discord-state" className="max-w-prose text-sm text-muted-foreground">
             {status}
           </p>
         </div>
@@ -216,7 +216,7 @@ async function DiscordSetting({
         </p>
       )}
       {discord.enabled && discord.unreachable ? (
-        <div className="flex max-w-prose items-start gap-2 rounded-lg border border-destructive/40 px-3.5 py-2.5 text-sm">
+        <div className="flex max-w-prose items-start gap-2 border-destructive/40 border-y py-2.5">
           <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-destructive" />
           <p>
             {t(server ? "unreachable" : "unreachableShared")} {join}
@@ -224,7 +224,7 @@ async function DiscordSetting({
         </div>
       ) : (
         discord.enabled && (
-          <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
+          <p className="max-w-prose text-sm text-muted-foreground">
             {t(server ? "server" : "shared")} {join}
           </p>
         )

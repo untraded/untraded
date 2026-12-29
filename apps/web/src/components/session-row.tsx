@@ -1,24 +1,18 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 import { ChevronRight } from "lucide-react";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
+import { Judged, JudgedMark } from "@/components/judged";
 import { MapChips } from "@/components/map-chips";
 import { sessionModes } from "@/components/reference";
-import { SkeletonLine, slots } from "@/components/skeleton";
-import type { Locale } from "@/i18n/locale";
+import { Skeleton, SkeletonLine, slots } from "@/components/skeleton";
+import { type Locale, pickTheme, THEME_COOKIE } from "@/i18n/locale";
 import type { Comparison, SessionSummary } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import {
-  deltaOf,
-  hours,
-  mapName,
-  metric,
-  TREND_WORD,
-  trendClass,
-  verdict,
-  weekdayDay,
-} from "@/lib/format";
+import { deltaOf, hours, mapName, metric, weekdayDay } from "@/lib/format";
+import { judge } from "@/lib/judge";
 
 /** The four key figures of a session, in this order: the same in every list and on the home. */
 export const FIGURES = [
@@ -42,33 +36,54 @@ function hasGap(c: Comparison | undefined, enough: boolean): boolean {
   return !!c && enough && c.reference !== null && c.delta !== null;
 }
 
-/**
- * The columns of a session row from `xl`: the day, the record with its maps, the four figures, the
- * chevron. Below `xl` a row stacks, its figures in a row of four.
- */
-const COLUMNS = "xl:grid-cols-[7.5rem_minmax(0,1fr)_repeat(4,5.75rem)_1rem]";
+/** The same on one line, where there is no room for it (a phone, the head of a column). */
+const shortName = (
+  t: Awaited<ReturnType<typeof getTranslations<"sessions">>>,
+  label: (typeof FIGURES)[number]["label"],
+) =>
+  label === "untraded" || label === "urating" ? t(`figuresShort.${label}`) : figureName(t, label);
 
 /**
- * The header of the figures' columns, drawn from `xl` above a list of `SessionRow`s. Hidden from
- * assistive technologies: each figure carries its own name.
+ * The columns of a session row from `xl`: the day, the record, its maps, the four figures, the
+ * chevron. Below `xl` a row stacks: the day and the record, the maps, the figures in a row of four.
  */
-export async function SessionRowsHeader() {
+const COLUMNS = "xl:grid-cols-[9rem_7rem_minmax(0,1fr)_repeat(4,5rem)_1rem]";
+
+/**
+ * The head of the figures' columns and what the gap under each compares, drawn from `xl` once over
+ * the `SessionRow`s of a page, and kept in sight with `sticky`. Hidden from assistive technologies:
+ * each figure carries its own name.
+ */
+export async function SessionRowsHeader({ sticky = false }: { sticky?: boolean }) {
   const t = await getTranslations("sessions");
   return (
     <div
       aria-hidden="true"
       className={cn(
-        "hidden items-end gap-x-4 border-b border-line-soft px-3.5 py-1.5 text-[0.6875rem] leading-tight text-muted-foreground xl:grid",
+        "hidden items-end gap-x-4 border-b border-line-soft py-2 text-[0.8125rem] leading-tight text-muted-foreground xl:grid",
+        sticky && "sticky top-0 z-10 bg-background",
         COLUMNS,
       )}
     >
-      {FIGURES.map(({ id, label }, i) => (
+      <span className="col-span-3 flex flex-wrap items-center gap-x-3">
+        {t("rowGap")}
+        <span className="inline-flex items-center gap-1">
+          <JudgedMark trend="better" />
+          {t("better")}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <JudgedMark trend="worse" />
+          {t("worse")}
+        </span>
+      </span>
+      {FIGURES.map(({ id, label }) => (
         <span
           key={id}
+          title={figureName(t, label)}
           translate={label === "untraded" ? undefined : "no"}
-          className={cn("text-right", i === 0 && "col-start-3")}
+          className="text-right"
         >
-          {figureName(t, label)}
+          {shortName(t, label)}
         </span>
       ))}
     </div>
@@ -76,42 +91,46 @@ export async function SessionRowsHeader() {
 }
 
 /**
- * One session in a list, as a link to its report: the day and hours, the record, the mode and the
- * maps with their result on one line, then the four key figures with their signed gap to the
- * reference (an arrow and the word for assistive technologies, never the colour alone).
+ * One session in a list, as a link to its report: the day and hours, the record and the mode, its
+ * maps with their small model and their result on one line, then the four key figures with their
+ * signed gap to the reference and its mark, better or worse.
  */
 export async function SessionRow({ session }: { session: SessionSummary }) {
-  const [t, results, locale, timeZone] = await Promise.all([
+  const [t, results, locale, timeZone, store] = await Promise.all([
     getTranslations("sessions"),
     getTranslations("result"),
     getLocale() as Promise<Locale>,
     getTimeZone(),
+    cookies(),
   ]);
+  const theme = pickTheme(store.get(THEME_COOKIE)?.value);
   const modes = await sessionModes(session.modes, locale);
-  const record =
-    session.wins > session.losses ? "better" : session.losses > session.wins ? "worse" : "same";
   return (
     <li className="group border-t border-line-soft first:border-t-0">
       <Link
         href={`/sessions/${encodeURIComponent(session.id)}`}
         className={cn(
-          "grid grid-cols-[minmax(0,1fr)_1rem] gap-x-3 gap-y-2 px-3.5 py-2.5 hover:bg-muted group-last:rounded-b-lg xl:items-center xl:gap-x-4",
+          "-mx-2 grid scroll-mt-14 grid-cols-[minmax(0,1fr)_1rem] gap-x-3 gap-y-2 px-2 py-2.5 hover:bg-muted xl:items-center xl:gap-x-4",
           COLUMNS,
         )}
       >
-        <span className="flex flex-wrap items-baseline gap-x-2 xl:block">
-          <span className="text-sm font-semibold xl:block">
-            {weekdayDay(session.started_at, locale, timeZone)}
+        <span className="flex flex-wrap items-baseline justify-between gap-x-3 xl:contents">
+          <span className="flex flex-wrap items-baseline gap-x-2 xl:block">
+            <span className="text-sm font-semibold xl:block">
+              {weekdayDay(session.started_at, locale, timeZone)}
+            </span>
+            <span className="text-[0.8125rem] whitespace-nowrap text-muted-foreground tabular-nums">
+              {hours(session.started_at, session.ended_at, locale, timeZone)}
+            </span>
           </span>
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {hours(session.started_at, session.ended_at, locale, timeZone)}
+          <span className="flex items-baseline gap-x-2 xl:block">
+            <span className="text-sm font-semibold whitespace-nowrap tabular-nums xl:block">
+              {t("record", { wins: session.wins, losses: session.losses, ties: session.ties })}
+            </span>
+            {modes && <span className="text-[0.8125rem] text-muted-foreground">{modes}</span>}
           </span>
         </span>
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1 overflow-x-clip text-[0.8125rem]">
-          <span className={cn("shrink-0 text-sm font-semibold tabular-nums", trendClass(record))}>
-            {t("record", { wins: session.wins, losses: session.losses, ties: session.ties })}
-          </span>
-          {modes && <span className="shrink-0 text-xs text-muted-foreground">{modes}</span>}
+        <div className="flex min-w-0 overflow-x-clip text-[0.8125rem]">
           <ul aria-label={t("mapsPlayed")} className="sr-only">
             {session.maps.map((played) => (
               <li key={played.match_id}>
@@ -123,18 +142,12 @@ export async function SessionRow({ session }: { session: SessionSummary }) {
               </li>
             ))}
           </ul>
-          <MapChips maps={session.maps} t={t} />
+          <MapChips maps={session.maps} t={t} theme={theme} />
         </div>
-        <Figures
-          headlines={session.headlines}
-          enough={session.enough}
-          className="grid grid-cols-4 gap-x-3 xl:contents"
-          cellClassName="xl:text-right"
-          nameClassName="xl:sr-only"
-        />
+        <Figures session={session} />
         <ChevronRight
           aria-hidden="true"
-          className="col-start-2 row-span-3 row-start-1 size-4 self-center text-muted-foreground xl:col-start-7 xl:row-span-1"
+          className="col-start-2 row-span-3 row-start-1 size-4 self-center text-muted-foreground xl:col-start-8 xl:row-span-1"
         />
       </Link>
     </li>
@@ -142,56 +155,56 @@ export async function SessionRow({ session }: { session: SessionSummary }) {
 }
 
 /**
- * The four key figures of a session as a description list: each name, its value and, against a
- * reference, its signed gap with an arrow in the colour of the trend (and the trend in words for
- * assistive technologies). A figure the session lacks reads as a dash, so columns stay aligned.
+ * The four key figures of a session as a description list: each name (on one line, so that the
+ * figures stay level; the column's head from `xl`), its value and, against a reference, its signed
+ * gap with its mark (and the trend in words for assistive technologies). A figure the session lacks
+ * reads as a dash, so columns stay aligned. The three lines are shared by the four figures.
  */
-export async function Figures({
-  headlines,
-  enough,
-  className,
-  cellClassName,
-  nameClassName,
-  valueClassName = "text-sm",
-}: {
-  headlines: Comparison[];
-  enough: boolean;
-  className?: string;
-  cellClassName?: string;
-  nameClassName?: string;
-  valueClassName?: string;
-}) {
+async function Figures({ session }: { session: SessionSummary }) {
+  const { headlines, enough, rounds } = session;
   const [t, locale] = await Promise.all([
     getTranslations("sessions"),
     getLocale() as Promise<Locale>,
   ]);
   return (
-    <dl className={className}>
+    <dl
+      className={cn(
+        "grid grid-cols-4 grid-rows-[repeat(3,auto)] gap-x-3 xl:contents",
+        // The narrowest phones: more room for the KAST, whose gap is written with its unit.
+        "max-[22.4375rem]:grid-cols-[repeat(2,minmax(0,1fr))_minmax(0,1.2fr)_minmax(0,1fr)] max-[22.4375rem]:gap-x-2",
+      )}
+    >
       {FIGURES.map(({ id, label }) => {
         const c = headlines.find((h) => h.metric_id === id);
-        const moved = c ? verdict(c) : "same";
+        const judged = c && hasGap(c, enough) ? judge(c, rounds) : null;
         return (
-          <div key={id} className={cn("grid content-end leading-tight", cellClassName)}>
+          <div
+            key={id}
+            className="row-span-3 grid grid-rows-subgrid leading-tight xl:row-span-1 xl:grid-rows-none xl:text-right"
+          >
             <dt
               translate={label === "untraded" ? undefined : "no"}
-              className={cn("text-[0.6875rem] text-muted-foreground", nameClassName)}
+              className="text-[0.8125rem] whitespace-nowrap text-muted-foreground"
             >
-              {figureName(t, label)}
+              <span aria-hidden="true" className="xl:hidden">
+                {shortName(t, label)}
+              </span>
+              <span className="sr-only">{figureName(t, label)}</span>
             </dt>
-            <dd className={cn("font-semibold tabular-nums", valueClassName)}>
+            <dd className="text-sm font-semibold tabular-nums">
               {c ? metric(c.session, c.unit, c.basis, locale) : "—"}
             </dd>
             <dd
-              aria-hidden={hasGap(c, enough) ? undefined : true}
-              className={cn("text-xs tabular-nums", trendClass(moved))}
+              aria-hidden={judged ? undefined : true}
+              className="text-[0.8125rem] whitespace-nowrap tabular-nums"
             >
-              {c && hasGap(c, enough) ? (
+              {c && judged ? (
                 <>
-                  {/* Signed as the number moves; the colour judges it, and the word for
-                      screen readers. */}
                   <span className="sr-only">{t("context.gap")} </span>
-                  {deltaOf(c, locale)}
-                  <span className="sr-only"> ({t(TREND_WORD[moved])})</span>
+                  {/* Signed as the number moves; the mark judges it, and the word for screen
+                      readers. */}
+                  <Judged trend={judged.trend}>{deltaOf(c, locale)}</Judged>
+                  <span className="sr-only"> ({t(judged.word)})</span>
                 </>
               ) : (
                 // Keeps the rows the same height when a figure has no reference.
@@ -211,24 +224,27 @@ export function SessionRowSkeleton() {
   return (
     <div
       className={cn(
-        "grid gap-y-2 border-t border-line-soft py-2.5 pr-[2.625rem] pl-3.5 first:border-t-0 xl:items-center xl:gap-x-4 xl:pr-[2.875rem]",
-        "xl:grid-cols-[7.5rem_minmax(0,1fr)_repeat(4,5.75rem)]",
+        "grid gap-x-4 gap-y-2 border-t border-line-soft py-2.5 pr-7 first:border-t-0 xl:items-center xl:pr-0",
+        COLUMNS,
       )}
     >
-      <div className="flex items-baseline gap-x-2 xl:block">
-        <SkeletonLine className="text-sm" width="w-24" />
-        <SkeletonLine className="text-xs" width="w-20" />
+      <div className="flex items-baseline justify-between gap-x-2 xl:contents">
+        <div className="flex items-baseline gap-x-2 xl:block">
+          <SkeletonLine className="text-sm" width="w-24" />
+          <SkeletonLine className="text-[0.8125rem]" width="w-20" />
+        </div>
+        <div className="xl:self-start">
+          <SkeletonLine className="text-sm" width="w-14" />
+          <SkeletonLine className="hidden text-[0.8125rem] xl:block" width="w-12" />
+        </div>
       </div>
-      <SkeletonLine className="text-sm" width="w-56" />
+      <Skeleton className="h-9 w-64 max-w-full" />
       <div className="grid grid-cols-4 gap-x-3 xl:contents">
         {slots(4).map((j) => (
           <div key={j} className="leading-tight xl:grid xl:justify-items-end">
-            <SkeletonLine className="text-[0.6875rem] xl:hidden" width="w-12" />
-            <SkeletonLine className="text-[0.6875rem] xl:hidden" width="w-8" />
-            {/* The last name, the longest, wraps to a third line on a phone. */}
-            {j === "slot-3" && <SkeletonLine className="text-[0.6875rem] xl:hidden" width="w-8" />}
+            <SkeletonLine className="text-[0.8125rem] xl:hidden" width="w-12" />
             <SkeletonLine className="text-sm" width="w-10" />
-            <SkeletonLine className="text-xs" width="w-10" />
+            <SkeletonLine className="text-[0.8125rem]" width="w-10" />
           </div>
         ))}
       </div>

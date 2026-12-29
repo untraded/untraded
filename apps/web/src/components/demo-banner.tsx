@@ -4,7 +4,9 @@ import { cookies } from "next/headers";
 import { getTranslations } from "next-intl/server";
 import { getSignup } from "@/lib/api";
 import { PUBLIC_API_PATH } from "@/lib/api-path";
+import { cn } from "@/lib/cn";
 import { GO_COOKIE, waitsForFaceit } from "@/lib/go";
+import { HIT } from "@/lib/hit";
 import { signupLink } from "@/lib/signup";
 
 /** On every page of the public demo: what it is, and how to get a real account (signing in with
@@ -20,12 +22,15 @@ export async function DemoBanner() {
   return (
     <p
       role="note"
-      className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-dashed border-border bg-card px-3.5 py-2.5 text-[0.8125rem]"
+      data-demo-banner
+      // A strip at the top of the content area, as `ContextBar`: what follows takes back the same
+      // space as it does under the area's own padding.
+      className="mx-[calc(50%-50cqw)] -mt-6 mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-[calc(50cqw-50%)] py-2.5 text-[0.8125rem] md:-mt-8 md:mb-8"
     >
       <span className="font-semibold">{t("banner")}</span>
       <a
         href={`${PUBLIC_API_PATH}/auth/steam`}
-        className="ml-auto text-link underline underline-offset-3"
+        className={cn("ml-auto text-link underline underline-offset-3", HIT)}
       >
         {t(signupLink(signup))}
       </a>

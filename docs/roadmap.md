@@ -23,7 +23,7 @@ Other documents name the project's phases: 0 (experiments), 1 (metrics engine), 
 - Session reports: up to three priorities with their rounds, the other points found, and the follow-up of the previous priorities ([advice.md](advice.md)). In a coach's or an analyst's tone, in English and French.
 - A session compared with the player's last 30 days, in its own mode when that is enough, else with players of the same level when the instance has enough of them (by Premier rating or FACEIT ELO).
 - Habits over 30 days against a level ([habits.md](habits.md)), and a progress page.
-- Match pages, match lists filtered by mode and map, and a 2D round viewer on our own radars, which takes the player from one example of a priority to the next.
+- Match pages, match lists filtered by mode and map, and a round viewer on our own models of the maps (or flat, on our own radars), which takes the player from one example of a priority to the next.
 - A summary of the report, with a link, sent by app notification or Discord direct message, and a site that installs as an app.
 - Consent, opt-out of the level references, and erasure of the account from the site.
 

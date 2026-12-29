@@ -35,7 +35,7 @@ export async function AdminHeader({
               <Link
                 href={tab.href}
                 aria-current={tab.key === current ? "page" : undefined}
-                className="inline-flex h-7 items-center rounded-sm px-2.5 text-[0.8125rem] text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:bg-highlight-soft aria-[current=page]:font-semibold aria-[current=page]:text-foreground aria-[current=page]:shadow-[inset_0_-2px_0_var(--highlight)]"
+                className="inline-flex h-7 items-center px-2.5 text-[0.8125rem] text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:bg-highlight-soft aria-[current=page]:font-semibold aria-[current=page]:text-foreground aria-[current=page]:shadow-[inset_0_-2px_0_var(--highlight)] pointer-coarse:h-11"
               >
                 {tab.label}
               </Link>

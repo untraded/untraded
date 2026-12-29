@@ -1,57 +1,87 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-import { getTranslations } from "next-intl/server";
-import { VIEWER_COLUMNS } from "@/components/replay/layout";
-import { Loading, Skeleton, SkeletonLine, slots } from "@/components/skeleton";
-import { ContextBar } from "@/components/ui/context-bar";
+import { ClimateKept } from "@/components/climate";
+import {
+  CURVE,
+  DOCK,
+  FIRST,
+  MORE,
+  NOW,
+  PLAYBACK,
+  ROUND,
+  SCRUB,
+  SIDE,
+  STAGE,
+  TRAIL,
+  TRANSPORT,
+  VIEWS,
+  WORDS,
+} from "@/components/replay/round-layout";
+import { CreditsWaiting, EventsWaiting, TeamsWaiting } from "@/components/replay/waiting";
+import { NavWaiting, WordsWaiting } from "@/components/replay/words-waiting";
+import { Loading, Skeleton, SkeletonLine } from "@/components/skeleton";
+import { PANEL_HEAD, PANEL_TITLE } from "@/components/ui/panel";
+import { WithoutScript } from "@/components/without-script";
 
 /**
- * A round's page while it loads: the context bar's place (the round's title and result, the
- * breadcrumb, the previous and next buttons), then the viewer as it is laid out (the square map
- * with its controls, the two sides beside it on a computer and below it on a narrower screen). Same columns
- * and paddings as `RoundView` and `ReplayViewer`.
+ * A round's page while it loads, laid out as `RoundPlayer` is: the words, the model's place left
+ * empty (its picture comes with the page, which knows the map) in the light of the round before, the
+ * controls, the curve and what
+ * happened.
  */
-export default async function RoundLoading() {
-  const t = await getTranslations("viewer");
+export default function RoundLoading() {
   return (
     <>
-      <ContextBar label={t("context")} wrap>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <SkeletonLine className="text-lg leading-tight" width="w-28" />
-          <SkeletonLine className="text-sm" width="w-56" />
+      <ClimateKept />
+      <WithoutScript shell />
+      <Loading className={ROUND}>
+        <div className={FIRST}>
+          <div className={WORDS}>
+            <SkeletonLine className="mb-2 text-[0.8125rem] max-md:hidden" width="w-52" />
+            <SkeletonLine className="text-xl leading-tight" width="w-44" />
+            <WordsWaiting />
+          </div>
+          <NavWaiting over />
+          <div className={STAGE} />
+          <NavWaiting over={false} />
         </div>
-        <SkeletonLine className="text-[0.8125rem]" width="w-52" />
-        <div className="flex gap-1.5 lg:ml-auto">
-          <Skeleton className="h-7 w-24 rounded-sm" />
-          <Skeleton className="h-7 w-24 rounded-sm" />
-        </div>
-      </ContextBar>
-      <Loading className={VIEWER_COLUMNS}>
-        <div className="overflow-hidden rounded-lg border border-border bg-card">
-          <Skeleton className="mx-auto aspect-square w-full rounded-none md:max-lg:max-w-(--map)" />
-          <div className="flex flex-col gap-3 border-t border-border px-3 py-2.5">
-            <div className="flex justify-between">
-              <Skeleton className="h-7 w-24 rounded-sm" />
-              <Skeleton className="h-7 w-36 rounded-sm" />
+        <div className={DOCK}>
+          <div className={PLAYBACK}>
+            <div className={TRANSPORT}>
+              <Skeleton className="h-10 w-13 md:w-30 pointer-coarse:h-11" />
+              <Skeleton className="ml-2 h-6 w-56" />
             </div>
-            <Skeleton className="h-1 rounded-full" />
+            <div className={NOW}>
+              <Skeleton className="h-9 w-full md:w-40" />
+            </div>
+            <div className={SCRUB}>
+              <Skeleton className={CURVE} />
+            </div>
+          </div>
+          <div className={VIEWS}>
+            <span className="flex min-h-10 items-center max-md:flex-1 pointer-coarse:min-h-11">
+              <Skeleton className="h-6 w-72 max-w-full" />
+            </span>
           </div>
         </div>
-        <div className="@container flex min-w-0 flex-col gap-3">
-          <div className="grid gap-3 @2xl:grid-cols-2">
-            {[0, 1].map((side) => (
-              <div key={side} className="rounded-lg border border-border bg-card">
-                <div className="flex min-h-10 items-center rounded-t-[3px] border-b border-border bg-panel-head px-3.5 py-1.5">
-                  <SkeletonLine className="text-[0.8125rem]" width="w-20" />
-                </div>
-                <div className="flex flex-col gap-2 px-3 py-2.5">
-                  {slots(5).map((i) => (
-                    <SkeletonLine key={i} className="text-[0.8125rem]" width="w-full" />
-                  ))}
-                </div>
-              </div>
-            ))}
+        <div className={TRAIL}>
+          <SkeletonLine className="text-[0.8125rem]" width="w-52" />
+        </div>
+        <div className={SIDE}>
+          <div>
+            <SkeletonLine className="pb-2 text-[1.0625rem] leading-tight" width="w-40" />
+            <EventsWaiting />
           </div>
+        </div>
+        <div className={MORE}>
+          {[<TeamsWaiting key="teams" />, <CreditsWaiting key="credits" />].map((body) => (
+            <div key={body.key}>
+              <div className={PANEL_HEAD}>
+                <SkeletonLine className={PANEL_TITLE} width="w-40" />
+              </div>
+              <div className="py-4">{body}</div>
+            </div>
+          ))}
         </div>
       </Loading>
     </>

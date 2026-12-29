@@ -23,7 +23,7 @@ export async function SetUpSkeleton({
 }) {
   const t = await getTranslations("extension");
   return (
-    <div className="px-3.5 py-3">
+    <div className="py-3">
       <SkeletonLine className="text-sm" width="w-full max-w-prose" />
       <SkeletonLine className="text-sm" width="w-64 max-w-full" />
       <noscript>

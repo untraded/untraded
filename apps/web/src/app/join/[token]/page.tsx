@@ -124,7 +124,7 @@ export default async function Join({ params, searchParams }: Params) {
   } else if (onboardingStep(me) === "consent") {
     next = (
       <>
-        <p className="max-w-prose text-sm text-muted-foreground">{t("join.consentLead")}</p>
+        <p className="max-w-prose text-muted-foreground">{t("join.consentLead")}</p>
         <Link
           href={`/welcome?next=${encodeURIComponent(joinPath(token))}`}
           className={cn(buttonVariants(), "w-fit")}
@@ -136,7 +136,7 @@ export default async function Join({ params, searchParams }: Params) {
   } else if (!(await knowsAgreement(preview.text_version))) {
     next = <UnknownAgreement version={preview.text_version} />;
   } else {
-    next = <p className="max-w-prose text-sm text-muted-foreground">{t("join.lead")}</p>;
+    next = <p className="max-w-prose text-muted-foreground">{t("join.lead")}</p>;
     const agreement = await getTranslations("teamAgreement");
     // Maybe theirs already (the invitation gives a team's name, no more): refusing here takes
     // nobody out of a team, and those who manage it see who has yet to agree.
@@ -145,7 +145,7 @@ export default async function Join({ params, searchParams }: Params) {
       <>
         <AgreementText version={preview.text_version} team={team} />
         <div id="answer" className="scroll-mt-16">
-          <Panel title={agreement("decide")} bodyClassName="sm:px-5 sm:py-4">
+          <Panel title={agreement("decide")}>
             <AgreeForm
               action={acceptInvitation}
               hidden={{ token }}
@@ -177,7 +177,7 @@ export default async function Join({ params, searchParams }: Params) {
           <LogoHorizontal className="h-5 w-auto" />
         </Link>
       )}
-      <Panel title={t("join.title")} bodyClassName="flex flex-col gap-4 sm:px-5 sm:py-4">
+      <Panel title={t("join.title")} bodyClassName="flex flex-col gap-4 sm:py-4">
         <div className="flex flex-col gap-1">
           <p className="text-lg font-semibold break-words">{t("join.invited", { team })}</p>
           <p className="text-sm">{t("join.roleLine", { role: roleLabel(t, preview.role) })}</p>
@@ -188,7 +188,7 @@ export default async function Join({ params, searchParams }: Params) {
         {error && error !== "already_member" && (
           <p
             role="alert"
-            className="flex items-start gap-2 rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive"
+            className="flex items-start gap-2 border-destructive/40 text-sm text-destructive border-y py-2.5"
           >
             <OctagonX aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
             {t(`errors.${error}`)}

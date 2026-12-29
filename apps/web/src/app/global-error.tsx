@@ -5,7 +5,7 @@
 import { LogoHorizontal } from "@/components/brand/logo";
 import { SiteDown, useBrowserLook } from "@/components/site-down";
 import { cn } from "@/lib/cn";
-import { plexMono, plexSans } from "./fonts";
+import { geologica, plexMono, plexSans } from "./fonts";
 import "./globals.css";
 
 /**
@@ -18,7 +18,7 @@ export default function GlobalError() {
     <html
       lang={locale}
       data-theme={theme === "system" ? undefined : theme}
-      className={cn(plexSans.variable, plexMono.variable)}
+      className={cn(plexSans.variable, plexMono.variable, geologica.variable)}
     >
       <body>
         <title>Untraded</title>

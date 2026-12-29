@@ -91,7 +91,7 @@ export default async function TeamAgreementPage({ params, searchParams }: Params
         <>
           <AgreementText version={version} team={team} />
           <div id="answer" className="scroll-mt-16">
-            <Panel title={t("decide")} bodyClassName="sm:px-5 sm:py-4">
+            <Panel title={t("decide")}>
               <AgreeForm
                 action={agreeToTeam}
                 hidden={{ slug }}
@@ -110,13 +110,13 @@ export default async function TeamAgreementPage({ params, searchParams }: Params
       {!consentFirst && (
         <Link
           href="/?space=personal"
-          className={cn(buttonVariants({ variant: "link" }), "w-fit whitespace-normal")}
+          className={cn(buttonVariants({ variant: "link" }), "w-fit px-0 whitespace-normal")}
         >
           {t("later")}
         </Link>
       )}
       <div id="leave" className="scroll-mt-16">
-        <Panel title={teams("leave")} className="border-destructive/40">
+        <Panel title={teams("leave")} danger={teams("leaveSign")}>
           <form action={leaveTeam} className="flex flex-col items-start gap-2.5">
             <input type="hidden" name="slug" value={slug} />
             <p className="max-w-prose text-sm text-muted-foreground">
@@ -141,7 +141,7 @@ export default async function TeamAgreementPage({ params, searchParams }: Params
       </div>
       {asked.role === "owner" && (
         <div id="delete" className="scroll-mt-16">
-          <Panel title={teams("deleteTeam")} className="border-destructive/40">
+          <Panel title={teams("deleteTeam")} danger={teams("deleteSign")}>
             <form action={deleteTeam} className="flex flex-col items-start gap-2.5">
               <input type="hidden" name="slug" value={slug} />
               <p className="max-w-prose text-sm text-muted-foreground">{teams("deleteLead")}</p>

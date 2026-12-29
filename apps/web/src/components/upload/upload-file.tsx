@@ -52,11 +52,7 @@ export function UploadFile({
   return (
     <li className="border-t border-line-soft first:border-t-0">
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset cannot lay its legend out here */}
-      <div
-        role="group"
-        aria-labelledby={`${name}-file`}
-        className="flex flex-col gap-3 px-3 py-2.5"
-      >
+      <div role="group" aria-labelledby={`${name}-file`} className="flex flex-col gap-3 py-2.5">
         <div className="flex items-center gap-3">
           <FileArchive aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
           <div className="min-w-0 flex-1">
@@ -114,12 +110,12 @@ export function UploadFile({
               <legend className="mb-1.5 text-[0.8125rem] font-medium text-muted-foreground">
                 {labels.mode}
               </legend>
-              <div className="inline-flex overflow-hidden rounded-md border border-border">
+              <div className="inline-flex overflow-hidden border border-border">
                 {MODES.map((m) => (
                   <label
                     key={m}
                     className={cn(
-                      "flex h-8 cursor-pointer items-center border-l border-border px-3 text-sm first:border-l-0 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring",
+                      "flex h-8 cursor-pointer items-center border-l border-border px-3 text-sm first:border-l-0 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring pointer-coarse:h-11",
                       mode === m && "bg-highlight-soft font-semibold",
                     )}
                   >
@@ -169,7 +165,7 @@ export function UploadFile({
                     error: dateError ? null : error,
                   })
                 }
-                className="h-8 rounded-md border border-input bg-card px-2 text-sm tabular-nums aria-invalid:border-destructive"
+                className="h-8 border border-input bg-card px-2 text-sm tabular-nums aria-invalid:border-destructive"
               />
               {from && (
                 <p id={`${name}-from`} className="text-xs text-muted-foreground">

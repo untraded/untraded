@@ -14,8 +14,8 @@ export type CheckState = "ok" | "warn" | "fail" | "unknown";
  */
 export const LATE_HOURS = 30;
 /** The share of the disk used past which it is worth a look, then failing. */
-export const DISK_WARN = 0.8;
-export const DISK_FAIL = 0.9;
+const DISK_WARN = 0.8;
+const DISK_FAIL = 0.9;
 
 const HOUR = 3_600_000;
 

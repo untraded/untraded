@@ -33,10 +33,10 @@ const config: NextConfig = {
   },
   // Our radars (`public/radars/`) change only when they are redrawn, after a map update: a day in
   // the browser, then a week served while it checks for a new one (`docs/replay-format.md`). The
-  // landing page's screenshots (`public/showcase/`) and the icons (`public/icons/`) change as
-  // rarely, and get the same rule.
+  // models of the maps (`public/relief/`) and the icons (`public/icons/`) change as rarely, and get
+  // the same rule.
   async headers() {
-    return ["/radars/:file*", "/showcase/:file*", "/icons/:file*"].map((source) => ({
+    return ["/radars/:file*", "/relief/:file*", "/icons/:file*"].map((source) => ({
       source,
       headers: [
         { key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" },

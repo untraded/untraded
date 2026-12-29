@@ -8,7 +8,7 @@
 import type { UploadRefusal } from "./api";
 
 /** The demo files the API takes (`untraded.demofile`); FACEIT's are `.dem.zst`. */
-export const DEMO_SUFFIXES = [".dem.bz2", ".dem.gz", ".dem.zst", ".dem"] as const;
+const DEMO_SUFFIXES = [".dem.bz2", ".dem.gz", ".dem.zst", ".dem"] as const;
 
 /** The upload page for a player who comes to send a file: the form comes first, whatever the page
  * says above it otherwise. An anchor would not do: what is above it grows once the page is there. */
@@ -29,7 +29,7 @@ export function formClosed(
 export const ACCEPT = ".dem,.bz2,.gz,.zst";
 
 /** How long a match lasts, about: a demo file is written when the match ends. */
-export const MATCH_MINUTES = 45;
+const MATCH_MINUTES = 45;
 
 export function isDemoName(name: string): boolean {
   const lower = name.toLowerCase();

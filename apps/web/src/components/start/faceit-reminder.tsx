@@ -21,8 +21,8 @@ const AGAIN_MS = 60_000;
  * "8 FACEIT matches to import", on the home page of a player who linked the extension. Asked from
  * the browser once the page is there: the API asks FACEIT, which may be slow or down, and the page
  * never waits for it. Nothing while asking, without any, or when FACEIT does not answer. It sits
- * beside the title on a computer and ends the page on a phone, so it moves nothing when it comes;
- * not on a phone when the page already leads there (`offered`).
+ * over the top right corner on a wide screen and ends the page on a narrow one, so it moves nothing
+ * when it comes; not on a phone when the page already leads there (`offered`).
  */
 export function FaceitReminder({
   arrived,
@@ -81,7 +81,7 @@ export function FaceitReminder({
       href="/upload#faceit"
       className={cn(
         buttonVariants({ variant: "outline" }),
-        "order-last h-auto min-h-9 justify-between py-1.5 whitespace-normal md:absolute md:top-0.5 md:right-0",
+        "order-last h-auto min-h-9 justify-between py-1.5 whitespace-normal max-lg:mt-4 lg:absolute lg:top-6 lg:right-0 lg:z-10 lg:bg-background",
         offered && "max-md:hidden",
       )}
     >

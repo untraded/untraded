@@ -14,6 +14,7 @@ import {
 } from "@/app/teams/review-actions";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { HiddenFields } from "@/components/hidden-fields";
+import { ResultMark } from "@/components/round-mark";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
@@ -27,6 +28,7 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { mapName, score, shortDay } from "@/lib/format";
+import { HIT, HIT_ROWS } from "@/lib/hit";
 import { roundHref } from "@/lib/match";
 import {
   PLAYLIST_DESCRIPTION_MAX,
@@ -45,7 +47,7 @@ type Params = {
 type T = (key: string, values?: Record<string, string | number>) => string;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FIELD = "w-full rounded-md border border-input bg-card px-3 text-sm";
+const FIELD = "w-full border border-input bg-card px-3 text-sm";
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params;
@@ -84,19 +86,19 @@ export default async function TeamReviewPage({ params, searchParams }: Params) {
   return (
     <>
       <h1 className="mb-5 text-2xl font-semibold break-words md:text-[1.75rem]">{t("title")}</h1>
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-5">
         {error && (
           <p
             id="notice"
             role="alert"
-            className="flex items-start gap-2 rounded-lg border border-destructive/40 px-3.5 py-2.5 text-sm text-destructive"
+            className="flex items-start gap-2 border-destructive/40 py-2.5 text-sm text-destructive border-y"
           >
             <OctagonX aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
             {t(`errors.${error}`)}
           </p>
         )}
         <p className="text-sm text-muted-foreground">{t("pageLead")}</p>
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 items-start gap-x-14 gap-y-9 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
           <Panel
             title={t("playlists")}
             aside={
@@ -105,7 +107,7 @@ export default async function TeamReviewPage({ params, searchParams }: Params) {
             flush
           >
             {list.length === 0 ? (
-              <p className="px-3.5 py-3 text-sm text-muted-foreground">
+              <p className="py-3 text-sm text-muted-foreground">
                 {manage ? t("noPlaylistManage") : t("noPlaylistRead")}
               </p>
             ) : (
@@ -115,7 +117,7 @@ export default async function TeamReviewPage({ params, searchParams }: Params) {
                     <Link
                       href={reviewHref(team.slug, p.id)}
                       aria-current={p.id === chosen?.id ? "page" : undefined}
-                      className="flex items-baseline justify-between gap-3 px-3.5 py-2 text-sm hover:bg-muted aria-[current=page]:bg-highlight-soft aria-[current=page]:font-semibold aria-[current=page]:shadow-[inset_2px_0_0_var(--highlight)]"
+                      className="flex items-baseline justify-between gap-3 -mx-2 py-2 text-sm hover:bg-muted aria-[current=page]:bg-highlight-soft aria-[current=page]:font-semibold aria-[current=page]:shadow-[inset_2px_0_0_var(--highlight)] px-2"
                     >
                       <span className="min-w-0 break-words">{p.name}</span>
                       <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
@@ -129,7 +131,7 @@ export default async function TeamReviewPage({ params, searchParams }: Params) {
             {manage && (
               <form
                 action={createPlaylist}
-                className="flex flex-col gap-2 border-t border-line-soft px-3.5 py-3"
+                className="flex flex-col gap-2 border-t border-line-soft py-3"
               >
                 <input type="hidden" name="slug" value={team.slug} />
                 <label htmlFor="new-playlist" className="text-xs font-medium">
@@ -210,7 +212,7 @@ function PlaylistPanel({
       flush
     >
       {(playlist.description || manage) && (
-        <div className="flex flex-col gap-2 border-b border-line-soft px-3.5 py-2.5">
+        <div className="flex flex-col gap-2 border-b border-line-soft py-2.5">
           {playlist.description && (
             <p className="text-sm break-words text-muted-foreground">{playlist.description}</p>
           )}
@@ -268,7 +270,7 @@ function PlaylistPanel({
         </div>
       )}
       {playlist.items.length === 0 ? (
-        <p className="px-3.5 py-3 text-sm text-muted-foreground">
+        <p className="py-3 text-sm text-muted-foreground">
           {manage ? t("emptyManage") : t("emptyRead")}
         </p>
       ) : (
@@ -324,13 +326,14 @@ function PlaylistItem({
     .join(" · ");
   const name = t("itemName", { round: item.round, where });
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line-soft px-3.5 py-2 last:border-b-0">
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line-soft py-2 last:border-b-0">
       <span className="w-6 shrink-0 text-xs text-muted-foreground tabular-nums">{index + 1}</span>
       <span className="min-w-36 flex-1">
         <span className="block text-sm font-medium whitespace-nowrap">
           {t("round", { round: item.round })}
           {won !== null && (
-            <span className={cn("ml-2 text-xs font-normal", won ? "text-win" : "text-loss")}>
+            <span className="ml-2 inline-flex items-center gap-1 text-xs font-normal">
+              <ResultMark result={won ? "win" : "loss"} className="size-2.5 border-2" />
               {t(won ? "wonShort" : "lostShort")}
             </span>
           )}
@@ -338,19 +341,21 @@ function PlaylistItem({
         <span className="block text-xs text-muted-foreground">{where}</span>
       </span>
       {item.tags.length > 0 && (
-        <span className="flex min-w-0 flex-wrap gap-1">
+        <span className="flex min-w-0 flex-wrap gap-x-2.5">
           {item.tags.map((tag) => (
             <span
               key={tag}
               title={tag}
-              className="max-w-full truncate rounded-sm border border-border px-1.5 py-px text-[0.6875rem]"
+              className="max-w-full truncate text-xs text-muted-foreground"
             >
               {tag}
             </span>
           ))}
         </span>
       )}
-      <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem]">
+      <span
+        className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem]", HIT_ROWS)}
+      >
         {item.comments > 0 && (
           <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
             <MessageSquare aria-hidden="true" className="size-3.5" />
@@ -360,7 +365,10 @@ function PlaylistItem({
         <Link
           href={roundHref(item.match_id, item.round, { team: ids.slug, playlist: ids.playlist })}
           aria-label={t("viewerOf", { name })}
-          className="inline-flex items-center gap-1 text-link underline underline-offset-3"
+          className={cn(
+            "inline-flex items-center gap-1 text-link underline underline-offset-3",
+            HIT,
+          )}
         >
           <Play aria-hidden="true" className="size-3.5" />
           {t("viewerShort")}
@@ -368,7 +376,7 @@ function PlaylistItem({
         <Link
           href={reviewRoundHref(ids.slug, item.match_id, item.round)}
           aria-label={t("reviewOf", { name })}
-          className="text-link underline underline-offset-3"
+          className={cn("text-link underline underline-offset-3", HIT)}
         >
           {t("reviewShort")}
         </Link>

@@ -2,15 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Compass } from "lucide-react";
 import { getTranslations } from "next-intl/server";
+import { ROUND_PLACE, RoundLegend, RoundMark, SideMark } from "@/components/round-mark";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
 import { cn } from "@/lib/cn";
 import { mapName, number, score } from "@/lib/format";
-import { SAMPLE, type SampleRound, sampleFacts, sampleHalves } from "@/lib/landing";
+import { SAMPLE, sampleFacts, sampleHalves } from "@/lib/landing";
 
 /**
  * What a player gets, at the top of the landing page: one priority as the report writes it, the
- * rounds that prove it on their match's strip (drawn as `RoundStrip` draws them), and what to do.
+ * rounds that prove it on their match's strip (drawn as the report draws them), and what to do.
  * An example on invented data, and it says so. Plain markup: in the visitor's language and theme,
  * with nothing to download.
  */
@@ -44,21 +45,30 @@ export async function LandingSample({ locale }: { locale: Locale }) {
           })}
         </p>
         <p className="sr-only">{t("strip", { rounds: SAMPLE.marked.join(", ") })}</p>
-        <div aria-hidden="true" className="flex flex-col gap-1.5">
+        <div aria-hidden="true" className="flex flex-col gap-2">
           {sampleHalves().map((half) => (
-            <div key={half[0]?.round} className="flex items-center gap-2">
-              <span className="w-5 shrink-0 text-[0.6875rem] font-semibold text-muted-foreground">
-                {half[0]?.side}
-              </span>
-              <div className="grid flex-1 grid-cols-12 gap-0.5 sm:gap-[3px]">
+            <div key={half[0]?.round} className="flex items-end gap-1 sm:gap-2">
+              {half[0] && (
+                <SideMark
+                  side={half[0].side}
+                  className="w-4 shrink-0 pb-1 max-sm:flex-col max-sm:text-[0.6875rem] sm:w-7"
+                />
+              )}
+              <div className="grid flex-1 grid-cols-12">
                 {half.map((round) => (
-                  <Cell key={round.round} {...round} />
+                  <span key={round.round} className={cn(ROUND_PLACE, "h-9")}>
+                    <RoundMark won={round.won} review={round.marked ? round.round : undefined} />
+                  </span>
                 ))}
               </div>
             </div>
           ))}
         </div>
-        <p className="text-xs text-muted-foreground">{advice("stripLegend")}</p>
+        <RoundLegend
+          lost={advice("strip.lost")}
+          won={advice("strip.won")}
+          review={advice("strip.review")}
+        />
       </div>
       <p className="text-sm">
         {t("reference", {
@@ -74,22 +84,5 @@ export async function LandingSample({ locale }: { locale: Locale }) {
         </div>
       </div>
     </Panel>
-  );
-}
-
-function Cell({ round, side, won, marked }: SampleRound) {
-  return (
-    <span
-      className={cn(
-        "grid h-[26px] place-items-center rounded-[2px] border border-b-[3px] border-border text-[0.6875rem]",
-        won && "bg-muted",
-        side === "CT" ? "border-b-side-ct" : "border-b-side-t",
-        marked
-          ? "font-semibold text-foreground shadow-[inset_0_0_0_2px_var(--foreground)]"
-          : "text-muted-foreground",
-      )}
-    >
-      {round}
-    </span>
   );
 }

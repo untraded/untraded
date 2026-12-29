@@ -90,7 +90,7 @@ export async function Ways({
         >
           <div className="min-w-0 flex-1 basis-64">
             <h3 className="text-sm font-semibold">{way.name}</h3>
-            <p className="max-w-prose text-sm text-muted-foreground">{way.text}</p>
+            <p className="max-w-prose text-muted-foreground">{way.text}</p>
           </div>
           {way.href && (
             <Link

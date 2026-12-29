@@ -3,7 +3,7 @@
 "use client";
 
 import { type KeyboardEvent, memo, useEffect, useRef, useState } from "react";
-import { cn } from "@/lib/cn";
+import { ResultLetter, SideMark } from "@/components/round-mark";
 import type { OverlayRound } from "@/lib/team-overlay";
 import { roundKey } from "@/lib/team-rounds";
 
@@ -18,8 +18,8 @@ export interface RowWords {
 /**
  * The rounds laid over each other, one line each: what the drawing shows, for the keyboard and
  * screen readers. The list is one stop of the Tab key, the arrows go through it: the round with the
- * focus stands out on the radar, Enter or a click chooses it, or lets it go. It scrolls on its own;
- * a round chosen on the radar comes into view in it.
+ * focus stands out on the radar, Enter or a click chooses it, or lets it go. Beside the radar it
+ * scrolls on its own; a round chosen on the radar comes into view in it.
  */
 export const OverlayRounds = memo(function OverlayRounds({
   rounds,
@@ -88,17 +88,12 @@ export const OverlayRounds = memo(function OverlayRounds({
                 if (event.currentTarget.matches(":focus-visible")) onFocus(key);
               }}
               onBlur={() => onFocus(null)}
-              className="grid w-full grid-cols-[1.25rem_2.25rem_minmax(0,1fr)_auto_1.5rem] items-center gap-x-2.5 px-3.5 py-2 text-left text-sm tabular-nums hover:bg-muted focus-visible:outline-offset-[-2px] aria-pressed:bg-highlight-soft lg:py-1.5"
+              className="grid min-h-9 w-full grid-cols-[1.75rem_2.25rem_minmax(0,1fr)_auto_2.25rem] items-center gap-x-2 px-2 text-left text-sm tabular-nums hover:bg-muted focus-visible:outline-offset-[-3px] aria-pressed:bg-muted aria-pressed:shadow-[inset_3px_0_0_var(--primary)] pointer-coarse:min-h-11"
             >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "grid size-5 place-items-center rounded-[3px] text-[0.6875rem] font-semibold",
-                  round.won ? "bg-win/15" : "bg-loss/15",
-                )}
-              >
-                {words[round.won ? "won" : "lost"].letter}
-              </span>
+              <ResultLetter
+                result={round.won ? "win" : "loss"}
+                letter={words[round.won ? "won" : "lost"].letter}
+              />
               <span className="font-semibold">
                 <span aria-hidden="true">R</span>
                 <span className="sr-only">{words.round} </span>
@@ -110,8 +105,8 @@ export const OverlayRounds = memo(function OverlayRounds({
                 {round.score_us}–{round.score_them}
                 <span className="sr-only">, </span>
               </span>
-              <span className="text-right text-xs font-medium">
-                {round.side}
+              <span>
+                <SideMark side={round.side} className="font-medium text-foreground" />
                 <span className="sr-only">, {words[round.won ? "won" : "lost"].name}</span>
               </span>
             </button>

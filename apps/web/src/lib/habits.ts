@@ -13,7 +13,7 @@ import type {
   HabitSettings,
   HabitsReport,
 } from "./api";
-import { number } from "./format";
+import { number, percent } from "./format";
 import type { Position } from "./position";
 
 /** The families in the page's order: duels and trades, economy and end of round, positions. */
@@ -110,17 +110,17 @@ export function habitValue(value: number | null, unit: Habit["unit"], locale: Lo
   if (value === null || !Number.isFinite(value)) return number(null, locale);
   switch (unit) {
     case "share":
-      return `${number(value * 100, locale, 0)} %`;
+      return percent(value * 100, locale);
     case "per_round":
       return number(value, locale, 2);
     case "count":
       return number(value, locale, 1);
     case "seconds":
-      return `${number(value, locale, 1)} s`;
+      return `${number(value, locale, 1)}\u00a0s`;
     case "dollars":
-      return `${number(value, locale, 0)} $`;
+      return `${number(value, locale, 0)}\u00a0$`;
     case "units":
-      return `${number(value * METRES_PER_UNIT, locale, 1)} m`;
+      return `${number(value * METRES_PER_UNIT, locale, 1)}\u00a0m`;
     default:
       return number(value, locale, 0);
   }

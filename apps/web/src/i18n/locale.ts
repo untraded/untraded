@@ -47,6 +47,10 @@ export function pickTheme(cookie: string | undefined): Theme {
 /** The sidebar, folded to its icons or not (remembered per browser). */
 export const SIDEBAR_COOKIE = "untraded_sidebar";
 
+/** How the player looks at a round: on the model of its map (`model`, by default), or `flat`, on our
+ * radar (remembered per browser). */
+export const ROUND_VIEW_COOKIE = "untraded_round_view";
+
 /** The workspace last opened: `personal`, or a team's slug (remembered per browser). */
 export const SPACE_COOKIE = "untraded_space";
 

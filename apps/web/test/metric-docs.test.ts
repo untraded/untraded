@@ -13,6 +13,7 @@ import {
   translate,
   translated,
 } from "../src/lib/metric-docs";
+import { catalogFor, metricName } from "../src/lib/metric-docs-files";
 
 // The real pages of the repository: when `just docs` changes them, these tests say what the site
 // and its French words need.
@@ -76,7 +77,16 @@ describe("metric docs", () => {
     expect(translate("A sentence nobody wrote.", fr)).toBe("A sentence nobody wrote.");
     expect(translate("First version (#37).", null)).toBe("First version (#37).");
     const local = localize(doc("trade.untraded_deaths"), fr);
-    expect(local.name).toBe("Morts non tradées (5 s)");
+    expect(local.name).toBe("Morts non tradées (5\u00a0s)");
     expect(local.definition[0]).toMatch(/^Morts avec un coéquipier vivant/);
+  });
+
+  it("holds a name's units to their number, wherever it comes from", () => {
+    const held = "Trade kills (5\u00a0s)";
+    expect(localize(doc("trade.trade_kills"), null).name).toBe(held);
+    expect(localize(doc("trade.trade_kills"), fr).name).toBe(held);
+    expect(metricName("trade.trade_kills", "Trade kills (5 s)", "en")).toBe(held);
+    expect(metricName("trade.trade_kills", "Trade kills (5 s)", "fr")).toBe(held);
+    expect(catalogFor("fr")?.names["trade.traded_deaths"]).toBe("Morts tradées (5\u00a0s)");
   });
 });

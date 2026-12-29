@@ -30,7 +30,7 @@ const START: CreateTeamState = {
 export function CreateTeamForm({ labels }: { labels: CreateTeamLabels }) {
   const [state, action, pending] = useActionState(createTeam, START);
   const input =
-    "h-9 w-full rounded-md border border-input bg-card px-3 text-sm aria-invalid:border-destructive";
+    "h-9 w-full border border-input bg-card px-3 text-sm aria-invalid:border-destructive";
   const error = state.error;
   const slugError =
     error === "slug_invalid" || error === "slug_taken" ? labels.errors[error] : null;

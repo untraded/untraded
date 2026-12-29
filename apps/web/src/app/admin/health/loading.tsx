@@ -24,7 +24,7 @@ export default async function AdminHealthLoading() {
   return (
     <>
       <AdminHeader current="health">
-        <Skeleton className="h-6 w-28 rounded-sm" />
+        <Skeleton className="h-6 w-28" />
       </AdminHeader>
       <Loading className="flex flex-col gap-4">
         <div className="grid gap-4 lg:grid-cols-2">
@@ -41,7 +41,7 @@ export default async function AdminHealthLoading() {
           ))}
         </div>
         <PanelSkeleton title={t("failedJobs")} aside="w-16" flush>
-          <div className="px-3.5 py-3">
+          <div className="py-3">
             <SkeletonLine className="text-sm" width="w-56" />
           </div>
         </PanelSkeleton>

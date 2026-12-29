@@ -29,36 +29,36 @@ export default async function AdminPlayersLoading() {
           <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,14rem)_auto] sm:items-start">
             <div className="flex flex-col gap-1">
               <span className="text-sm font-medium">{t("steamId")}</span>
-              <Skeleton className="h-9 rounded-md" />
+              <Skeleton className="h-9" />
               <span className="text-xs text-muted-foreground">{t("steamIdHelp")}</span>
             </div>
             <div className="flex flex-col gap-1">
               <span className="text-sm font-medium">{t("displayName")}</span>
-              <Skeleton className="h-9 rounded-md" />
+              <Skeleton className="h-9" />
             </div>
-            <Skeleton className="h-9 w-24 rounded-md sm:mt-6" />
+            <Skeleton className="h-9 w-24 sm:mt-6" />
           </div>
         </PanelSkeleton>
         <PanelSkeleton title={t("players")} aside="w-20" flush>
           <div
-            className={`hidden gap-4 border-b border-line-soft px-3.5 py-1.5 text-xs lg:grid ${COLUMNS}`}
+            className={`hidden gap-4 border-b border-line-soft py-1.5 text-xs lg:grid ${COLUMNS}`}
           >
             <SkeletonLine width="w-full" />
           </div>
           {slots(5).map((i) => (
             <div
               key={i}
-              className={`grid gap-x-4 gap-y-2 border-t border-line-soft px-3.5 py-3 text-sm first:border-t-0 sm:grid-cols-2 lg:items-start ${COLUMNS}`}
+              className={`grid gap-x-4 gap-y-2 border-t border-line-soft py-3 text-sm first:border-t-0 sm:grid-cols-2 lg:items-start ${COLUMNS}`}
             >
               <div>
                 <SkeletonLine width="w-32" />
                 <SkeletonLine className="text-xs" width="w-36" />
               </div>
-              <Skeleton className="h-5 w-16 rounded-sm" />
+              <Skeleton className="h-5 w-16" />
               <SkeletonLine className="text-[0.8125rem]" width="w-28" />
               <SkeletonLine className="text-[0.8125rem]" width="w-28" />
               <SkeletonLine className="text-[0.8125rem] lg:justify-self-end" width="w-8" />
-              <Skeleton className="h-8 w-28 rounded-md" />
+              <Skeleton className="h-8 w-28" />
             </div>
           ))}
         </PanelSkeleton>

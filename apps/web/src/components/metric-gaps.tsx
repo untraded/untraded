@@ -3,43 +3,43 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
+import { FigureNote } from "@/components/gap-text";
+import { Judged } from "@/components/judged";
+import { PositionRuler } from "@/components/position-ruler";
 import { cn } from "@/lib/cn";
 import type { GapKind, Trend } from "@/lib/format";
+import type { Position } from "@/lib/position";
 
 /** One metric, already formatted on the server. `gap` is oriented (positive = better) and only
- * ranks the rows and points the bar; `gapText` is signed as the number moves. */
+ * points the bar; `gapText` says which way the number went. The report has some eighty of them, sent
+ * whole while they are folded: what a sentence of `labels` can say is not in it. */
 export interface GapRow {
   id: string;
   name: string;
-  /** The accessible name of the link to its formula ("Formula: ADR"). */
-  formula: string;
   family: string;
-  perRound: string | null;
+  perRound: boolean;
+  /** Less of it is better. */
+  lower?: true;
   value: string;
-  /** The reference, as displayed under the value ("ref. 75.6"). */
   reference: string;
   gap: number | null;
-  /** The exact oriented gap, which breaks ties between equal written gaps. */
-  exact: number | null;
   /** How it compares: only `ranked` rows have a % gap and a bar (see `compare()`). */
   kind: GapKind;
   /** What a rate stands on, when it is little ("over 7 cases"); `null` otherwise. */
-  cases: string | null;
+  cases?: string;
   gapText: string;
   trend: Trend;
   /** The word of `trend` ("better", "worse", "stable"), shown with the gap: the sign does not
    * judge, and the colour is not enough. */
   trendWord: string;
-  /** The graduated ruler and its words, drawn on the server; `null` keeps the gap bar. */
-  ruler: { chart: ReactNode; word: string; gapNote: string; tone: Trend } | null;
+  /** Its place on the graduated ruler; without it, the gap bar. */
+  where?: Pick<Position, "at" | "median" | "bandFrom" | "bandTo">;
 }
 
-const TONE: Record<Trend, string> = {
-  better: "text-win",
-  worse: "text-loss",
-  same: "text-muted-foreground",
-};
+/** Writes `values` in a sentence of the catalog, whose arguments were left as `{name}`. */
+export const fill = (sentence: string, values: Record<string, string>) =>
+  sentence.replace(/\{(\w+)\}/g, (left, name: string) => values[name] ?? left);
 
 /**
  * Every metric of the session as its gap to the reference: a bar from the reference, to the right
@@ -68,11 +68,23 @@ export function MetricGaps({
     noReference: string;
     rare: string;
     standoutEmpty: string;
+    perRound: string;
+    lowerBetter: string;
+    /** Sentences for `fill`: the link to the formula (`name`), the reference under a value
+     * (`value`) and all that the ruler shows. */
+    formula: string;
+    reference: string;
+    /** What each verdict compares with, after its word ("than FACEIT players"): better or worse,
+     * in line on a ruler, stable without one. */
+    than: string;
+    norm: string;
+    facing: string;
+    ruler: string;
   };
 }) {
   const [shown, setShown] = useState(standout ? "standout" : (families[0]?.key ?? ""));
   const chip =
-    "inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:border-highlight-soft aria-pressed:bg-highlight-soft aria-pressed:font-semibold aria-pressed:text-foreground";
+    "inline-flex h-8 items-center gap-1.5 border border-border bg-card px-3 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:border-highlight-soft aria-pressed:bg-highlight-soft aria-pressed:font-semibold aria-pressed:text-foreground pointer-coarse:h-11";
   const family = families.find((f) => f.key === shown);
   return (
     <div className="flex flex-col gap-3">
@@ -97,15 +109,13 @@ export function MetricGaps({
             onClick={() => setShown(f.key)}
           >
             {f.label}
-            <span className="text-xs opacity-80">{f.rows.length}</span>
+            <span className="text-[0.8125rem]">{f.rows.length}</span>
           </button>
         ))}
       </fieldset>
       {shown === "standout" && standout ? (
         standout.worse.length + standout.better.length === 0 ? (
-          <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
-            {labels.standoutEmpty}
-          </p>
+          <p className="max-w-prose py-3 text-muted-foreground">{labels.standoutEmpty}</p>
         ) : (
           <>
             {standout.worse.length > 0 && (
@@ -137,18 +147,18 @@ function Group({
   compare?: boolean;
 }) {
   // A group with a ruler gives the scale and the verdict more room; one without keeps its layout.
-  const rulers = compare && rows.some((row) => row.ruler);
+  const rulers = compare && rows.some((row) => row.where);
   const grid = !compare
     ? "grid-cols-[minmax(0,1fr)_5rem]"
     : rulers
-      ? "grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1.1fr)_5.5rem_minmax(11rem,2fr)_8.5rem]"
-      : "grid-cols-[minmax(0,1fr)_4rem] sm:grid-cols-[minmax(0,1.3fr)_5rem_minmax(7rem,1.4fr)_5rem]";
+      ? "grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1.1fr)_5.5rem_minmax(11rem,2fr)_10.5rem]"
+      : "grid-cols-[minmax(0,1fr)_6.5rem] sm:grid-cols-[minmax(0,1.3fr)_5rem_minmax(7rem,1.4fr)_10.5rem]";
   return (
     <div>
       {title && <h3 className="mt-2 mb-1 text-sm font-semibold">{title}</h3>}
       <div
         aria-hidden="true"
-        className={cn("hidden gap-3.5 pb-1 text-xs text-muted-foreground sm:grid", grid)}
+        className={cn("hidden gap-3.5 pb-1 text-[0.8125rem] text-muted-foreground sm:grid", grid)}
       >
         <span>{labels.metric}</span>
         <span className="text-right">{labels.session}</span>
@@ -165,13 +175,9 @@ function Group({
       <ul>
         {rows.map((row) => {
           const width = row.gap === null ? 0 : (Math.min(Math.abs(row.gap), 50) / 50) * 50;
-          const note = [
-            withFamily ? row.family : null,
-            row.perRound,
-            row.kind === "ranked" ? row.cases : null,
-          ]
-            .filter(Boolean)
-            .join(", ");
+          const against =
+            row.trend !== "same" ? labels.than : row.where ? labels.norm : labels.facing;
+          const formula = fill(labels.formula, { name: row.name });
           return (
             <li
               key={row.id}
@@ -185,42 +191,62 @@ function Group({
                   {row.name}
                   <Link
                     href={`/formulas/${row.id}`}
-                    aria-label={row.formula}
-                    title={row.formula}
-                    className="inline-grid size-5 place-items-center rounded-[3px] border border-border font-mono text-[0.6875rem] text-muted-foreground italic hover:border-foreground hover:text-foreground"
+                    aria-label={formula}
+                    title={formula}
+                    className="inline-grid size-5 place-items-center border border-border font-mono text-[0.8125rem] text-muted-foreground italic hover:border-foreground hover:text-foreground"
                   >
                     ƒ
                   </Link>
                 </span>
-                {note && <span className="block text-xs text-muted-foreground">{note}</span>}
+                <FigureNote
+                  notes={[
+                    withFamily && row.family,
+                    row.perRound && labels.perRound,
+                    compare && row.lower === true && labels.lowerBetter,
+                    row.kind === "ranked" && (row.cases ?? false),
+                  ]}
+                  className="block text-[0.8125rem] text-muted-foreground"
+                />
               </span>
               <span
                 className={cn(
                   "text-right font-semibold",
-                  compare && !row.ruler && "hidden sm:block",
+                  compare && !row.where && "hidden sm:block",
                 )}
               >
                 {row.value}
                 {compare && (
-                  <span className="block text-xs font-normal text-muted-foreground">
-                    {row.reference}
+                  <span className="block text-[0.8125rem] font-normal text-muted-foreground">
+                    {fill(labels.reference, { value: row.reference })}
                   </span>
                 )}
               </span>
-              {compare && row.ruler && (
+              {compare && row.where && (
                 <>
-                  <span className="col-span-2 sm:col-span-1">{row.ruler.chart}</span>
+                  <span className="col-span-2 sm:col-span-1">
+                    <PositionRuler
+                      position={row.where}
+                      tone={row.trend}
+                      label={fill(labels.ruler, {
+                        name: row.name,
+                        value: row.value,
+                        reference: row.reference,
+                        zone: `${row.trendWord} ${against}`,
+                        gap: row.gapText,
+                      })}
+                    />
+                  </span>
                   <span className="col-span-2 flex flex-wrap items-baseline gap-x-2 text-[0.8125rem] sm:col-span-1 sm:block sm:text-right">
-                    <span className={cn("font-semibold", TONE[row.ruler.tone])}>
-                      {row.ruler.word}
-                    </span>
-                    <span className="text-xs text-muted-foreground tabular-nums sm:block">
-                      {row.ruler.gapNote}
+                    <Judged trend={row.trend} className="font-semibold">
+                      {row.trendWord}
+                    </Judged>
+                    <span className="text-[0.8125rem] text-muted-foreground tabular-nums sm:block">
+                      {against}, <span className="whitespace-nowrap">{row.gapText}</span>
                     </span>
                   </span>
                 </>
               )}
-              {compare && !row.ruler && (
+              {compare && !row.where && (
                 <>
                   <span
                     aria-hidden="true"
@@ -229,19 +255,14 @@ function Group({
                     {row.gap !== null && (
                       <span
                         className={cn(
-                          "absolute top-[3px] h-2 rounded-[2px]",
+                          "absolute top-[3px] h-2",
                           row.gap >= 0 ? "left-1/2 bg-win" : "right-1/2 bg-loss",
                         )}
                         style={{ width: `${width}%` }}
                       />
                     )}
                   </span>
-                  <span
-                    className={cn(
-                      "col-start-2 row-start-1 text-right text-[0.8125rem] whitespace-nowrap sm:col-start-auto sm:row-start-auto",
-                      TONE[row.trend],
-                    )}
-                  >
+                  <span className="col-start-2 row-start-1 text-right text-[0.8125rem] text-muted-foreground max-sm:whitespace-nowrap sm:col-start-auto sm:row-start-auto">
                     {row.kind === "neutral" ? (
                       labels.neutral
                     ) : row.kind === "few" ? (
@@ -252,9 +273,14 @@ function Group({
                       labels.noReference
                     ) : (
                       <>
-                        {row.gapText}
-                        {/* The verdict in words, never the colour alone. */}
-                        <span className="block text-xs"> {row.trendWord}</span>
+                        <span className="text-foreground">{row.gapText}</span>
+                        <span className="block text-[0.8125rem]">
+                          {" "}
+                          <Judged trend={row.trend}>{row.trendWord}</Judged>{" "}
+                          {/* On a phone the column is a figure wide: the list's title and the
+                              value's reference say it. */}
+                          <span className="max-sm:sr-only sm:block">{against}</span>
+                        </span>
                       </>
                     )}
                   </span>

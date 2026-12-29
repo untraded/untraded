@@ -8,7 +8,7 @@
 // `content-length` too: the body is streamed, and the API refuses a too large upload from it
 // before reading anything. `if-none-match`: a round replay revalidates with its ETag (304).
 // `range` and `if-range`: a team's clip plays and seeks with range requests (206).
-export const REQUEST_HEADERS = [
+const REQUEST_HEADERS = [
   "accept",
   "content-length",
   "content-type",
@@ -21,7 +21,7 @@ export const REQUEST_HEADERS = [
 // `clear-site-data`: sign-out and erasure clear the browser's cache of the site. The others below
 // `cache-control` are a clip's: its range answer, and how the browser must show it (inline, the
 // type the API set, nothing run from it).
-export const RESPONSE_HEADERS = [
+const RESPONSE_HEADERS = [
   "accept-ranges",
   "cache-control",
   "clear-site-data",

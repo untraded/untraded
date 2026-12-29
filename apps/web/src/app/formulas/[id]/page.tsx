@@ -13,6 +13,8 @@ import { Inline } from "@/components/formulas/inline";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
 import { getMe } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { HIT } from "@/lib/hit";
 import { metricCatalog, metricDoc } from "@/lib/metric-docs-files";
 import { publicPage } from "@/lib/search-engines";
 
@@ -54,23 +56,25 @@ export default async function Formula({ params }: Params) {
         better={<Better better={doc.better} label={better} />}
         label={t("context.label")}
       >
-        {/* The player's value is there for a signed-in player whose last session has the
-            metric: for them, a place of its size while it loads; nothing for a visitor. */}
-        <Suspense fallback={me ? <YourSessionSkeleton /> : null}>
-          <YourSession id={doc.id} locale={locale} />
-        </Suspense>
+        {/* For a signed-in player only: in a place of its size from the start, so that nothing moves
+            when it comes. */}
+        {me && (
+          <Suspense fallback={<YourSessionSkeleton />}>
+            <YourSession id={doc.id} locale={locale} />
+          </Suspense>
+        )}
       </FormulaContext>
 
       <article className="flex flex-col gap-4">
         <nav aria-label={t("context.trail")} className="text-[0.8125rem] text-muted-foreground">
-          <Link href="/formulas" className="hover:text-foreground">
+          <Link href="/formulas" className={cn("hover:text-foreground", HIT)}>
             <span aria-hidden="true">←</span> {t("back")}
           </Link>
         </nav>
 
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,40rem)_18.75rem] lg:gap-6">
           <div className="flex min-w-0 flex-col gap-4">
-            <Panel title={t("definition")} bodyClassName="flex flex-col gap-3 px-4 py-3.5">
+            <Panel title={t("definition")} bodyClassName="flex flex-col gap-3 py-3.5">
               {doc.definition.map((p) => (
                 <p key={p} className={`${PROSE} text-[0.9375rem] leading-relaxed text-pretty`}>
                   <Inline text={p} />
@@ -84,7 +88,7 @@ export default async function Formula({ params }: Params) {
                   {doc.params.map((p) => (
                     <div
                       key={p.key}
-                      className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 border-t border-line-soft px-3.5 py-2.5 text-sm first:border-t-0"
+                      className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 border-t border-line-soft py-2.5 text-sm first:border-t-0"
                     >
                       <dt className="min-w-0">
                         <code translate="no" className="font-mono text-[0.8125rem] break-all">
@@ -105,7 +109,7 @@ export default async function Formula({ params }: Params) {
             )}
 
             {doc.limits.length > 0 && (
-              <Panel title={t("limits")} bodyClassName="flex flex-col gap-2.5 px-4 py-3.5">
+              <Panel title={t("limits")} bodyClassName="flex flex-col gap-2.5 py-3.5">
                 <ul className="flex list-disc flex-col gap-2 pl-4 text-sm leading-relaxed marker:text-muted-foreground">
                   {doc.limits.map((l) => (
                     <li key={l} className={PROSE}>
@@ -116,7 +120,7 @@ export default async function Formula({ params }: Params) {
                 <p className="text-[0.8125rem]">
                   <Link
                     href="/formulas#conventions"
-                    className="text-link underline underline-offset-3"
+                    className={cn("text-link underline underline-offset-3", HIT)}
                   >
                     {t("seeConventions")}
                   </Link>
@@ -127,14 +131,14 @@ export default async function Formula({ params }: Params) {
             {doc.example && doc.example.rows.length > 1 && (
               <Panel title={t("example")} flush>
                 <p
-                  className={`${PROSE} border-b border-line-soft px-3.5 py-2.5 text-[0.8125rem] leading-relaxed text-muted-foreground`}
+                  className={`${PROSE} border-b border-line-soft py-2.5 text-[0.8125rem] leading-relaxed text-muted-foreground`}
                 >
                   <Inline text={doc.example.where} />
                 </p>
                 <ExampleTable rows={doc.example.rows} label={t("example")} />
                 {doc.example.note && (
                   <p
-                    className={`${PROSE} border-t border-line-soft px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground`}
+                    className={`${PROSE} border-t border-line-soft py-2.5 text-xs leading-relaxed text-muted-foreground`}
                   >
                     {doc.example.note}
                   </p>
@@ -155,10 +159,7 @@ export default async function Formula({ params }: Params) {
                     <ul className="flex flex-wrap gap-1.5">
                       {doc.reads.map((table) => (
                         <li key={table}>
-                          <code
-                            translate="no"
-                            className="rounded-[3px] bg-muted px-1.5 py-0.5 font-mono text-xs"
-                          >
+                          <code translate="no" className="bg-muted px-1.5 py-0.5 font-mono text-xs">
                             {table}
                           </code>
                         </li>
@@ -171,7 +172,10 @@ export default async function Formula({ params }: Params) {
                     href={doc.code.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 self-start text-link underline underline-offset-3"
+                    className={cn(
+                      "inline-flex items-center gap-1 self-start text-link underline underline-offset-3",
+                      HIT,
+                    )}
                   >
                     {t("code")}
                     <ExternalLink aria-hidden="true" className="size-3.5" />
@@ -194,7 +198,7 @@ export default async function Formula({ params }: Params) {
                   {doc.history.map((h) => (
                     <li
                       key={h.version}
-                      className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-3 border-t border-line-soft px-3.5 py-2 text-sm first:border-t-0"
+                      className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-3 border-t border-line-soft py-2 text-sm first:border-t-0"
                     >
                       <span className="font-semibold tabular-nums">{h.version}</span>
                       <span className="leading-relaxed">

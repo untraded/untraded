@@ -9,7 +9,7 @@ const DOCS = "https://github.com/untraded/untraded/blob/main/docs/";
  * Where a link of a metric page leads on the site: another metric's page opens its formula, the
  * shared conventions are on the formulas page, other documents of the repository open on GitHub.
  */
-export function linkTarget(href: string): { href: string; external: boolean } {
+function linkTarget(href: string): { href: string; external: boolean } {
   if (/^https?:/.test(href)) return { href, external: true };
   if (href.startsWith("README.md")) return { href: "/formulas#conventions", external: false };
   if (href.startsWith("../")) return { href: `${DOCS}${href.slice(3)}`, external: true };
@@ -29,11 +29,7 @@ export function Inline({ text }: { text: string }) {
     const [whole, code, bold, label, href] = match;
     if (code !== undefined) {
       parts.push(
-        <code
-          key={at}
-          translate="no"
-          className="rounded-[3px] bg-muted px-1 font-mono text-[0.9em]"
-        >
+        <code key={at} translate="no" className="bg-muted px-1 font-mono text-[0.9em]">
           {code}
         </code>,
       );

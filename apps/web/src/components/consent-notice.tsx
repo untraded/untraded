@@ -14,7 +14,7 @@ export async function ConsentNotice({ me, kept }: { me: Me | null; kept: boolean
   if (!gap) return null;
   const t = await getTranslations("consentNotice");
   return (
-    <p className="rounded border border-border bg-card px-4 py-3 text-sm">
+    <p className="max-w-prose border-l-[3px] border-l-foreground py-1 pl-3 text-sm">
       {t(gap)} {kept && gap === "outdated" && `${t("outdatedKept")} `}
       <Link href="/welcome" className="text-link underline underline-offset-3">
         {t(`${gap}Link`)}

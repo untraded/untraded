@@ -34,6 +34,7 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { day } from "@/lib/format";
+import { HIT } from "@/lib/hit";
 import { managesRoles } from "@/lib/team-roles";
 import {
   allows,
@@ -74,9 +75,10 @@ type T = (key: string, values?: Record<string, string | number>) => string;
 
 /**
  * A team's members and roster, its invitation links, the Discord channel its match reports go to,
- * handing it over and leaving it, renaming and deleting it. Each control shows only to a role allowed to use it (the API refuses the rest
- * anyway), none in the read-only demo; what cannot be undone asks first. While team mode is off
- * on the instance, no link can be made: the invitations panel says so.
+ * handing it over, renaming it, then what cannot be undone, marked as such: leaving it, deleting it.
+ * Each control shows only to a role allowed to use it (the API refuses the rest anyway), none in the
+ * read-only demo; what cannot be undone asks first. While team mode is off on the instance, no link
+ * can be made: the invitations panel says so.
  */
 export default async function TeamMembers({ params, searchParams }: Params) {
   const { slug } = await params;
@@ -118,14 +120,14 @@ export default async function TeamMembers({ params, searchParams }: Params) {
   return (
     <>
       <h1 className="mb-5 text-2xl font-semibold break-words md:text-[1.75rem]">{t("members")}</h1>
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-9">
         {(done || error) && (
           <p
             id="notice"
             role={error ? "alert" : "status"}
             className={cn(
-              "flex items-start gap-2 rounded-lg border px-3.5 py-2.5 text-sm",
-              error ? "border-destructive/40 text-destructive" : "border-border bg-card",
+              "flex items-start gap-2 py-2.5 text-sm border-y",
+              error ? "border-destructive/40 text-destructive" : "border-border",
             )}
           >
             {error ? (
@@ -136,11 +138,7 @@ export default async function TeamMembers({ params, searchParams }: Params) {
             {error ? t(`errors.${error}`) : t(`done.${done}`)}
           </p>
         )}
-        {demo && (
-          <p className="rounded-md border border-dashed border-border bg-card px-3.5 py-2.5 text-sm text-muted-foreground">
-            {t("readOnly")}
-          </p>
-        )}
+        {demo && <p className="py-2.5 text-sm text-muted-foreground">{t("readOnly")}</p>}
         <Panel
           title={t("members")}
           aside={
@@ -151,7 +149,7 @@ export default async function TeamMembers({ params, searchParams }: Params) {
               {managesRoles(mine) && (
                 <Link
                   href={teamHref(team.slug, "roles")}
-                  className="text-link underline underline-offset-3"
+                  className={cn("text-link underline underline-offset-3", HIT)}
                 >
                   {t("roleEditor.title")}
                 </Link>
@@ -162,7 +160,7 @@ export default async function TeamMembers({ params, searchParams }: Params) {
         >
           <div
             aria-hidden="true"
-            className="hidden xl:grid xl:grid-cols-[minmax(10rem,1fr)_12rem_17rem_6rem] gap-4 border-b border-line-soft px-3.5 py-1.5 text-xs font-medium text-muted-foreground"
+            className="hidden xl:grid xl:grid-cols-[minmax(10rem,1fr)_12rem_17rem_6rem] gap-4 border-b border-line-soft py-1.5 text-xs font-medium text-muted-foreground"
           >
             <span>{t("members")}</span>
             <span>{t("role")}</span>
@@ -172,7 +170,7 @@ export default async function TeamMembers({ params, searchParams }: Params) {
           {waitingCount > 0 && (
             // Who has yet to agree, what it changes for the team and what happens next: without it,
             // a roster of 3 that finds no match would have no reason to be seen.
-            <div className="flex items-start gap-2 border-b border-line-soft bg-muted/50 px-3.5 py-3 text-sm">
+            <div className="flex items-start gap-2 border-b border-line-soft py-3 text-sm">
               <Hourglass
                 aria-hidden="true"
                 className="mt-0.5 size-4 shrink-0 text-muted-foreground"
@@ -212,8 +210,8 @@ export default async function TeamMembers({ params, searchParams }: Params) {
         </Panel>
         {may.manage && (
           <Panel title={t("invitations")} flush>
-            <div className="flex flex-col gap-3 px-3.5 py-3">
-              <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
+            <div className="flex flex-col gap-3 py-3">
+              <p className="max-w-prose text-sm text-muted-foreground">
                 {t(teamsOpen ? "invitationsLead" : "invitationsClosed")}
               </p>
               {teamsOpen && (
@@ -243,7 +241,7 @@ export default async function TeamMembers({ params, searchParams }: Params) {
               )}
             </div>
             {invitations.length === 0 ? (
-              <p className="border-t border-line-soft px-3.5 py-3 text-sm text-muted-foreground">
+              <p className="border-t border-line-soft py-3 text-sm text-muted-foreground">
                 {t("noInvitations")}
               </p>
             ) : (
@@ -251,7 +249,7 @@ export default async function TeamMembers({ params, searchParams }: Params) {
                 {invitations.map((invitation) => (
                   <li
                     key={invitation.id}
-                    className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line-soft px-3.5 py-2.5 text-sm"
+                    className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line-soft py-2.5 text-sm"
                   >
                     <span className="tabular-nums">
                       {t("invitationLine", {
@@ -289,15 +287,15 @@ export default async function TeamMembers({ params, searchParams }: Params) {
           />
         )}
         {may.own && self && <HandOver team={team} self={self} t={t} />}
-        {(may.rename || may.remove) && <TeamSettings team={team} may={may} t={t} />}
+        {may.rename && <Rename team={team} t={t} />}
         {!demo && self && (
-          <Panel title={t("leave")} className="mt-4 border-destructive/40">
+          <Panel title={t("leave")} danger={t("leaveSign")} className="mt-4">
             {may.own && owners.length <= 1 ? (
-              <p className="max-w-prose text-sm text-muted-foreground">{t("lastOwner")}</p>
+              <p className="max-w-prose text-muted-foreground">{t("lastOwner")}</p>
             ) : (
               <form action={leaveTeam} className="flex flex-col items-start gap-2.5">
                 <input type="hidden" name="slug" value={team.slug} />
-                <p className="max-w-prose text-sm text-muted-foreground">{t("leaveLead")}</p>
+                <p className="max-w-prose text-muted-foreground">{t("leaveLead")}</p>
                 <ConfirmSubmit
                   label={t("leave")}
                   question={t("leaveConfirm", { team: team.name })}
@@ -308,6 +306,7 @@ export default async function TeamMembers({ params, searchParams }: Params) {
             )}
           </Panel>
         )}
+        {may.remove && <DeleteTeam team={team} t={t} />}
       </div>
     </>
   );
@@ -352,18 +351,18 @@ function MemberRow({
   const canChangeRole = (canTouch || stepsDown) && options.some((r) => r.id !== member.role.id);
   const caption = "mb-1 block text-xs text-muted-foreground xl:hidden";
   const segment =
-    "h-7 rounded-sm px-2.5 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground disabled:pointer-events-none disabled:not-aria-pressed:opacity-50";
+    "h-7 px-2.5 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground pointer-coarse:h-11 disabled:pointer-events-none disabled:not-aria-pressed:opacity-50";
   const roleText = roleLabel(t, member.role.name);
   // Before they agree, a member may only be taken off the roster (the API refuses the rest).
   const waits = member.agreed === false;
   return (
-    <li className="grid gap-x-4 gap-y-2.5 border-t border-line-soft px-3.5 py-3 text-sm first:border-t-0 sm:grid-cols-2 xl:grid-cols-[minmax(10rem,1fr)_12rem_17rem_6rem] xl:items-center">
+    <li className="grid gap-x-4 gap-y-2.5 border-t border-line-soft py-3 text-sm first:border-t-0 sm:grid-cols-2 xl:grid-cols-[minmax(10rem,1fr)_12rem_17rem_6rem] xl:items-center">
       <div className="flex min-w-0 items-center gap-3 sm:col-span-2 xl:col-span-1">
         <span
           aria-hidden="true"
-          className="grid size-8 shrink-0 place-items-center rounded-sm bg-muted text-sm font-semibold uppercase"
+          className="grid size-8 shrink-0 place-items-center bg-muted font-heading text-sm font-semibold"
         >
-          {member.display_name.slice(0, 1)}
+          {member.display_name.slice(0, 1).toUpperCase()}
         </span>
         <div className="min-w-0">
           <p className="truncate font-semibold">
@@ -391,7 +390,7 @@ function MemberRow({
               name="role_id"
               defaultValue={member.role.id}
               aria-label={t("roleOf", { name: member.display_name })}
-              className="h-7 min-w-0 flex-1 rounded-sm border border-input bg-card px-1.5 text-[0.8125rem]"
+              className="h-7 min-w-0 flex-1 border border-input bg-card px-1.5 text-[0.8125rem]"
             >
               {options.map((role) => (
                 <option key={role.id} value={role.id}>
@@ -407,11 +406,7 @@ function MemberRow({
         {canChangeRole && stepsDown ? (
           <p className="mt-1 text-xs text-muted-foreground">{t("selfRoleHint")}</p>
         ) : null}
-        {canChangeRole ? null : (
-          <span className="inline-block rounded-sm bg-muted px-1.5 py-0.5 text-xs font-medium">
-            {roleText}
-          </span>
-        )}
+        {canChangeRole ? null : <span>{roleText}</span>}
       </div>
       <div className="min-w-0">
         <span className={caption}>{t("roster")} </span>
@@ -419,7 +414,7 @@ function MemberRow({
           <form action={setRoster} className="inline-flex">
             <input type="hidden" name="slug" value={team.slug} />
             <input type="hidden" name="steam_id" value={member.steam_id} />
-            <fieldset className="m-0 inline-flex flex-wrap rounded-md border border-border bg-card p-0.5">
+            <fieldset className="m-0 inline-flex flex-wrap border border-border">
               <legend className="sr-only">{t("rosterOf", { name: member.display_name })}</legend>
               {(
                 [
@@ -486,7 +481,7 @@ function HandOver({ team, self, t }: { team: Team; self: TeamMember; t: T }) {
       ) : (
         <form action={handOver} className="flex flex-col items-start gap-2.5">
           <input type="hidden" name="slug" value={team.slug} />
-          <p className="max-w-prose text-sm text-muted-foreground">{t("handOverLead")}</p>
+          <p className="max-w-prose text-muted-foreground">{t("handOverLead")}</p>
           <label className="flex flex-col gap-1 text-sm font-medium">
             {t("handOverTo")}
             <select
@@ -494,7 +489,7 @@ function HandOver({ team, self, t }: { team: Team; self: TeamMember; t: T }) {
               required
               defaultValue=""
               aria-label={t("handOverTo")}
-              className="h-9 min-w-48 rounded-md border border-input bg-card px-2.5 font-normal"
+              className="h-9 min-w-48 border border-input bg-card px-2.5 font-normal"
             >
               <option value="" disabled>
                 {t("handOverPick")}
@@ -518,48 +513,47 @@ function HandOver({ team, self, t }: { team: Team; self: TeamMember; t: T }) {
   );
 }
 
-/** The team itself: its name (`settings.edit`) and deleting it (`team.delete`), after a
- * confirmation that names it. */
-function TeamSettings({ team, may, t }: { team: Team; may: May; t: T }) {
+/** The team's name (`settings.edit`). */
+function Rename({ team, t }: { team: Team; t: T }) {
   return (
-    <Panel title={t("teamPanel")} className="mt-4" bodyClassName="flex flex-col gap-5">
-      {may.rename && (
-        <form action={renameTeam} className="flex flex-col items-start gap-1.5">
-          <input type="hidden" name="slug" value={team.slug} />
-          <label htmlFor="team-name" className="text-sm font-medium">
-            {t("rename")}
-          </label>
-          <div className="flex w-full max-w-md gap-2">
-            <input
-              id="team-name"
-              name="name"
-              required
-              maxLength={64}
-              defaultValue={team.name}
-              className="h-9 min-w-0 flex-1 rounded-md border border-input bg-card px-2.5 text-sm"
-            />
-            <Button type="submit" variant="outline">
-              {t("renameButton")}
-            </Button>
-          </div>
-        </form>
-      )}
-      {may.remove && (
-        <form
-          action={deleteTeam}
-          className="flex flex-col items-start gap-2.5 border-t border-line-soft pt-4 first:border-t-0 first:pt-0"
-        >
-          <input type="hidden" name="slug" value={team.slug} />
-          <p className="text-sm font-medium">{t("deleteTeam")}</p>
-          <p className="max-w-prose text-sm text-muted-foreground">{t("deleteLead")}</p>
-          <ConfirmSubmit
-            label={t("deleteTeam")}
-            question={t("deleteConfirm", { team: team.name })}
-            confirm={t("deleteYes")}
-            cancel={t("cancel")}
+    <Panel title={t("teamPanel")}>
+      <form action={renameTeam} className="flex flex-col items-start gap-1.5">
+        <input type="hidden" name="slug" value={team.slug} />
+        <label htmlFor="team-name" className="text-sm font-medium">
+          {t("rename")}
+        </label>
+        <div className="flex w-full max-w-md gap-2">
+          <input
+            id="team-name"
+            name="name"
+            required
+            maxLength={64}
+            defaultValue={team.name}
+            className="h-9 min-w-0 flex-1 border border-input bg-card px-2.5 text-sm"
           />
-        </form>
-      )}
+          <Button type="submit" variant="outline">
+            {t("renameButton")}
+          </Button>
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+/** Deleting the team (`team.delete`), after a confirmation that names it. */
+function DeleteTeam({ team, t }: { team: Team; t: T }) {
+  return (
+    <Panel title={t("deleteTeam")} danger={t("deleteSign")} className="mt-4">
+      <form action={deleteTeam} className="flex flex-col items-start gap-2.5">
+        <input type="hidden" name="slug" value={team.slug} />
+        <p className="max-w-prose text-muted-foreground">{t("deleteLead")}</p>
+        <ConfirmSubmit
+          label={t("deleteTeam")}
+          question={t("deleteConfirm", { team: team.name })}
+          confirm={t("deleteYes")}
+          cancel={t("cancel")}
+        />
+      </form>
     </Panel>
   );
 }

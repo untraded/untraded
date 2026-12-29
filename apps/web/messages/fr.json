@@ -6,7 +6,6 @@
     "formulas": "Comment c'est calculé",
     "matches": "Matchs",
     "signOut": "Se déconnecter",
-    "language": "Langue",
     "sessions": "Sessions",
     "settings": "Réglages",
     "more": "Plus",
@@ -46,7 +45,6 @@
   },
   "dashboard": {
     "title": "Accueil",
-    "latest": "Ta dernière session",
     "openReport": "Ouvrir le rapport",
     "recent": "Sessions récentes",
     "allSessions": "Toutes les sessions",
@@ -57,7 +55,7 @@
     "pendingTitle": "{count, plural, one {# match en cours d'analyse} other {# matchs en cours d'analyse}}",
     "pendingBody": "{map}, joué à {time}. Il rejoindra ta session dès qu'il sera prêt.",
     "pendingShort": "{map} ({time}) en cours d'analyse",
-    "lostOf": "{lost, plural, one {# perdu} other {# perdus}} sur {touched}",
+    "lostOf": "{touched, plural, one {# round} other {# rounds}}, {lost, plural, =0 {aucun perdu} one {dont # perdu} other {dont # perdus}}",
     "codesBroken": "Le suivi de tes matchs s'est arrêté : redonne tes codes dans les Réglages.",
     "codesBrokenLink": "Ouvrir les Réglages",
     "waiting": "On suit tes matchs",
@@ -65,6 +63,9 @@
     "waitingOperator": "Ton premier rapport arrive après ta prochaine session Premier, en général dans l'heure."
   },
   "upload": {
+    "short": "Télécharge la démo sur la page de ton match FACEIT, ESEA ou scrim, puis envoie-la ici.",
+    "shortFaceit": "Tes matchs FACEIT s'importent avec l'extension. Le reste s'envoie en fichiers.",
+    "more": "Quoi envoyer, et ce qui se passe ensuite",
     "title": "Envoyer une démo",
     "lead": "Pour tes matchs FACEIT, ESEA et tes scrims : télécharge les démos sur la page des matchs, puis envoie-les ici, plusieurs à la fois si tu veux. L'analyse prend quelques minutes, et chaque match rejoint tes sessions comme un match Premier.",
     "refusals": {
@@ -221,7 +222,8 @@
     "absent": "L'extension n'est pas dans ce navigateur. Si tu l'as installée dans un autre, ouvre cette page là-bas.",
     "absentFile": "Sinon, ouvre la page de ton match sur FACEIT, clique sur « Watch demo », puis envoie le fichier sur cette page.",
     "noList": "Ce serveur ne peut pas lister tes matchs FACEIT.",
-    "allSteps": "Voir toutes les étapes"
+    "allSteps": "Voir toutes les étapes",
+    "noScript": "Active JavaScript pour voir la liste de tes matchs FACEIT."
   },
   "extension": {
     "title": "Extension FACEIT",
@@ -408,6 +410,8 @@
     }
   },
   "progress": {
+    "open": "Session du {date} : {value}{reference}. Ouvrir le rapport",
+    "tapAgain": "Touche encore pour ouvrir",
     "title": "Progression",
     "lead": "Tes chiffres clés session après session, face à ta référence, et ce que deviennent tes priorités.",
     "period": "Période",
@@ -422,9 +426,12 @@
     "date": "Session",
     "you": "toi",
     "reference": "ta référence",
-    "betterBy": "mieux : {gap} sur la période",
-    "worseBy": "moins bien : {gap} sur la période",
-    "stable": "stable sur la période",
+    "since": {
+      "better": "mieux que le {date} ({value})",
+      "worse": "moins bien que le {date} ({value})",
+      "close": "proche du {date} ({value})",
+      "same": "comme le {date}"
+    },
     "latest": "dernière session",
     "ref": "réf. {value}",
     "chart": "{name} sur {count, plural, one {# session} other {# sessions}}, de {from} à {to}",
@@ -510,6 +517,7 @@
     "codesAgain": "Redonner mes codes",
     "yes": "Oui",
     "no": "Non",
+    "eraseSign": "Définitif",
     "eraseTitle": "Supprimer mon compte et mes données",
     "eraseLead": "Ton compte est fermé tout de suite : tu es déconnecté et nous ne suivons plus tes matchs. Le serveur supprime ensuite :",
     "eraseItems": {
@@ -534,7 +542,6 @@
     "lead": "Untraded récupère tes matchs Premier, parse les démos et montre ce qui compte, avec des formules publiques.",
     "signIn": "Se connecter avec Steam",
     "signInJoin": "Se connecter avec Steam pour rejoindre la bêta",
-    "beta": "La bêta est sur invitation.",
     "notInvited": "Ce compte Steam n'est pas encore invité à la bêta.",
     "failed": "Steam n'a pas pu confirmer la connexion. Réessaie.",
     "toFaceit": "Connecte-toi avec Steam : tu arrives directement à l'import de tes matchs FACEIT.",
@@ -546,7 +553,6 @@
     "requestPlaceLead": "Les administrateurs voient ta demande avec ton compte Steam, rien d'autre. Reconnecte-toi une fois ta place ouverte.",
     "requested": "Ta demande est enregistrée. Reconnecte-toi une fois que les administrateurs t'ont invité.",
     "requestExpired": "La demande a expiré. Reconnecte-toi avec Steam, puis redemande.",
-    "discord": "Les nouvelles et les invitations, sur notre serveur Discord.",
     "discordLink": "Rejoindre le Discord"
   },
   "formulas": {
@@ -623,10 +629,10 @@
       "yesterday": "Hier",
       "thisWeek": "Cette semaine",
       "lastWeek": "La semaine dernière",
-      "thisMonth": "Ce mois-ci",
-      "older": "Plus d'un mois"
+      "thisMonth": "30 derniers jours",
+      "older": "Plus de 30 jours"
     },
-    "periodSummary": "{matches, plural, one {# match} other {# matchs}} · {record}",
+    "periodSummary": "{matches, plural, one {# match} other {# matchs}} · {record}{waiting, plural, =0 {} other { · # en cours d''analyse}}{missing, plural, =0 {} one { · # non analysé} other { · # non analysés}}{unscored, plural, =0 {} other { · # sans score}}",
     "when": "Quand",
     "untradedShort": "MNT",
     "waiting": {
@@ -641,7 +647,6 @@
     "date": "Date",
     "map": "Carte",
     "score": "Score",
-    "result": "Résultat",
     "kd": "K–D",
     "adr": "ADR",
     "kast": "KAST",
@@ -659,8 +664,58 @@
     "emptyWithdrawn": "Aucun match pour l'instant.",
     "emptyFaceit": "Importer mes matchs FACEIT"
   },
+  "loadFailed": {
+    "retry": "Réessayer",
+    "lead": "Le site n'a pas eu de réponse. Souvent, ça revient en une minute.",
+    "toSessions": "Voir tes sessions",
+    "toMatches": "Voir tes matchs",
+    "parts": {
+      "sessions": "Tes sessions n'ont pas pu être chargées",
+      "report": "Le rapport de ta dernière session n'a pas pu être chargé",
+      "arrivals": "L'arrivée de tes matchs n'a pas pu être vérifiée",
+      "followed": "Tes priorités suivies n'ont pas pu être chargées",
+      "review": "Les rounds à revoir n'ont pas pu être chargés",
+      "rating": "Ton Untraded Rating n'a pas pu être chargé",
+      "sides": "Tes chiffres par côté n'ont pas pu être chargés",
+      "previous": "Tes matchs précédents n'ont pas pu être chargés",
+      "teamFindings": "Les points à travailler n'ont pas pu être chargés",
+      "teamMatches": "Les derniers matchs n'ont pas pu être chargés"
+    }
+  },
+  "terms": {
+    "ask": "Que veut dire « {term} » ?",
+    "formula": "Voir la formule",
+    "close": "Fermer",
+    "names": {
+      "trade": "Trade",
+      "untraded": "Mort non tradée",
+      "kast": "KAST",
+      "adr": "ADR",
+      "kd": "K–D",
+      "rating": "Untraded Rating",
+      "level": "Niveau",
+      "opening": "Duel d'ouverture",
+      "clutch": "Clutch",
+      "peek": "Peek",
+      "utility": "Utilitaire"
+    },
+    "text": {
+      "trade": "Tuer l'adversaire qui vient de tuer un coéquipier, dans les 5 secondes. Le round reste à égalité au lieu de se jouer avec un joueur de moins.",
+      "untraded": "Tu meurs et aucun coéquipier ne tue ton tueur dans les 5 secondes (un « trade ») : ton équipe a perdu un joueur sans rien prendre en échange.",
+      "kast": "Le pourcentage de rounds où tu as compté : un kill, un assist (hors flash), avoir survécu, ou une mort que ton équipe a vengée dans les 5 secondes.",
+      "adr": "Les dégâts que tu infliges aux adversaires, en moyenne par round.",
+      "kd": "Tes kills et tes morts : l'écart est positif quand tu tues plus souvent que tu ne meurs.",
+      "rating": "La note de ton match : ce que tes actions ont changé aux chances de ton équipe de gagner chaque round. 1,00 est un joueur moyen.",
+      "level": "Ce que tu vaux d'après tes kills, tes morts et tes dégâts, moins sensible à un seul match. 1,00 est un joueur moyen.",
+      "opening": "Le premier kill du round : une équipe joue ensuite avec un joueur de plus.",
+      "clutch": "Tu es le dernier en vie de ton équipe, face à un ou plusieurs adversaires.",
+      "peek": "Sortir de derrière un mur pour voir l'adversaire, et t'exposer à son tir.",
+      "utility": "Les grenades : flash, fumigène, HE, molotov et leurre."
+    }
+  },
   "matchFilters": {
     "context": "Filtres des matchs",
+    "filter": "Filtrer les matchs",
     "mode": "Mode",
     "map": "Carte",
     "allModes": "Tous",
@@ -707,16 +762,14 @@
     },
     "duration": "Durée : {minutes} min",
     "rounds": "Rounds",
-    "roundsLegend": "plein = gagné, trait du bas = ton côté, encadré = à revoir",
-    "roundsLegendTeam": "plein = gagné, trait du bas = notre côté",
-    "roundsHint": "Chaque round s'ouvre en 2D.",
-    "roundLink": "Round {round}, {side}, {result}, {reason} : revoir en 2D",
-    "roundLinkFlagged": "Round {round}, {side}, {result}, à revoir : revoir en 2D",
+    "roundsHint": "Choisis un round pour le revoir.",
+    "roundLink": "Round {round}, {side}, {result}, {reason} : revoir le round",
+    "roundLinkFlagged": "Round {round}, {side}, {result}, à revoir : revoir le round",
     "won": "gagné",
     "lost": "perdu",
     "unknown": "résultat inconnu",
     "self": {
-      "title": "Ce match face à tes {count} derniers",
+      "title": "Ce match face à tes {count} précédents",
       "titleOne": "Ce match face à ton précédent",
       "titleNone": "Ce match face à tes précédents",
       "better": "mieux",
@@ -728,38 +781,45 @@
         "untraded_deaths": "Morts non tradées"
       },
       "perRound": "par round",
-      "mean": "moy. {value}",
+      "usual": "habituel {value}",
+      "than": "que d'habitude",
       "zone": {
-        "0": "Très en retrait",
-        "1": "En retrait",
+        "0": "Nettement moins bien",
+        "1": "Moins bien",
         "2": "Dans ta norme",
-        "3": "Au-dessus",
-        "4": "Très au-dessus"
+        "3": "Mieux",
+        "4": "Nettement mieux"
       },
       "points": "{gap} pts",
-      "fewer": "{gap} (mieux)",
-      "more": "{gap} (moins bien)",
-      "gapOnly": "{gap} par rapport à ta moyenne",
-      "label": "{name} : {value}, ta moyenne {mean}. {zone}, {gap} par rapport à ta moyenne.",
+      "sum": {
+        "both": "{better} mieux et {worse} moins bien que d'habitude",
+        "better": "{better} mieux que d'habitude",
+        "worse": "{worse} moins bien que d'habitude",
+        "same": "{same} dans ta norme",
+        "none": "Aucun de ces chiffres ne sort de ta norme"
+      },
+      "gapOnly": "{gap} par rapport à ton chiffre habituel",
+      "label": "{name} : {value}, ton chiffre habituel {usual}. {zone}, {gap} par rapport à ton chiffre habituel.",
       "noValue": "Pas de valeur pour ce match",
       "noRating": "Pas de rating pour ce match",
       "noHistory": "Aucune valeur dans tes matchs précédents",
       "few": "Règle à partir de {min} matchs (ici {count})",
       "flat": "Valeurs trop resserrées : pas de bande",
       "none": "Aucun match prêt avant celui-ci : la comparaison viendra avec tes prochains matchs.",
-      "needsMatches": "La règle graduée apparaît à partir de {min, plural, one {# match précédent} other {# matchs précédents}} (tu en as {count}) : d'ici là, la valeur, ta moyenne et l'écart.",
-      "unavailable": "Tes matchs précédents n'ont pas pu être lus (match trop ancien, ou service indisponible) : seules les valeurs de ce match sont affichées.",
+      "needsMatches": "La règle graduée apparaît à partir de {min, plural, one {# match précédent} other {# matchs précédents}} (tu en as {count}) : d'ici là, la valeur, ton chiffre habituel et l'écart.",
+      "unavailable": "Ce match est trop ancien pour retrouver ceux d'avant : seules ses valeurs sont affichées.",
       "legendDot": "ce match",
-      "legendMedian": "médiane de tes matchs",
+      "legendMedian": "ton chiffre habituel : la médiane de tes matchs",
       "legendBand": "10e à 90e centile",
-      "legendNote": "Sur tes {count} matchs précédents, tous modes, sans ceux de moins de {rounds} rounds. Écart : ce match moins ta moyenne (en points pour le KAST)."
+      "otherModes": "{others, plural, one {# de ces {count} matchs est} other {# de ces {count} matchs sont}} d'un autre mode que celui-ci ({mode}) : l'écart peut venir du mode.",
+      "legendNote": "Sur tes {count} matchs précédents, tous modes, sans ceux de moins de {rounds} rounds. Écart : ce match moins ton chiffre habituel (en points pour le KAST)."
     },
     "review": {
       "title": "À revoir",
-      "button": "Revoir le round {round}",
-      "label": "Revoir le round {round} en 2D : {name}, {side}, {result}",
-      "labelNoSide": "Revoir le round {round} en 2D : {name}, {result}",
-      "hint": "Chaque bouton ouvre le round en 2D, 5 s avant le moment. Les autres rounds à revoir sont encadrés dans la bande des rounds."
+      "button": "{count, plural, one {Revoir le round {round}} other {Revoir le round {round} (1 sur {count})}}",
+      "label": "{button} : {name}, {side}, {result}",
+      "labelNoSide": "{button} : {name}, {result}",
+      "hint": "Chaque bouton ouvre le round sur le moment à revoir. Les autres rounds à revoir sont les plus hauts dans la bande des rounds."
     },
     "report": "rapport du {date}",
     "inMatch": "{rounds, plural, one {# round dans ce match} other {# rounds dans ce match}}, dont {lost, plural, one {# perdu} other {# perdus}}",
@@ -806,12 +866,9 @@
     },
     "teamScore": "Score :",
     "context": {
-      "label": "Ce match",
       "score": "Score",
       "to": "à",
-      "urating": "Untraded Rating",
-      "level": "Niveau",
-      "toBreakdown": "Voir la décomposition de ton Untraded Rating :"
+      "toBreakdown": "Voir la décomposition"
     },
     "state": {
       "analysing": {
@@ -826,8 +883,8 @@
         "now": "(en cours)",
         "coming": "Ce que la page montrera",
         "parts": {
-          "self": "Ce match face à tes 30 derniers",
-          "rounds": "Chaque round, à revoir en 2D",
+          "self": "Ce match face à tes 30 précédents",
+          "rounds": "Chaque round, à revoir",
           "priorities": "Les rounds que tes priorités te demandent de revoir",
           "rating": "Ton Untraded Rating et sa décomposition",
           "sides": "Tes chiffres côté CT et côté T",
@@ -865,25 +922,32 @@
     "session": "Session",
     "delta": "Écart",
     "perRound": "par round",
+    "lowerBetter": "moins c'est mieux",
+    "gapSaid": {
+      "tooMuch": "{gap} de trop",
+      "more": "{gap} de plus",
+      "less": "{gap} de moins"
+    },
     "older": "Sessions plus anciennes",
     "newer": "Sessions plus récentes",
     "back": "Toutes les sessions",
     "levelReference": "Pas encore assez d'historique perso : comparé aux joueurs Premier de {low} à {high} de rating ({matches} matchs-joueurs, anonymes).",
     "recordLong": "{wins, plural, one {# victoire} other {# victoires}}, {losses, plural, one {# défaite} other {# défaites}}{ties, plural, =0 {} one {, # nul} other {, # nuls}}",
-    "referenceLabel": "Référence : {reference}.",
     "refLevel": "joueurs Premier de {low} à {high}",
-    "refSelf": "tes {matches, plural, one {# match} other {# matchs}} des 30 derniers jours",
+    "refSelf": "tes {matches, plural, one {# match} other {# matchs}} des 30 jours d'avant",
     "ofMode": {
       "premier": "Premier",
       "faceit": "FACEIT",
       "esea": "ESEA",
       "scrim": "de scrim"
     },
-    "refSelfMode": "tes {matches, plural, one {# match} other {# matchs}} {mode} des 30 derniers jours",
-    "refSelfMixed": "tes {matches, plural, one {# match} other {# matchs}} des 30 derniers jours, {modes} confondus",
+    "refSelfMode": "tes {matches, plural, one {# match} other {# matchs}} {mode} des 30 jours d'avant",
+    "refSelfMixed": "tes {matches, plural, one {# match} other {# matchs}} des 30 jours d'avant, {modes} confondus",
     "referenceMode": "Comparé à tes {matches, plural, one {# match} other {# matchs}} {mode} ({rounds} rounds) du {since} au {until}.",
     "referenceMixed": "Comparé à tes {matches, plural, one {# match} other {# matchs}}, {modes} confondus ({rounds} rounds), du {since} au {until}.",
     "tooFewOfMode": "Pas encore assez de matchs {mode} pour une référence dans ce seul mode : il en faut {minMatches}, et {minRounds} rounds.",
+    "otherModes": "Pas seulement tes matchs {mode} : trop peu de matchs.",
+    "otherLevel": "Ces joueurs sont sur {mode}, pas dans le mode de ta session : l'écart ne dit pas ton niveau dans ton mode.",
     "mixedSession": "Cette session mêle plusieurs modes : tous tes matchs servent de référence.",
     "refLevelFaceit": "joueurs FACEIT d'ELO {low} à {high}",
     "levelReferenceFaceit": "Pas encore assez d'historique perso : comparé aux joueurs FACEIT d'ELO {low} à {high} ({matches} matchs-joueurs, anonymes).",
@@ -900,11 +964,11 @@
     "keyFigures": "Chiffres clés",
     "vsReference": "réf. {value}",
     "sessionMatches": "Matchs de la session",
-    "metricsLead": "{count, plural, one {# métrique chiffrée} other {# métriques chiffrées}} (les tableaux ne sont pas comptés). Référence : {reference}. Écart : ta valeur moins la référence, en % de la référence, ou en points entre deux pourcentages (« pts »). Le signe suit le chiffre (+ plus haut, − plus bas) ; le mot et la couleur disent si c'est mieux.",
+    "metricsLead": "{count, plural, one {# métrique chiffrée} other {# métriques chiffrées}} (les tableaux ne sont pas comptés). Référence : {reference}. Écart : ta valeur face à la référence, en % de la référence, ou en points entre deux pourcentages (« pts »). « De plus » et « de moins » suivent le chiffre ; la coche ou la croix dit si c'est mieux.",
     "metricsLeadNone": "{count, plural, one {# métrique chiffrée} other {# métriques chiffrées}} (les tableaux ne sont pas comptés). Pas encore de référence.",
     "standout": "Ce qui ressort",
-    "worseThan": "Moins bien que ta référence",
-    "betterThan": "Mieux que ta référence",
+    "worseThan": "Moins bien {than}",
+    "betterThan": "Mieux {than}",
     "families": "Familles de métriques",
     "gapWorse": "moins bien",
     "gapBetter": "mieux",
@@ -913,24 +977,30 @@
     "stable": "stable",
     "neutral": "neutre",
     "titleOf": "Session du {date}",
-    "standoutEmpty": "Aucun écart de plus de 5 % de la référence : cette session est dans ta référence.",
+    "standoutEmpty": "Rien ne sort de la référence sur cette session.",
     "rare": "trop rare",
+    "few": "trop peu de cas",
     "metricsRule": "Ce qui repose sur moins de {min} cas ou {min} événements attendus n'est pas classé, et le K–D se compare en unités.",
     "casesOf": "sur {count, plural, one {# cas} other {# cas}}",
     "zone": {
-      "0": "Très en retrait",
-      "1": "En retrait",
+      "0": "Nettement moins bien",
+      "1": "Moins bien",
       "2": "Dans la norme",
-      "3": "Au-dessus",
-      "4": "Très au-dessus"
+      "3": "Mieux",
+      "4": "Nettement mieux"
     },
-    "rulerGap": "{gap} vs la référence",
+    "against": {
+      "than": "{who, select, faceit {que les joueurs FACEIT} premier {que les joueurs Premier} other {que tes 30 jours d''avant}}",
+      "among": "{who, select, faceit {chez les joueurs FACEIT} premier {chez les joueurs Premier} other {dans tes 30 jours d''avant}}",
+      "norm": "{who, select, faceit {des joueurs FACEIT} premier {des joueurs Premier} other {de tes 30 jours d''avant}}",
+      "facing": "{who, select, faceit {face aux joueurs FACEIT} premier {face aux joueurs Premier} other {face à tes 30 jours d''avant}}"
+    },
     "rulerLabel": "{name} : {value}, référence {reference}. {zone}, {gap} par rapport à la référence.",
     "rulerLegend": "Comment lire les règles",
     "rulerNeedsMatches": "La position sur une échelle apparaît à partir de {min, plural, one {# match} other {# matchs}} dans ta référence (elle en compte {matches}) : d'ici là, chaque métrique garde sa barre d'écart.",
     "rulerNeedsPlayers": "Pas encore assez de joueurs à ce niveau pour placer tes valeurs sur une échelle : chaque métrique garde sa barre d'écart.",
     "rulerDot": "toi, sur cette session",
-    "rulerMedian": "médiane de la référence",
+    "rulerMedian": "« réf. » : la médiane de la référence",
     "rulerBand": "valeurs courantes (de 10 à 90 %)",
     "rulerNote": "Référence : {reference}. La droite veut toujours dire « mieux », y compris pour une métrique où il faut baisser. « Dans la norme » : ta valeur est parmi les 40 % du milieu de la référence (du 30e au 70e centile). Le centile est approché à partir de trois repères (10e, médiane, 90e centile), pas calculé sur toutes les valeurs. Une métrique sans ces repères garde sa barre d'écart.",
     "lead": "Une session regroupe les matchs joués à moins d'une heure d'intervalle.",
@@ -954,11 +1024,17 @@
       "kast": "KAST",
       "gap": "écart à la référence :"
     },
+    "figuresShort": {
+      "urating": "Rating",
+      "untraded": "Non tradées"
+    },
     "figures": {
       "untraded": "Morts non tradées par round"
     },
     "noMore": "Plus aucune session.",
-    "pages": "Pages de sessions"
+    "pages": "Pages de sessions",
+    "rightBetter": "Vers la droite, c'est mieux.",
+    "rowGap": "Sous chaque chiffre, son écart à la référence de la session"
   },
   "families": {
     "base": "Bases",
@@ -972,7 +1048,6 @@
   },
   "advice": {
     "title": "Priorités",
-    "none": "Rien ne ressort par rapport à ta référence sur cette session.",
     "noneChance": "Rien ne sort du hasard cette session",
     "noneLevel": "Rien de net à travailler cette session",
     "noneLead": "Sur les points que les priorités surveillent, rien n'est nettement moins bien que ta référence.",
@@ -982,20 +1057,31 @@
     "waitingLead": "Une session se compare à tes matchs des 30 jours d'avant, sans compter le jour même : il en faut au moins {minMatches}, et {minRounds} rounds. Tu en as {matches} pour l'instant ({rounds} rounds). Ceux que tu importes après coup comptent aussi, et les matchs de cette session compteront pour tes sessions des jours suivants.",
     "waitingLevel": "FACEIT confirme ton match",
     "waitingLevelLead": "Ensuite, cette session peut se comparer aux joueurs de ton ELO, en général en quelques minutes. Si ce n'est pas possible, il te faudra au moins {minMatches} matchs à toi et {minRounds} rounds, joués avant elle.",
+    "levelPending": "FACEIT confirme ton match : tes priorités peuvent arriver d'ici quelques minutes.",
     "matchesLink": "Revoir les matchs de la session",
     "metricsLink": "Voir toutes les métriques",
     "others": "Autres points relevés ({count})",
     "strong": "Signal net",
     "strongHint": "Signal net : un tel écart est rare vu ta référence et le nombre de cas. Ça reste une seule session.",
-    "tone": "Ton",
+    "tone": "Ton du texte",
     "coach": "Coach",
     "analyst": "Analyste",
     "evidence": "{count, plural, one {# round à revoir} other {# rounds à revoir}}",
+    "evidenceClosed": "Les rounds touchés",
+    "actionSaid": "Expliqué plus haut, avec ta priorité 1.",
+    "sharedAll": "{count, plural, one {Ce round est déjà dans ta priorité 1.} other {Ces rounds sont déjà dans ta priorité 1.}}",
+    "sharedSome": "{count, plural, one {# de ces rounds est déjà dans ta priorité 1.} other {# de ces rounds sont déjà dans ta priorité 1.}}",
+    "commands": "Voir dans CS2",
+    "commandsHow": "Ouvre la démo du match dans CS2, puis colle la commande du round dans la console.",
+    "modelOn": "Le modèle montre toujours {map}, round {round}.",
+    "referenceNote": "D'où vient {value}",
     "review": "Revoir les {count} rounds",
     "reviewOne": "Revoir le round {round}",
-    "reviewHint": "en 2D, d'une preuve à la suivante",
-    "costLost": "{lost, plural, one {# perdu} other {# perdus}}",
-    "costOf": "sur {touched, plural, one {# round} other {# rounds}}",
+    "roundNumbers": "Rounds {rounds}",
+    "roundNumbersOn": "{map} : {rounds}",
+    "reviewHint": "d'une preuve à la suivante",
+    "costRounds": "{touched, plural, one {# round} other {# rounds}}",
+    "costLost": "{lost, plural, =0 {aucun perdu} one {dont # perdu} other {dont # perdus}}",
     "useful": "Utile",
     "notUseful": "Pas utile",
     "rules": {
@@ -1094,11 +1180,28 @@
     },
     "actionsTitle": "Quoi faire",
     "followTitle": "Tes dernières priorités",
-    "followReference": "référence {reference}",
+    "followMoved": {
+      "better": "en progrès sur ta session d'avant",
+      "worse": "en recul sur ta session d'avant",
+      "same": "comme à ta session d'avant"
+    },
+    "followStanding": {
+      "better": "{link, select, still {toujours } and {et } other {}}devant {who, select, faceit {les joueurs FACEIT} premier {les joueurs Premier} self {ta référence de 30 jours} other {ta référence}} ({reference})",
+      "worse": "{link, select, still {encore } and {et } other {}}derrière {who, select, faceit {les joueurs FACEIT} premier {les joueurs Premier} self {ta référence de 30 jours} other {ta référence}} ({reference})",
+      "same": "dans la norme {who, select, faceit {des joueurs FACEIT} premier {des joueurs Premier} self {de ta référence de 30 jours} other {de ta référence}} ({reference})",
+      "few": "trop peu de cas pour situer ce chiffre"
+    },
+    "followAbove": "Sa courbe, plus haut",
+    "followSpan": "Les chiffres : tes sessions du {from} et du {to}, dans cet ordre.",
+    "followCurve": "La courbe : {count} sessions, le trait épais entre ces deux-là.",
     "followMissing": "pas mesuré sur cette session",
     "costLong": "{touched, plural, one {# round touché} other {# rounds touchés}}, dont {lost, plural, one {# perdu} other {# perdus}}",
     "stripTitle": "{map}, {score}, rounds 1 à {rounds}",
-    "stripLegend": "plein = gagné, trait du bas = ton côté, encadré = à revoir",
+    "strip": {
+      "lost": "round perdu",
+      "won": "round gagné",
+      "review": "les plus hauts : à revoir"
+    },
     "roundLabel": "Round {round}, {side}, {result}",
     "won": "gagné",
     "lost": "perdu",
@@ -1106,15 +1209,29 @@
     "copyCommand": "Copier {command}",
     "copied": "Copié",
     "helpful": "Cette priorité t'aide ?",
-    "noReference": "Les priorités arrivent dès que tu as une référence.",
-    "levelPending": "FACEIT confirme ton match : tes priorités peuvent arriver d'ici quelques minutes.",
     "roundLabelSide": "Round {round}, {side}",
     "roundCommandMany": "{map}, round {round}, {side} : {count} moments à revoir. Dans CS2, ouvre la démo, puis",
     "moment": "Moment {index} sur {count}",
-    "stripUnavailable": "{map}, match indisponible : les rounds seuls",
-    "view2d": "Revoir en 2D",
+    "stripUnavailable": "{map}, détails du match indisponibles : les rounds seuls",
+    "view2d": "Revoir le round",
     "bombsite": "site {site}",
-    "helpfulFinding": "Ce constat t'aide ?"
+    "helpfulFinding": "Ce constat t'aide ?",
+    "next": "Ensuite",
+    "allOn": "{count, plural, one {, sur {map}} other {, tous sur {map}}}",
+    "amongLost": "{count, plural, one {et il est perdu} other {{lost, plural, one {dont # perdu} other {dont # perdus}}}}",
+    "roundsToReview": "{count, plural, one {round à revoir} other {rounds à revoir}}",
+    "roundsAffected": "{count, plural, one {round touché} other {rounds touchés}}",
+    "noneLost": "aucun perdu",
+    "costToWatch": "{touched, plural, one {# round à revoir{place}, {lost, plural, =0 {aucun perdu} other {et il est perdu}}.} other {# rounds à revoir{place}, {lost, plural, =0 {aucun perdu} one {dont # perdu} other {dont # perdus}}.}}",
+    "costAffected": "{touched, plural, one {# round touché, {lost, plural, =0 {aucun perdu} other {et il est perdu}}.} other {# rounds touchés, {lost, plural, =0 {aucun perdu} one {dont # perdu} other {dont # perdus}}.}}",
+    "proof": {
+      "caption": "{map}, round {round}",
+      "distance": "{map}, round {round} : ton coéquipier le plus proche est à {metres} m",
+      "distanceTo": "{map}, round {round} : {mate} est à {metres} m",
+      "open": "Rejouer le round {round}",
+      "you": "Toi",
+      "otherStorey": "autre niveau"
+    }
   },
   "actions": {
     "kinds": {
@@ -1124,7 +1241,7 @@
     "adjust": {
       "trade_distance": {
         "title": "Reste à portée de trade",
-        "how": "Joue à côté ou juste derrière un coéquipier, assez près pour sortir sur son tueur en moins de deux secondes. Jamais à plus d'un angle du plus proche."
+        "how": "Joue à côté ou juste derrière un coéquipier, assez près pour que l'un sorte tout de suite sur le tueur de l'autre. Jamais à plus d'un angle du plus proche."
       },
       "play_with_entry": {
         "title": "Joue en binôme avec ton entry",
@@ -1164,7 +1281,7 @@
       },
       "change_position": {
         "title": "Change de position",
-        "how": "Les adversaires ont lu ce spot. Joue une autre position sur le même site, ou la même depuis un autre angle."
+        "how": "Les adversaires t'attendent peut-être à cet endroit. Joue une autre position sur le même site, ou la même depuis un autre angle."
       },
       "change_timing": {
         "title": "Change de timing",
@@ -1186,7 +1303,7 @@
     "drill": {
       "trade_timing": {
         "title": "Entraîne la sortie pour trader",
-        "how": "Sur des serveurs retake ou 5v5, sors juste après le contact de ton coéquipier, en une à deux secondes. Revois les rounds de cette priorité et note quand tu aurais pu sortir."
+        "how": "Sur des serveurs retake ou 5v5, sors dès le contact de ton coéquipier, sans attendre le call. Revois les rounds de cette priorité et note quand tu aurais pu sortir."
       },
       "prefire": {
         "title": "Prefire tes chemins",
@@ -1233,9 +1350,6 @@
   },
   "loading": {
     "label": "Chargement…"
-  },
-  "common": {
-    "close": "Fermer"
   },
   "consent": {
     "v1": {
@@ -1525,8 +1639,6 @@
     "firstReached": "Tu as assez de matchs : ta prochaine session pourra avoir ses priorités",
     "firstLead": "Avec au moins {need} matchs et {needRounds} rounds, ta prochaine session sera comparée à tes propres matchs des 30 jours d'avant. Les matchs de cette période que tu importes après coup comptent aussi.",
     "firstReachedLead": "Une session se compare à tes matchs des jours d'avant : ceux que tu as maintenant comptent dès le prochain jour où tu joues.",
-    "levelPending": "FACEIT confirme ton match",
-    "levelPendingLead": "Ensuite, ta session peut se comparer aux joueurs de ton ELO, en général en quelques minutes : cette page se met à jour toute seule. Si ce n'est pas possible, tes priorités viendront avec au moins {need} matchs à toi et {needRounds} rounds.",
     "toImport": {
       "one": "{count} match FACEIT à importer",
       "other": "{count} matchs FACEIT à importer"
@@ -1758,6 +1870,200 @@
   },
   "viewer": {
     "title": "Round {round}",
+    "page": {
+      "heading": "Round {round}, {map}",
+      "stage": "La maquette de la carte pendant le round {round}",
+      "you": "Toi",
+      "otherStorey": "autre niveau",
+      "retry": "Réessayer",
+      "flatNote": "Ton navigateur ne peut pas afficher la maquette : voici le round vu de dessus.",
+      "unloadedNote": "La maquette n'a pas pu être chargée : voici le round vu de dessus. Recharge la page pour réessayer.",
+      "unknownMap": "Nous n'avons pas encore dessiné cette carte : voici le round sans elle.",
+      "truncated": "Le replay s'arrête avant la fin du round.",
+      "points": {
+        "one": "point",
+        "other": "points"
+      },
+      "shot": "{weapon}, à {metres} m",
+      "shotHead": "{weapon}, à {metres} m, dans la tête",
+      "killedBy": {
+        "you": {
+          "shot": "{killer} te tue à {metres} m ({weapon})",
+          "head": "{killer} te tue d'une balle dans la tête à {metres} m ({weapon})",
+          "bare": "{killer} te tue ({weapon})"
+        },
+        "them": {
+          "shot": "{killer} tue {name} à {metres} m ({weapon})",
+          "head": "{killer} tue {name} d'une balle dans la tête à {metres} m ({weapon})",
+          "bare": "{killer} tue {name} ({weapon})"
+        }
+      },
+      "noCurve": "Pas de probabilité pour ce round",
+      "back5": "−5 s",
+      "forward5": "+5 s",
+      "views": "Vue du round",
+      "viewDeath": "Ta mort",
+      "viewMoment": "Le moment",
+      "viewFollowYou": "Te suivre",
+      "viewFollow": "Suivre",
+      "viewMap": "La carte",
+      "viewFlat": "À plat",
+      "playback": "Commandes de lecture",
+      "shift": "Maj",
+      "space": "Espace",
+      "yourTeam": "Ton équipe",
+      "sides": {
+        "CT": "Antiterroristes",
+        "T": "Terroristes"
+      },
+      "odds": [
+        "nulle",
+        "très faible",
+        "faible",
+        "équilibrée",
+        "bonne",
+        "très bonne",
+        "acquise"
+      ],
+      "chance": "Chance :",
+      "chosen": "Action choisie, à {time}",
+      "backToProof": "Revenir à la preuve",
+      "backToMoment": "Revenir au moment de départ",
+      "scrub": "{time}, {chance} % de chances",
+      "events": "Ce qui s'est passé",
+      "plants": "{player} pose en {site}",
+      "plantsAnywhere": "{player} pose la bombe",
+      "defuses": "{player} désamorce",
+      "eventKill": "{attacker} tue {victim} ({how})",
+      "eventDies": "{victim} meurt",
+      "blast": "La bombe explose",
+      "blastKills": "La bombe explose et tue {victim}",
+      "blastKillsYou": "La bombe explose et te tue",
+      "own": {
+        "plants": "Tu poses en {site}",
+        "plantsAnywhere": "Tu poses la bombe",
+        "defuses": "Tu désamorces",
+        "kills": "Tu tues {victim} ({how})",
+        "killed": "{attacker} te tue ({how})",
+        "dies": "Tu meurs",
+        "botDies": "Le bot que tu avais repris meurt"
+      },
+      "seek": "{what}, à {time} : aller à ce moment",
+      "seekPoints": "{what}, à {time}, {side} +{points} : aller à ce moment",
+      "players": "Les joueurs",
+      "health": "vie",
+      "credits": "Qui a fait bouger les chances",
+      "creditsNote": "En points de chance de gagner le round. En gras : les trois actions qui ont le plus pesé.",
+      "noScript": "Active JavaScript pour lire la réponse et rejouer ce round.",
+      "noActions": "Sans replay, la liste des actions manque.",
+      "turn": {
+        "title": "Tourner et incliner la maquette",
+        "left": "Tourner la maquette vers la gauche",
+        "right": "Tourner la maquette vers la droite",
+        "higher": "Incliner la maquette : voir de plus haut",
+        "lower": "Incliner la maquette : voir de plus bas"
+      },
+      "reading": "Lire cette page",
+      "teams": {
+        "own": "Ton équipe ({side})",
+        "other": "En face ({side})"
+      },
+      "legendMoment": "triangle : moment à revoir",
+      "answer": {
+        "you": {
+          "far": "{mate} est à {metres} m de toi, mais à {killer} m de ton tueur, et personne ne te trade.",
+          "near": "{mate}, ton coéquipier le plus proche, est à {metres} m, et personne ne te trade.",
+          "traded": "{mate}, ton coéquipier le plus proche, est à {metres} m. {trader} te trade en {seconds} s.",
+          "mateNear": "{mate} est à {metres} m, et personne ne te trade.",
+          "closeDies": "{mate}, à {metres} m de toi, meurt {seconds} s après, et personne ne te trade.",
+          "closeFalls": "{mate}, à {metres} m de toi, meurt dans la même seconde, et personne ne te trade.",
+          "closeLives": "{mate} est à {metres} m de toi, mais ne tue pas {killer} à temps : personne ne te trade.",
+          "mateTraded": "{mate} est à {metres} m. {trader} te trade en {seconds} s.",
+          "avenged": "{killer} te tue, et ta propre grenade te venge en {seconds} s.",
+          "avengedAsBot": "{killer} te tue, et tu te venges en {seconds} s à la place d'un bot.",
+          "mutual": "{killer} et toi, vous vous tuez en même temps.",
+          "alone": "{killer} te tue alors que tes coéquipiers sont déjà morts.",
+          "killed": "{killer} te tue.",
+          "teamKilled": "{killer}, de ton équipe, te tue.",
+          "bomb": "La bombe te tue.",
+          "world": "Tu meurs d'une chute ou du décor.",
+          "dead": "Tu meurs.",
+          "suicide": "Tu te tues.",
+          "botDies": "Le bot que tu avais repris meurt.",
+          "kills": "Tu tues {victim}.",
+          "plants": "Tu poses la bombe.",
+          "defuses": "Tu désamorces la bombe.",
+          "flashMates": "Ta flash aveugle {names}, de ton équipe, jusqu'à {seconds} s.",
+          "flashToo": "Elle aveugle aussi {names}, en face, jusqu'à {seconds} s.",
+          "selfFlashToo": "Elle t'aveugle aussi pendant {seconds} s.",
+          "flash": "Ta flash aveugle {names}, jusqu'à {seconds} s.",
+          "selfFlash": "Ta flash t'aveugle pendant {seconds} s.",
+          "toKiller": "Tu es à {metres} m du tueur.",
+          "state": "À {time}, ton équipe est à {mine} contre {theirs}.",
+          "from": "Tes chances passent de {before} à {after} %.",
+          "slid": "Tes chances passent de {early} à {before} % dans la seconde d'avant, puis à {after} %.",
+          "stays": "Tes chances sont de {after} %.",
+          "goesOn": "{killer} reste en vie, et ton équipe continue à {mine} contre {theirs}.",
+          "continues": "Ton équipe continue à {mine} contre {theirs}.",
+          "opensOnDeath": "Le round s'ouvre sur ta mort, à {time}.",
+          "opensOnKill": "Le round s'ouvre sur ton dernier kill, à {time}."
+        },
+        "them": {
+          "far": "{mate} est à {metres} m de {name}, mais à {killer} m du tueur, et personne ne trade.",
+          "near": "{mate}, son coéquipier le plus proche, est à {metres} m quand {name} meurt, et personne ne trade.",
+          "traded": "{mate}, son coéquipier le plus proche, est à {metres} m quand {name} meurt. {trader} trade en {seconds} s.",
+          "mateNear": "{mate} est à {metres} m quand {name} meurt, et personne ne trade.",
+          "closeDies": "{mate}, à {metres} m de {name}, meurt {seconds} s après, et personne ne trade.",
+          "closeFalls": "{mate}, à {metres} m de {name}, meurt dans la même seconde, et personne ne trade.",
+          "closeLives": "{mate} est à {metres} m de {name}, mais ne tue pas {killer} à temps : personne ne trade.",
+          "mateTraded": "{mate} est à {metres} m quand {name} meurt. {trader} trade en {seconds} s.",
+          "avenged": "{killer} tue {name}, et une grenade de {name} venge sa mort en {seconds} s.",
+          "avengedAsBot": "{killer} tue {name}, qui se venge en {seconds} s à la place d'un bot.",
+          "mutual": "{name} et {killer} se tuent en même temps.",
+          "alone": "{killer} tue {name} alors que le reste de son équipe est déjà mort.",
+          "killed": "{killer} tue {name}.",
+          "teamKilled": "{killer}, de la même équipe, tue {name}.",
+          "bomb": "La bombe tue {name}.",
+          "world": "{name} meurt d'une chute ou du décor.",
+          "dead": "{name} meurt.",
+          "suicide": "{name} se tue.",
+          "botDies": "Le bot que {name} avait repris meurt.",
+          "kills": "{name} tue {victim}.",
+          "plants": "{name} pose la bombe.",
+          "defuses": "{name} désamorce la bombe.",
+          "flashMates": "La flash de {name} aveugle {names}, de son équipe, jusqu'à {seconds} s.",
+          "flashToo": "Elle aveugle aussi {names}, en face, jusqu'à {seconds} s.",
+          "selfFlashToo": "Elle aveugle aussi {name} pendant {seconds} s.",
+          "flash": "La flash de {name} aveugle {names}, jusqu'à {seconds} s.",
+          "selfFlash": "{name} s'aveugle avec sa flash pendant {seconds} s.",
+          "toKiller": "{name} est à {metres} m du tueur.",
+          "state": "À {time}, l'équipe de {name} est à {mine} contre {theirs}.",
+          "from": "Les chances de son équipe passent de {before} à {after} %.",
+          "slid": "Les chances de son équipe passent de {early} à {before} % dans la seconde d'avant, puis à {after} %.",
+          "stays": "Les chances de son équipe sont de {after} %.",
+          "goesOn": "{killer} reste en vie, et l'équipe de {name} continue à {mine} contre {theirs}.",
+          "continues": "L'équipe de {name} continue à {mine} contre {theirs}.",
+          "opensOnDeath": "Le round s'ouvre quand {name} meurt, à {time}.",
+          "opensOnKill": "Le round s'ouvre sur le dernier kill de {name}, à {time}."
+        },
+        "all": {
+          "bot": "un bot",
+          "other": "{attacker} tue {victim}.",
+          "dies": "{victim} meurt d'une chute ou du décor.",
+          "otherDead": "{victim} meurt.",
+          "blast": "La bombe explose.",
+          "blastKills": "La bombe explose et tue {victim}.",
+          "teamFrom": "{team} : de {before} à {after} % de chances.",
+          "teamSlid": "{team} : de {early} à {before} % de chances dans la seconde d'avant, puis {after} %.",
+          "teamStays": "{team} : {after} % de chances.",
+          "plant": "{player} pose la bombe.",
+          "defuse": "{player} désamorce.",
+          "opensOnAction": "Le round s'ouvre sur l'action qui a le plus pesé, à {time}.",
+          "opensOnStart": "Le round s'ouvre à la fin de l'achat.",
+          "opensAt": "Le round s'ouvre à {time}."
+        }
+      }
+    },
     "of": "sur {count}",
     "crumb": "{map}, {date}, {score}",
     "previous": "Round {round}",
@@ -1766,7 +2072,6 @@
     "nextLabel": "Round suivant : {round}",
     "won": "Round gagné",
     "lost": "Round perdu",
-    "tie": "Round",
     "winner": "Les {side} gagnent",
     "reasons": {
       "bomb_exploded": "la bombe explose",
@@ -1778,16 +2083,11 @@
       "surrender": "abandon",
       "other": "autre fin"
     },
-    "focus": "Moment à revoir, ouvert 5 s avant.",
-    "focusPlayer": "{name} est mis en avant.",
-    "inGame": "Dans CS2 :",
     "copy": "Copier {command}",
     "copied": "Copié",
-    "canvas": "Vue de dessus du round {round} : positions des joueurs, grenades et bombe",
     "loading": "Chargement du round…",
-    "missing": "Ce round n'a pas de vue 2D : le match a été analysé avant le viewer 2D, ou sa vue 2D n'a pas pu être créée.",
+    "missing": "Ce round n'a pas de replay : le match a été analysé avant que nous les gardions, ou le sien n'a pas pu être créé.",
     "failed": "Le round n'a pas pu être chargé. Réessaie dans un instant.",
-    "noGraphics": "Ce navigateur ne peut pas afficher le viewer : il lui faut WebGL.",
     "play": "Lecture",
     "pause": "Pause",
     "back": "Reculer de 5 s",
@@ -1799,53 +2099,24 @@
     "lower": "Bas",
     "freeze": "achat",
     "bomb": "bombe",
-    "noRadar": "Pas de fond pour cette carte : cadrage sur le round.",
     "alive": "{count} en vie",
     "dead": "mort",
-    "kills": "Kills",
     "noKills": "Aucun kill pour l'instant.",
     "headshot": "tête",
     "world": "le décor",
-    "bot": "un bot",
-    "dies": "{victim} meurt",
     "knife": "Couteau",
     "c4": "C4",
-    "keys": "Espace : lecture ou pause. Flèches : ±1 s, avec Maj : ±5 s.",
-    "legendKill": "trait : kill",
-    "legendBomb": "losange : bombe",
-    "legendFocus": "moment à revoir",
-    "markKill": "{attacker} tue {victim} à {time}",
-    "markDies": "{victim} meurt à {time}",
-    "markPlant": "Bombe posée à {time}",
-    "markFocus": "Moment à revoir",
+    "keys": "Espace : lecture ou pause. Flèches : ±1 s, avec Maj : ±5 s. Dans le lecteur, N : suivant, P : précédent, F : à plat. Dans un groupe de boutons ou une liste, les flèches vont de l'un à l'autre.",
     "winnerReason": "Les {side} gagnent : {reason}",
     "winprob": {
-      "title": "Probabilité de victoire du round",
       "model": "modèle {model}",
       "method": "Comment c'est calculé",
-      "legend": "Bleu : chance des CT, orange : celle des T. Pastilles : les actions qui la font bouger d'au moins 10 points, losange pour la bombe.",
-      "moments": "Les trois actions qui ont le plus pesé",
-      "kill": "{attacker} tue {victim}",
-      "plant": "{player} pose la bombe",
-      "defuse": "{player} désamorce",
-      "forSide": "{points} points pour les {side}",
-      "seek": "{what}, à {time} : aller à ce moment",
       "none": "Pas de courbe de probabilité pour ce round : le modèle ne couvre pas sa fin."
     },
     "playMoment": "Lire le moment",
     "momentSoon": "Dans {seconds} s",
-    "momentAt": "À {time}",
-    "momentLine": "{when} : {event}",
-    "momentKilled": "{victim} est tué par {attacker} ({weapon})",
-    "momentKills": "{attacker} tue {victim} ({weapon})",
-    "momentOther": "le moment à revoir",
+    "momentAt": "À {time} :",
     "proofFor": "Preuve de la priorité « {label} ».",
-    "momentDies": "{victim} meurt ({cause})",
-    "causeBomb": "la bombe",
-    "causeWorld": "chute ou décor",
-    "momentSuicideGrenade": "{victim} meurt de sa propre grenade",
-    "momentSuicide": "{victim} se tue",
-    "context": "Le round",
     "crumbs": "Chemin jusqu'au round",
     "playlist": "Playlist <name></name> · round {place} sur {total}",
     "playlistRound": "{map}, round {round}",
@@ -1865,22 +2136,18 @@
       "readOnly": "Ton rôle dans l'équipe permet de lire la review, pas de commenter."
     },
     "proof": {
-      "place": "preuve {place} sur {total}",
       "title": "{label}, preuve {place} sur {total}",
+      "titleRounds": "{label}, preuve {place} sur {total}, dans {rounds, plural, one {# round} other {# rounds}}",
       "unknown": "Moment à revoir",
-      "previous": "Preuve précédente",
-      "next": "Preuve suivante",
+      "short": "Preuve {place} sur {total}",
       "previousShort": "Précédente",
       "nextShort": "Suivante",
       "previousLabel": "Preuve précédente : round {round}, {map}",
       "nextLabel": "Preuve suivante : round {round}, {map}",
       "report": "Retour au rapport",
-      "crumb": "Rapport",
-      "won": "Round {round}, gagné",
-      "lost": "Round {round}, perdu"
+      "crumb": "Rapport"
     },
     "watch": {
-      "title": "À regarder",
       "rules": {
         "trade": {
           "untraded_deaths": "Où est ton coéquipier le plus proche quand tu meurs ?",
@@ -1926,14 +2193,26 @@
     "invite": "Demander une invitation",
     "join": "Se connecter avec Steam pour rejoindre la bêta",
     "askPlace": "Demander une place",
+    "signIn": "Se connecter avec Steam",
     "settings": "Dans la démo, le consentement, les codes, les notifications et l'effacement sont désactivés : les données sont en lecture seule.",
     "uploadText": "Avec un compte, tu envoies ici tes démos FACEIT, ESEA et de scrims ; elles sont analysées comme tes matchs Premier.",
     "uploadAvailable": "Disponible une fois inscrit",
     "teamUploadText": "Avec une équipe, ses membres envoient ici ses scrims et ses matchs FACEIT ou ESEA ; ils comptent pour l'équipe seule."
   },
   "landing": {
-    "title": "Le coach CS2 qui prouve ce qu'il dit.",
-    "lead": "Après chaque session, 1 à 3 choses à travailler, chacune prouvée par les rounds où elle t'a coûté. Ensuite, Untraded mesure si ça s'améliore.",
+    "title": "Vois où tu perds tes rounds.",
+    "lead": "Untraded relit tes démos CS2 (Premier, FACEIT, ESEA, scrims) après chaque session et te donne une à trois priorités, chacune prouvée par tes rounds.",
+    "trade": "<b>Untraded</b>, « non tradé » : tu meurs, et personne ne tue ton tueur à temps.",
+    "proofTitle": "Le coach CS2 qui prouve ce qu'il dit.",
+    "proofText": "Une priorité dit ce qu'elle t'a coûté, les rounds à revoir et quoi travailler. Ensuite, Untraded mesure si ça s'améliore.",
+    "model": {
+      "answer": "Tu meurs à {metres} m de ton coéquipier le plus proche, et personne ne te trade.",
+      "outcome": "À {mine} contre {theirs}, {killer} te tue, et l''équipe d''en face gagne le round.",
+      "real": "Round {round} sur {map} : un vrai round, anonymisé.",
+      "you": "Toi",
+      "play": "Voir comment c'est arrivé",
+      "pause": "Pause"
+    },
     "demo": "Voir la démo",
     "steamSafe": "Tu te connectes sur le site de Steam : Untraded ne voit jamais ton mot de passe.",
     "betaNote": "La démo est en lecture seule, sur des matchs anonymisés. La bêta est gratuite, sur invitation.",
@@ -1942,14 +2221,11 @@
     "betaOpenNote": "La démo est en lecture seule, sur des matchs anonymisés. La bêta est ouverte et gratuite : connecte-toi avec Steam pour la rejoindre.",
     "betaFull": "La bêta est gratuite, mais complète pour le moment : connecte-toi avec Steam pour demander une place.",
     "betaFullNote": "La démo est en lecture seule, sur des matchs anonymisés. La bêta est gratuite, mais complète pour le moment : connecte-toi avec Steam pour demander une place.",
-    "shots": {
-      "viewer": "Le viewer 2D d'un round : les joueurs en vie et les morts sur la carte, la frise des kills et la courbe de probabilité de victoire",
-      "rating": "Un Untraded Rating décomposé par action : tir, utilitaires, trades, objectif"
-    },
+    "demoNote": "La démo est en lecture seule, sur des matchs anonymisés.",
     "what": {
       "title": "Vérifie chaque conseil",
-      "viewer": "Revois le round en 2D",
-      "viewerText": "Une priorité ouvre ses rounds juste avant le moment à revoir, sur nos propres radars. Sous la frise, la probabilité de victoire montre ce qui a fait basculer le round. Tu préfères CS2 ? Copie la commande de la démo.",
+      "viewer": "Revois le round sur la carte",
+      "viewerText": "Une priorité ouvre ses rounds sur le moment à revoir, sur nos propres maquettes des cartes. Sous la carte, la probabilité de victoire montre ce qui a fait basculer le round. Tu préfères CS2 ? Copie la commande de la démo.",
       "rating": "Décompose ta note",
       "ratingText": "L'Untraded Rating (bêta) mesure ce que chaque action a changé à la probabilité de gagner le round, avec sa marge. Tu vois d'où vient ta note.",
       "formulas": "Lis les formules",
@@ -1989,6 +2265,7 @@
       "free": "C'est payant ?",
       "freeAnswer": "La bêta est sur invitation et gratuite. Une version hébergée payante viendra plus tard ; le code restera ouvert.",
       "freeAnswerOpen": "La bêta est ouverte et gratuite. Une version hébergée payante viendra plus tard ; le code restera ouvert.",
+      "freeAnswerUnknown": "La bêta est gratuite. Une version hébergée payante viendra plus tard ; le code restera ouvert.",
       "modes": "Quels modes ?",
       "modesAnswer": "Premier, FACEIT, ESEA et les scrims. Ni le Compétitif ni le Wingman.",
       "faceit": "Comment ça marche avec FACEIT ?",
@@ -2043,16 +2320,46 @@
         "demo": "Lecture seule"
       },
       "permissions": {
-        "matches_read": { "label": "Lire les matchs", "hint": "Voir les matchs, les stats et la review de l'équipe." },
-        "matches_upload": { "label": "Envoyer des démos", "hint": "Envoyer des démos au nom de l'équipe." },
-        "review_comment": { "label": "Commenter", "hint": "Écrire des commentaires sur les rounds." },
-        "review_manage": { "label": "Gérer la review", "hint": "Taguer les rounds, tenir les playlists, retirer un commentaire." },
-        "discord_manage": { "label": "Gérer Discord", "hint": "Relier un salon Discord où publier le rapport des matchs, le régler et le retirer." },
-        "stratbook_edit": { "label": "Modifier le stratbook", "hint": "Écrire le stratbook de l'équipe et ses clips." },
-        "roster_edit": { "label": "Gérer le roster", "hint": "Choisir les titulaires et les remplaçants." },
-        "members_manage": { "label": "Gérer les membres", "hint": "Inviter, retirer des membres et changer leur rôle." },
-        "settings_edit": { "label": "Régler l'équipe", "hint": "Renommer l'équipe." },
-        "roles_manage": { "label": "Gérer les rôles", "hint": "Créer, modifier et supprimer des rôles, jamais au-delà du sien." }
+        "matches_read": {
+          "label": "Lire les matchs",
+          "hint": "Voir les matchs, les stats et la review de l'équipe."
+        },
+        "matches_upload": {
+          "label": "Envoyer des démos",
+          "hint": "Envoyer des démos au nom de l'équipe."
+        },
+        "review_comment": {
+          "label": "Commenter",
+          "hint": "Écrire des commentaires sur les rounds."
+        },
+        "review_manage": {
+          "label": "Gérer la review",
+          "hint": "Taguer les rounds, tenir les playlists, retirer un commentaire."
+        },
+        "discord_manage": {
+          "label": "Gérer Discord",
+          "hint": "Relier un salon Discord où publier le rapport des matchs, le régler et le retirer."
+        },
+        "stratbook_edit": {
+          "label": "Modifier le stratbook",
+          "hint": "Écrire le stratbook de l'équipe et ses clips."
+        },
+        "roster_edit": {
+          "label": "Gérer le roster",
+          "hint": "Choisir les titulaires et les remplaçants."
+        },
+        "members_manage": {
+          "label": "Gérer les membres",
+          "hint": "Inviter, retirer des membres et changer leur rôle."
+        },
+        "settings_edit": {
+          "label": "Régler l'équipe",
+          "hint": "Renommer l'équipe."
+        },
+        "roles_manage": {
+          "label": "Gérer les rôles",
+          "hint": "Créer, modifier et supprimer des rôles, jamais au-delà du sien."
+        }
       },
       "names": {
         "assistant_coach": "Coach adjoint",
@@ -2104,7 +2411,6 @@
     "roster": "Roster",
     "starters": "Titulaires",
     "standins": "Remplaçants",
-    "others": "Autres membres",
     "rosterEmpty": "Personne n'est encore au roster.",
     "rosterLead": "Un match compte pour l'équipe quand trois joueurs du roster l'ont joué du même côté.",
     "membersCount": "{count, plural, one {# membre} other {# membres}}",
@@ -2141,6 +2447,7 @@
     "revokeConfirm": "Révoquer ce lien ? Il cesse de marcher tout de suite.",
     "revokeYes": "Oui, révoquer",
     "leave": "Quitter l'équipe",
+    "leaveSign": "Tu perds l'accès",
     "leaveLead": "Tu perds l'accès à l'équipe tout de suite. Tes matchs solo la quittent une fois le calcul refait, sauf si un autre membre les partage. Elle garde les matchs joués ensemble jusqu'à aujourd'hui, ceux envoyés pour elle, et ce que tu y as écrit, signé de ton pseudo. Pour revenir, il te faudra une nouvelle invitation.",
     "leaveConfirm": "Quitter {team} ?",
     "leaveYes": "Oui, quitter",
@@ -2234,6 +2541,7 @@
       "home": "Aller à mon espace"
     },
     "deleteLead": "Tout ce qui appartient à l'équipe part : membres, rôles, roster, liens d'invitation, review, playlists et clips. Les matchs que l'équipe a envoyés elle-même partent aussi, sauf s'ils comptent pour un joueur inscrit. Les comptes et les matchs perso des membres restent, les tiens aussi. C'est définitif.",
+    "deleteSign": "Définitif",
     "deleteConfirm": "Supprimer {team} pour de bon ?",
     "deleteYes": "Supprimer l'équipe",
     "selfRoleHint": "Un autre propriétaire reste : tu peux prendre un rôle moins fort.",
@@ -2249,11 +2557,20 @@
       "webhookHint": "Elle commence par https://discord.com/api/webhooks/",
       "mode": "Moment",
       "modes": {
-        "match": { "label": "Après chaque match", "hint": "Un message dès que l'analyse du match est finie." },
-        "evening": { "label": "Un message par soirée", "hint": "Un seul message pour les matchs de la soirée, 90 minutes après le dernier." }
+        "match": {
+          "label": "Après chaque match",
+          "hint": "Un message dès que l'analyse du match est finie."
+        },
+        "evening": {
+          "label": "Un message par soirée",
+          "hint": "Un seul message pour les matchs de la soirée, 90 minutes après le dernier."
+        }
       },
       "locale": "Langue des messages",
-      "locales": { "fr": "Français", "en": "Anglais" },
+      "locales": {
+        "fr": "Français",
+        "en": "Anglais"
+      },
       "link": "Relier le salon",
       "save": "Enregistrer",
       "test": "Envoyer un essai",
@@ -2271,7 +2588,10 @@
         "match": "Un message après chaque match",
         "evening": "Un message par soirée"
       },
-      "language": { "fr": "en français", "en": "en anglais" },
+      "language": {
+        "fr": "en français",
+        "en": "en anglais"
+      },
       "lastError": {
         "webhook_gone": "Discord ne connaît plus ce webhook : il a été supprimé, ou n'a plus le droit d'écrire. Plus rien n'est publié.",
         "webhook_unusable": "Ce salon n'accepte pas les messages d'un webhook : c'est le cas d'un salon forum ou média, par exemple. Plus rien n'est publié. Choisis un salon textuel ordinaire.",
@@ -2422,7 +2742,7 @@
     "lostShort": "Perdu",
     "comments": "{count, plural, one {# commentaire} other {# commentaires}}",
     "commentsOf": "Commentaires du round {round}",
-    "viewer": "Revoir en 2D",
+    "viewer": "Revoir le round",
     "inPlaylists": "Dans :",
     "noComment": "Pas encore de commentaire sur ce round.",
     "addComment": "Ton commentaire",
@@ -2445,7 +2765,7 @@
     "deleteQuestion": "Supprimer ce commentaire ?",
     "deleteConfirm": "Supprimer",
     "cancel": "Annuler",
-    "pageLead": "Les playlists de rounds de l'équipe : ceux à revoir ensemble, dans l'ordre que l'équipe choisit. Chaque round se revoit en 2D, ou s'ouvre avec ses commentaires sur la page du match.",
+    "pageLead": "Les playlists de rounds de l'équipe : ceux à revoir ensemble, dans l'ordre que l'équipe choisit. Chaque round se revoit sur la carte, ou s'ouvre avec ses commentaires sur la page du match.",
     "playlists": "Playlists",
     "playlistsCount": "{count, plural, one {# playlist} other {# playlists}}",
     "roundsCount": "{count, plural, one {# round} other {# rounds}}",
@@ -2464,8 +2784,8 @@
     "emptyManage": "Pas encore de round dans cette playlist : ouvre un match de l'équipe et ajoute des rounds depuis sa review.",
     "emptyRead": "Pas encore de round dans cette playlist.",
     "itemName": "round {round}, {where}",
-    "viewerShort": "Revoir en 2D",
-    "viewerOf": "Revoir en 2D le {name}",
+    "viewerShort": "Revoir le round",
+    "viewerOf": "Revoir le {name}",
     "reviewShort": "Commentaires",
     "reviewOf": "Commentaires du {name}",
     "moveUp": "Monter le {name}",
@@ -2492,7 +2812,7 @@
     "saveTagsOf": "Enregistrer les tags du round {round}",
     "addToPlaylistOf": "Ajouter le round {round} à la playlist",
     "saveComment": "Enregistrer ton commentaire",
-    "viewerRound": "Revoir en 2D le round {round}",
+    "viewerRound": "Revoir le round {round}",
     "tagSuggestions": "Tags déjà utilisés par l'équipe",
     "addTag": "Ajouter le tag {tag}"
   },
@@ -2593,6 +2913,8 @@
       "full_buys": "Achat complet contre achat complet"
     },
     "share": "<b>{rate} %</b> des rounds gagnés",
+    "wonShare": "des rounds gagnés",
+    "next": "Ensuite",
     "against": {
       "side": "contre {rate} % côté {side} sur les autres cartes",
       "post_plant": "contre {rate} % après les autres poses",
@@ -2621,8 +2943,8 @@
   },
   "teamRounds": {
     "title": "Rounds",
-    "lead": "Tous les rounds des matchs analysés de l'équipe, de son côté. Filtre par situation, puis ouvre un round en 2D.",
-    "leadManage": "Tous les rounds des matchs analysés de l'équipe, de son côté. Filtre par situation, ouvre un round en 2D, ou coches-en plusieurs pour les mettre dans une playlist.",
+    "lead": "Tous les rounds des matchs analysés de l'équipe, de son côté. Filtre par situation, puis ouvre un round pour le revoir.",
+    "leadManage": "Tous les rounds des matchs analysés de l'équipe, de son côté. Filtre par situation, ouvre un round pour le revoir, ou coches-en plusieurs pour les mettre dans une playlist.",
     "filters": "Filtres",
     "apply": "Filtrer",
     "any": "Tous",
@@ -2688,7 +3010,8 @@
     "view": "Façon de voir les rounds",
     "list": "Liste",
     "radar": "Radar",
-    "lead": "Les rounds filtrés d'une carte, superposés : positions, grenades, ou kills et morts. Clique le radar ou choisis un round pour le faire ressortir, puis ouvre-le en 2D.",
+    "lead": "Les rounds filtrés d'une carte, superposés : positions, grenades, ou kills et morts. Clique le radar ou choisis un round pour le faire ressortir, puis ouvre-le.",
+    "how": "Lire le radar",
     "chooseMap": "Choisis une carte pour superposer ses rounds.",
     "maps": "Cartes",
     "noRadar": "Pas encore de radar pour cette carte.",
@@ -2799,7 +3122,7 @@
       "trail": "trait : les 5 dernières secondes",
       "thrown": "lancer",
       "lands": "arrivée",
-      "area": "cercle : taille réelle",
+      "area": "taille réelle",
       "kill": "tue ici",
       "death": "meurt ici",
       "untilThrown": "Le curseur montre tout ce qui a été lancé jusqu'à son instant.",
@@ -2808,10 +3131,10 @@
     "keys": "Espace : lecture ou pause. Flèches : ±1 s, avec Maj : ±5 s. Échap : plus aucun round choisi.",
     "capped": "Les {limit} rounds les plus récents sur {total}. Ajoute un filtre pour voir les autres.",
     "unavailable": {
-      "one": "{count} round n'a pas de vue 2D et n'est pas dessiné.",
-      "other": "{count} rounds n'ont pas de vue 2D et ne sont pas dessinés."
+      "one": "{count} round n'a pas de replay et n'est pas dessiné.",
+      "other": "{count} rounds n'ont pas de replay et ne sont pas dessinés."
     },
-    "noneDrawn": "Aucun de ces rounds n'a de vue 2D : il n'y a rien à superposer. Ils restent dans la liste.",
+    "noneDrawn": "Aucun de ces rounds n'a de replay : il n'y a rien à superposer. Ils restent dans la liste.",
     "withoutPlant": {
       "one": "{count} round sans pose n'est pas dessiné.",
       "other": "{count} rounds sans pose ne sont pas dessinés."
@@ -3340,8 +3663,8 @@
     "evidence": "Rounds à revoir",
     "evidenceRound": "R{round}",
     "evidenceMatch": "{map}, {date}",
-    "evidenceLabel": "Round {round}, {map}, {date} : ouvrir dans le viewer 2D",
-    "evidenceLabelBare": "Round {round} : ouvrir dans le viewer 2D",
+    "evidenceLabel": "Round {round}, {map}, {date} : revoir le round",
+    "evidenceLabelBare": "Revoir le round {round}",
     "legend": {
       "title": "Lire la règle",
       "dot": "Toi",

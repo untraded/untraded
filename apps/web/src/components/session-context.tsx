@@ -5,8 +5,7 @@ import { getTranslations } from "next-intl/server";
 import { MapChips } from "@/components/map-chips";
 import { ContextBar } from "@/components/ui/context-bar";
 import type { SessionReport } from "@/lib/api";
-import { cn } from "@/lib/cn";
-import { mapName, type Trend, trendClass } from "@/lib/format";
+import { mapName } from "@/lib/format";
 
 /** A match's page, which a chip of the bar links to. */
 const matchHref = (id: string) => `/matches/${encodeURIComponent(id)}`;
@@ -28,12 +27,10 @@ export const SESSION_MATCHES_ID = "session-matches";
 export async function SessionContext({ report }: { report: SessionReport }) {
   const [t, results] = await Promise.all([getTranslations("sessions"), getTranslations("result")]);
   const record = { wins: report.wins, losses: report.losses, ties: report.ties };
-  const trend: Trend =
-    report.wins > report.losses ? "better" : report.losses > report.wins ? "worse" : "same";
   return (
     <ContextBar label={t("context.label")} className="max-sm:hidden">
       <div className="relative flex min-w-min flex-1 items-baseline gap-x-2.5 text-[0.8125rem] xl:min-w-0 xl:overflow-x-clip xl:[overflow-clip-margin:0.5rem]">
-        <span className={cn("shrink-0 text-sm font-semibold tabular-nums", trendClass(trend))}>
+        <span className="shrink-0 text-sm font-semibold tabular-nums">
           <span aria-hidden="true">{t("record", record)}</span>
           <span className="sr-only">{t("recordLong", record)}</span>
         </span>
@@ -47,7 +44,7 @@ export async function SessionContext({ report }: { report: SessionReport }) {
                 <li key={played.match_id}>
                   <Link
                     href={matchHref(played.match_id)}
-                    className="sr-only focus:not-sr-only focus:inline-block focus:leading-7 focus:rounded-sm focus:bg-card focus:px-2 focus:text-xs focus:ring-1 focus:ring-border"
+                    className="sr-only focus:not-sr-only focus:inline-block focus:leading-7 focus:bg-card focus:px-2 focus:text-[0.8125rem] focus:ring-1 focus:ring-border"
                   >
                     {played.result && `${results(played.result)}, `}
                     <span translate="no">{mapName(played.map)}</span>

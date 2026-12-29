@@ -75,9 +75,7 @@ export default async function TeamStratbook({ params, searchParams }: Params) {
     return (
       <>
         <ContextBar label={t("context")}>{title}</ContextBar>
-        <p className="max-w-prose rounded-lg border border-dashed border-border px-3.5 py-3 text-sm text-muted-foreground">
-          {t("emptyBook")}
-        </p>
+        <p className="max-w-prose py-3 text-muted-foreground">{t("emptyBook")}</p>
       </>
     );
   }
@@ -134,14 +132,14 @@ export default async function TeamStratbook({ params, searchParams }: Params) {
           </ul>
         </nav>
       </ContextBar>
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-9">
         {(done || error) && (
           <p
             id="notice"
             role={error ? "alert" : "status"}
             className={cn(
-              "flex scroll-mt-4 items-start gap-2 rounded-lg border px-3.5 py-2.5 text-sm",
-              error ? "border-destructive/40 text-destructive" : "border-border bg-card",
+              "flex scroll-mt-4 items-start gap-2 py-2.5 text-sm border-y",
+              error ? "border-destructive/40 text-destructive" : "border-border",
             )}
           >
             {error ? (

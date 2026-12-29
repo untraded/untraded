@@ -198,7 +198,7 @@ export function ClipUpload({
             ? labels.attaching
             : null;
 
-  if (closed) return <p className="max-w-prose text-[0.8125rem] text-muted-foreground">{closed}</p>;
+  if (closed) return <p className="max-w-prose text-sm text-muted-foreground">{closed}</p>;
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -226,13 +226,13 @@ export function ClipUpload({
             <Film aria-hidden="true" />
             {labels.choose}
           </Button>
-          <p id={`${ids}-hint`} className="max-w-prose text-xs text-muted-foreground">
+          <p id={`${ids}-hint`} className="max-w-prose text-sm text-muted-foreground">
             {labels.hint}
           </p>
         </div>
       )}
       {file && (
-        <div className="flex flex-col gap-2.5 rounded-md border border-border bg-background px-3 py-2.5">
+        <div className="flex flex-col gap-2.5 border-y border-border py-2.5">
           <div className="flex items-center gap-3">
             <Film aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
@@ -268,7 +268,7 @@ export function ClipUpload({
                 aria-valuemin={0}
                 aria-valuemax={file.size}
                 aria-valuenow={phase.sent}
-                className="h-1.5 overflow-hidden rounded-full bg-muted"
+                className="h-1.5 overflow-hidden bg-muted"
               >
                 <div
                   className="h-full bg-foreground transition-[width] motion-reduce:transition-none"
@@ -311,10 +311,8 @@ export function ClipUpload({
         aria-live="polite"
         className={cn(
           "text-sm",
-          phase.kind === "error" &&
-            "rounded-md border border-border border-l-[3px] border-l-loss bg-background px-3 py-2",
-          phase.kind === "done" &&
-            "rounded-md border border-border border-l-[3px] border-l-win bg-background px-3 py-2",
+          phase.kind === "error" && "border-l-[3px] border-l-loss py-1 pl-3",
+          phase.kind === "done" && "border-l-[3px] border-l-win py-1 pl-3",
           !message && "sr-only",
         )}
       >

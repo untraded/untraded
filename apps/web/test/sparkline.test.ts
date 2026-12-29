@@ -45,6 +45,12 @@ describe("Sparkline", () => {
     expect(after).toContain("left:97%;top:50%");
   });
 
+  it("thickens its last step, the one the words speak of", () => {
+    expect(html).toContain('points="50,12.5 97,50"');
+    const two = renderToStaticMarkup(createElement(Sparkline, { values: [1, 2], trend: "same" }));
+    expect(two.match(/<polyline/g)).toHaveLength(1);
+  });
+
   it("draws nothing without a line", () => {
     expect(
       renderToStaticMarkup(createElement(Sparkline, { values: [1, null], trend: "same" })),

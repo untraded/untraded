@@ -9,7 +9,7 @@ const PREFERENCES = ["tone", "language", "theme"] as const;
 /** A setting's row: its name and hint, its control at the right. Same as the page's `Row`. */
 function RowSkeleton({ title, hint }: { title?: string; hint?: string }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3 first:border-t-0">
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft py-3 first:border-t-0">
       <div className="min-w-0">
         {title ? (
           <h3 className="text-sm font-semibold">{title}</h3>
@@ -22,7 +22,7 @@ function RowSkeleton({ title, hint }: { title?: string; hint?: string }) {
           <SkeletonLine className="text-[0.8125rem]" width="w-56" />
         )}
       </div>
-      <Skeleton className="h-[34px] w-36 rounded-md" />
+      <Skeleton className="h-[34px] w-36" />
     </div>
   );
 }
@@ -46,26 +46,26 @@ export default async function SettingsLoading() {
           ))}
         </PanelSkeleton>
         <PanelSkeleton title={t("consentTitle")} aside={null} flush>
-          <div className="flex flex-col gap-3 px-3.5 py-3">
+          <div className="flex flex-col gap-3 py-3">
             <SkeletonLine className="text-sm" width="w-72 max-w-full" />
-            <Skeleton className="h-[38px] rounded-md" />
+            <Skeleton className="h-[38px]" />
           </div>
           <RowSkeleton />
-          <div className="flex flex-col items-start gap-2.5 border-t border-line-soft px-3.5 py-3">
+          <div className="flex flex-col items-start gap-2.5 border-t border-line-soft py-3">
             <SkeletonLine className="text-[0.8125rem]" width="w-full max-w-prose" />
             <SkeletonLine className="text-[0.8125rem]" width="w-64" />
-            <Skeleton className="h-9 w-40 rounded-md" />
+            <Skeleton className="h-9 w-40" />
           </div>
         </PanelSkeleton>
         <PanelSkeleton title={t("followTitle")} aside={null} flush>
-          <div className="px-3.5 py-3">
+          <div className="py-3">
             <SkeletonLine className="text-sm" width="w-80 max-w-full" />
           </div>
         </PanelSkeleton>
         <PanelSkeleton title={t("account")} aside={null}>
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
             <SkeletonLine className="text-sm" width="w-48" />
-            <Skeleton className="h-9 w-36 rounded-md" />
+            <Skeleton className="h-9 w-36" />
           </div>
         </PanelSkeleton>
       </Loading>

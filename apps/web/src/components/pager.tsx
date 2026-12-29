@@ -63,7 +63,7 @@ export function Pager({
       ) : (
         <span />
       )}
-      {range && <span className="text-[0.8125rem] text-muted-foreground">{range}</span>}
+      {range && <span className="text-sm text-muted-foreground">{range}</span>}
       {page.more ? (
         <To href={pageHref(base, offset + size)} offset={offset + size} className={pager}>
           {older}

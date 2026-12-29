@@ -58,7 +58,7 @@ export function SendTest({ channel, labels }: { channel: TestChannel; labels: Te
       <p
         role="status"
         className={cn(
-          "max-w-prose text-[0.8125rem]",
+          "max-w-prose text-sm",
           answer?.result === "sent" ? "text-muted-foreground" : "text-destructive",
           !answer && "sr-only",
         )}

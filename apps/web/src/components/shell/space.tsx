@@ -9,7 +9,7 @@ import { PERSONAL_SPACE, spaceOf } from "@/lib/space";
 import type { SpaceLink } from "./space-trigger";
 
 /** The open space's key (`~personal`, or a team's slug), read from the address. */
-export function useSpaceKey(slugs: readonly string[]): string {
+function useSpaceKey(slugs: readonly string[]): string {
   return spaceOf(usePathname(), slugs) ?? PERSONAL_SPACE;
 }
 

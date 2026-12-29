@@ -9,7 +9,7 @@ import { CHROME_DARK } from "@/lib/theme-color";
  * address in it is relative to the site: an instance under another address installs the same.
  * The icons are the logo's (`public/icons/`, a trademark: a fork replaces them, see
  * `docs/self-hosting.md`); the maskable one keeps the sign in the central safe zone. The splash
- * screen and the title bar take the dark chrome's colour.
+ * screen and the title bar take the dark theme's shell.
  *
  * In the browser's language (browsers fetch a manifest without cookies, so the settings' choice
  * does not reach it). A route of our own rather than `app/manifest.ts`, so that the answer says it

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 import { getTranslations } from "next-intl/server";
+import { MetricLink } from "@/components/term";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/i18n/locale";
 import type { MatchDetail } from "@/lib/api";
@@ -47,7 +48,7 @@ export async function TeamTable({
       title={
         <>
           {name}{" "}
-          <span className="text-xs font-normal text-muted-foreground">
+          <span className="text-[0.8125rem] font-normal text-muted-foreground">
             {t(team === "A" ? "startedCt" : "startedT")}
           </span>
         </>
@@ -59,28 +60,26 @@ export async function TeamTable({
         </span>
       }
       flush
-      // Clipped to the panel's lower corners: the player's row is often the last one.
-      bodyClassName="overflow-x-auto rounded-b-[3px]"
+      // Room on both sides for the player's row, whose ground runs a little past the text.
+      bodyClassName="-mx-2 overflow-x-auto"
     >
-      <table className="w-full text-[0.8125rem] tabular-nums">
-        <thead className="text-xs text-muted-foreground">
+      <table className="w-full text-sm tabular-nums">
+        <thead className="text-[0.8125rem] text-muted-foreground">
           <tr>
-            <th scope="col" className="px-3.5 py-1.5 text-left font-medium">
+            <th scope="col" className="px-2 py-1.5 text-left font-medium">
               {t("player")}
             </th>
             <th scope="col" className="px-2 py-1.5 text-right font-medium">
-              {m("kd")}
+              <MetricLink id="base.kd_diff" name={m("kd")} />
             </th>
             <th scope="col" className="px-2 py-1.5 text-right font-medium">
-              {m("adr")}
+              <MetricLink id="base.adr" name={m("adr")} />
             </th>
             <th scope="col" className="px-2 py-1.5 text-right font-medium">
-              <abbr title={m("urating")} className="no-underline">
-                {m("uratingShort")}
-              </abbr>
+              <MetricLink id="rating.untraded" name={m("urating")} short={m("uratingShort")} />
             </th>
-            <th scope="col" className="px-3.5 py-1.5 text-right font-medium">
-              {m("level")}
+            <th scope="col" className="px-2 py-1.5 text-right font-medium">
+              <MetricLink id="rating.untraded_level" name={m("level")} />
             </th>
           </tr>
         </thead>
@@ -95,7 +94,7 @@ export async function TeamTable({
                 <th
                   scope="row"
                   className={cn(
-                    "max-w-40 truncate px-3.5 py-1.5 text-left",
+                    "max-w-40 truncate px-2 py-1.5 text-left",
                     mine ? "font-semibold" : "font-normal",
                   )}
                 >
@@ -103,7 +102,7 @@ export async function TeamTable({
                   {/* A real space, so the page's text reads "name you", not "nameyou". */}
                   {mine && " "}
                   {mine && (
-                    <span className="ml-0.5 text-[0.6875rem] font-medium text-muted-foreground">
+                    <span className="ml-0.5 text-[0.8125rem] font-medium text-muted-foreground">
                       {t("you")}
                     </span>
                   )}
@@ -112,7 +111,7 @@ export async function TeamTable({
                       {" "}
                       <span
                         title={tm("memberTitle")}
-                        className="ml-0.5 rounded-sm border border-line-soft px-1 text-[0.6875rem] font-medium text-muted-foreground"
+                        className="ml-0.5 text-[0.8125rem] font-medium text-muted-foreground"
                       >
                         {tm("member")}
                       </span>
@@ -126,7 +125,7 @@ export async function TeamTable({
                 <td className="px-2 py-1.5 text-right font-semibold">
                   {number(player.line.untraded, locale, 2)}
                 </td>
-                <td className="px-3.5 py-1.5 text-right text-muted-foreground">
+                <td className="px-2 py-1.5 text-right text-muted-foreground">
                   {number(player.line.level, locale, 2)}
                 </td>
               </tr>

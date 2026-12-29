@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { findTeamInvitations, getMe, getTeam } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { HIT } from "@/lib/hit";
 import {
   grantable,
   MAX_ROLES,
@@ -109,20 +110,20 @@ export default async function TeamRoles({ params, searchParams }: Params) {
       <p className="mb-5 text-[0.8125rem]">
         <Link
           href={teamHref(team.slug, "members")}
-          className="text-link underline underline-offset-3"
+          className={cn("text-link underline underline-offset-3", HIT)}
         >
           {t("roleEditor.back")}
         </Link>
         <span className="text-muted-foreground"> · {team.name}</span>
       </p>
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-9">
         {(done || error) && (
           <p
             id="notice"
             role={error ? "alert" : "status"}
             className={cn(
-              "flex items-start gap-2 rounded-lg border px-3.5 py-2.5 text-sm",
-              error ? "border-destructive/40 text-destructive" : "border-border bg-card",
+              "flex items-start gap-2 py-2.5 text-sm border-y",
+              error ? "border-destructive/40 text-destructive" : "border-border",
             )}
           >
             {error ? (
@@ -133,11 +134,7 @@ export default async function TeamRoles({ params, searchParams }: Params) {
             {error ? t(`roleEditor.errors.${error}`) : t(`roleEditor.done.${done}`)}
           </p>
         )}
-        {demo && (
-          <p className="rounded-md border border-dashed border-border bg-card px-3.5 py-2.5 text-sm text-muted-foreground">
-            {t("readOnly")}
-          </p>
-        )}
+        {demo && <p className="py-2.5 text-sm text-muted-foreground">{t("readOnly")}</p>}
         <Panel
           title={t("roleEditor.matrix")}
           aside={
@@ -147,7 +144,7 @@ export default async function TeamRoles({ params, searchParams }: Params) {
           }
           flush
         >
-          <p className="max-w-prose border-b border-line-soft px-3.5 py-3 text-[0.8125rem] text-muted-foreground">
+          <p className="max-w-prose border-b border-line-soft py-3 text-sm text-muted-foreground">
             {t("roleEditor.lead")}
             {!demo && mayGive.length < ROLE_PERMISSIONS.length && ` ${t("roleEditor.grantHint")}`}
           </p>
@@ -181,7 +178,7 @@ export default async function TeamRoles({ params, searchParams }: Params) {
               {editable.map((role) => (
                 <li
                   key={role.id}
-                  className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-soft px-3.5 py-2.5 text-sm first:border-t-0"
+                  className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-soft py-2.5 text-sm first:border-t-0"
                 >
                   <form action={renameRole} className="flex min-w-0 flex-1 basis-64 gap-2">
                     <input type="hidden" name="slug" value={team.slug} />
@@ -195,7 +192,7 @@ export default async function TeamRoles({ params, searchParams }: Params) {
                       key={role.label}
                       autoComplete="off"
                       aria-label={t("roleEditor.nameOf", { role: role.label })}
-                      className="h-7 min-w-0 flex-1 rounded-sm border border-input bg-card px-2 text-[0.8125rem]"
+                      className="h-7 min-w-0 flex-1 border border-input bg-card px-2 text-[0.8125rem]"
                     />
                     <Button
                       type="submit"
@@ -236,13 +233,13 @@ export default async function TeamRoles({ params, searchParams }: Params) {
         {!demo && (
           <Panel title={t("roleEditor.create")}>
             {full ? (
-              <p className="max-w-prose text-sm text-muted-foreground">
+              <p className="max-w-prose text-muted-foreground">
                 {t("roleEditor.full", { max: MAX_ROLES })}
               </p>
             ) : (
               <form action={createRole} className="flex flex-col items-start gap-3">
                 <input type="hidden" name="slug" value={team.slug} />
-                <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
+                <p className="max-w-prose text-sm text-muted-foreground">
                   {t("roleEditor.createLead")}
                 </p>
                 <div className="flex w-full flex-wrap items-start gap-x-4 gap-y-3">
@@ -251,7 +248,7 @@ export default async function TeamRoles({ params, searchParams }: Params) {
                     <select
                       name="template"
                       defaultValue=""
-                      className="h-9 min-w-56 rounded-md border border-input bg-card px-2.5 font-normal"
+                      className="h-9 min-w-56 border border-input bg-card px-2.5 font-normal"
                     >
                       <option value="">{t("roleEditor.blank")}</option>
                       {templates.map((key) => (
@@ -271,7 +268,7 @@ export default async function TeamRoles({ params, searchParams }: Params) {
                       maxLength={ROLE_NAME_MAX}
                       autoComplete="off"
                       aria-describedby="role-name-hint"
-                      className="h-9 w-64 max-w-full rounded-md border border-input bg-card px-2.5 text-sm font-normal"
+                      className="h-9 w-64 max-w-full border border-input bg-card px-2.5 text-sm font-normal"
                     />
                     <span id="role-name-hint" className="text-xs font-normal text-muted-foreground">
                       {t("roleEditor.nameHint")}

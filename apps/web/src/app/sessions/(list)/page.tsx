@@ -40,17 +40,19 @@ export default async function Sessions({
         ? t("lastWeek")
         : t("weekOf", { date: shortDay(`${start}T12:00:00Z`, locale, "UTC") });
   return (
-    <section className="flex flex-col gap-4">
+    <section className="flex flex-col gap-6">
       <header>
         <h1 className="text-2xl font-semibold md:text-[1.75rem]">{t("title")}</h1>
         <p className="mt-0.5 text-sm text-muted-foreground">{t("lead")}</p>
       </header>
       <ConsentNotice me={me} kept={page.items.length > 0} />
       {page.items.length === 0 && (
-        <p className="rounded-lg border border-border bg-card px-3.5 py-3 text-sm text-muted-foreground">
+        <p className="max-w-prose py-3 text-muted-foreground">
           {page.beyond ? t("noMore") : t("empty")}
         </p>
       )}
+      {/* Once for every week, in sight as the list scrolls. */}
+      {page.items.length > 0 && <SessionRowsHeader sticky />}
       {byWeek(page.items, timeZone).map((week) => {
         const total = (key: "wins" | "losses" | "ties") =>
           week.items.reduce((sum, s) => sum + s[key], 0);
@@ -75,7 +77,6 @@ export default async function Sessions({
             aside={<span aria-hidden="true">{summary}</span>}
             flush
           >
-            <SessionRowsHeader />
             <ul>
               {week.items.map((session) => (
                 <SessionRow key={session.id} session={session} />

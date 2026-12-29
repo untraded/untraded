@@ -94,7 +94,7 @@ export function TagInput({
                   document.getElementById(id)?.focus();
                 }}
                 className={cn(
-                  "max-w-48 truncate rounded-sm border border-border bg-card px-1.5 py-0.5 text-xs",
+                  "max-w-48 truncate border border-border bg-card px-1.5 py-0.5 text-xs",
                   "text-muted-foreground hover:border-foreground/40 hover:text-foreground",
                 )}
               >

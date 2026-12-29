@@ -6,8 +6,10 @@ import { getTranslations } from "next-intl/server";
 import { PositionRuler } from "@/components/position-ruler";
 import type { Locale, Tone } from "@/i18n/locale";
 import type { Habit, MatchSummary } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { mapName, number, placeName, shortDay } from "@/lib/format";
 import { evidenceByMatch, habitValue, percentileRuler, percentileText } from "@/lib/habits";
+import { HIT } from "@/lib/hit";
 import { roundHref } from "@/lib/match";
 import { zoneTrend } from "@/lib/position";
 
@@ -18,7 +20,7 @@ type HabitsT = Awaited<ReturnType<typeof getTranslations<"habits">>>;
  * map, side and zone). `level` says what it is compared with ("at your level"). A metric the site
  * has no sentence for yet gets a plain one.
  */
-export function habitSentence(
+function habitSentence(
   t: HabitsT,
   habit: Habit,
   tone: Tone,
@@ -74,12 +76,12 @@ export async function HabitItem({
   const ruler = position ? null : percentileRuler(habit.percentile);
   const groups = evidenceByMatch(habit.evidence);
   return (
-    <li className="flex flex-col gap-3 px-4 py-4 sm:px-5">
+    <li className="flex flex-col gap-3 py-4">
       <div className="flex flex-col gap-1">
-        <p className="text-base leading-snug font-semibold text-pretty sm:text-[1.0625rem]">
+        <h3 className="text-base leading-snug font-semibold text-pretty sm:text-[1.0625rem]">
           {habitSentence(t, habit, tone, locale, level)}
-        </p>
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-muted-foreground">
+        </h3>
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
           {position && habit.map && (
             <span className="inline-flex items-center gap-1 font-medium text-foreground">
               <MapPin aria-hidden="true" className="size-3.5" />
@@ -95,9 +97,9 @@ export async function HabitItem({
       </div>
 
       {position ? (
-        <p className="text-[0.8125rem] text-muted-foreground">{t("ownOnly")}</p>
+        <p className="text-sm text-muted-foreground">{t("ownOnly")}</p>
       ) : (
-        <div className="flex flex-col gap-1.5 rounded-md border border-line-soft px-3 py-2.5">
+        <div className="flex flex-col gap-1.5">
           <p className="text-sm tabular-nums">
             {t("versus", {
               value: habitValue(habit.value, habit.unit, locale),
@@ -107,26 +109,26 @@ export async function HabitItem({
           </p>
           {ruler && habit.percentile !== null ? (
             <>
-              <div className="max-w-md">
+              <div className="-ml-2 max-w-md">
                 <PositionRuler
                   position={ruler}
                   tone={zoneTrend(ruler.zone)}
                   label={t("rulerLabel", { percentile: percentileText(ruler.percentile), level })}
                 />
               </div>
-              <p className="text-[0.8125rem] text-muted-foreground">
+              <p className="text-sm text-muted-foreground">
                 {t("percentile", { percentile: percentileText(ruler.percentile), level })}
               </p>
             </>
           ) : (
-            <p className="text-[0.8125rem] text-muted-foreground">{t("unplaced", { level })}</p>
+            <p className="text-sm text-muted-foreground">{t("unplaced", { level })}</p>
           )}
         </div>
       )}
 
       {groups.length > 0 && (
         <div className="flex flex-col gap-1.5">
-          <p className="text-[0.8125rem] font-medium text-muted-foreground">{t("evidence")}</p>
+          <p className="text-sm font-medium text-muted-foreground">{t("evidence")}</p>
           <ul className="flex flex-wrap gap-x-4 gap-y-2">
             {groups.map(({ matchId, rounds }) => {
               const match = matches.get(matchId);
@@ -135,7 +137,7 @@ export async function HabitItem({
               return (
                 <li key={matchId} className="flex flex-wrap items-center gap-1.5">
                   {map && date && (
-                    <span className="text-[0.8125rem] text-muted-foreground">
+                    <span className="text-sm text-muted-foreground">
                       {t("evidenceMatch", { map, date })}
                     </span>
                   )}
@@ -143,7 +145,7 @@ export async function HabitItem({
                     <Link
                       key={round}
                       href={roundHref(matchId, round)}
-                      className="inline-flex h-7 min-w-9 items-center justify-center rounded-sm border border-border px-2 text-[0.8125rem] font-medium tabular-nums hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      className="inline-flex h-7 min-w-9 items-center justify-center border border-border px-2 text-[0.8125rem] font-medium tabular-nums hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
                       {/* The visible "R12" starts the link's name (voice control), the rest is read
                           after it. */}
@@ -181,10 +183,7 @@ export async function HabitBanner({
 }) {
   const t = await getTranslations("habits");
   return (
-    <aside
-      aria-labelledby="top-habit"
-      className="flex gap-2.5 px-4 py-1 text-sm text-muted-foreground sm:px-5"
-    >
+    <aside aria-labelledby="top-habit" className="flex gap-2.5 text-sm text-muted-foreground">
       <Repeat aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       <p className="max-w-prose text-pretty">
         <span id="top-habit" className="font-medium">
@@ -194,7 +193,10 @@ export async function HabitBanner({
         {habitSentence(t, habit, tone, locale, t("atThis"))}{" "}
         <Link
           href="/habits"
-          className="inline-flex items-center gap-1 whitespace-nowrap underline decoration-dotted underline-offset-4 hover:text-foreground"
+          className={cn(
+            "inline-flex items-center gap-1 whitespace-nowrap underline decoration-dotted underline-offset-4 hover:text-foreground",
+            HIT,
+          )}
         >
           {t("banner.link")}
           <ArrowRight aria-hidden="true" className="size-3.5" />

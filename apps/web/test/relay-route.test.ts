@@ -226,6 +226,31 @@ describe("replayPath", () => {
 });
 
 describe("readReplay", () => {
+  it("takes no replay of another map than the match's", async () => {
+    const of = (map: string | null) => readReplay(Response.json(REPLAY), map);
+    expect(await of("de_nuke")).toEqual(REPLAY);
+    expect(await of(null)).toEqual(REPLAY);
+    expect(await of("de_inferno")).toBe("missing");
+  });
+
+  it("never drops a replay for the way its map is written, or for a map we do not know", async () => {
+    const of = (asked: string | null, played: unknown) =>
+      readReplay(Response.json({ ...REPLAY, map: played }), asked);
+    for (const [asked, played] of [
+      [null, "de_nuke"],
+      ["", "de_nuke"],
+      ["DE_Nuke", "de_nuke"],
+      ["de_nuke", "workshop/3070284539/de_nuke"],
+      ["workshop\\3070284539\\de_nuke", "de_nuke"],
+      ["de_nuke", null],
+      ["de_nuke", undefined],
+      ["de_nuke", "de_season"],
+      ["de_season", "de_nuke"],
+    ] as const) {
+      expect(await of(asked, played), `${asked} and ${played}`).toMatchObject({ round: 7 });
+    }
+  });
+
   const json = (body: BodyInit, status = 200) =>
     new Response(body, { status, headers: { "content-type": "application/json" } });
 

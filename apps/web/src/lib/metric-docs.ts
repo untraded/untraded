@@ -5,6 +5,8 @@
 // by `just docs`), read as they are: the formulas page shows them instead of a copy. The parser is
 // pure (tested on every real page); reading the files is server-only.
 
+import { bound } from "./punctuation";
+
 /** A metric's page, in the words of the registry (English). */
 export interface MetricDoc {
   id: string;
@@ -181,13 +183,14 @@ export function translated(text: string, catalog: MetricDocsCatalog): boolean {
   );
 }
 
-/** A page in the catalog's language; `null` keeps the registry's English. */
+/** A page in the catalog's language; `null` keeps the registry's English. Its name with its units
+ * held to their numbers, as the messages are. */
 export function localize(doc: MetricDoc, catalog: MetricDocsCatalog | null): MetricDoc {
-  if (!catalog) return doc;
+  if (!catalog) return { ...doc, name: bound(doc.name) };
   const t = (text: string) => translate(text, catalog);
   return {
     ...doc,
-    name: catalog.names[doc.id] ?? doc.name,
+    name: bound(catalog.names[doc.id] ?? doc.name),
     definition: doc.definition.map(t),
     params: doc.params.map((p) => ({ ...p, value: t(p.value), meaning: t(p.meaning) })),
     example: doc.example && {

@@ -24,15 +24,16 @@ export interface SpaceLink {
   label: string;
 }
 
-/** The square badge of a space: a team's initials on the accent's soft tint, the player's initial
- * on the muted ground. */
+/** The square of a space, as on the logo and in the rounds' drawings: empty for the player, full
+ * for a team, whose initials keep their colour on a menu's active row, which sets that of all its
+ * content. */
 export function SpaceBadge({ space, className }: { space: SpaceLink; className?: string }) {
   return (
     <span
       aria-hidden="true"
       className={cn(
-        "grid shrink-0 place-items-center rounded-sm font-bold uppercase",
-        space.team ? "bg-highlight-soft text-highlight" : "bg-muted text-foreground",
+        "grid shrink-0 place-items-center border-2 border-foreground font-heading font-semibold uppercase",
+        space.team ? "bg-foreground text-background!" : "text-foreground",
         className,
       )}
     >
@@ -49,8 +50,8 @@ export function SpaceBadge({ space, className }: { space: SpaceLink; className?:
  * under it, small.
  */
 export const SPACE_TRIGGER_CLASS = cn(
-  "group/nav relative flex h-8 w-full shrink-0 items-center rounded-md border border-transparent px-1.5 text-left text-chrome-foreground transition-[height,width,border-color,background-color] hover:bg-muted aria-expanded:bg-muted",
-  "md:group-data-[collapsed=false]/shell:h-11 md:group-data-[collapsed=false]/shell:w-[calc(100%-34px)] md:group-data-[collapsed=false]/shell:border-chrome-line",
+  "group/nav relative flex h-8 w-full shrink-0 items-center border border-transparent px-1.5 text-left text-chrome-foreground transition-[height,width,border-color,background-color] hover:bg-muted aria-expanded:bg-muted",
+  "md:group-data-[collapsed=false]/shell:h-11 md:group-data-[collapsed=false]/shell:w-[calc(100%-34px)] md:group-data-[collapsed=false]/shell:border-input",
   "touch-rail:h-auto touch-rail:flex-col touch-rail:justify-center touch-rail:gap-1 touch-rail:px-0 touch-rail:py-1",
   RAIL_MOTION,
 );
@@ -84,7 +85,7 @@ export function SpaceTriggerFace({ space }: { space: SpaceLink }) {
 
 /** The phone's top bar: the same switch, always with its name. 44 px high, a finger's target. */
 export const SPACE_BAR_CLASS =
-  "flex h-11 max-w-full min-w-0 items-center gap-2 rounded-lg border border-chrome-line pr-2.5 pl-1.5 text-left text-sm font-semibold text-chrome-foreground hover:bg-muted aria-expanded:bg-muted";
+  "flex h-11 max-w-full min-w-0 items-center gap-2 border border-input pr-2.5 pl-1.5 text-left text-sm font-semibold text-chrome-foreground hover:bg-muted aria-expanded:bg-muted";
 
 export function SpaceBarFace({ space }: { space: SpaceLink }) {
   return (

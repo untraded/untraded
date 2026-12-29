@@ -28,18 +28,16 @@ export default async function TeamStatsLoading() {
   return (
     <>
       <TeamTitle title={teams("stats")} />
-      <section className="flex flex-col gap-4" aria-label={teams("stats")}>
-        <p className="max-w-prose text-sm text-muted-foreground">
-          {t("pageLead", { min: MIN_ROUNDS })}
-        </p>
-        <Loading className="flex flex-col gap-4">
+      <section className="flex flex-col gap-5" aria-label={teams("stats")}>
+        <p className="max-w-prose text-muted-foreground">{t("pageLead", { min: MIN_ROUNDS })}</p>
+        <Loading className="mt-4 flex flex-col gap-9">
           <div className="flex flex-col gap-2">
             {FILTERS.map((filter) => (
               <div key={filter.key} className="flex flex-wrap items-center gap-1.5">
                 <span className="mr-1 text-xs text-muted-foreground">{t(filter.key)}</span>
                 <div className="flex flex-wrap gap-1">
                   {slots(filter.chips).map((i) => (
-                    <Skeleton key={i} className="h-7 w-16 rounded-sm" />
+                    <Skeleton key={i} className="h-7 w-16" />
                   ))}
                 </div>
               </div>
@@ -51,7 +49,7 @@ export default async function TeamStatsLoading() {
               <SkeletonLine key={i} className="text-sm" width="w-72 max-w-full" />
             ))}
           </PanelSkeleton>
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-14 gap-y-9 lg:grid-cols-2">
             {PANELS.map((panel) => (
               <PanelSkeleton key={panel} title={t(panel)} aside="w-20">
                 <SkeletonLine className="mb-2 text-xs" width="w-64 max-w-full" />
@@ -68,7 +66,7 @@ export default async function TeamStatsLoading() {
             ))}
           </div>
           <PanelSkeleton title={t("trades")} aside="w-20">
-            <Skeleton className="h-40 rounded-md" />
+            <Skeleton className="h-40" />
           </PanelSkeleton>
         </Loading>
       </section>

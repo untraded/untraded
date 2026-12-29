@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 export function CopyCommand({ command, copy }: { command: string; copy: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <span className="inline-flex h-8 max-w-full items-center gap-1 rounded-md border border-border bg-background pr-1 pl-2.5">
+    <span className="inline-flex h-8 max-w-full items-center gap-1 border border-border bg-background pr-1 pl-2.5">
       <code translate="no" className="truncate font-mono text-[0.8125rem]">
         {command}
       </code>

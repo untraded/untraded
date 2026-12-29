@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
+import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
+import type { MatchStatus, Result } from "@/lib/api";
+import french from "../messages/fr.json";
 import { pickLocale } from "../src/i18n/locale";
 import { isTimeZone, pickTimeZone } from "../src/i18n/time-zone";
 import {
@@ -11,6 +14,7 @@ import {
   DIRECTION_ARROW,
   dateRange,
   day,
+  dayStarts,
   delta,
   deltaOf,
   difference,
@@ -19,6 +23,7 @@ import {
   gap,
   gapPercent,
   gapTrend,
+  gapWords,
   hours,
   isShare,
   killDiff,
@@ -40,8 +45,10 @@ import {
   shownDifference,
   shownGap,
   signed,
+  tally,
   time,
   trend,
+  twelveHours,
   verdict,
   weekdayDay,
 } from "../src/lib/format";
@@ -57,6 +64,11 @@ const line = {
 };
 
 describe("format", () => {
+  it("knows which language writes a time in two halves of a day", () => {
+    expect(twelveHours("en")).toBe(true);
+    expect(twelveHours("fr")).toBe(false);
+  });
+
   it("puts a number in a label", () => {
     const label = { one: "{count} autre match", other: "{count} autres matchs" };
     const said = [0, 1, 2, 64].map((count) => pluralLabel(label, count, "fr"));
@@ -71,7 +83,7 @@ describe("format", () => {
     expect(number(1.184, "fr", 2)).toBe("1,18");
     expect(number(null, "en")).toBe("–");
     expect(number(Number.NaN, "en")).toBe("–");
-    expect(percent(72.2, "en")).toBe("72 %");
+    expect(percent(72.2, "en")).toBe("72%");
   });
 
   it("signs the kill difference, with the minus sign", () => {
@@ -103,17 +115,17 @@ describe("pickLocale", () => {
 
 describe("metric values", () => {
   it("follows the unit, or two decimals per round", () => {
-    expect(metric(54.36, "pct", "value", "en")).toBe("54.4 %");
+    expect(metric(54.36, "pct", "value", "en")).toBe("54.4%");
     expect(metric(81.44, "damage_per_round", "value", "fr")).toBe("81,4");
     expect(metric(0.7354, "count", "per_round", "en")).toBe("0.74");
-    expect(metric(1.5, "seconds", "value", "en")).toBe("1.50 s");
+    expect(metric(1.5, "seconds", "value", "en")).toBe("1.50\u00a0s");
     expect(metric(null, "pct", "value", "en")).toBe("–");
   });
 
   it("signs differences, with no sign once rounded to zero", () => {
     expect(delta(-0.123, "count", "per_round", "fr")).toBe("−0,12");
     expect(delta(0.001, "ratio", "value", "en")).toBe("0.00");
-    expect(delta(-4, "seconds", "value", "en")).toBe("−4.00 s");
+    expect(delta(-4, "seconds", "value", "en")).toBe("−4.00\u00a0s");
     expect(delta(null, "ratio", "value", "en")).toBe("–");
   });
 
@@ -121,8 +133,8 @@ describe("metric values", () => {
     expect(isShare("pct", "value")).toBe(true);
     // A share counted per round is a count, not a share.
     expect(isShare("pct", "per_round")).toBe(false);
-    expect(delta(3.21, "pct", "value", "en")).toBe("+3.2 pts");
-    expect(delta(-9, "pct", "value", "fr")).toBe("−9,0 pts");
+    expect(delta(3.21, "pct", "value", "en")).toBe("+3.2\u00a0pts");
+    expect(delta(-9, "pct", "value", "fr")).toBe("−9,0\u00a0pts");
   });
 
   it("groups metrics by family and writes days and ranges", () => {
@@ -140,8 +152,8 @@ describe("signed", () => {
     expect(signed(-0.004, "en", 2)).toBe("0.00");
     expect(signed(0, "en")).toBe("0");
     expect(signed(-0, "en")).toBe("0");
-    expect(signed(12.6, "en", 0, " %")).toBe("+13 %");
-    expect(signed(-9, "fr", 1, " pts")).toBe("−9,0 pts");
+    expect(signed(12.6, "en", 0, "%")).toBe("+13%");
+    expect(signed(-9, "fr", 1, "\u00a0pts")).toBe("−9,0\u00a0pts");
   });
 
   it("writes a dash when there is no number", () => {
@@ -214,6 +226,21 @@ describe("trend", () => {
   });
 });
 
+describe("gapWords", () => {
+  it("says which way the number went, and too much only of what is worse", () => {
+    expect(gapWords("+0,05", "lower", "worse")).toEqual({ way: "tooMuch", size: "0,05" });
+    expect(gapWords("+0,02", "lower", "same")?.way).toBe("more");
+    expect(gapWords("−0,05", "lower", "better")?.way).toBe("less");
+    expect(gapWords("−6", "higher", "worse")?.way).toBe("less");
+    expect(gapWords("+4.0\u00a0pts", "higher", "better")).toEqual({
+      way: "more",
+      size: "4.0\u00a0pts",
+    });
+    expect(gapWords("0.00", "lower", "same")).toBeNull();
+    expect(gapWords("–", "lower", "same")).toBeNull();
+  });
+});
+
 describe("gaps to a reference", () => {
   const comparison = {
     metric_id: "util.flash_assists",
@@ -231,7 +258,7 @@ describe("gaps to a reference", () => {
 
   it("signs as the number moves when higher is better", () => {
     expect(relativeGap(comparison)).toBeCloseTo(53.85);
-    expect(referenceGap(comparison, "fr")).toBe("+54 %");
+    expect(referenceGap(comparison, "fr")).toBe("+54\u00a0%");
     expect(deltaOf(comparison, "en")).toBe("+0.07");
   });
 
@@ -241,9 +268,9 @@ describe("gaps to a reference", () => {
     expect(gap(lower)).toBeCloseTo(-53.85);
     expect(trend(lower)).toBe("worse");
     // ...but the number went up, and is written so.
-    expect(referenceGap(lower, "fr")).toBe("+54 %");
+    expect(referenceGap(lower, "fr")).toBe("+54\u00a0%");
     expect(deltaOf(lower, "en")).toBe("+0.07");
-    expect(referenceGap({ ...lower, session: 0.1 }, "en")).toBe("−23 %");
+    expect(referenceGap({ ...lower, session: 0.1 }, "en")).toBe("−23%");
   });
 
   it("writes a gap between two shares in points, from the values as displayed", () => {
@@ -257,11 +284,11 @@ describe("gaps to a reference", () => {
       delta: 51.14 - 71.46,
     };
     expect(difference(kast)).toBe(-20.4);
-    expect(referenceGap(kast, "en")).toBe("−20.4 pts");
-    expect(deltaOf(kast, "fr")).toBe("−20,4 pts");
+    expect(referenceGap(kast, "en")).toBe("−20.4\u00a0pts");
+    expect(deltaOf(kast, "fr")).toBe("−20,4\u00a0pts");
     // Above the reference, a + whichever way is better.
     expect(referenceGap({ ...kast, better: "lower", session: 106.5, reference: 78.6 }, "fr")).toBe(
-      "+27,9 pts",
+      "+27,9\u00a0pts",
     );
   });
 
@@ -278,7 +305,7 @@ describe("gaps to a reference", () => {
   });
 
   it("writes zero unsigned and nothing as a dash", () => {
-    expect(referenceGap({ ...comparison, session: 0.13 }, "en")).toBe("0 %");
+    expect(referenceGap({ ...comparison, session: 0.13 }, "en")).toBe("0%");
     expect(deltaOf({ ...comparison, session: 0.13, delta: 0 }, "en")).toBe("0.00");
     expect(referenceGap({ ...comparison, session: null, delta: null }, "en")).toBe("–");
     // No share of a zero reference: the gap in units.
@@ -290,7 +317,7 @@ describe("gaps to a reference", () => {
 
   it("takes a relative gap from the values as displayed", () => {
     // 0.2049 and 0.1251 show as 0.20 and 0.13: +54 %, not the exact +64 %.
-    expect(referenceGap({ ...comparison, session: 0.2049, reference: 0.1251 }, "en")).toBe("+54 %");
+    expect(referenceGap({ ...comparison, session: 0.2049, reference: 0.1251 }, "en")).toBe("+54%");
     // A reference that shows as zero gives no relative gap: it would contradict the figures.
     expect(relativeGap({ ...comparison, session: 0.006, reference: 0.004 })).toBeNull();
   });
@@ -309,11 +336,11 @@ describe("gaps to a reference", () => {
   it("judges the relative gap as written, not the exact one", () => {
     // 0.135 and 0.1295 show as 0.14 and 0.13: written "+8 %", so better (exactly +4.2 %).
     const a = { ...comparison, session: 0.135, reference: 0.1295 };
-    expect(referenceGap(a, "en")).toBe("+8 %");
+    expect(referenceGap(a, "en")).toBe("+8%");
     expect(verdict(a)).toBe("better");
     // 0.4049 and 0.385 show as 0.40 and 0.39: written "+3 %", so stable (exactly +5.2 %).
     const b = { ...comparison, session: 0.4049, reference: 0.385 };
-    expect(referenceGap(b, "en")).toBe("+3 %");
+    expect(referenceGap(b, "en")).toBe("+3%");
     expect(verdict(b)).toBe("same");
     // "+5 %" is judged alike whatever its further decimals: 4.6 % is written and judged as 5 %.
     const d = {
@@ -323,7 +350,7 @@ describe("gaps to a reference", () => {
       unit: "ratio",
       basis: "value" as const,
     };
-    expect(referenceGap(d, "en")).toBe("+5 %");
+    expect(referenceGap(d, "en")).toBe("+5%");
     expect(shownGap(d)).toBe(5);
     expect(verdict(d)).toBe("better");
     // An exact zero reference: judged on the difference in units, as written.
@@ -382,9 +409,9 @@ describe("gap", () => {
     expect(gapTrend(-5)).toBe("worse");
     expect(gapTrend(12)).toBe("better");
     expect(gapTrend(null)).toBe("same");
-    expect(gapPercent(-24.4, "fr")).toBe("−24 %");
-    expect(gapPercent(12.6, "en")).toBe("+13 %");
-    expect(gapPercent(0.2, "en")).toBe("0 %");
+    expect(gapPercent(-24.4, "fr")).toBe("−24\u00a0%");
+    expect(gapPercent(12.6, "en")).toBe("+13%");
+    expect(gapPercent(0.2, "en")).toBe("0%");
   });
 });
 
@@ -518,6 +545,36 @@ describe("weeks", () => {
     );
   });
 
+  it("counts every match of a period, those without a result by what they are missing", () => {
+    const match = (status: MatchStatus, result: Result | null = null) => ({ status, result });
+    const matches = [
+      match("ready", "win"),
+      match("ready", "loss"),
+      match("ready", "loss"),
+      match("ready", "tie"),
+      match("ready"),
+      match("pending"),
+      match("parsing"),
+      match("failed"),
+      match("unavailable"),
+    ];
+    const found = tally(matches, (m) => m.result);
+    expect(found).toEqual({ wins: 1, losses: 2, ties: 1, waiting: 2, missing: 2, unscored: 1 });
+    expect(Object.values(found).reduce((a, b) => a + b)).toBe(matches.length);
+
+    const fr = createTranslator({ locale: "fr", messages: french, namespace: "matches" });
+    const line = (missing: number) =>
+      fr("periodSummary", {
+        matches: 10,
+        record: "2 V – 6 D",
+        waiting: 0,
+        unscored: 0,
+        missing,
+      });
+    expect(line(2)).toBe("10 matchs · 2 V – 6 D · 2 non analysés");
+    expect(line(0)).toBe("10 matchs · 2 V – 6 D");
+  });
+
   it("groups matches by period, from today back to more than a month", () => {
     // Wednesday 21 October 2026, 10:00 in Paris; the week started on Monday 19.
     const now = "2026-10-21T08:00:00Z";
@@ -615,5 +672,22 @@ describe("placeName", () => {
     expect(placeName(null, site)).toBe("");
     expect(placeName(undefined, site)).toBe("");
     expect(placeName("", site)).toBe("");
+  });
+});
+
+describe("dayStarts", () => {
+  it("keeps the first item of each day, in the reader's time zone", () => {
+    const at = (played_at: string | null) => ({ played_at });
+    const items = [
+      at("2026-12-20T22:30:00Z"),
+      at("2026-12-20T20:00:00Z"),
+      at("2026-12-19T23:30:00Z"),
+      at("2026-12-19T12:00:00Z"),
+      at(null),
+    ];
+    expect([...dayStarts(items, "UTC")]).toEqual([items[0], items[2], items[4]]);
+    // 23:30 UTC on the 19th is the 20th in Paris.
+    expect([...dayStarts(items, "Europe/Paris")]).toEqual([items[0], items[3], items[4]]);
+    expect(dayStarts([], "UTC").size).toBe(0);
   });
 });

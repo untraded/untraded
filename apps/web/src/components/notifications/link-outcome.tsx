@@ -22,7 +22,7 @@ export function LinkOutcome({ good, text }: { good: boolean; text: string }) {
     <p
       ref={message}
       tabIndex={-1}
-      className="flex max-w-prose items-start gap-2 rounded-md border border-border px-3 py-2 text-sm outline-none"
+      className="flex max-w-prose items-start gap-2 outline-none border-y border-border py-2.5"
     >
       <Icon
         aria-hidden="true"

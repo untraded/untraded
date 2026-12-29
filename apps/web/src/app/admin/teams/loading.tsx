@@ -32,23 +32,23 @@ export default async function AdminTeamsLoading() {
             {FIELDS.map((field) => (
               <div key={field.label} className="flex flex-col gap-1">
                 <span className="text-sm font-medium">{t(field.label)}</span>
-                <Skeleton className="h-9 rounded-md" />
+                <Skeleton className="h-9" />
                 {field.help && (
                   <span className="text-xs text-muted-foreground">{t(field.help)}</span>
                 )}
               </div>
             ))}
-            <Skeleton className="h-9 w-24 rounded-md lg:mt-6" />
+            <Skeleton className="h-9 w-24 lg:mt-6" />
           </div>
         </PanelSkeleton>
         <PanelSkeleton title={t("teams")} aside="w-20" flush>
-          <div className="border-b border-line-soft px-3.5 py-1.5 text-xs">
+          <div className="border-b border-line-soft py-1.5 text-xs">
             <SkeletonLine width="w-full" />
           </div>
           {slots(3).map((i) => (
             <div
               key={i}
-              className="flex items-center justify-between gap-4 border-t border-line-soft px-3.5 py-2.5 text-sm first:border-t-0"
+              className="flex items-center justify-between gap-4 border-t border-line-soft py-2.5 text-sm first:border-t-0"
             >
               <SkeletonLine width="w-36" />
               <SkeletonLine className="text-[0.8125rem]" width="w-24" />

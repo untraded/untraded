@@ -54,8 +54,7 @@ import {
 
 type T = Awaited<ReturnType<typeof getTranslations<"stratbook">>>;
 
-const TAG =
-  "inline-flex h-5 max-w-full items-center rounded-sm border border-border px-1.5 text-[0.6875rem] font-medium whitespace-nowrap";
+const TAG = "inline-flex max-w-full items-center text-[0.8125rem] whitespace-nowrap";
 /** The plans a team may write of each type (§ 2 of the contract), said when it is reached. */
 const PLANS_MAX = 150;
 
@@ -122,15 +121,12 @@ function ofExec(exec: Exec): Plan {
   };
 }
 
-/** A plan's side and its site or kind as small tags; the side keeps its colour and its letters. */
+/** A plan's side and its site or kind in small; the side keeps its colour and its letters. */
 function Tags({ plan, t }: { plan: Plan; t: T }) {
   return (
     <>
       <span
-        className={cn(
-          TAG,
-          plan.side === "CT" ? "border-side-ct/50 text-side-ct" : "border-side-t/50 text-side-t",
-        )}
+        className={cn(TAG, "font-semibold", plan.side === "CT" ? "text-side-ct" : "text-side-t")}
       >
         {t(`sides.${plan.side}`)}
       </span>
@@ -141,19 +137,17 @@ function Tags({ plan, t }: { plan: Plan; t: T }) {
 }
 
 /** Who a row is for: a role in the game, a player (an icon, then the name they had), or the
- * whole team, in a dashed tag. */
+ * whole team, in grey. */
 function WhoTag({ who, t }: { who: Who; t: T }) {
   if (!who) {
-    return (
-      <span className={cn(TAG, "border-dashed text-muted-foreground")}>{t("plan.everyone")}</span>
-    );
+    return <span className={cn(TAG, "text-muted-foreground")}>{t("plan.everyone")}</span>;
   }
   if (who.kind === "role") {
     const role = GAME_ROLES.find((r) => r === who.role);
-    return <span className={cn(TAG, "bg-muted")}>{role ? t(`roles.${role}`) : who.role}</span>;
+    return <span className={cn(TAG, "font-semibold")}>{role ? t(`roles.${role}`) : who.role}</span>;
   }
   return (
-    <span className={cn(TAG, "gap-1")}>
+    <span className={cn(TAG, "gap-1 font-semibold")}>
       <User aria-hidden="true" className="size-3 shrink-0" />
       <span className="sr-only">{t("plan.player")} </span>
       <span className="truncate">{who.name}</span>
@@ -182,14 +176,14 @@ function PlanCard({
         href={href}
         aria-current={open ? "true" : undefined}
         className={cn(
-          "relative flex h-full flex-col gap-1.5 rounded-md border border-border bg-card p-2.5 hover:border-muted-foreground",
-          "aria-[current=true]:border-highlight aria-[current=true]:bg-highlight-soft",
+          "relative flex h-full flex-col gap-1.5 border-t border-border px-2 py-3 hover:bg-muted",
+          "aria-[current=true]:bg-highlight-soft",
           // The open plan also has a bar on its left edge: a shape, not only a colour.
-          "aria-[current=true]:before:absolute aria-[current=true]:before:inset-y-2 aria-[current=true]:before:left-0 aria-[current=true]:before:w-[3px] aria-[current=true]:before:rounded-full aria-[current=true]:before:bg-highlight forced-colors:aria-[current=true]:before:bg-[CanvasText]",
+          "aria-[current=true]:before:absolute aria-[current=true]:before:inset-y-2 aria-[current=true]:before:left-0 aria-[current=true]:before:w-[3px] aria-[current=true]:before:bg-highlight forced-colors:aria-[current=true]:before:bg-[CanvasText]",
         )}
       >
         <span className="text-sm leading-snug font-medium break-words">{plan.title}</span>
-        <span className="flex flex-wrap items-center gap-1">
+        <span className="flex flex-wrap items-center gap-x-2.5">
           <Tags plan={plan} t={t} />
         </span>
         <span className="text-xs break-words text-muted-foreground">
@@ -275,15 +269,12 @@ async function PlanDetail({
           />
         )}
         {clip?.status === "pending" && (
-          <p
-            role="status"
-            className="rounded-md border border-dashed border-border bg-background px-3 py-2.5 text-sm text-muted-foreground"
-          >
+          <p role="status" className="bg-background px-3 py-2.5 text-sm text-muted-foreground">
             {t("clip.pending")}
           </p>
         )}
         {clip?.status === "rejected" && canEdit && (
-          <p className="rounded-md border border-border border-l-[3px] border-l-loss bg-background px-3 py-2 text-sm">
+          <p className="border-l-[3px] border-l-loss pl-3 text-sm">
             <strong className="font-semibold">{t("clip.rejectedTitle")}.</strong>{" "}
             {t(
               `clip.rejected.${clipRejection(clips?.items.find((i) => i.id === clip.id)?.reason)}`,
@@ -305,7 +296,7 @@ async function PlanDetail({
           {plan.rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t(`plans.${type}.noRows`)}</p>
           ) : (
-            <ol className="flex flex-col divide-y divide-line-soft rounded-md border border-line-soft">
+            <ol className="flex flex-col divide-y divide-line-soft border-y border-line-soft">
               {plan.rows.map((row, index) => {
                 const lineup = row.lineupId ? lineups.find((l) => l.id === row.lineupId) : null;
                 return (
@@ -364,7 +355,7 @@ async function PlanDetail({
         {plan.notes && (
           <div className="flex flex-col gap-1">
             <h3 className={HEAD}>{t("plan.notes")}</h3>
-            <p className="max-w-prose text-sm break-words whitespace-pre-line">{plan.notes}</p>
+            <p className="max-w-prose break-words whitespace-pre-line">{plan.notes}</p>
           </div>
         )}
 
@@ -701,7 +692,7 @@ export async function PlanBlock({
       id={`${type}s`}
       aria-label={t(`plans.${type}.title`)}
       className={cn(
-        "grid scroll-mt-4 items-start gap-4",
+        "grid scroll-mt-4 items-start gap-x-14 gap-y-9",
         beside && "lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]",
       )}
     >
@@ -731,7 +722,7 @@ export async function PlanBlock({
           <p
             role={"error" in notice ? "alert" : "status"}
             className={cn(
-              "flex items-start gap-2 border-b border-line-soft px-3.5 py-2.5 text-sm",
+              "flex items-start gap-2 border-b border-line-soft py-2.5 text-sm",
               "error" in notice && "text-destructive",
             )}
           >
@@ -748,7 +739,7 @@ export async function PlanBlock({
         {all.length > 0 && (
           <nav
             aria-label={t(`plans.${type}.filters`)}
-            className="flex flex-col gap-2 border-b border-line-soft px-3.5 py-3"
+            className="flex flex-col gap-2 border-b border-line-soft py-3"
           >
             <FilterLinks label={t("plan.side")} choices={choices(sideKey, "sides", SIDES)} />
             {type === "strat" ? (
@@ -759,12 +750,12 @@ export async function PlanBlock({
           </nav>
         )}
         {openId && !open && (
-          <p role="status" className="border-b border-line-soft px-3.5 py-2.5 text-sm">
+          <p role="status" className="border-b border-line-soft py-2.5 text-sm">
             {t(`plans.${type}.gone`)}
           </p>
         )}
         {shown.length === 0 ? (
-          <p className="max-w-prose px-3.5 py-4 text-sm text-muted-foreground">
+          <p className="max-w-prose py-4 text-muted-foreground">
             {all.length === 0 ? (
               t(`plans.${type}.${canEdit ? "emptyEdit" : "emptyRead"}`, { map })
             ) : (
@@ -779,7 +770,7 @@ export async function PlanBlock({
         ) : (
           <ul
             className={cn(
-              "grid gap-2 p-2.5",
+              "-mx-2 -mt-px grid gap-x-4",
               !beside && "sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4",
             )}
           >
@@ -796,7 +787,7 @@ export async function PlanBlock({
           </ul>
         )}
         {filtered && shown.length > 0 && shown.length < all.length && (
-          <p className="border-t border-line-soft px-3.5 py-2.5 text-[0.8125rem]">
+          <p className="border-t border-line-soft py-2.5 text-[0.8125rem]">
             <Link href={clear} className="text-link underline underline-offset-3">
               {t("lineups.clearFilters")}
             </Link>

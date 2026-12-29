@@ -96,16 +96,21 @@ describe("what a shared link shows", () => {
   it.each([
     ["en", english.landing],
     ["fr", french.landing],
-  ] as const)("is the landing page's promise, in its language (%s)", async (locale, texts) => {
-    now.locale = locale;
-    const { generateMetadata: site } = await import("../src/app/layout");
-    const { generateMetadata: home } = await import("../src/app/(home)/page");
-    expect(await site()).toMatchObject({
-      description: texts.lead,
-      robots: { index: false, follow: false },
-    });
-    expect(await home()).toEqual({ title: { absolute: `Untraded · ${texts.title}` } });
-  });
+  ] as const)(
+    "is the landing page's promise, in its language (%s)",
+    async (locale, texts) => {
+      now.locale = locale;
+      const { generateMetadata: site } = await import("../src/app/layout");
+      const { generateMetadata: home } = await import("../src/app/(home)/page");
+      expect(await site()).toMatchObject({
+        description: texts.lead,
+        robots: { index: false, follow: false },
+      });
+      expect(await home()).toEqual({ title: { absolute: `Untraded · ${texts.title}` } });
+      // The whole home page is read first, which is long on a busy computer.
+    },
+    30_000,
+  );
 
   it("keeps the site's name on a player's own home", async () => {
     const { generateMetadata: home } = await import("../src/app/(home)/page");

@@ -27,7 +27,7 @@ import {
 
 type T = (key: string, values?: Record<string, string | number>) => string;
 
-const FIELD = "w-full rounded-md border border-input bg-card px-3 text-sm";
+const FIELD = "w-full border border-input bg-card px-3 text-sm";
 
 /**
  * The team's review of a match, round by round: each round a fold (closed, but for the one an
@@ -96,13 +96,11 @@ export async function RoundReview({
       }
       flush
     >
-      <p className="border-b border-line-soft px-3.5 py-2 text-xs text-muted-foreground">
-        {t("lead")}
-      </p>
+      <p className="border-b border-line-soft py-2 text-xs text-muted-foreground">{t("lead")}</p>
       {astray && error && (
         <p
           role="alert"
-          className="flex items-start gap-2 border-b border-line-soft px-3.5 py-2 text-sm text-destructive"
+          className="flex items-start gap-2 border-b border-line-soft py-2 text-sm text-destructive"
         >
           <OctagonX aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           {errors[error]}
@@ -173,10 +171,10 @@ function RoundFold({
   return (
     <li
       id={roundAnchor(round.round)}
-      className="scroll-mt-20 border-b border-line-soft last:border-b-0"
+      className="scroll-mt-4 border-b border-line-soft last:border-b-0"
     >
       <details open={open} className="group">
-        <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2 hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 -mx-2 py-2 hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden px-2">
           <ChevronRight
             aria-hidden="true"
             className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
@@ -188,12 +186,12 @@ function RoundFold({
             {won === null ? (side ?? "") : t(won ? "won" : "lost", { side: side ?? "" })}
           </span>
           {tags.length > 0 && (
-            <span className="flex min-w-0 flex-wrap gap-1">
+            <span className="flex min-w-0 flex-wrap gap-x-2.5">
               {tags.map((tag) => (
                 <span
                   key={tag}
                   title={tag}
-                  className="max-w-full truncate rounded-sm border border-border px-1.5 py-px text-[0.6875rem]"
+                  className="max-w-full truncate text-xs text-muted-foreground"
                 >
                   {tag}
                 </span>
@@ -208,11 +206,11 @@ function RoundFold({
           )}
         </summary>
 
-        <div className="flex flex-col gap-4 px-3.5 pt-1 pb-4 sm:pl-10">
+        <div className="flex flex-col gap-4 pt-1 pb-4 sm:pl-10">
           {error && (
             <p
               role="alert"
-              className="flex items-start gap-2 rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive"
+              className="flex items-start gap-2 border-y border-destructive/40 py-2 text-sm text-destructive"
             >
               <OctagonX aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               {t(`errors.${error}`)}

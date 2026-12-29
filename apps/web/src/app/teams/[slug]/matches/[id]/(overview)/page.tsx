@@ -1,10 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
-import { MatchContext } from "@/components/match/match-context";
+import { MatchHeader } from "@/components/match/match-header";
 import { MatchRounds } from "@/components/match/match-rounds";
 import { MatchState } from "@/components/match/match-state";
 import { TeamTable } from "@/components/match/team-table";
@@ -12,7 +11,7 @@ import { RoundReview } from "@/components/teams/round-review";
 import type { Locale } from "@/i18n/locale";
 import { findMatchReview, findTeamTags, getMe, getTeam, getTeamMatch } from "@/lib/api";
 import { mapName } from "@/lib/format";
-import { type FlaggedMoment, minutes } from "@/lib/match";
+import type { FlaggedMoment } from "@/lib/match";
 import { roundParam, shownError } from "@/lib/review";
 import { asMatchDetail, isShared, MATCH_ID } from "@/lib/team-matches";
 import { readsMatches, teamHref, teamMatchHref, validTeamParam } from "@/lib/teams";
@@ -35,7 +34,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 const NONE = new Map<number, FlaggedMoment>();
 
 /**
- * One of the team's matches, read from our side: the context bar (map, score and result from our
+ * One of the team's matches, read from our side: the header (map, score and result from our
  * side), then the rounds (each opens the 2D viewer) and both teams, ours first. Nothing of a
  * player's coaching (sessions, priorities, the player's own figures against their previous
  * matches): a team sees matches, not coaching. A member's shared solo match, where the team has no
@@ -55,8 +54,7 @@ export default async function TeamMatchPage({ params, searchParams }: Params) {
   const match = asMatchDetail(found);
   const ready = match.status === "ready";
   const reviewed = ready && match.rounds.length > 0;
-  const [t, tm, timeZone, review, tags] = await Promise.all([
-    getTranslations("match"),
+  const [tm, timeZone, review, tags] = await Promise.all([
     getTranslations("teamMatches"),
     getTimeZone(),
     reviewed ? findMatchReview(team.slug, match.id) : null,
@@ -64,33 +62,19 @@ export default async function TeamMatchPage({ params, searchParams }: Params) {
     reviewed && me.demo !== true ? findTeamTags(team.slug) : null,
   ]);
   const locale = (await getLocale()) as Locale;
-  const length = minutes(match.played_at, match.ended_at);
   const ours = match.my_team ?? "A";
   const members = new Set(found.players.filter((p) => p.member).map((p) => p.steam_id));
   const theirs = ours === "A" ? "B" : "A";
   return (
     <>
-      <MatchContext match={match} rating={null} level={null} locale={locale} timeZone={timeZone} />
-      <article className="flex flex-col gap-6" aria-label={team.name}>
-        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2">
-          <Link
-            href={teamHref(team.slug, "matches")}
-            className="text-[0.8125rem] text-link underline underline-offset-3"
-          >
-            {tm("back")}
-          </Link>
-          {length !== null && (
-            <p className="text-[0.8125rem] text-muted-foreground">
-              {t("duration", { minutes: length })}
-            </p>
-          )}
-          {found.our_team === null && (
-            <p className="text-[0.8125rem] text-muted-foreground">
-              {isShared(found) ? tm("sharedTitle") : tm("noSide")}
-            </p>
-          )}
-        </div>
-
+      <MatchHeader
+        match={match}
+        back={{ href: teamHref(team.slug, "matches"), label: tm("back") }}
+        note={found.our_team === null && (isShared(found) ? tm("sharedTitle") : tm("noSide"))}
+        locale={locale}
+        timeZone={timeZone}
+      />
+      <article className="flex flex-col gap-9" aria-label={team.name}>
         {!ready && (
           <MatchState match={match} href={teamMatchHref(team.slug, match.id)} ours="team" />
         )}
@@ -100,7 +84,7 @@ export default async function TeamMatchPage({ params, searchParams }: Params) {
         )}
 
         {ready && (
-          <div className="grid items-start gap-3.5 lg:grid-cols-2">
+          <div className="grid grid-cols-1 items-start gap-x-14 gap-y-9 lg:grid-cols-2">
             <TeamTable
               match={match}
               team={ours}

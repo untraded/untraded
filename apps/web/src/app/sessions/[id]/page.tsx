@@ -3,10 +3,12 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import { Climate } from "@/components/climate";
 import { Report } from "@/components/report";
 import { SessionContext } from "@/components/session-context";
 import { RefreshWhile } from "@/components/upload/refresh-while";
 import { findNotifications, getMe, getSession } from "@/lib/api";
+import { sessionMap } from "@/lib/report";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -23,6 +25,7 @@ export default async function SessionPage({ params }: Params) {
   if (!report) redirect("/");
   return (
     <>
+      <Climate map={sessionMap(report)} />
       <SessionContext report={report} />
       {/* The report is computed again once its FACEIT level is known: its priorities then show. A
           match that joins the session may give it another address: the page then stays as it is. */}
@@ -35,6 +38,7 @@ export default async function SessionPage({ params }: Params) {
       <Report
         report={report}
         back
+        me={me?.steam_id ?? null}
         readOnly={Boolean(me?.demo)}
         notifications={me?.demo ? null : notifications}
       />

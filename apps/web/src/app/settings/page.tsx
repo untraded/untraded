@@ -156,7 +156,7 @@ export default async function Settings({
         />
       </Panel>
       {me.demo ? (
-        <p className="rounded-md border border-dashed border-border bg-card px-3.5 py-2.5 text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground border-y border-border py-2.5">
           {demo("settings")}
         </p>
       ) : (
@@ -196,7 +196,7 @@ export default async function Settings({
 /** One setting in a panel's list: its name and what it does, its control at the right. */
 function Row({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3 first:border-t-0">
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft py-3 first:border-t-0">
       <div className="min-w-0">
         <h3 className="text-sm font-semibold">{title}</h3>
         <p className="text-[0.8125rem] text-muted-foreground">{hint}</p>
@@ -221,9 +221,9 @@ async function HabitsPanel({ habits, outcome }: { habits: HabitsReport; outcome?
   // Without a FACEIT key the instance compares in Premier only: no mode to choose, no ELO band.
   const faceit = !faceitOff(habits);
   const segment =
-    "h-7 rounded-sm px-2.5 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground";
+    "h-7 px-2.5 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground pointer-coarse:h-11";
   const row =
-    "flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3";
+    "flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft py-3";
   /** The parts of the setting a form does not change, as they stand. */
   const kept = (...names: (keyof typeof settings)[]) =>
     names.map((name) => (
@@ -244,11 +244,11 @@ async function HabitsPanel({ habits, outcome }: { habits: HabitsReport; outcome?
           <label htmlFor={id} className="text-sm font-semibold">
             {t(keys.label)}
           </label>
-          <p id={`${id}-hint`} className="max-w-prose text-[0.8125rem] text-muted-foreground">
+          <p id={`${id}-hint`} className="max-w-prose text-sm text-muted-foreground">
             {t(keys.hint)}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           <select
             // Remounted on the saved value: React resets an uncontrolled form after its action,
             // and a select keeps its first default otherwise.
@@ -257,7 +257,7 @@ async function HabitsPanel({ habits, outcome }: { habits: HabitsReport; outcome?
             name={kind}
             defaultValue={chosen ?? ""}
             aria-describedby={`${id}-hint`}
-            className="h-9 rounded-md border border-border bg-card px-2.5 text-sm tabular-nums"
+            className="h-9 border border-border bg-card px-2.5 text-sm tabular-nums"
           >
             <option value="">{t(keys.auto)}</option>
             {choices.map((low) => (
@@ -283,14 +283,14 @@ async function HabitsPanel({ habits, outcome }: { habits: HabitsReport; outcome?
     <Panel title={<span id="habits">{t("habitsTitle")}</span>} flush>
       <form
         action={setHabitSettings}
-        className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 px-3.5 py-3"
+        className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 py-3"
       >
         {kept("mode", "band", "faceit_band")}
         <div className="min-w-0">
           <h3 className="text-sm font-semibold">{t("habitsReference")}</h3>
           <p className="text-[0.8125rem] text-muted-foreground">{t("habitsReferenceHint")}</p>
         </div>
-        <fieldset className="m-0 inline-flex shrink-0 rounded-md border border-border bg-card p-0.5">
+        <fieldset className="m-0 inline-flex shrink-0 border border-border bg-card p-0.5">
           <legend className="sr-only">{t("habitsReference")}</legend>
           {(["level", "above"] as const).map((value) => (
             <button
@@ -312,11 +312,9 @@ async function HabitsPanel({ habits, outcome }: { habits: HabitsReport; outcome?
           {kept("reference", "band", "faceit_band")}
           <div className="min-w-0">
             <h3 className="text-sm font-semibold">{t("habitsMode")}</h3>
-            <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
-              {t("habitsModeHint")}
-            </p>
+            <p className="max-w-prose text-sm text-muted-foreground">{t("habitsModeHint")}</p>
           </div>
-          <fieldset className="m-0 inline-flex shrink-0 rounded-md border border-border bg-card p-0.5">
+          <fieldset className="m-0 inline-flex shrink-0 border border-border bg-card p-0.5">
             <legend className="sr-only">{t("habitsMode")}</legend>
             {(["auto", ...HABIT_MODES] as const).map((value) => (
               <button
@@ -347,14 +345,11 @@ async function HabitsPanel({ habits, outcome }: { habits: HabitsReport; outcome?
           option: "habitsEloBandOption",
         })}
       {/* Always there, so that "saved" is announced when it fills; an error is an alert. */}
-      <p role="status" className="px-3.5 pb-2.5 text-sm text-muted-foreground empty:pb-0">
+      <p role="status" className="pb-2.5 text-sm text-muted-foreground empty:pb-0">
         {outcome === "saved" ? t("habitsSaved") : ""}
       </p>
       {error && (
-        <p
-          role="alert"
-          className="border-t border-line-soft px-3.5 py-2.5 text-sm text-destructive"
-        >
+        <p role="alert" className="border-t border-line-soft py-2.5 text-sm text-destructive">
           {t(error)}
         </p>
       )}
@@ -397,10 +392,10 @@ async function ConsentPanel({
             version: consent.text_version,
           });
   const segment =
-    "h-7 rounded-sm px-2.5 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground";
+    "h-7 px-2.5 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground pointer-coarse:h-11";
   return (
     <Panel title={<span id="consent">{t("consentTitle")}</span>} flush>
-      <div className="flex flex-col gap-3 px-3.5 py-3">
+      <div className="flex flex-col gap-3 py-3">
         <p className="text-sm text-muted-foreground">{status}</p>
         {!current && (
           <Link href="/welcome" className={cn(buttonVariants(), "w-fit")}>
@@ -408,65 +403,61 @@ async function ConsentPanel({
           </Link>
         )}
         {readable && (
-          <details className="group rounded-md border border-border">
-            <summary className="cursor-pointer rounded-md px-3 py-2 text-sm font-medium group-open:rounded-b-none hover:bg-muted">
+          <details className="w-full">
+            <summary className="w-fit cursor-pointer py-1 text-sm font-medium underline decoration-dotted underline-offset-4 hover:decoration-solid">
               {current ? t("readText") : t("readAccepted", { version: given.text_version })}
             </summary>
-            <div className="border-t border-line-soft p-4">
+            <div className="pt-3">
               <ConsentText version={given.text_version} level={3} />
             </div>
           </details>
         )}
       </div>
       {given && current && (
-        <>
-          <form
-            action={giveConsent}
-            className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3"
-          >
-            <input type="hidden" name="text_version" value={given.text_version} />
-            <input type="hidden" name="analysis" value="on" />
-            <input type="hidden" name="next" value="/settings" />
-            <div className="min-w-0">
-              <h3 className="text-sm font-semibold">{t("corpus")}</h3>
-              <p className="text-[0.8125rem] text-muted-foreground">{t("corpusHint")}</p>
-            </div>
-            <fieldset className="m-0 inline-flex shrink-0 rounded-md border border-border bg-card p-0.5">
-              <legend className="sr-only">{t("corpus")}</legend>
-              {(["on", "off"] as const).map((value) => (
-                <button
-                  key={value}
-                  type="submit"
-                  name="research_corpus"
-                  value={value}
-                  aria-pressed={given.research_corpus === (value === "on")}
-                  className={segment}
-                >
-                  {t(value === "on" ? "yes" : "no")}
-                </button>
-              ))}
-            </fieldset>
-          </form>
-        </>
+        <form
+          action={giveConsent}
+          className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft py-3"
+        >
+          <input type="hidden" name="text_version" value={given.text_version} />
+          <input type="hidden" name="analysis" value="on" />
+          <input type="hidden" name="next" value="/settings" />
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold">{t("corpus")}</h3>
+            <p className="text-[0.8125rem] text-muted-foreground">{t("corpusHint")}</p>
+          </div>
+          <fieldset className="m-0 inline-flex shrink-0 border border-border bg-card p-0.5">
+            <legend className="sr-only">{t("corpus")}</legend>
+            {(["on", "off"] as const).map((value) => (
+              <button
+                key={value}
+                type="submit"
+                name="research_corpus"
+                value={value}
+                aria-pressed={given.research_corpus === (value === "on")}
+                className={segment}
+              >
+                {t(value === "on" ? "yes" : "no")}
+              </button>
+            ))}
+          </fieldset>
+        </form>
       )}
       {references && (
         <form
           id="references"
           action={setReferencesSetting}
-          className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3"
+          className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft py-3"
         >
           <div className="min-w-0">
             <h3 className="text-sm font-semibold">{t("references")}</h3>
-            <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
-              {t("referencesHint")}
-            </p>
+            <p className="max-w-prose text-sm text-muted-foreground">{t("referencesHint")}</p>
             {referencesFailed && (
               <p role="alert" className="mt-1 text-sm text-destructive">
                 {t("referencesFailed")}
               </p>
             )}
           </div>
-          <fieldset className="m-0 inline-flex shrink-0 rounded-md border border-border bg-card p-0.5">
+          <fieldset className="m-0 inline-flex shrink-0 border border-border bg-card p-0.5">
             <legend className="sr-only">{t("references")}</legend>
             {(["on", "off"] as const).map((value) => (
               <button
@@ -484,29 +475,27 @@ async function ConsentPanel({
         </form>
       )}
       {given && (
-        <>
-          <form
-            action={withdrawConsent}
-            className="flex flex-col items-start gap-2.5 border-t border-line-soft px-3.5 py-3"
-          >
-            <input type="hidden" name="text_version" value={given.text_version} />
-            <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
-              {t("withdrawHint")}
-              {teamsOf(me).length > 0 && <> {t("withdrawTeams")}</>}
+        <form
+          action={withdrawConsent}
+          className="flex flex-col items-start gap-2.5 border-t border-line-soft py-3"
+        >
+          <input type="hidden" name="text_version" value={given.text_version} />
+          <p className="max-w-prose text-sm text-muted-foreground">
+            {t("withdrawHint")}
+            {teamsOf(me).length > 0 && <> {t("withdrawTeams")}</>}
+          </p>
+          {(refused === "owner" || refused === "failed") && (
+            <p role="alert" className="max-w-prose text-destructive">
+              {t(refused === "owner" ? "withdrawOwner" : "withdrawFailed")}
             </p>
-            {(refused === "owner" || refused === "failed") && (
-              <p role="alert" className="max-w-prose text-sm text-destructive">
-                {t(refused === "owner" ? "withdrawOwner" : "withdrawFailed")}
-              </p>
-            )}
-            <ConfirmSubmit
-              label={t("withdraw")}
-              question={t("withdrawConfirm")}
-              confirm={t("confirm")}
-              cancel={t("cancel")}
-            />
-          </form>
-        </>
+          )}
+          <ConfirmSubmit
+            label={t("withdraw")}
+            question={t("withdrawConfirm")}
+            confirm={t("confirm")}
+            cancel={t("cancel")}
+          />
+        </form>
       )}
     </Panel>
   );
@@ -528,9 +517,9 @@ async function FollowPanel({ me }: { me: Me }) {
   const error = source?.last_error;
   return (
     <Panel title={t("followTitle")} flush>
-      <p className="px-3.5 py-3 text-sm text-muted-foreground">{status}</p>
+      <p className="py-3 text-sm text-muted-foreground">{status}</p>
       {onboardingStep(me) === "codes" && (
-        <div className="border-t border-line-soft px-3.5 py-3">
+        <div className="border-t border-line-soft py-3">
           <Link
             href="/welcome?play=premier"
             className={cn(buttonVariants({ variant: "outline" }), "w-fit")}
@@ -540,11 +529,8 @@ async function FollowPanel({ me }: { me: Me }) {
         </div>
       )}
       {error && (
-        <div className="flex flex-col gap-4 border-t border-line-soft px-3.5 py-3">
-          <p
-            role="status"
-            className="max-w-prose rounded-md border border-border border-l-[3px] border-l-destructive px-3 py-2 text-sm"
-          >
+        <div className="flex flex-col gap-4 border-t border-line-soft py-3">
+          <p role="status" className="max-w-prose border-l-[3px] border-l-destructive py-1 pl-3">
             {error === "403"
               ? t("error403")
               : error === "412"
@@ -581,20 +567,20 @@ async function TeamsPanel({ me, failed }: { me: Me; failed: boolean }) {
       .map((w) => findTeam(w.slug)),
   );
   const segment =
-    "h-7 rounded-sm px-2.5 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground";
+    "h-7 px-2.5 text-[0.8125rem] text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground pointer-coarse:h-11";
   return (
     <section id="teams" aria-label={t("share.title")}>
       <Panel title={t("share.title")} flush>
-        <p className="px-3.5 py-3 text-[0.8125rem] text-muted-foreground">{t("share.lead")}</p>
+        <p className="py-3 text-[0.8125rem] text-muted-foreground">{t("share.lead")}</p>
         {failed && (
-          <p role="alert" className="px-3.5 pb-3 text-sm text-destructive">
+          <p role="alert" className="pb-3 text-sm text-destructive">
             {t("share.failed")}
           </p>
         )}
         {waiting.map((w) => (
           <div
             key={w.id}
-            className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3"
+            className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft py-3 first:border-t-0"
           >
             <div className="min-w-0">
               <h3 className="text-sm font-semibold break-words">
@@ -637,16 +623,16 @@ async function TeamsPanel({ me, failed }: { me: Me; failed: boolean }) {
             <form
               key={team.id}
               action={setShareSolo}
-              className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3"
+              className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft py-3"
             >
               <input type="hidden" name="slug" value={team.slug} />
               <div className="min-w-0">
                 <h3 className="text-sm font-semibold break-words">{label}</h3>
-                <p className="max-w-prose text-[0.8125rem] text-muted-foreground">
+                <p className="max-w-prose text-sm text-muted-foreground">
                   {t("share.hint", { team: team.name })}
                 </p>
               </div>
-              <fieldset className="m-0 inline-flex shrink-0 rounded-md border border-border bg-card p-0.5">
+              <fieldset className="m-0 inline-flex shrink-0 border border-border bg-card p-0.5">
                 <legend className="sr-only">{label}</legend>
                 {(["on", "off"] as const).map((value) => (
                   <button
@@ -676,12 +662,8 @@ async function ErasePanel({ refusal }: { refusal: string | undefined }) {
   return (
     // A named region, as before: a screen reader can jump to it (`Panel` names none).
     <section id="erase" aria-label={t("eraseTitle")} className="mt-4">
-      <Panel
-        title={t("eraseTitle")}
-        className="border-destructive/40"
-        bodyClassName="flex flex-col gap-3"
-      >
-        <div className="flex max-w-prose flex-col gap-2 text-sm">
+      <Panel title={t("eraseTitle")} danger={t("eraseSign")} bodyClassName="flex flex-col gap-3">
+        <div className="flex max-w-prose flex-col gap-2">
           <p>{t("eraseLead")}</p>
           <ul className="flex list-disc flex-col gap-1 pl-5 marker:text-muted-foreground">
             {items.map((item) => (

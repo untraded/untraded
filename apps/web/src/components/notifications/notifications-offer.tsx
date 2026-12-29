@@ -86,8 +86,7 @@ export function NotificationsOffer({
   }, [outcome]);
 
   if (closed) return <span data-notify-offer hidden />;
-  const box =
-    "flex gap-3 rounded-lg border border-border bg-card px-3.5 py-3 sm:gap-3.5 sm:px-5 sm:py-4";
+  const box = "flex gap-3 border-y border-border py-3 sm:gap-3.5 sm:py-4";
   if (outcome === "on") {
     return (
       <section data-notify-offer aria-labelledby="notify-offer" className={box}>
@@ -151,7 +150,7 @@ export function NotificationsOffer({
           <h2 id="notify-offer" className="leading-snug font-semibold text-pretty">
             {labels.title}
           </h2>
-          <p className="max-w-prose text-sm text-muted-foreground">
+          <p className="max-w-prose text-muted-foreground">
             {labels.lead}
             {push === "install" && ` ${labels.ios}`}
           </p>
@@ -161,7 +160,7 @@ export function NotificationsOffer({
             ref={refused}
             tabIndex={-1}
             role={outcome === "denied" ? undefined : "alert"}
-            className="max-w-prose text-sm text-destructive outline-none"
+            className="max-w-prose text-destructive outline-none"
           >
             {problem}
           </p>

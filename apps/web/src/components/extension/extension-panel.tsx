@@ -52,18 +52,18 @@ export async function ExtensionPanel({
   const uploadsOff = uploads?.refusal === "off";
   const install = safeInstall(extension.install);
   const intro = (
-    <div className="flex max-w-prose flex-col gap-1.5 px-3.5 py-3 text-sm text-muted-foreground">
+    <div className="flex max-w-prose flex-col gap-1.5 py-3 text-sm text-muted-foreground">
       <p>{t("lead")}</p>
       <p className="text-[0.8125rem]">{t("asks")}</p>
     </div>
   );
   return (
-    <section id="extension" aria-label={title ?? t("title")} className="scroll-mt-16">
+    <section id="extension" aria-label={title ?? t("title")} className="scroll-mt-4">
       <Panel title={title ?? t("title")} flush>
         {demo ? (
           <>
             {intro}
-            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft px-3.5 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line-soft py-3">
               <p className="text-[0.8125rem] text-muted-foreground">{d("uploadAvailable")}</p>
               <Button type="button" variant="outline" disabled>
                 {t("link")}

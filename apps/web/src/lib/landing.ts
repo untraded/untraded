@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 // The landing page, the parts that do not render (tested): its note on how the beta lets people
-// in, its screenshots, and the invented priority it shows as an example.
+// in, the round of its first screen, and the invented priority it shows as an example.
 
-import type { Locale, Theme } from "@/i18n/locale";
 import type { Signup } from "@/lib/api";
 
-/** The note under the ways in: the demo (when there is one), then how the beta lets people in. */
+/** The note under the ways in: the demo (when there is one), then how the beta lets people in. When
+ * that is not known, the demo alone, or no note (`null`). */
 export function betaNote(signup: Pick<Signup, "mode" | "full">, demo: boolean) {
+  if (signup.mode === null) return demo ? "demoNote" : null;
   if (signup.mode === "open") {
     if (signup.full) return demo ? "betaFullNote" : "betaFull";
     return demo ? "betaOpenNote" : "betaOpen";
@@ -16,27 +17,37 @@ export function betaNote(signup: Pick<Signup, "mode" | "full">, demo: boolean) {
   return demo ? "betaNote" : "betaOnly";
 }
 
-/** Screenshots of the site on the mock API: invented names and numbers (the round of the viewer is
- * the anonymized `premier-half` fixture), our own radars, no Valve image. Each is taken in every
- * language and theme, from a 600 px wide column (with a little of the page around) at twice its
- * size, sharp on high-density screens. Their size keeps the layout still; the texts make it differ
- * from a language to the other. */
-export const SHOTS = {
-  viewer: { width: 1232, height: { en: 1206, fr: 1206 } },
-  rating: { width: 1232, height: { en: 888, fr: 928 } },
+/** The answer to "Does it cost anything?", which says how the beta lets people in when known. */
+export function freeAnswer(mode: Signup["mode"]) {
+  if (mode === null) return "faq.freeAnswerUnknown";
+  return mode === "open" ? "faq.freeAnswerOpen" : "faq.freeAnswer";
+}
+
+/**
+ * The round of the first screen: a real one, its names invented, cut to the seconds around one
+ * death (`src`, made by `dev/sample_round.py`). What the still picture says of it is written here, so
+ * that the page needs neither the replay nor a script; a test works it out again from the replay and
+ * the camera.
+ */
+export const HERO = {
+  map: "de_cache",
+  round: 12,
+  src: "/relief/sample-round.json",
+  /** The player who dies, where the playback starts and their death, in ticks. */
+  me: "1",
+  start: 192,
+  event: 576,
+  /** Who kills them, and how many each team still had: theirs loses the round all the same. */
+  killer: "Pike",
+  mine: 5,
+  theirs: 3,
+  /** Their closest teammate, and how far. */
+  mate: "Kestrel",
+  metres: 44,
+  /** Where they both stand on the picture of the whole map (`stillSrc`), in percent of it. */
+  at: [44.9, 76.8],
+  mateAt: [60.2, 51],
 } as const;
-export type ShotName = keyof typeof SHOTS;
-
-export function shotFile(name: ShotName, locale: Locale, theme: "light" | "dark"): string {
-  return `/showcase/${name}-${locale}-${theme}.webp`;
-}
-
-/** The files of a screenshot in the visitor's language and theme: the one to show, and, when the
- * system decides the theme, the one that replaces it on a dark system. */
-export function shotSources(name: ShotName, locale: Locale, theme: Theme) {
-  if (theme !== "system") return { src: shotFile(name, locale, theme), dark: null };
-  return { src: shotFile(name, locale, "light"), dark: shotFile(name, locale, "dark") };
-}
 
 /**
  * The example priority: nine untraded deaths in one invented match. The page says it is an

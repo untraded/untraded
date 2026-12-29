@@ -2,146 +2,127 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import type { ReactNode } from "react";
+import { ClimateKept, FirstScreen } from "@/components/climate";
+import { KeyFiguresSkeleton } from "@/components/key-figures";
+import {
+  ACTIONS,
+  OPENING,
+  OPENING_LEAD,
+  OPENING_PICTURE,
+  OPENING_TITLE,
+  OPENING_WORDS,
+} from "@/components/priorities";
 import { Loading, Skeleton, SkeletonLine, slots } from "@/components/skeleton";
 import { ContextBar } from "@/components/ui/context-bar";
+import { Panel } from "@/components/ui/panel";
+import { cn } from "@/lib/cn";
+import { HIT } from "@/lib/hit";
 
-/** A panel's frame while it loads: its title band (the title known or a placeholder), then the
- * body. Same band as `Panel`. */
-function PanelFrame({
-  title,
-  aside,
-  children,
-}: {
-  title?: string;
-  aside?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div className="rounded-lg border border-border bg-card">
-      <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-t-[3px] border-b border-border bg-panel-head px-3.5 py-1.5">
-        {title ? (
-          <h2 className="text-[0.8125rem] font-semibold">{title}</h2>
-        ) : (
-          <SkeletonLine className="text-[0.8125rem]" width="w-28" />
-        )}
-        {aside}
-      </div>
-      {children}
-    </div>
-  );
-}
+const PAIR =
+  "grid grid-cols-1 items-start gap-x-14 gap-y-7 sm:gap-y-9 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]";
 
-/** A panel of the report's side column: its title, then `rows` rows of two lines. */
-function Box({ rows }: { rows: number }) {
+/** A finding of the report, folded: its headline and its cost. */
+function Folded() {
   return (
-    <PanelFrame>
-      <div className="px-3.5 py-3">
-        {slots(rows).map((i) => (
-          <div key={i} className="border-t border-line-soft py-2 first:border-t-0 first:pt-0">
-            <div className="flex items-center justify-between gap-2.5">
-              <SkeletonLine className="text-[0.8125rem]" width="w-24" />
-              <SkeletonLine className="text-xl leading-tight" width="w-14" />
-            </div>
-            <SkeletonLine className="text-xs" width="w-40" />
-          </div>
-        ))}
-      </div>
-    </PanelFrame>
-  );
-}
-
-/** A priority's summary: its number, finding and, at the right, cost. */
-function Summary() {
-  return (
-    <div className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 p-4 sm:px-5">
-      <SkeletonLine className="text-[1.0625rem]" width="w-3" />
-      <SkeletonLine
-        className="text-base leading-snug max-sm:order-last max-sm:col-span-3 sm:text-[1.0625rem]"
-        width="w-3/4"
-      />
-      <SkeletonLine className="text-[1.0625rem] max-sm:col-start-3" width="w-20" />
+    <div className="border-t border-line-soft py-3 first:border-t-0">
+      <SkeletonLine className="text-xl leading-snug" width="w-1/2" />
+      <SkeletonLine className="text-sm sm:hidden" width="w-32" />
     </div>
   );
 }
 
 /**
- * A session report while it loads: the header (title and dates, reference), then the priorities
- * panel (the first one open: its button, what to do, its rounds) beside the key figures and the
- * matches, then the metrics panel, under the context bar's place. Same columns and paddings as
- * `SessionContext` and `Report`.
+ * A session report while it loads: the heading, the first priority with its rounds and the model's
+ * place, what to do, the next priorities, then the key figures beside the matches, under the
+ * context bar's place. Same columns as `SessionContext` and `Report`.
  */
 export default async function SessionLoading() {
-  const t = await getTranslations("sessions");
-  const advice = await getTranslations("advice");
+  const [t, advice] = await Promise.all([getTranslations("sessions"), getTranslations("advice")]);
   return (
     <>
+      <ClimateKept />
       {/* The context bar's place, so that the report does not jump when it arrives. */}
       <ContextBar label={t("context.label")} className="max-sm:hidden">
         <div className="flex gap-2.5">
           {slots(3).map((i) => (
-            <Skeleton key={i} className="h-5 w-24 rounded-sm" />
+            <Skeleton key={i} className="h-5 w-24" />
           ))}
         </div>
       </ContextBar>
-      <Loading className="flex flex-col gap-5">
-        <div className="flex flex-col gap-1.5">
-          <Link href="/sessions" className="text-sm text-muted-foreground hover:text-foreground">
-            ← {t("back")}
-          </Link>
-          <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-            <SkeletonLine className="text-2xl leading-tight sm:text-[1.75rem]" width="w-64" />
-            <SkeletonLine className="text-sm sm:text-[0.9375rem]" width="w-80" />
+      <Loading className="flex flex-col gap-7 sm:gap-9">
+        <FirstScreen map={null} className="-mt-6">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+            <Link
+              href="/sessions"
+              className={cn("text-sm text-muted-foreground hover:text-foreground", HIT)}
+            >
+              ← <span className="sm:hidden">{t("title")}</span>
+              <span className="max-sm:hidden">{t("back")}</span>
+            </Link>
+            <Skeleton className="h-[34px] w-60 pointer-coarse:h-[50px]" />
           </div>
-          <SkeletonLine className="text-sm" width="w-72" />
-        </div>
-
-        <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_18.75rem]">
-          <PanelFrame
-            title={advice("title")}
-            aside={<Skeleton className="h-[34px] w-40 rounded-md" />}
-          >
-            <div className="divide-y divide-line-soft">
+          <div className={OPENING}>
+            <div className={OPENING_WORDS}>
+              <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+                <SkeletonLine className="text-xl leading-tight" width="w-56" />
+                <SkeletonLine className="text-sm sm:text-[0.9375rem]" width="w-80" />
+              </div>
               <div>
-                <Summary />
-                <div className="flex flex-col gap-5 px-4 pb-4 sm:pr-5 sm:pl-13">
-                  <Skeleton className="h-9 w-44 rounded-md max-sm:w-full" />
-                  <div className="flex flex-col gap-3">
-                    <SkeletonLine className="text-[0.8125rem]" width="w-28" />
-                    {[0, 1].map((i) => (
-                      <div key={i}>
-                        <SkeletonLine width="w-48" />
-                        <SkeletonLine className="mt-0.5 text-sm" width="w-full max-w-prose" />
-                      </div>
-                    ))}
+                <SkeletonLine className={OPENING_TITLE} width="w-72" />
+                <SkeletonLine className={OPENING_LEAD} width="w-full" />
+                <SkeletonLine className="leading-snug sm:hidden" width="w-2/3" />
+                <Skeleton className="mt-3 h-9 w-full sm:mt-4 sm:w-48 pointer-coarse:h-11" />
+              </div>
+              {/* Two matches: their name and their rounds (two rows of them on a phone). */}
+              <div className="flex min-w-0 flex-col gap-3">
+                <SkeletonLine className="text-sm" width="w-56" />
+                {slots(2).map((key, i) => (
+                  <div key={key} className="flex flex-col gap-2">
+                    <SkeletonLine className="mb-2 text-sm" width="w-48" />
+                    <Skeleton className="h-24 sm:h-16" />
+                    {i === 0 && <Skeleton className="h-7 w-52 pointer-coarse:h-11" />}
                   </div>
-                  <div className="flex flex-col gap-3">
-                    <SkeletonLine className="text-[0.8125rem]" width="w-32" />
-                    <Skeleton className="h-[26px]" />
-                  </div>
+                ))}
+                <div className="flex flex-col gap-1.5 max-sm:hidden xl:flex-row xl:items-center xl:gap-x-3">
+                  <SkeletonLine className="text-sm" width="w-80" />
+                  <Skeleton className="h-8 w-48" />
                 </div>
               </div>
-              <Summary />
-              <Summary />
             </div>
-          </PanelFrame>
-          <div className="flex flex-col gap-3.5">
-            <Box rows={4} />
-            <Box rows={3} />
+            <div className={cn(OPENING_PICTURE, "aspect-[4/3] sm:aspect-[16/9] lg:aspect-auto")} />
           </div>
-        </div>
+        </FirstScreen>
 
-        <PanelFrame title={t("allMetrics")}>
-          <div className="flex flex-col gap-3 px-3.5 py-3">
-            <SkeletonLine className="text-sm" width="w-96" />
-            <div className="flex flex-wrap gap-1.5">
-              {slots(6).map((i) => (
-                <Skeleton key={i} className="h-7 w-20 rounded-md" />
-              ))}
-            </div>
-            <Skeleton className="h-64 rounded-lg" />
+        <Panel title={advice("actionsTitle")}>
+          <div className={ACTIONS}>
+            {slots(3).map((i) => (
+              <div key={i}>
+                <SkeletonLine width="w-48" />
+                <SkeletonLine className="mt-0.5 text-sm" width="w-full" />
+              </div>
+            ))}
           </div>
-        </PanelFrame>
+        </Panel>
+
+        <Panel title={advice("next")} flush>
+          <Folded />
+          <Folded />
+        </Panel>
+
+        <div className={PAIR}>
+          <KeyFiguresSkeleton rows={4} />
+          <Panel title={t("sessionMatches")}>
+            {slots(2).map((i) => (
+              <div
+                key={i}
+                className="border-t border-line-soft py-2 first:border-t-0 max-sm:hidden"
+              >
+                <SkeletonLine className="text-sm" width="w-32" />
+                <SkeletonLine className="text-[0.8125rem]" width="w-40" />
+              </div>
+            ))}
+          </Panel>
+        </div>
       </Loading>
     </>
   );

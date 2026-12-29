@@ -18,13 +18,13 @@ export function ExampleTable({ rows, label }: { rows: string[][]; label: string 
   const align = (j: number) => (numeric[j] ? "text-right" : "text-left");
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a region that may scroll sideways must be reachable by keyboard
-    <section aria-label={label} tabIndex={0} className="overflow-x-auto">
-      <table className="w-full text-[0.8125rem] tabular-nums">
+    <section aria-label={label} tabIndex={0} className="-mx-2 overflow-x-auto">
+      <table className="w-full text-sm tabular-nums">
         <thead className="text-xs text-muted-foreground">
           <tr>
             {head.map((cell, j) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: columns of a fixed table
-              <th key={j} scope="col" className={`px-3.5 py-1.5 font-medium ${align(j)}`}>
+              <th key={j} scope="col" className={`px-2 py-1.5 font-medium ${align(j)}`}>
                 {cell}
               </th>
             ))}
@@ -36,7 +36,7 @@ export function ExampleTable({ rows, label }: { rows: string[][]; label: string 
             <tr key={i} className="border-t border-line-soft">
               {row.map((cell, j) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: columns of a fixed table
-                <td key={j} className={`px-3.5 py-1.5 whitespace-nowrap ${align(j)}`}>
+                <td key={j} className={`px-2 py-1.5 whitespace-nowrap ${align(j)}`}>
                   {cell}
                 </td>
               ))}

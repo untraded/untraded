@@ -35,7 +35,7 @@ export function InviteLinkForm({
 }) {
   const [state, action, pending] = useActionState(createInvitation, START);
   const id = useId();
-  const control = "h-9 rounded-md border border-input bg-card px-2.5 text-sm";
+  const control = "h-9 border border-input bg-card px-2.5 text-sm";
   return (
     <div className="flex flex-col gap-3">
       <form action={action} className="flex flex-wrap items-end gap-3">
@@ -88,7 +88,7 @@ export function InviteLinkForm({
             {labels.errors[state.error] ?? labels.errors.failed}
           </p>
         ) : state.path ? (
-          <div className="flex flex-col gap-2 rounded-md border border-border border-l-[3px] border-l-highlight bg-background p-3">
+          <div className="flex flex-col gap-2 border-l-[3px] border-l-highlight pl-3.5">
             <p className="text-sm font-medium">{labels.ready}</p>
             {/* By its path: a new link is not copied yet. */}
             <CopyLink key={state.path} path={state.path} labels={labels} />

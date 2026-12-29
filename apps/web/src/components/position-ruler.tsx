@@ -1,54 +1,85 @@
 // SPDX-FileCopyrightText: 2026 The Untraded Authors
 // SPDX-License-Identifier: AGPL-3.0-only
+import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import type { Position } from "@/lib/position";
 
-const DOT: Record<"better" | "worse" | "same", string> = {
-  better: "bg-win shadow-[0_0_0_1px_var(--win)]",
-  worse: "bg-loss shadow-[0_0_0_1px_var(--loss)]",
-  same: "bg-foreground shadow-[0_0_0_1px_var(--foreground)]",
+/** The three marks of a ruler, for the ruler and its legends: the usual values, the reference's
+ * median (a bar across it) and the value itself (a full square). Both stand on the two numbers
+ * written beside the ruler, never on another average: a player reads one against the other. No empty
+ * square here: that one is a lost round. */
+const RULER = {
+  band: "border border-input bg-band forced-colors:bg-[GrayText]",
+  median: "h-5 w-1 bg-foreground forced-colors:bg-[CanvasText]",
+  value: "size-[13px] bg-foreground forced-colors:bg-[CanvasText]",
+} as const;
+
+/** A length of the ruler, without the digits nobody sees. */
+const share = (value: number) => `${Math.round(value * 100) / 100}%`;
+
+const GAP: Record<"better" | "worse" | "same", string> = {
+  better: "bg-win",
+  worse: "bg-loss",
+  same: "bg-foreground",
 };
 
 /**
- * One metric on its graduated ruler: the grey band holds the reference's common values (10th to
- * 90th percentile), the tick is its median, the dot is the session. The axis always runs towards
- * better on the right. Drawn with no script; the colour only doubles what the word and the sign
- * next to it say, and `label` carries all of it for screen readers.
+ * One metric on its graduated ruler: the band holds the reference's common values (10th to 90th
+ * percentile), the bar across it is its median, the square the session, the line between them the
+ * gap. A thread of ground parts both from the band. The axis always runs towards better on
+ * the right. Drawn with no script; the gap's colour only doubles what the word and the sign next to
+ * it say, and `label` carries all of it for screen readers.
  */
 export function PositionRuler({
   position,
   tone,
   label,
 }: {
-  position: Position;
+  position: Pick<Position, "at" | "median" | "bandFrom" | "bandTo">;
   tone: "better" | "worse" | "same";
   label: string;
 }) {
+  const from = Math.min(position.at, position.median);
   return (
-    <div role="img" aria-label={label} className="relative mx-2 h-7">
-      <span aria-hidden="true" className="absolute inset-x-0 top-[13px] h-0.5 bg-line-soft" />
+    <div role="img" aria-label={label} className="relative mx-2 h-7 *:absolute">
+      <span aria-hidden="true" className="inset-x-0 top-[13.5px] h-px bg-border" />
       <span
         aria-hidden="true"
-        className="absolute top-[9px] h-2.5 rounded-[2px] bg-band"
+        className={cn("top-2.5 h-2", RULER.band)}
         style={{
-          left: `${position.bandFrom}%`,
-          width: `${position.bandTo - position.bandFrom}%`,
+          left: share(position.bandFrom),
+          width: share(position.bandTo - position.bandFrom),
         }}
       />
       <span
         aria-hidden="true"
-        className="absolute top-[5px] -ml-px h-[18px] w-0.5 bg-muted-foreground"
-        style={{ left: `${position.median}%` }}
+        className={cn("top-[12.5px] h-[3px] outline-1 outline-background", GAP[tone])}
+        style={{ left: share(from), width: share(Math.abs(position.at - position.median)) }}
       />
       <span
         aria-hidden="true"
-        className={cn(
-          "absolute top-[7px] -ml-[7px] size-3.5 rounded-full border-2 border-card",
-          DOT[tone],
-        )}
-        style={{ left: `${position.at}%` }}
+        className={cn("top-1 -translate-x-1/2 outline-2 outline-background", RULER.median)}
+        style={{ left: share(position.median) }}
+      />
+      <span
+        aria-hidden="true"
+        className={cn("top-[7.5px] -translate-x-1/2 outline-2 outline-background", RULER.value)}
+        style={{ left: share(position.at) }}
       />
     </div>
+  );
+}
+
+/** A mark of the ruler beside its words, in a legend. */
+export function RulerKey({ mark, children }: { mark: keyof typeof RULER; children: ReactNode }) {
+  return (
+    <li className="flex items-center gap-1.5">
+      <span
+        aria-hidden="true"
+        className={cn("shrink-0", mark === "band" && "h-2 w-5", RULER[mark])}
+      />
+      {children}
+    </li>
   );
 }
 
@@ -67,24 +98,15 @@ export function RulerLegend({
   note: string;
 }) {
   return (
-    <details className="max-w-[78ch] text-sm text-muted-foreground">
-      <summary className="w-fit cursor-pointer rounded-sm py-1 underline decoration-dotted underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+    <details className="max-w-prose text-muted-foreground">
+      <summary className="w-fit cursor-pointer py-1 underline decoration-dotted underline-offset-4 hover:text-foreground">
         {title}
       </summary>
-      <div className="mt-2 flex flex-col gap-2 rounded-lg border border-border bg-card px-3.5 py-3">
-        <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
-          <li className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="size-2.5 rounded-full bg-foreground" />
-            {dot}
-          </li>
-          <li className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-3 w-0.5 bg-muted-foreground" />
-            {median}
-          </li>
-          <li className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-2 w-[18px] rounded-[2px] bg-band" />
-            {band}
-          </li>
+      <div className="mt-1 flex flex-col gap-2 border-y border-border py-3">
+        <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm">
+          <RulerKey mark="value">{dot}</RulerKey>
+          <RulerKey mark="median">{median}</RulerKey>
+          <RulerKey mark="band">{band}</RulerKey>
         </ul>
         <p>{note}</p>
       </div>

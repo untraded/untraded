@@ -24,12 +24,11 @@ import { SpaceSheet } from "./space-sheet";
 import type { SpaceLink } from "./space-trigger";
 
 /**
- * The frame of every signed-in page, in the "Instrument" direction. From 768 px: a dark rail of
- * icons (58 px), each label a tooltip; on a touch screen (no hover), a short label under each icon
+ * The frame of every signed-in page. From 768 px: a rail of icons (58 px), each label a tooltip; on a touch screen (no hover), a short label under each icon
  * instead (72 px). The player can show the labels beside the icons (220 px), a choice kept in a
  * cookie. Below 768 px: a slim top bar and four tabs at the bottom of the
- * screen. Rail, top bar and tabs are the chrome: dark in both themes. The sections a player uses
- * come first; how the numbers are calculated, the settings, the admin and the account sit at the
+ * screen. Rail, top bar and tabs are the chrome: on the page's own ground, in the light of its map
+ * and in both themes, parted from it by one rule. The sections a player uses come first; how the numbers are calculated, the settings, the admin and the account sit at the
  * bottom.
  *
  * A player in a team has workspaces: their own and each team's. The address says which is open
@@ -80,13 +79,13 @@ export async function AppShell({
       {/* The first stop of the keyboard: past the rail, straight to the page. */}
       <a
         href="#content"
-        className="sr-only z-30 rounded-md bg-card text-sm font-semibold focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:px-3 focus:py-2"
+        className="sr-only z-30 bg-primary text-sm font-semibold text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:px-4 focus:py-2.5"
       >
         {t("skip")}
       </a>
       <aside
         data-chrome
-        className="sticky top-0 z-20 hidden h-dvh flex-col gap-0.5 px-2 py-3 md:flex touch-rail:overflow-y-auto touch-rail:overscroll-contain"
+        className="sticky top-0 z-20 hidden h-dvh flex-col gap-0.5 border-r border-chrome-line px-2 py-3 md:flex touch-rail:overflow-y-auto touch-rail:overscroll-contain"
       >
         {/* The head: folded, the sign (or the workspace switch) over the toggle; unfolded, the
             logo (or the switch) and the toggle on one line. Its height moves with the rail's
@@ -101,11 +100,7 @@ export async function AppShell({
           {spaces.length > 0 ? (
             <SpaceMenu {...switchProps} />
           ) : (
-            <Link
-              href="/"
-              aria-label="Untraded"
-              className="relative block h-8 overflow-hidden rounded-md"
-            >
+            <Link href="/" aria-label="Untraded" className="relative block h-8 overflow-hidden">
               {/* Folded, the compact sign alone, in its version drawn for small sizes; unfolded,
                   the logo. One fades into the other, the logo cut by the rail's edge as it
                   moves. */}
@@ -303,12 +298,13 @@ export async function AppShell({
       <div className="@container min-w-0">
         <header
           data-chrome
-          className="sticky top-0 z-10 flex h-13 items-center border-b border-chrome-line px-3 md:hidden"
+          // It scrolls away on a very low screen (a page zoomed to 400 %), which it would half cover.
+          className="sticky top-0 z-10 flex h-13 items-center border-b border-chrome-line px-3 [@media(height<24rem)]:static md:hidden"
         >
           {spaces.length > 0 ? (
             <SpaceSheet {...switchProps} />
           ) : (
-            <Link href="/" aria-label="Untraded" className="flex h-8 items-center px-1">
+            <Link href="/" aria-label="Untraded" className="flex h-11 items-center px-1">
               <LogoHorizontal className="h-5 w-auto" />
             </Link>
           )}

@@ -12,6 +12,8 @@ import {
   SECTIONS,
   type Section,
   sectionOf,
+  TAB,
+  TAB_BAR,
   TOUCH_CLIP,
   TOUCH_LABEL,
 } from "./nav";
@@ -50,11 +52,7 @@ export function NavLink({
   const href = to ?? SECTIONS[section].href;
   if (place === "tab") {
     return (
-      <Link
-        href={href}
-        aria-current={current ? "page" : undefined}
-        className="group/tab flex flex-col items-center gap-0.5 pt-2 pb-1 text-[0.6875rem] text-chrome-muted aria-[current=page]:font-semibold aria-[current=page]:text-chrome-foreground"
-      >
+      <Link href={href} aria-current={current ? "page" : undefined} className={cn(TAB, TAB_BAR)}>
         <Icon aria-hidden="true" className="size-5 group-aria-[current=page]/tab:text-highlight" />
         {label}
       </Link>
@@ -67,10 +65,10 @@ export function NavLink({
       className={cn(
         // The same padding folded and unfolded: the icon never moves, the label opens after it
         // (folded, its window is 8 px wide and faded out).
-        "group/nav relative flex h-10 shrink-0 items-center rounded-md pr-1 pl-3 text-chrome-muted hover:bg-muted hover:text-chrome-foreground",
+        "group/nav relative flex h-10 shrink-0 items-center pr-1 pl-3 text-chrome-muted hover:bg-muted hover:text-chrome-foreground",
         "aria-[current=page]:bg-highlight-soft aria-[current=page]:text-chrome-foreground",
         // The current section also has a bar on its left edge: a shape, not only a colour.
-        "aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-2 aria-[current=page]:before:left-0 aria-[current=page]:before:w-[3px] aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-highlight forced-colors:aria-[current=page]:before:bg-[CanvasText]",
+        "aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-0 aria-[current=page]:before:left-0 aria-[current=page]:before:w-[3px] aria-[current=page]:before:bg-highlight forced-colors:aria-[current=page]:before:bg-[CanvasText]",
         "touch-rail:h-auto touch-rail:min-h-12 touch-rail:flex-col touch-rail:justify-center touch-rail:gap-1 touch-rail:px-0 touch-rail:py-1.5",
       )}
     >

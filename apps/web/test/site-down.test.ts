@@ -8,11 +8,13 @@ import french from "../messages/fr.json";
 import nextConfig from "../next.config";
 import { LOCALE_COOKIE, THEME_COOKIE } from "../src/i18n/locale";
 import { readCookie } from "../src/lib/cookie";
+import { bound } from "../src/lib/punctuation";
 
 // The compiler makes these (`next/font`); here, only their class names matter.
 vi.mock("../src/app/fonts", () => ({
   plexSans: { variable: "sans" },
   plexMono: { variable: "mono" },
+  geologica: { variable: "display" },
 }));
 
 // The build writes the texts into the script; here, the same configuration gives them.
@@ -33,7 +35,7 @@ describe("SiteDown", () => {
     );
     expect(html).toContain(`lang="${locale}"`);
     const { pageTitle, ...whole } = texts;
-    for (const text of Object.values(whole)) expect(html).toContain(text);
+    for (const text of Object.values(whole)) expect(html).toContain(bound(text));
     expect(html).not.toContain(pageTitle);
   });
 

@@ -52,7 +52,7 @@ export default async function AdminTeams({ searchParams }: Params) {
           <p
             role={notice === "failed" ? "alert" : "status"}
             className={cn(
-              "flex items-start gap-2 rounded-lg border px-3.5 py-2.5 text-sm",
+              "flex items-start gap-2 text-sm border-y border-border py-2.5",
               notice === "failed"
                 ? "border-destructive/40 text-destructive"
                 : "border-border bg-card",
@@ -91,7 +91,7 @@ export default async function AdminTeams({ searchParams }: Params) {
           </Panel>
         ) : (
           <Panel title={t("createTeam")}>
-            <p className="flex max-w-prose items-start gap-2 text-sm text-muted-foreground">
+            <p className="flex max-w-prose items-start gap-2 text-muted-foreground">
               <Clock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               {t("teamsClosed")}
             </p>
@@ -103,13 +103,13 @@ export default async function AdminTeams({ searchParams }: Params) {
           flush
         >
           {list.length === 0 ? (
-            <p className="px-3.5 py-3 text-sm text-muted-foreground">{t("noTeams")}</p>
+            <p className="py-3 text-sm text-muted-foreground">{t("noTeams")}</p>
           ) : (
             <ul>
               {list.map((team) => (
                 <li
                   key={team.id}
-                  className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-soft px-3.5 py-2.5 text-sm first:border-t-0"
+                  className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-soft py-2.5 text-sm first:border-t-0"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold break-words">{team.name}</p>
@@ -130,7 +130,7 @@ export default async function AdminTeams({ searchParams }: Params) {
                   {team.demo ? (
                     <span
                       title={t("teamDemoHint")}
-                      className="rounded-sm bg-muted px-1.5 py-0.5 text-xs font-medium"
+                      className="bg-muted px-1.5 py-0.5 text-xs font-medium"
                     >
                       {t("teamDemo")}
                     </span>

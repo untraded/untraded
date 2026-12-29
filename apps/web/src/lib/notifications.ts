@@ -45,7 +45,7 @@ export function discordLinkHref(locale: string): string {
 }
 
 /** How linking Discord went (`/settings?discord=`). */
-export const DISCORD_OUTCOMES = ["linked", "denied", "expired", "unavailable", "error"] as const;
+const DISCORD_OUTCOMES = ["linked", "denied", "expired", "unavailable", "error"] as const;
 export type DiscordOutcome = (typeof DISCORD_OUTCOMES)[number];
 
 /** The outcome to show, if it still holds: a page reloaded after the player linked (or unlinked)

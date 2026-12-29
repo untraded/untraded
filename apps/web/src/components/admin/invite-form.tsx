@@ -27,7 +27,7 @@ export function InviteForm({ labels }: { labels: InviteLabels }) {
   const other =
     state.error === "exists" || state.error === "failed" ? labels.errors[state.error] : null;
   const input =
-    "h-9 w-full rounded-md border border-input bg-card px-3 text-sm aria-invalid:border-destructive";
+    "h-9 w-full border border-input bg-card px-3 text-sm aria-invalid:border-destructive";
   return (
     <form action={action} className="flex flex-col gap-3">
       <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,14rem)_auto] sm:items-start">

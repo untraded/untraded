@@ -7,6 +7,7 @@ import {
   Skeleton,
   SkeletonLine,
 } from "@/components/skeleton";
+import { cn } from "@/lib/cn";
 
 /**
  * An upload page while it loads, the player's or a team's: the title and its lead, the file
@@ -17,6 +18,7 @@ import {
 export function UploadSkeleton({
   title,
   lead,
+  more,
   file,
   fileHint,
   history,
@@ -24,6 +26,8 @@ export function UploadSkeleton({
 }: {
   title: string;
   lead: string;
+  /** The fold under it, on the player's page. */
+  more?: string;
   file: string;
   /** The rule a team's upload gives in the file panel's band. */
   fileHint?: string;
@@ -31,21 +35,32 @@ export function UploadSkeleton({
   historyHint: string;
 }) {
   return (
-    <section className="flex max-w-3xl flex-col gap-3.5">
-      <header className="mb-2 flex flex-col gap-1.5">
+    <section className="flex max-w-3xl flex-col gap-7">
+      <header className="flex flex-col gap-1.5">
         <h1 className="text-2xl font-semibold md:text-[1.75rem]">{title}</h1>
-        <p className="max-w-prose text-sm text-muted-foreground">{lead}</p>
+        <p className={cn("max-w-prose", !more && "text-muted-foreground")}>{lead}</p>
+        {more && (
+          <div aria-hidden="true" className="max-w-prose text-sm">
+            <SkeletonLine width="w-full" />
+            <SkeletonLine width="w-3/5" />
+          </div>
+        )}
+        {more && (
+          <p className="py-1 text-sm text-muted-foreground underline decoration-dotted underline-offset-4">
+            {more}
+          </p>
+        )}
       </header>
-      <Loading className="flex flex-col gap-3.5">
+      <Loading className="flex flex-col gap-7">
         <PanelSkeleton title={file} note={fileHint} aside={null}>
-          <div className="flex flex-col items-center gap-2.5 rounded-md border-[1.5px] border-dashed border-border bg-background px-4 py-8">
+          <div className="flex flex-col items-center gap-2.5 border-[1.5px] border-dashed border-border bg-background px-4 py-8">
             <Skeleton className="size-6" />
             <SkeletonLine width="w-48" />
             <div>
               <SkeletonLine className="text-[0.8125rem]" width="w-96 max-w-full" />
               <SkeletonLine className="text-[0.8125rem]" width="w-64 max-w-full" />
             </div>
-            <Skeleton className="h-9 w-36 rounded-md" />
+            <Skeleton className="h-9 w-36" />
           </div>
         </PanelSkeleton>
         <PanelSkeleton title={history} note={historyHint} flush>

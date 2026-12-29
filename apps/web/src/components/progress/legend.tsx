@@ -7,7 +7,7 @@ export function Legend({ you, reference }: { you: string; reference: string }) {
   return (
     <span
       aria-hidden="true"
-      className="flex shrink-0 gap-3.5 text-xs text-muted-foreground lg:ml-auto"
+      className="flex shrink-0 gap-3.5 text-sm text-muted-foreground lg:ml-auto"
     >
       <span className="inline-flex items-center gap-1.5">
         <span className="w-4 border-t-2 border-foreground" />

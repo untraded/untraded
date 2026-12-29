@@ -65,8 +65,9 @@ export async function generateMetadata({ params, searchParams }: Params): Promis
   const label = advice.has(`rules.${rule}.label`)
     ? advice(`rules.${rule}.label`)
     : t("proof.unknown");
-  const { place, total } = found.place;
-  return { title: t("proof.title", { label, place, total }) };
+  const { place, total, rounds } = found.place;
+  const title = rounds === total ? "proof.title" : "proof.titleRounds";
+  return { title: t(title, { label, place, total, rounds }) };
 }
 
 /**
@@ -114,6 +115,7 @@ async function proofNav(session: string, place: ProofPlace, rule: string): Promi
   return {
     place: place.place,
     total: place.total,
+    rounds: place.rounds,
     previous: link(place.previous, "previousLabel"),
     next: link(place.next, "nextLabel"),
     report: `/sessions/${encodeURIComponent(session)}`,

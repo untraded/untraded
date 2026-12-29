@@ -3,9 +3,9 @@ SPDX-FileCopyrightText: 2026 The Untraded Authors
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
-# Round replays (2D viewer)
+# Round replays (round viewer)
 
-A round as the 2D viewer replays it: one JSON document per round, built from the canonical
+A round as the viewer replays it: one JSON document per round, built from the canonical
 tables and the derived `swing` table (`untraded.replay`, MIT) when a match is parsed, and kept
 gzipped next to its tables, at `matches/{id}/replay/{round}.json.gz`, where `id` is the match's
 database id (`match.parquet_prefix`) (30 to 65 kB per round on a Premier match).
@@ -60,7 +60,9 @@ On the radar, a world point `(x, y)` falls at pixel `((x - pos_x) / scale, (pos_
 
 ## Radars
 
-The viewer's backgrounds are our own radars, in `apps/web/public/radars/` (served at
+The viewer plays a round on a model of its map, made from our radars
+(`apps/web/src/components/relief/bake/README.md`), or flat on the radar itself. Both use the radar
+transform above. The radars are in `apps/web/public/radars/` (served at
 `/radars/{map}.svg`, and `/radars/{map}_lower.svg` for the lower level of Nuke, Train and
 Vertigo). They are licensed CC BY 4.0, credit "The Untraded Authors". The browser keeps them a
 day, then uses its copy for up to a week while it checks for a new one: a redrawn radar can take

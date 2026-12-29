@@ -29,20 +29,23 @@ export interface FilterField {
 /**
  * The filters of a list as one compact form of selects: a choice changes the address at once, and
  * the page with it. Without script the form is sent with its button, to the same address. On a
- * phone the fields fold behind a button that says how many are set. `keep` is what else the address
- * carries, which no field sets: the form sent without script needs it.
+ * phone the fields fold behind a button that says how many are set; with `beside`, wherever they
+ * have no column of their own (72rem, the radar view). `keep` is what else the address carries,
+ * which no field sets: the form sent without script needs it.
  */
 export function RoundFilters({
   action,
   fields,
   keep = {},
   active,
+  beside = false,
   labels,
 }: {
   action: string;
   fields: FilterField[];
   keep?: Record<string, string>;
   active: number;
+  beside?: boolean;
   labels: { form: string; toggle: string; apply: string };
 }) {
   const id = useId();
@@ -74,7 +77,10 @@ export function RoundFilters({
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen(!open)}
-        className="md:hidden [@media(scripting:none)]:hidden"
+        className={cn(
+          "pointer-coarse:h-11 [@media(scripting:none)]:hidden",
+          beside ? "md:@6xl:hidden" : "md:hidden",
+        )}
       >
         <SlidersHorizontal aria-hidden="true" />
         {labels.toggle}
@@ -87,8 +93,10 @@ export function RoundFilters({
       <div
         id={id}
         className={cn(
-          "grid grid-cols-2 gap-x-3 gap-y-2 max-md:mt-3 md:grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]",
+          "grid grid-cols-2 gap-x-3 gap-y-2 max-md:mt-3 md:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]",
+          beside && "md:mt-3 md:@6xl:mt-0 md:@6xl:grid-cols-2",
           !open && "max-md:hidden [@media(scripting:none)]:grid",
+          !open && beside && "md:@max-6xl:hidden",
         )}
       >
         {fields.map((field, index) => (
@@ -102,7 +110,7 @@ export function RoundFilters({
               value={values[index]}
               onChange={(event) => change(index, event.target.value)}
               className={cn(
-                "h-9 w-full rounded-md border bg-card px-2 text-sm md:h-8",
+                "h-9 w-full border bg-card px-2 text-sm md:h-8",
                 values[index] !== field.fallback
                   ? "border-highlight bg-highlight-soft font-semibold"
                   : "border-input",
@@ -132,7 +140,7 @@ export function RoundFilters({
       <noscript>
         <button
           type="submit"
-          className="mt-2 h-8 rounded-md border border-border bg-card px-3 text-sm font-medium"
+          className="mt-2 h-8 border border-border bg-card px-3 text-sm font-medium"
         >
           {labels.apply}
         </button>

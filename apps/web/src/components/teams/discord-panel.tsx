@@ -52,10 +52,10 @@ export function DiscordPanel({
       bodyClassName="flex flex-col gap-4"
     >
       {!discord.available ? (
-        <p className="max-w-prose text-sm text-muted-foreground">{t("discord.unavailable")}</p>
+        <p className="max-w-prose text-muted-foreground">{t("discord.unavailable")}</p>
       ) : (
         <>
-          <p className="max-w-prose text-[0.8125rem] text-muted-foreground">{t("discord.lead")}</p>
+          <p className="max-w-prose text-sm text-muted-foreground">{t("discord.lead")}</p>
           {link && (
             <p className="text-sm">
               {t("discord.since", { date: day(link.linked_at.slice(0, 10), locale) })}
@@ -72,7 +72,7 @@ export function DiscordPanel({
             </p>
           )}
           {link && failure && (
-            <p className="flex items-start gap-2 rounded-lg border border-destructive/40 px-3.5 py-2.5 text-sm text-destructive">
+            <p className="flex items-start gap-2 border-destructive/40 py-2.5 text-sm text-destructive border-y">
               <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               <span>
                 {t(`discord.lastError.${failure}`)}
@@ -81,7 +81,7 @@ export function DiscordPanel({
             </p>
           )}
           {!link && !manages && (
-            <p className="max-w-prose text-sm text-muted-foreground">{t("discord.none")}</p>
+            <p className="max-w-prose text-muted-foreground">{t("discord.none")}</p>
           )}
         </>
       )}
